@@ -282,16 +282,18 @@ pub(super) fn field(
 /// or Yes/No for a confirmation. Its question shows on the status line.
 fn prompt(c: &mut Canvas, band: Rect, p: &PromptView, theme: &Theme, hits: &mut Hits) {
     if p.danger {
-        // The irreversible answer types `y` (the only key that confirms it)
-        // and sits at the far left, away from where the trash prompt's Yes
-        // was, so a double-click on Yes lands on Cancel instead. Cancel is
-        // always drawn; Delete only where it fits clear of Cancel (on a
-        // narrow band typing `y` is the way to confirm).
-        let delete = Button::new("Delete permanently", Hit::Prompt(Key::Char('y')));
+        // The irreversible answer is Enter with the word typed into the
+        // box, and its button sits at the far left, away from where the
+        // trash prompt's Yes was, so a double-click on Yes lands on Cancel
+        // instead. Cancel is always drawn; Delete only where it fits clear
+        // of Cancel (on a narrow band Enter is the way to confirm).
+        let delete = Button::new("Delete permanently", Hit::Prompt(Key::Enter));
         let cancel = Button::new("Cancel", Hit::Prompt(Key::Cancel));
         let cancel_x = band.right() - button_w("Cancel");
         button_row(c, band, cancel_x, band.right() + 1, &[cancel], theme, hits);
-        button_row(c, band, band.x, cancel_x - 6, &[delete], theme, hits);
+        let x = button_row(c, band, band.x, cancel_x - 6, &[delete], theme, hits);
+        let field = Rect::new(x, band.y, (cancel_x - 4 - x).max(0), band.h);
+        text_box(c, field, p.input.as_deref().unwrap_or(""), true, theme);
         return;
     }
     let (yes, no) = if p.input.is_some() {
@@ -316,22 +318,29 @@ fn prompt(c: &mut Canvas, band: Rect, p: &PromptView, theme: &Theme, hits: &mut 
     }
 }
 
-/// The status line: an open prompt's question (red when irreversible), else
-/// the picker's status (red for an error).
+/// The status line.
 pub(super) fn status(c: &mut Canvas, band: Rect, v: &View, theme: &Theme) {
-    let (text, alarm) = match &v.prompt {
-        Some(p) => (&p.message, p.danger),
-        None => (&v.status, v.error),
-    };
+    let (text, alarm) = status_line(v);
     let color = if alarm { theme.breakpoint } else { theme.text };
     draw_text(c, band.x, band.y, &fit(text, band.w), color);
+}
+
+/// The status line's text and whether it is red: an open prompt's question
+/// (red when irreversible), else the picker's status (red for an error). A
+/// prompt's refused answer ("enter a name") is an error while the prompt
+/// stays open, so it shows until the next key.
+pub(super) fn status_line(v: &View) -> (&str, bool) {
+    match &v.prompt {
+        Some(p) if !v.error => (&p.message, p.danger),
+        _ => (&v.status, v.error),
+    }
 }
 
 /// The keys that apply right now (the focused pane's, or a prompt's).
 pub(super) fn hint(c: &mut Canvas, band: Rect, v: &View, theme: &Theme) {
     let text = if let Some(p) = &v.prompt {
         if p.danger {
-            "y = delete permanently   Enter / n / Esc = keep it"
+            "type delete, then Enter = delete permanently   Esc = keep it"
         } else {
             "Enter = yes / OK   Esc = no / cancel"
         }

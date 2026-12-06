@@ -116,13 +116,14 @@ fn unit_tests_never_get_the_real_trash() {
 
 #[cfg(unix)]
 #[test]
-fn a_permanent_delete_needs_a_typed_y_and_enter_keeps_the_file() {
+fn a_permanent_delete_needs_the_typed_word_delete() {
     let (d, mut p) = picker_over("ops-perm", "v.sav", b"x", no_trash);
     let victim = d.join("v.sav");
     assert_eq!(p.on_key(Key::Delete), Outcome::None);
     assert_eq!(p.on_key(Key::Enter), Outcome::None, "yes to the trash");
     let prompt = p.view(5).prompt.expect("the trash refused: asks again");
     assert!(prompt.danger);
+    assert_eq!(prompt.input.as_deref(), Some(""), "an answer field");
     assert!(
         prompt.message.contains("no trash here"),
         "{}",
@@ -131,22 +132,22 @@ fn a_permanent_delete_needs_a_typed_y_and_enter_keeps_the_file() {
     assert!(prompt.message.contains("PERMANENTLY"));
 
     assert_eq!(p.on_key(Key::Enter), Outcome::None, "a second Enter");
-    assert!(p.prompt.is_none(), "Enter closes it");
     assert!(victim.exists(), "a double Enter never deletes permanently");
+    assert!(p.prompt.is_some() && p.error, "it says what to type");
+
+    // Type-ahead habits ("yo...") land in the field, they don't answer.
+    typed(&mut p, "yo");
+    assert!(victim.exists());
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert!(victim.exists() && p.prompt.is_some());
+    assert_eq!(p.on_key(Key::Cancel), Outcome::None);
+    assert!(victim.exists() && p.prompt.is_none(), "Esc keeps it");
 
     assert_eq!(p.on_key(Key::Delete), Outcome::None);
     assert_eq!(p.on_key(Key::Enter), Outcome::None);
-    assert_eq!(p.on_key(Key::Char('x')), Outcome::None);
-    assert!(
-        victim.exists() && p.prompt.is_some(),
-        "other keys do nothing"
-    );
-    assert_eq!(p.on_key(Key::Char('n')), Outcome::None);
-    assert!(victim.exists() && p.prompt.is_none(), "n declines");
-
-    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    typed(&mut p, "delete");
+    assert!(victim.exists(), "the word alone is not Enter");
     assert_eq!(p.on_key(Key::Enter), Outcome::None);
-    assert_eq!(p.on_key(Key::Char('y')), Outcome::None);
     assert!(!victim.exists());
     assert!(!p.error, "{}", p.status);
     let _ = std::fs::remove_dir_all(&d);
@@ -275,7 +276,8 @@ fn a_permanent_delete_after_the_file_was_replaced_deletes_nothing() {
     assert_eq!(p.on_key(Key::Enter), Outcome::None);
     assert!(p.prompt.is_some());
     replace(&d.join("a.sav"), b"new");
-    assert_eq!(p.on_key(Key::Char('y')), Outcome::None);
+    typed(&mut p, "delete");
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
     assert_eq!(std::fs::read(d.join("a.sav")).unwrap(), b"new");
     assert!(p.error);
     let _ = std::fs::remove_dir_all(&d);

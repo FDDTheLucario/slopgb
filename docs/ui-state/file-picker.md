@@ -26,8 +26,8 @@ Top to bottom:
 | nav | `<` back, `>` forward, `^` up, `Reload`; then breadcrumbs (click a segment to go there; a long path drops leading segments behind `..`). While the path bar has focus this is the editable path with a `_` cursor. Clicking the crumb area's blank part focuses it. |
 | toolbar | New folder, Rename, Delete, Copy, Cut, Paste, Bookmark, then toggles Tree, Hidden, All files (only when the purpose has a filter). A lit button is a toggle that is on (Bookmark lit = cwd is bookmarked). Greyed = nothing to act on. |
 | body | places, tree, listing side by side. The listing has Name / Size / Modified headers: click to sort, click again to reverse (`^` / `v` marks the sort column). Folders end in `/`. |
-| field | Save: `Save as:` name box (red `Overwrite? Enter again:` on the second-stage confirm). Open: the active filter (`Files: *.gb ...`). Then the accept button (Open / Save / Select this folder) and Cancel. With a prompt open: the name box (rename / new folder) and OK / Cancel, or Yes / No. |
-| status | item count, highlighted entry + size, clipboard; or the last action's message (red on error); or the open prompt's question (red when irreversible). |
+| field | Save: `Save as:` name box (red `Overwrite? Enter again:` on the second-stage confirm). Open: the active filter (`Files: *.gb ...`). Then the accept button (Open / Save / Select this folder) and Cancel. With a prompt open: the name box (rename / new folder) and OK / Cancel, or Yes / No, or (permanent delete) `Delete permanently`, the answer box and Cancel. |
+| status | item count, highlighted entry + size, clipboard; or the last action's message (red on error); or the open prompt's question (red when irreversible). A prompt's refused answer (empty or invalid name, a missing `delete`) shows instead, in red, until the next key. |
 | hints | the keys for the focused pane / prompt. |
 
 Narrow windows: the listing keeps at least 36 columns; the tree drops out
@@ -68,7 +68,7 @@ theme swap only recolours (pinned by
 | Left / Right | tree: collapse or go to parent / expand or go to first child |
 | Enter | listing: open folder / pick file; places: go; tree: toggle; path bar: go; name field: save; prompt: yes |
 | Esc | close a prompt / leave a text field, else close the picker |
-| y | the permanent-delete prompt only: delete (Enter / n / Esc keep the file) |
+| `delete`, Enter | the permanent-delete prompt only: delete (Esc keeps the file; Enter without the word only says what to type) |
 | Alt+Left / Alt+Right | history back / forward |
 | Alt+Up, Backspace | up one level (highlights the folder left) |
 | Ctrl+L | toggle the editable path bar (`~` = home, relative = from cwd) |
@@ -128,11 +128,15 @@ path completion never offers one).
   (percent-encoded `Path=`, `DeletionDate=`), so the desktop's trash can
   restore it. When the trash can't take it (another filesystem, a trash
   folder that can't be created or written, or Windows / macOS) a second
-  prompt in red asks `Delete 'x' PERMANENTLY?`. Only a typed `y` (or the
-  `Delete permanently` button, drawn at the far left, away from where Yes
-  was, and left out when it would not fit clear of Cancel) deletes; Enter,
-  `n` and Esc keep the file, so a double Enter can't delete permanently. A
-  failure moving the entry itself (permission denied) is just reported.
+  prompt in red asks `Delete 'x' PERMANENTLY? Type delete, then Enter.`
+  with an answer box. Only the word `delete` (any case) in the box, then
+  Enter or the `Delete permanently` button (drawn at the far left, away
+  from where Yes was, and left out when it would not fit clear of Cancel),
+  deletes; Enter or the button without it only says what to type, and Esc
+  / Cancel keep the file. A word, not a key: `y` / `n` are also type-ahead
+  letters, so neither a double Enter nor a name typed right after the trash
+  prompt can delete permanently. A failure moving the entry itself
+  (permission denied) is just reported.
 - **Copy / Cut / Paste**: one entry on the picker's own clipboard. A copy into
   a folder already holding the name becomes `name (copy).ext`,
   `name (copy 2).ext`, ... A move onto an existing name is refused. A move

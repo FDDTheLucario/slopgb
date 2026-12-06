@@ -8,8 +8,8 @@
 //! deleted. Otherwise paste acts at once: a copy, or a move within one
 //! filesystem (a rename). Delete moves to the trash; only when the trash
 //! cannot take the entry does a second prompt offer a permanent delete,
-//! answered only by a typed `y` (Enter there means no, so a double Enter
-//! never deletes permanently).
+//! answered only by typing [`CONFIRM_DELETE`] into its field, then Enter (a
+//! double Enter, or a stray `y`, never deletes permanently).
 //!
 //! Prompts and the clipboard hold the entry's exact on-disk path (never its
 //! lossy display name) plus its [`source::FileId`]; a confirmed delete or a
@@ -42,12 +42,13 @@ pub(crate) enum Prompt {
         path: PathBuf,
         id: Option<FileId>,
     },
-    /// The trash refused (`why`); delete permanently? Only a typed `y` says
-    /// yes.
+    /// The trash refused (`why`); delete permanently? Yes only when `typed`
+    /// is [`CONFIRM_DELETE`] at Enter.
     Delete {
         path: PathBuf,
         id: Option<FileId>,
         why: String,
+        typed: String,
     },
     /// The cut entry at `from` is on another filesystem: copy it to `to`,
     /// then delete it?
@@ -63,7 +64,8 @@ impl Prompt {
         match self {
             Prompt::NewFolder { name, .. } => Some(name),
             Prompt::Rename { to, .. } => Some(to),
-            Prompt::Trash { .. } | Prompt::Delete { .. } | Prompt::MoveAcross { .. } => None,
+            Prompt::Delete { typed, .. } => Some(typed),
+            Prompt::Trash { .. } | Prompt::MoveAcross { .. } => None,
         }
     }
 
@@ -76,12 +78,14 @@ impl Prompt {
                 None,
                 false,
             ),
-            Prompt::Delete { path, why, .. } => (
+            Prompt::Delete {
+                path, why, typed, ..
+            } => (
                 format!(
-                    "Cannot trash ({why}). Delete '{}' PERMANENTLY? Type y to delete, Enter keeps it.",
+                    "Cannot trash ({why}). Delete '{}' PERMANENTLY? Type {CONFIRM_DELETE}, then Enter.",
                     label_of(path)
                 ),
-                None,
+                Some(typed),
                 true,
             ),
             Prompt::MoveAcross { from, .. } => (
@@ -246,22 +250,13 @@ impl Picker {
         }
     }
 
-    /// Prompt keys: Char/Backspace edit a name, Enter answers yes / submits,
-    /// Cancel closes the prompt without doing anything. The permanent-delete
-    /// prompt is the exception: only `y` confirms; Enter, `n` and Cancel
-    /// close it.
+    /// Prompt keys: Char/Backspace edit the answer field (a name, or the
+    /// permanent delete's typed word), Enter answers yes / submits, Cancel
+    /// closes the prompt without doing anything.
     pub(crate) fn on_key_prompt(&mut self, key: Key) -> Outcome {
         let Some(prompt) = self.prompt.as_mut() else {
             return Outcome::None;
         };
-        if matches!(prompt, Prompt::Delete { .. }) {
-            match key {
-                Key::Char('y' | 'Y') => self.confirm_prompt(),
-                Key::Enter | Key::Cancel | Key::Char('n' | 'N') => self.prompt = None,
-                _ => {}
-            }
-            return Outcome::None;
-        }
         match key {
             Key::Char(c) => {
                 if let Some(buf) = prompt.input() {
@@ -332,7 +327,24 @@ impl Picker {
                     self.trashed(path, id, r);
                 }
             }
-            Prompt::Delete { path, id, .. } => {
+            Prompt::Delete {
+                path,
+                id,
+                why,
+                typed,
+            } => {
+                if !typed.eq_ignore_ascii_case(CONFIRM_DELETE) {
+                    self.fail(format!(
+                        "type {CONFIRM_DELETE}, then Enter, to delete it permanently (Esc keeps it)"
+                    ));
+                    self.prompt = Some(Prompt::Delete {
+                        path,
+                        id,
+                        why,
+                        typed,
+                    });
+                    return;
+                }
                 if self.replaced_since(&path, &id, "you chose to delete it") {
                     return;
                 }
@@ -371,6 +383,7 @@ impl Picker {
                     path,
                     id,
                     why: e.to_string(),
+                    typed: String::new(),
                 });
             }
             r => {
@@ -396,6 +409,12 @@ impl Picker {
         }
     }
 }
+
+/// The word to type (any case), then Enter, in the permanent-delete
+/// prompt. A word, not a key: `y` and `n` are also type-ahead letters, so a
+/// user typing a name right after the trash prompt could answer it by
+/// accident.
+pub(crate) const CONFIRM_DELETE: &str = "delete";
 
 /// Why `what` (delete / cut) is refused for `name` before it starts: its
 /// identity could not be read here, or this platform has none to check.

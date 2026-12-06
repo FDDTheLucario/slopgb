@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-use super::chrome::crumbs_from;
+use super::chrome::{crumbs_from, status_line};
 use super::layout::{columns, fit, fit_tail, layout};
 use super::*;
 use slopfp::Entry;
@@ -338,7 +338,7 @@ fn key_repeat_never_answers_a_prompt() {
 
 #[cfg(unix)]
 #[test]
-fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
+fn the_permanent_delete_button_needs_the_word_and_sits_away_from_yes() {
     let (dir, mut fp) = picker_trashing_with(no_trash);
     assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
     render(&mut fp, W, H, &Theme::DARK);
@@ -348,19 +348,28 @@ fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
         Outcome::None
     );
     render(&mut fp, W, H, &Theme::DARK);
-    let delete = rect_of(&fp, &Hit::Prompt(Key::Char('y')));
+    let delete = rect_of(&fp, &Hit::Prompt(Key::Enter));
     let overlap = delete.intersect(&yes);
     assert!(
         overlap.w == 0 || overlap.h == 0,
         "a double-click on Yes must not land on the permanent delete"
     );
-    assert!(fp.hits.iter().all(|(_, h)| *h != Hit::Prompt(Key::Enter)));
-    rect_of(&fp, &Hit::Prompt(Key::Cancel));
     assert_eq!(
-        click(&mut fp, &Hit::Prompt(Key::Cancel), false),
+        click(&mut fp, &Hit::Prompt(Key::Enter), false),
+        Outcome::None
+    );
+    assert!(fp.picker.prompt_open(), "the button needs the typed word");
+    assert!(dir.join("a.gb").exists());
+    for c in "delete".chars() {
+        assert_eq!(fp.feed_key(Key::Char(c)), Outcome::None);
+    }
+    render(&mut fp, W, H, &Theme::DARK);
+    assert_eq!(
+        click(&mut fp, &Hit::Prompt(Key::Enter), false),
         Outcome::None
     );
     assert!(!fp.picker.prompt_open());
+    assert!(!dir.join("a.gb").exists(), "deleted with the word");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -379,6 +388,30 @@ fn a_second_click_before_the_redraw_hits_nothing() {
     // Enter that opens / picks the highlighted file.
     assert_eq!(fp.on_click(yes.x + 2, yes.y + 2, false), Outcome::None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_name_prompt_shows_why_its_answer_was_refused() {
+    let mut fp = picker_with(Mode::Open, vec![]);
+    assert_eq!(fp.feed_key(Key::NewFolder), Outcome::None);
+    assert_eq!(status_line(&fp.picker.view(5)), ("New folder name:", false));
+    assert_eq!(fp.feed_key(Key::Enter), Outcome::None);
+    let v = fp.picker.view(5);
+    assert!(v.prompt.is_some(), "still open");
+    assert_eq!(status_line(&v), ("enter a name", true));
+    for c in "a/b".chars() {
+        assert_eq!(fp.feed_key(Key::Char(c)), Outcome::None);
+    }
+    assert_eq!(
+        status_line(&fp.picker.view(5)),
+        ("New folder name:", false),
+        "the next key brings the question back"
+    );
+    assert_eq!(fp.feed_key(Key::Enter), Outcome::None);
+    assert_eq!(
+        status_line(&fp.picker.view(5)),
+        ("a name cannot contain a path separator", true)
+    );
 }
 
 /// No two prompt buttons may overlap (the first hit wins a click).
@@ -403,13 +436,10 @@ fn a_narrow_permanent_delete_prompt_drops_the_delete_button_not_cancel() {
         render(&mut fp, w, H, &Theme::CLASSIC);
         assert!(prompt_hits_disjoint(&fp), "width {w}");
         rect_of(&fp, &Hit::Prompt(Key::Cancel));
-        let delete = fp
-            .hits
-            .iter()
-            .any(|(_, h)| *h == Hit::Prompt(Key::Char('y')));
+        let delete = fp.hits.iter().any(|(_, h)| *h == Hit::Prompt(Key::Enter));
         assert_eq!(
             delete, both,
-            "width {w}: y still confirms from the keyboard"
+            "width {w}: the word + Enter still confirms from the keyboard"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
