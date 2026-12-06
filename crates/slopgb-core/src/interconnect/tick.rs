@@ -111,7 +111,11 @@ impl Interconnect {
             if self.ppu.take_lyc_rise()
                 && self.model.is_cgb()
                 && !self.double_speed
-                && obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0))
+                // Derived clock: the rise sits mid-M-cycle (`p (3, 4]`) and a CGB
+                // wakes only on a flag set a whole M-cycle before the dispatch
+                // sample (`halt/lycirq_m2stat_2`), so it is late at any phase.
+                && (self.ppu.line_clock() == crate::ppu::LineClock::Derived
+                    || obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0)))
             {
                 // The pure-LYC coincidence rise takes the same second-half
                 // halt law as the mode-0 rise below: readable at once, missed

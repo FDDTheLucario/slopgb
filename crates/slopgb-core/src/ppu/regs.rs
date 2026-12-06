@@ -37,7 +37,7 @@ impl Ppu {
             }
             0xFF42 => self.scy,
             0xFF43 => self.scx,
-            0xFF44 => self.ly,
+            0xFF44 => self.derived_ly().unwrap_or(self.ly),
             0xFF45 => self.lyc,
             0xFF47 => self.bgp,
             0xFF48 => self.obp0,
@@ -231,7 +231,11 @@ impl Ppu {
                             mfi_t0: 0,
                             k: 0,
                         });
-                    } else if !self.model.is_cgb() && self.line == 153 && !self.glitch_line {
+                    } else if !self.model.is_cgb()
+                        && self.line == 153
+                        && !self.glitch_line
+                        && !self.derived()
+                    {
                         // On LINE 153 the DMG FF41
                         // engine-view (`eng_stat`) write commits its
                         // disable/enable ~2 dots LATER than the cc+4 whole-

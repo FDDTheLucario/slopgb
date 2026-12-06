@@ -99,7 +99,8 @@ impl Ppu {
             }
         }
         // (b) the LYC latch rise, half an M-cycle ahead.
-        if self.eng_stat & STAT_SRC_LYC != 0 && !self.lyc_interrupt_line {
+        // The derived clock raises the LYC flag at its own dot: no look-ahead.
+        if self.eng_stat & STAT_SRC_LYC != 0 && !self.lyc_interrupt_line && !self.derived() {
             let kmax = if self.ds { 1 } else { 2 };
             for k in 1..=kmax {
                 let d = self.dot + k;

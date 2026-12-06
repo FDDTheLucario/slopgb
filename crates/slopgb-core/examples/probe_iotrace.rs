@@ -64,6 +64,10 @@ fn main() {
     let mem = std::env::var("SLOPGB_IOTRACE_MEM").is_ok();
     let rom = std::fs::read(&rom_path).expect("read rom");
     let mut gb = GameBoy::new(model, rom).expect("load rom");
+    // `SLOPGB_LINE_CLOCK=derived` traces the hardware-derived line clock.
+    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "derived") {
+        gb.set_line_clock(slopgb_core::debug::LineClock::Derived);
+    }
     let target = frames * u64::from(CYCLES_PER_FRAME);
     let mut was_idle = false;
     while gb.cycles() < target && budget > 0 {

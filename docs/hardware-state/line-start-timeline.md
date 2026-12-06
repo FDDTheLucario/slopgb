@@ -454,13 +454,14 @@ re-created by a compensating term:
 
 ## Implementation plan
 
-**Flag.** A runtime `Ppu` field (`line_clock: LineClock`, `Legacy` default,
-`Derived` opt-in), set at construction and mirrored in `Interconnect`; not a
-cargo feature, so one binary scores both. The gbtr and mooneye harnesses select
-it from `SLOPGB_LINE_CLOCK=derived`. `Legacy` must stay byte-identical
-(`golden_fingerprint`, unchanged baselines) through every stage. The flag is
-construction-time state, joins the save-state header, and is covered by the
-existing "every gate is off by default" unit test.
+**Flag.** `slopgb_core::debug::LineClock::{Legacy, Derived}`, a runtime `Ppu`
+field (`ppu/line_clock.rs`) set through `GameBoy::set_line_clock` before the
+first step; `Legacy` is the default. It is not a cargo feature, so one binary
+scores both, and it is not serialized (a state loads into whichever clock the
+machine was built with). The gbtr and mooneye harnesses select it from
+`SLOPGB_LINE_CLOCK=derived` (`tests/common::new_machine`); the golden
+fingerprint always runs `Legacy`. `Legacy` must stay byte-identical through
+every stage.
 
 **Scoring.** For each stage: `SLOPGB_GBTR_CENSUS=<file>` once per flag value,
 then diff. Three populations, reported separately:
@@ -501,3 +502,71 @@ passes (all suites, all models, baselines only shrink), mooneye 439/439, and the
 flag-on census is a strict superset. Then the default flips, the golden is
 re-captured, and the "deletes when flipped" column is removed in the same
 change so no legacy arm survives behind a dead flag.
+
+## Implementation status (2026-12-06)
+
+Stage 0 and the single-speed half of stages 1+2 are in, behind
+`LineClock::Derived`. `Legacy` is byte-identical (census equal row for row,
+`golden_fingerprint` unchanged).
+
+What `Derived` changes, single speed, LCD on, past the LCD-on line, on DMG-family
+models and CPU CGB C (CGB E and the AGB stay on the legacy clock — the timeline
+is not derived for them):
+
+| piece | code |
+|---|---|
+| the timeline's dots as constants and pure functions, one unit test per row | `ppu/line_clock.rs`, `ppu/line_clock_tests.rs` |
+| FF44: LY at `p = 0` with the CGB `old & new` read, LY=153 for 6 dots | `line_clock::ly`, `Ppu::read` |
+| FF41 read after the M-cycle's ticks, like FF44/FF0F and the dispatch check: line-start modes, mode 1, the LYC flag, and the mode-0 flip on lines the render does not extend | `Ppu::derived_stat`, `Interconnect::derived_stat_read` |
+| LYC compare for the interrupt at `p (3,4]` (line 153: LYC=153, then LYC=0), line 0's OAM rise, VBlank IF and the mode-1 source at `p (3,4]` | `reclock.rs` (`stat_update_tick`, `update_mode_for_interrupt`), `engine.rs` |
+| compensations switched off because the rise now sits where they pretended it did: the FF0F LYC look-ahead, the single-speed LYC IF-write squash window, the 6-dot acknowledge widening, the CGB line-0 window-Y compare at dot 8, the DMG line-153 STAT-write deferral | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `regs.rs` |
+| CGB HALT: an LYC rise inside the M-cycle is always wake-late (D2) | `interconnect/tick.rs` |
+| the evidence tables as a test, open rows marked with their stage | `tests/line_clock.rs` |
+
+Still legacy under `Derived`: the FF41 mode-3 exit on sprite/window lines
+(stage 7), a CGB halt-woken stream's first FF41 read (stage 3), every write
+rule (stage 6), double speed (stage 4), the grid after STOP (stage 5).
+
+**Score, flag on against flag off** (full gbtr census; mooneye 439/439 with
+either clock):
+
+| population | rows | failing, off | failing, on | gained / lost |
+|---|---|---|---|---|
+| A | 5653 | 95 | 102 | +13 / -20 |
+| B | 873 | 77 | 77 | 0 / 0 |
+| C | 537 | 65 | 73 | +17 / -25 |
+
+Population A does **not** yet meet its no-loss rule. Its 20 losses are three
+causes:
+
+| rows | cause |
+|---|---|
+| 13 `window/arg/late_wy_*_2` [Cgb] | all anchored on the LYC=153 interrupt, which `Legacy` dispatches one M-cycle late on CGB and `Derived` at the ordinary position. Their WY write now lands 4 dots earlier (pre-tick dot 88 of line 2 instead of 92); the capture says a CGB write there is already too late where the DMG one is not, and the CGB write-scheduled WY compare (`schedule_wy_check`) was calibrated on the late stream. Stage 6 (CGB write commit) |
+| `lycEnable/lycwirq_trigger_ly00_stat50_2`, `m1/m1irq_disable_1`, `m2enable/disable_ly0_1`, `m2enable/late_enable_ly0_1` [Cgb] | CGB STAT writes at line 0 / 144 against a rise that moved from dot 4 to dot 2; the two-phase write (`eng_stat_pending`) and `stat_write_trigger_cgb` are keyed to the old dots. Stage 6 |
+| wilbertpol `gpu/ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C` [Cgb] | a contradiction between references, below |
+
+Population C's losses are the rows whose legacy shifted-grid arms
+(`lcd_shift_dots`, `lcd_phase_hd`) now sit on top of derived instants; they
+move with stage 5.
+
+**Contradictions found while implementing.**
+
+- *The previous line's LYC flag on CGB at the aligned sample `p = 2`.*
+  `ly0/lycint152_lyc0flag_4`, `lycint_lycflag/lycint_lycflag_4` (shared
+  `dmg08_cgb04c` wants) read it clear, and `lcd_offset/offset{1,3}_lyc8fint_m1stat_1`
+  bracket the clear to `(1,2]`. The three wilbertpol `-C` rows above need it
+  still set there (holding it makes them pass and breaks the DMG `-GS` builds,
+  which need it clear). `Legacy` passes the wilbertpol rows and fails the
+  gambatte ones; `Derived` the reverse. The wilbertpol baseline header already
+  ranks its 2016-era `-C` expectations below the `cgb04c` captures; the device
+  revision behind `-C` is not recorded.
+- *Line 0's dot before mode 2 on CGB.* `ly0/lycint152_ly0stat_2` (shared want)
+  reads mode 0 at `p = 2`. mooneye `acceptance/ppu/stat_irq_blocking` [Cgb]
+  polls FF41 for mode 0 exactly there with every STAT source enabled and fails
+  if the poll ends; wilbertpol `ly00_mode1_2-C` wants mode 1 then 2. `Derived`
+  keeps mode 1 on CGB (the timeline table's `(1,2]` row holds for DMG only) and
+  the gambatte row stays open in `tests/line_clock.rs`.
+- *LYC=153 is dispatched where every other LYC interrupt is.* `Legacy` is one
+  M-cycle late there on CGB and four separate terms compensated for it (the
+  line-0 FF0F pulse mask, the 6-dot acknowledge widening, the dot-8 line-0
+  window-Y compare, the line-153 compare table starting at dot 6).

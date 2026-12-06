@@ -22,6 +22,18 @@ impl Interconnect {
         }
     }
 
+    /// FF41 under `LineClock::Derived`, sampled after the M-cycle's ticks
+    /// like every other register. `None` (the leading-edge sample stands)
+    /// under the legacy clock, or where the derived timeline does not cover
+    /// the line yet.
+    pub(super) fn derived_stat_read(&self, addr: u16) -> Option<u8> {
+        if addr == 0xFF41 {
+            self.ppu.derived_stat()
+        } else {
+            None
+        }
+    }
+
     /// SameBoy's per-model write-conflict class for an IO write (`cycle_write`,
     /// `sm83_cpu.c:113`, + the four conflict maps `:31-82`). Selects the
     /// clock phase the deferred-commit [`crate::cycle_clock::CycleClock::write`]

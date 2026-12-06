@@ -128,6 +128,7 @@
 mod access;
 mod blocking;
 mod engine;
+mod line_clock;
 mod line_setup;
 mod lyc;
 mod oam_bug;
@@ -146,6 +147,8 @@ mod stat_irq_read_laws;
 #[path = "stat_irq/read_laws_exit.rs"]
 mod stat_irq_read_laws_exit;
 mod state;
+
+pub use line_clock::LineClock;
 
 use crate::SCREEN_PIXELS;
 use crate::model::Model;
@@ -275,6 +278,8 @@ struct StagedWrite {
 #[derive(Clone)]
 pub struct Ppu {
     model: Model,
+    /// Which line-start timeline runs (see [`LineClock`]).
+    line_clock: LineClock,
     frame_count: u64,
 
     /// The CPU has written an LCD register (FF40-FF4B) since power-on —

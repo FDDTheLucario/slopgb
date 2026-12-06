@@ -20,6 +20,9 @@ impl Bus for Interconnect {
         // The carried-read peek (armed at the STAT ack in `ack_impl`) is
         // one-shot: `leading_edge_sample`'s FF41 read has now consumed
         // `read_carried` inside `vis_mode_read`, so clear it.
+        // A halt-woken stream's first FF41 read keeps the legacy re-fetch
+        // override under either line clock (sampled before it is disarmed).
+        let refetch = addr == 0xFF41 && self.ppu.halt_refetch_armed();
         if addr == 0xFF41 {
             self.ppu.set_read_carried(false);
             // The halt-woken re-fetch override is one-shot at the line
@@ -60,7 +63,12 @@ impl Bus for Interconnect {
         } else {
             trailing
         };
-        leading.unwrap_or(trailing)
+        let derived = if refetch {
+            None
+        } else {
+            self.derived_stat_read(addr)
+        };
+        derived.or(leading).unwrap_or(trailing)
     }
 
     fn write(&mut self, addr: u16, value: u8) {
@@ -171,6 +179,9 @@ impl Bus for Interconnect {
         let leading = self.leading_edge_sample(addr);
         // Mirror `Bus::read`: clear the one-shot carried-read peek once
         // the FF41 read has consumed it.
+        // A halt-woken stream's first FF41 read keeps the legacy re-fetch
+        // override under either line clock (sampled before it is disarmed).
+        let refetch = addr == 0xFF41 && self.ppu.halt_refetch_armed();
         if addr == 0xFF41 {
             self.ppu.set_read_carried(false);
             // The halt-woken re-fetch override is one-shot at the line
@@ -185,7 +196,12 @@ impl Bus for Interconnect {
         self.maybe_oam_bug(addr, OamBugKind::ReadIncrease);
         self.check_access(addr, false);
         let trailing = self.read_no_tick(addr);
-        leading.unwrap_or(trailing)
+        let derived = if refetch {
+            None
+        } else {
+            self.derived_stat_read(addr)
+        };
+        derived.or(leading).unwrap_or(trailing)
     }
 
     /// Inert unless the live debugger enabled profiling — `prof` is `None` on

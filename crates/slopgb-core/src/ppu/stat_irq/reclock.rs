@@ -152,7 +152,15 @@ impl Ppu {
         let _ = std::mem::take(&mut self.m0_rise_dot);
         // `lyc_interrupt_line` latch: re-evaluate only when `ly_for_comparison`
         // names a real line; hold across the `-1` gaps (`display.c:534`).
-        let ly = self.ly_for_comparison();
+        // Derived clock: the previous match holds through the gap and the
+        // line's own compare starts at `p (3, 4]` (line 153: LYC=153, then
+        // LYC=0); there is no separate line-start carry-over.
+        let derived = self.derived();
+        let ly = if derived {
+            line_clock::lyc_compare(self.line, self.dot).map_or(-1, i16::from)
+        } else {
+            self.ly_for_comparison()
+        };
         // The line-start LYC-carryover hold. SameBoy
         // re-evaluates `lyc_interrupt_line` only at the `GB_SLEEP` steps that set
         // `ly_for_comparison` (`display.c:1811` state-6 `= -1` holds; `:1830`
@@ -177,7 +185,9 @@ impl Ppu {
         // line-1 carryover (the ly0→ly1 wrap only, NOT the lines-2-143 carryover
         // that the ungated CGB hold broke at ly6/ly7) drops nothing SameBoy
         // delivers. CGB line 1 only.
-        let line_start_carryover = if self.model.is_cgb() {
+        let line_start_carryover = if derived {
+            self.model.is_cgb() && self.dot >= 452
+        } else if self.model.is_cgb() {
             // The CGB last-M-cycle LYC-write hold (the
             // line-END half of the line-START carryover hold). slopgb's
             // leading-edge write frame commits a last-M-cycle (dot >= 452) FF45
@@ -333,7 +343,7 @@ impl Ppu {
                 && self.lyc_interrupt_line;
             let w = if self.ds && m0_rise {
                 2
-            } else if !self.ds && lyc_rise {
+            } else if !self.ds && lyc_rise && !derived {
                 1
             } else {
                 0
@@ -691,7 +701,13 @@ impl Ppu {
             // DMG OAM vblank pulses + the line-144 OAM IF pokes are direct
             // `IF |= 2` writes (`display.c:2160`, `:2185`), handled in the STAT
             // engine, not `mode_for_interrupt` transitions.
-            self.vis_mode()
+            // Derived clock: mode 1 (and its STAT source) starts at
+            // `p (3, 4]` of line 144 instead of dot 4.
+            if self.derived() {
+                line_clock::line_start_mode(true, self.line, self.dot).unwrap_or(1)
+            } else {
+                self.vis_mode()
+            }
         } else if self.dot < 84 {
             // Mode-2 region. SameBoy holds the OAM STAT source high across the
             // line-start window, then sets `mode_for_interrupt = -1` (NONE) for
@@ -711,6 +727,12 @@ impl Ppu {
             // at the *same* cycle as the line-0 rise, so its NONE/re-fire window
             // opens a dot earlier than this pulse — revisit if a line-0 dot-4
             // LYC=0 re-fire ever needs it.)
+            // Line 0's OAM rise: dot 4, or the derived `p (3, 4]`.
+            let line0_dot = if self.derived() {
+                line_clock::LINE_IRQ_DOT
+            } else {
+                4
+            };
             if self.line == 0 {
                 // Line 0: no prior-line OAM carryover (line 153 runs no
                 // `display.c:2138` set) and no early lead (`display.c:1778`
@@ -735,9 +757,9 @@ impl Ppu {
                 // `vis_mode` differs only for DMG (CGB line-0 dots 0-3 already
                 // read mode 1); the IRQ side is decoupled from the FF41 read, so
                 // the visible DMG line-0 mode-0 window is untouched.
-                if self.dot == 4 {
+                if self.dot == line0_dot {
                     2
-                } else if self.dot < 4 {
+                } else if self.dot < line0_dot {
                     1
                 } else {
                     crate::stat_update::MODE_FOR_INTERRUPT_NONE

@@ -7,6 +7,7 @@ impl Ppu {
     pub fn new(model: Model) -> Self {
         Self {
             model,
+            line_clock: LineClock::Legacy,
             frame_count: 0,
             lcd_regs_written: false,
             lcdc: 0,
@@ -583,7 +584,10 @@ impl Ppu {
         // dots 1 and 3, and only the dot-1 write may beat the compare, which
         // puts it at dot 3. Dots 1/2 drop five other rows, dot 4 drops this
         // pair — the bracket is exact.
-        let base = if self.line == 0 && self.model.is_cgb() {
+        // The derived clock dispatches the LYC=153 interrupt where every
+        // other LYC interrupt is, which re-places the same pairs' writes four
+        // dots earlier: line 0 then compares where lines 1-143 do.
+        let base = if self.line == 0 && self.model.is_cgb() && !self.derived() {
             8
         } else {
             4
@@ -640,7 +644,13 @@ impl Ppu {
                 self.ly = 0;
             }
         }
-        if self.line == 144 && self.dot == 4 {
+        // VBlank IF: dot 4, or the derived `p (3, 4]`.
+        let vblank_dot = if self.derived() {
+            line_clock::LINE_IRQ_DOT
+        } else {
+            4
+        };
+        if self.line == 144 && self.dot == vblank_dot {
             // VBlank interrupt: 4 dots after LY becomes 144, together with the
             // visible mode 1 (TCAGBD; `vblank_stat_intr-GS`). A vblank-vector
             // ack 1-2 dots earlier (SS) merges this raise into the dispatch it

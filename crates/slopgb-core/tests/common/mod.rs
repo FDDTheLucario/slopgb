@@ -271,11 +271,23 @@ pub fn check_fib(b: u8, c: u8, d: u8, e: u8, h: u8, l: u8) -> Result<(), String>
     }
 }
 
+/// Build a machine for a suite ROM on the line clock the run selects:
+/// `SLOPGB_LINE_CLOCK=derived` opts the whole harness into
+/// [`LineClock::Derived`] (to score it against the default with
+/// `SLOPGB_GBTR_CENSUS`); anything else runs the default `Legacy`.
+pub fn new_machine(model: Model, rom: Vec<u8>) -> Result<GameBoy, slopgb_core::CartridgeError> {
+    let mut gb = GameBoy::new(model, rom)?;
+    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "derived") {
+        gb.set_line_clock(slopgb_core::debug::LineClock::Derived);
+    }
+    Ok(gb)
+}
+
 /// Run one ROM image on `model` until the `LD B,B` breakpoint or timeout,
 /// then check the Fibonacci signature.
 pub fn run_breakpoint_rom(rom: &[u8], model: Model) -> Result<(), String> {
     let mut gb =
-        GameBoy::new(model, rom.to_vec()).map_err(|e| format!("cartridge rejected: {e}"))?;
+        new_machine(model, rom.to_vec()).map_err(|e| format!("cartridge rejected: {e}"))?;
     while !gb.debug_breakpoint_hit() {
         if gb.cycles() > TIMEOUT_TCYCLES {
             return Err(format!(
@@ -581,7 +593,7 @@ pub fn compare_frame_structural(frame: &[u32], expected: &[u8]) -> Result<(), St
 /// return a copy of the last frame. Bounded by [`TIMEOUT_TCYCLES`].
 pub fn run_for_frames(rom: &[u8], model: Model, frames: u64) -> Result<Vec<u32>, String> {
     let mut gb =
-        GameBoy::new(model, rom.to_vec()).map_err(|e| format!("cartridge rejected: {e}"))?;
+        new_machine(model, rom.to_vec()).map_err(|e| format!("cartridge rejected: {e}"))?;
     while gb.frame_count() < frames {
         if gb.cycles() > TIMEOUT_TCYCLES {
             return Err(format!(
