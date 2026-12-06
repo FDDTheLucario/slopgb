@@ -83,6 +83,10 @@ fn resample_to_len(pcm: &[i16], target_len: usize) -> Vec<f64> {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one end-to-end round trip over a ROM's sample bank"
+)]
 fn roundtrip_rom() {
     let Ok(rom_path) = std::env::var("SLOPGB_SF2_ROUNDTRIP_ROM") else {
         eprintln!(

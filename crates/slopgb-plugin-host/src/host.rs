@@ -395,6 +395,7 @@ impl LoadError {
 /// Register the read-only host imports. All wasmi calls here are safe;
 /// `host_log`/`host_emit` read guest memory through the bounds-checked
 /// `Memory::read`.
+#[expect(clippy::too_many_lines, reason = "registers every tier-1 host import")]
 pub(crate) fn build_linker(engine: &Engine) -> Linker<HostState> {
     let mut linker = Linker::new(engine);
     linker

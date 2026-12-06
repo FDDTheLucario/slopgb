@@ -10,7 +10,8 @@ The frontend renders on softbuffer. Toolkit + content + per-window state:
 
 ## The <1000-line cap (split map)
 
-Every `.rs` stays under 1000 lines (the project-wide rule). The frontend splits:
+Every `.rs` stays under 1000 lines (the project-wide rule; test-only files
+under 2000). The frontend splits:
 
 - `main.rs` → `cli`/`session`/`pacing` modules + nine cohesive `impl App` blocks:
   `app_boot` (startup resource resolvers: boot ROM / plugins / MSU-1 / SGB BIOS),

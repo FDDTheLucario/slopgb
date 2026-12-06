@@ -24,6 +24,10 @@ impl Ppu {
     /// sum to 19 prefill dots. The machine is gated on LCDC.5 + the WY
     /// latch only: LCDC.0 blanks pixels at output but does not stop the
     /// window fetch (gambatte lcdcWinEn).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the window start sequence, one arm per trigger case"
+    )]
     pub(super) fn window_trigger_step(&mut self) -> bool {
         // The position counter the WX comparator runs against advances
         // only on dots the pipeline advances: sprite-fetch stalls freeze

@@ -237,6 +237,10 @@ impl Model {
     /// cgb04c rows measure ($143=$C0 carts): line 144 ($90) dot 164, AGB
     /// 4 dots later. DMG-cart hand-off is therefore 144*456+164+0x7D8 =
     /// line 148 ($94) dot 348 — inside the pandocs#426 window.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the per-model post-boot register table"
+    )]
     pub fn post_boot_state(self) -> PostBootState {
         // Common fields; per-model values below.
         let base = PostBootState {

@@ -463,6 +463,7 @@ struct App {
 }
 
 impl App {
+    #[expect(clippy::too_many_lines, reason = "initialises every App field")]
     fn new(
         opts: Options,
         session: Session,

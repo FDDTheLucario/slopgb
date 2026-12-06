@@ -32,6 +32,10 @@ impl Ppu {
     /// (`stat_late` / `stat_halt_late` / `m0_rise`) for the halt-wake interaction
     /// have no `GB_STAT_update` equivalent and are set by
     /// [`Self::stat_update_halt_masks`] instead.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the per-dot STAT source update, one block per source"
+    )]
     pub(super) fn stat_update_tick(&mut self) {
         // Resolve the staged CGB SS FF41 two-phase engine view (see
         // the `eng_stat_pending` field doc): phase-1 rises fire (a mode

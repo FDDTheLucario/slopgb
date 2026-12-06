@@ -379,6 +379,10 @@ impl Ppu {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the background fetcher, one arm per fetch step"
+    )]
     pub(super) fn fetcher_step(&mut self) {
         self.render.scx_ring_i = (self.render.scx_ring_i + 1) & 7;
         let ri = self.render.scx_ring_i as usize;

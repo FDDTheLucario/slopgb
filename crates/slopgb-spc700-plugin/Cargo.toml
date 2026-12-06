@@ -21,3 +21,6 @@ slopgb-snes-apu = { path = "../slopgb-snes-apu" }
 # rejects; `deny` lets the macro scope-`allow` it, everything else stays safe.
 [lints.rust]
 unsafe_code = "deny"
+
+[lints.clippy]
+too_many_lines = "warn"

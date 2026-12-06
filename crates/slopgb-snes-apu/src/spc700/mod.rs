@@ -303,6 +303,7 @@ impl Spc700 {
     /// Dispatch one opcode. Returns the cycle count (branch-taken adds +2 inside
     /// the relevant handlers). Cycle table: fullsnes "SPC700 Opcodes".
     #[rustfmt::skip]
+    #[expect(clippy::too_many_lines, reason = "the SPC700 opcode dispatch match")]
     fn execute(&mut self, op: u8) -> u32 {
         let base = CYCLES[op as usize] as u32;
         // Handlers that can add branch-taken cycles `return` the total themselves;

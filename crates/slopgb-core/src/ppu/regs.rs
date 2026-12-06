@@ -72,6 +72,10 @@ impl Ppu {
     /// `stat_lyc_onoff` round 4 needs that interrupt to dispatch before the
     /// next instruction — so the caller must OR the returned bits into IF
     /// immediately, like a `tick` result.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match over every PPU register write"
+    )]
     pub fn write(&mut self, addr: u16, value: u8) -> u8 {
         // Architectural commit point: converge the pipeline view with the
         // registers (the staged copy of this same write may already have

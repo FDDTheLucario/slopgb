@@ -49,6 +49,10 @@ fn traced(addr: u16, mem: bool) -> bool {
         || (mem && matches!(addr, 0x8000..=0x9FFF | 0xFE00..=0xFE9F))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "a probe: argument parsing and the trace loop in sequence"
+)]
 fn main() {
     let mut args = std::env::args().skip(1);
     let rom_path = args

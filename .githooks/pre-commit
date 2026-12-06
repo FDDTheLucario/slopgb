@@ -10,6 +10,22 @@
 # Bypass for an emergency WIP commit (discouraged): git commit --no-verify
 set -e
 
+# Soft size signal: a staged .rs file past 80% of its cap (800 lines for code,
+# 1600 for test-only files; the hard caps live in
+# crates/slopgb-core/tests/source_size.rs) is noted, not blocked, so a
+# cohesive split happens before the cap forces one.
+git diff --cached --name-only --diff-filter=AM -- '*.rs' | while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "$f" in
+        */tests/* | *_tests.rs | *_tests/*) soft=1600 ;;
+        *) soft=800 ;;
+    esac
+    n=$(wc -l < "$f")
+    if [ "$n" -gt "$soft" ]; then
+        echo "pre-commit: note: $f is $n lines (soft limit $soft) — consider a cohesive split"
+    fi
+done
+
 echo "pre-commit: cargo fmt --all --check"
 cargo fmt --all --check
 

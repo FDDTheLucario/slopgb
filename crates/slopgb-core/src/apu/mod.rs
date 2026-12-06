@@ -569,6 +569,10 @@ impl Apu {
     }
 
     /// Write FF10-FF3F.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match over every FF10-FF3F register"
+    )]
     pub fn write(&mut self, addr: u16, value: u8) {
         // NR52 and wave RAM work regardless of the power state.
         if addr == 0xFF26 {

@@ -15,6 +15,7 @@ use crate::ui::dialog::DialogKey;
 use crate::{App, cheat_ui, file_picker, input, keymap, ui};
 
 impl App {
+    #[expect(clippy::too_many_lines, reason = "one match over every key binding")]
     pub(crate) fn handle_key(
         &mut self,
         event_loop: &ActiveEventLoop,

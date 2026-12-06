@@ -33,6 +33,12 @@ repository = "https://github.com/FDDTheLucario/slopgb"
 # `#![forbid(unsafe_code)]` too, so it stays liftable standalone.
 unsafe_code = "forbid"
 
+[workspace.lints.clippy]
+# Function length (clippy's default ceiling: 100 lines). Long functions that
+# predate it carry `#[expect(clippy::too_many_lines, reason = ...)]`; the
+# expectation fails the build once a function shrinks under the ceiling.
+too_many_lines = "warn"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

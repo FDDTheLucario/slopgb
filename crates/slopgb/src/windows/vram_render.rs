@@ -83,6 +83,7 @@ fn bgmap_two_col(content: Rect) -> (Rect, Rect, i32) {
     (left, right, s)
 }
 
+#[expect(clippy::too_many_lines, reason = "draws every VRAM viewer tab")]
 pub(super) fn render_vram(
     gb: &GameBoy,
     c: &mut Canvas,

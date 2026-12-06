@@ -46,6 +46,7 @@ impl App {
     /// ([`MenuOutcome::Command`]), so a hotkey and its menu entry stay in lock-
     /// step. `Button`/`Turbo` are held-state and stay in `handle_key`; they
     /// (and any guard-failed debugger action) no-op here.
+    #[expect(clippy::too_many_lines, reason = "one match over every UI action")]
     pub(crate) fn run_action(&mut self, action: Action, event_loop: &ActiveEventLoop) {
         match action {
             Action::Pause => {

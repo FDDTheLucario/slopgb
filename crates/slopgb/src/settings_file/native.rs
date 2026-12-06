@@ -205,6 +205,7 @@ fn parse_hex(v: &str) -> Option<u32> {
 /// `Settings::default()` value. Unknown `version`/keys are ignored (preserved on
 /// the next save).
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "reads every setting key")]
 pub fn from_doc(d: &Doc) -> (Settings, Vec<String>) {
     let def = Settings::default();
     let b = |sec: &str, k: &str, dv: bool| d.get(sec, k).and_then(parse_bool).unwrap_or(dv);
@@ -367,6 +368,7 @@ pub fn from_doc(d: &Doc) -> (Settings, Vec<String>) {
 
 /// Update `d` in place from `settings` + `recent`: set the version + every mapped
 /// key, preserving any unknown keys/sections already present.
+#[expect(clippy::too_many_lines, reason = "writes every setting key")]
 pub fn to_doc(settings: &Settings, recent: &[String], d: &mut Doc) {
     let Settings {
         model: _,

@@ -74,6 +74,10 @@ impl Ppu {
     /// deadline, the WX-rewrite un-catch — live in the window machine and the
     /// renderer now (`ppu/render/window.rs`), where they move pixels as well as
     /// this read.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the legacy clock's mode-3 exit table"
+    )]
     pub(in crate::ppu) fn vis_exit_hd(&self, m: u8) -> Option<i32> {
         let mut exit: Option<i32> = None;
         // Fold a matching arm's exit: min for the m==3 (force-0) class, max

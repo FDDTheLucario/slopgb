@@ -324,6 +324,7 @@ pub(crate) fn on_content_click(
     None
 }
 
+#[expect(clippy::too_many_lines, reason = "one match over every options field")]
 fn apply(field: Field, s: &mut Settings, ct: &Ctrl, px: i32) {
     match field {
         Field::Stretch => s.stretch = !s.stretch,

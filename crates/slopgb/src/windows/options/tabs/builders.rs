@@ -114,6 +114,7 @@ pub(super) fn graphics(s: &Settings, content: Rect) -> Vec<Ctrl> {
     v
 }
 
+#[expect(clippy::too_many_lines, reason = "lays out every System-tab control")]
 pub(super) fn system(s: &Settings, content: Rect) -> Vec<Ctrl> {
     let mut l = Lay::new(content);
     let mut v = Vec::new();
@@ -601,6 +602,7 @@ pub(super) fn gb_colors(s: &Settings, content: Rect) -> Vec<Ctrl> {
     v
 }
 
+#[expect(clippy::too_many_lines, reason = "lays out every Joypad-tab control")]
 pub(super) fn joypad(s: &Settings, content: Rect) -> Vec<Ctrl> {
     // Single column: like the Misc tab, slopgb's font is wide enough that bgb's
     // two-column Joypad layout (`options-joypad.png`) would overlap (the long

@@ -95,6 +95,10 @@ const COMBOS: [(u8, &[Button]); 12] = [
     (0x12, &[Button::Right, Button::B]),
 ];
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "a one-shot tool: parse, extract and print in sequence"
+)]
 fn main() {
     let mut a = std::env::args().skip(1);
     let boot = std::fs::read(a.next().expect("cgb_boot.bin path")).expect("read boot");

@@ -41,8 +41,9 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
    (`cargo clippy --all-targets -- -D warnings`).
 5. Unit tests live in a `#[cfg(test)] #[path = "X_tests.rs"] mod tests;` sibling of
    the module they cover, or in `crates/slopgb-core/tests/` for cross-module
-   behavior. No `.rs` over 1000 lines (`tests/source_size.rs` enforces it), so
-   inline `mod tests` blocks get externalized as a file grows.
+   behavior. No `.rs` over 1000 lines, 2000 for test-only files
+   (`tests/source_size.rs` enforces both), so inline `mod tests` blocks get
+   externalized as a file grows.
 6. **The golden-safe law.** Every core hook added for the UI is either read-only
    `&self` introspection or a default-off mutating hook (watchpoints, exception
    mask, profiler, CDL, link, channel mute, boot ROM, RAM init, Game Genie) that

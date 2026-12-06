@@ -148,6 +148,7 @@ impl ApplicationHandler for App {
         self.update_title();
     }
 
+    #[expect(clippy::too_many_lines, reason = "one match over every window event")]
     fn window_event(
         &mut self,
         event_loop: &ActiveEventLoop,

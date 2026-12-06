@@ -4,6 +4,7 @@
 use super::*;
 
 impl Ppu {
+    #[expect(clippy::too_many_lines, reason = "initialises every PPU field")]
     pub fn new(model: Model) -> Self {
         Self {
             model,

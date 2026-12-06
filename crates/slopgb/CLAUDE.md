@@ -65,6 +65,7 @@ cargo run --release -- [game.gb]     # no ROM = blank LCD (bgb-style)
 ## Rules
 
 - No new external deps beyond winit/softbuffer/cpal + gilrs (game controllers).
-  No god files (<1000 lines).
+  No god files (<1000 lines; test-only files <2000); functions <100 lines
+  (clippy `too_many_lines`).
 - UI state goes in `docs/ui-state/`; never invent bgb's UI from memory —
   `docs/bgb-reference/` is the capture rig.

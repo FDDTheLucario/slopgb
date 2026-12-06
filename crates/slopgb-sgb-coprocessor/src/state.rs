@@ -188,6 +188,10 @@ impl SgbCoprocessor {
     /// this coprocessor's current chip state into them, and copy the host-side
     /// runtime. Used by [`AudioCoprocessor::clone_box`] for the save-state restore
     /// that clones the whole `GameBoy`.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "re-instantiates and restores every coprocessor component"
+    )]
     pub(crate) fn deep_clone(&self) -> Result<Self, LoadError> {
         let spc_state = self.spc.borrow_mut().save_state().unwrap_or_else(|e| {
             eprintln!("slopgb: SGB coprocessor SPC700 save_state failed on clone: {e}");

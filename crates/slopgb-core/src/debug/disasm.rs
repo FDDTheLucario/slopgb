@@ -66,6 +66,7 @@ pub fn decode(bytes: &[u8], pc: u16) -> Insn {
 /// `syntax`. Missing operand bytes (a truncated `bytes`) read as 0; `len` still
 /// reflects the real encoded length so callers can advance correctly.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "one match over every opcode's mnemonic")]
 pub fn decode_with(bytes: &[u8], pc: u16, syntax: Syntax) -> Insn {
     let op = bytes.first().copied().unwrap_or(0);
     let b1 = bytes.get(1).copied().unwrap_or(0);

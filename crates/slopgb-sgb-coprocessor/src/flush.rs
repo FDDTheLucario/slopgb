@@ -23,6 +23,10 @@ impl SgbCoprocessor {
     /// (65C816 → SPC700, then SPC700 → 65C816), advance each chip to its cycle
     /// target, pull the ICD2 pad latches back, drain the S-DSP PCM, and emit
     /// `span`'s worth of output samples.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pump of both chips: ICD2, comm ports, clocking, PCM drain"
+    )]
     fn flush(&mut self, span: u64) {
         let mut tp = perf::PerfTimer::start();
         // ICD2, GB→SNES half: refresh the $6000 LCD-row shadow (fullsnes "SGB

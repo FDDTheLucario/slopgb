@@ -205,6 +205,10 @@ impl SgbCoprocessor {
     /// entry sample directory + a square BRR sample into APU RAM (+ entry PC). A
     /// failure aborts the load, so `from_wasm` reports it and the caller leaves
     /// the slot empty rather than running a chip with no firmware.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the firmware install sequence for both chips"
+    )]
     fn install_firmware(&mut self) -> Result<(), LoadError> {
         {
             let cpu = self.cpu.get_mut();

@@ -615,6 +615,10 @@ fn tool_defs(plugins: &[PluginMeta]) -> Json {
 }
 
 /// The built-in tool catalogue (before merging in plugin tools).
+#[expect(
+    clippy::too_many_lines,
+    reason = "the built-in tool catalogue, one entry per tool"
+)]
 fn builtin_tool_defs() -> Json {
     let range = &[
         ("from", "start address, AAAA or BB:AAAA hex (BB = bank)"),

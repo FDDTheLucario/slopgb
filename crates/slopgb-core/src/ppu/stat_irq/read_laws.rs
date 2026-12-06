@@ -33,6 +33,7 @@ impl Ppu {
     /// The exit is DECOUPLED from the counter-pinned IRQ dispatch
     /// (`line_render_done` / `mode_for_interrupt`), which never moves (SameBoy
     /// `GB_STAT_update` two-latch model, display.c:523-574).
+    #[expect(clippy::too_many_lines, reason = "the legacy clock's FF41 read table")]
     pub(super) fn vis_mode_read(&self) -> u8 {
         let m = self.vis_mode();
         // The read-law web is enabled at BOTH speeds: the DS read-debt is +4 hd

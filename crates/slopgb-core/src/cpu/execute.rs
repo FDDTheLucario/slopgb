@@ -532,6 +532,7 @@ fn op_stop(cpu: &mut Cpu, bus: &mut impl Bus) {
     }
 }
 
+#[expect(clippy::too_many_lines, reason = "the SM83 opcode dispatch match")]
 fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
     match op {
         // --- 0x00..=0x3F ---

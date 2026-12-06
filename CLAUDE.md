@@ -101,11 +101,19 @@ When a **hardware** question comes up, consult in order:
   `crates/slopgb-plugin-host`; the guest SDK uses
   `deny(unsafe_code)` + a scoped `allow` for two wasm linkage markers only (no
   `unsafe` blocks).
-- No god files: keep every `.rs` **under 1000 lines**. Split a growing file into
+- No god files: keep every `.rs` **under 1000 lines**; test-only files (a crate's
+  `tests/`, `*_tests.rs`, `*_tests/`) under 2000 (`tests/source_size.rs` enforces
+  both). The pre-commit hook notes a staged file past 80% of its cap (800 / 1600):
+  split then, cohesively, not when the cap forces it. Split a growing file into
   cohesive submodules (`foo.rs` + `foo/`, each a second `impl` block via
   `use super::*`; struct/fields/consts stay in the parent) and externalize inline
   tests to a `#[cfg(test)] #[path = "X_tests.rs"] mod tests;` sibling (split further
-  into nested `#[path]` category modules if it too passes 1000).
+  into nested `#[path]` category modules if it too passes 2000).
+- Functions stay under clippy's 100-line `too_many_lines` ceiling (workspace lint,
+  denied by the gate). The long functions that predate it carry
+  `#[expect(clippy::too_many_lines, reason = ...)]`, which fails the build once the
+  function shrinks; new code splits instead, and a new `#[expect]` needs a real
+  reason (an opcode/register dispatch match, a field-by-field table).
 - **Document state in the dedicated dirs, not here.** When you build or change a
   subsystem, write its state/quirks to the matching `docs/hardware-state/` (core) or
   `docs/ui-state/` (frontend) file — one file per subsystem/area. Keep CLAUDE.md a

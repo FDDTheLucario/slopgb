@@ -25,6 +25,7 @@ macro_rules! amw {
 
 impl Cpu {
     /// Execute the already-fetched `opcode`.
+    #[expect(clippy::too_many_lines, reason = "the 65C816 opcode dispatch match")]
     pub(crate) fn dispatch(&mut self, opcode: u8, bus: &mut impl Bus) {
         match opcode {
             // --- NOP ---

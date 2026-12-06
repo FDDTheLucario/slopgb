@@ -19,3 +19,6 @@ license.workspace = true
 # generated export. Everything else stays lint-checked safe. See `abi.rs`.
 [lints.rust]
 unsafe_code = "deny"
+
+[lints.clippy]
+too_many_lines = "warn"

@@ -558,6 +558,7 @@ impl Ppu {
         self.render.stall += base + wait;
     }
 
+    #[expect(clippy::too_many_lines, reason = "the per-dot pixel-transfer sequence")]
     pub(super) fn render_step(&mut self) {
         self.render.mode3_dot += 1;
         if self.render.stall > 0 {

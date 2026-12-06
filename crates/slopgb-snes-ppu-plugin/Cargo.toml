@@ -22,3 +22,6 @@ slopgb-snes-ppu = { path = "../slopgb-snes-ppu" }
 # them while everything else stays lint-checked safe (no `unsafe` blocks here).
 [lints.rust]
 unsafe_code = "deny"
+
+[lints.clippy]
+too_many_lines = "warn"

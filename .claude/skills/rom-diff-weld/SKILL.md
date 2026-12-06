@@ -74,7 +74,7 @@ let extend = abd + if self.eager_value { 4 } else { 3 } >= wxm && ...;
 - **tier2 unchanged (CGB 291 / DMG 116); mooneye 93×3** (OFF / `SLOPGB_MOONEYE_EAGER=1` / `SLOPGB_MOONEYE_RECLOCK=1`).
 - **Classify recovered rows SameBoy-pass** (BUG, must-fix), not FLOOR: `python3 docs/sameboy-port/tools/classify_{cgb_regr,dmg}.py` (gambatte) or the SameBoy tester at `~/.cache/sbbuild/SameBoy-1.0.2/build/bin/tester/sameboy_tester` (any suite). Never drop a SameBoy-pass row.
 - **Red-before-green pin** in the matching test module (`tests/gbtr/gambatte/` for gambatte, `tests/gbtr/gbmicrotest.rs`/`mooneye.rs`/etc. for other suites) — fails with the arm reverted, passes with it.
-- **File-cap:** every `.rs` < 1000 lines; split (`foo.rs` + `foo/` second `impl` via `use super::*`) as a separate byte-identical commit BEFORE adding if a file would breach.
+- **File-cap:** every `.rs` < 1000 lines (test-only files < 2000); split (`foo.rs` + `foo/` second `impl` via `use super::*`) as a separate byte-identical commit BEFORE adding if a file would breach.
 
 ## flagon_probe invocation (the measurement loop)
 

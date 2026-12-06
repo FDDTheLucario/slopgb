@@ -22,9 +22,10 @@ authoritative — **read `docs/ARCHITECTURE.md` before touching timing.**
   fills. SGB border, palettes and the ATTR/PAL packet handling (`ppu/sgb/`) ARE
   core PPU HLE and stay. Save states carry a SNES tail only when a coprocessor is
   installed (`STATE_VERSION` 26; older states are rejected, there is no migration).
-- **No new deps, ever.** No god files (<1000 lines): split into `foo.rs` + `foo/`
+- **No new deps, ever.** No god files (<1000 lines; test-only files <2000): split into `foo.rs` + `foo/`
   (second `impl` via `use super::*`), externalize tests to `#[path] *_tests.rs`;
-  `tests/source_size.rs` (`LIMIT = 1000`) enforces it.
+  `tests/source_size.rs` (`LIMIT` / `TEST_LIMIT`) enforces it. Functions <100 lines
+  (clippy `too_many_lines`; existing long ones carry a reasoned `#[expect]`).
 - **No jargon comments:** no fork/session codenames or A/B-sweep stories; keep the
   pinning ROM + hardware citation inline; re-verify a comment when you touch it.
 

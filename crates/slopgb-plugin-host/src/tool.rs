@@ -271,6 +271,10 @@ fn write_out(caller: &mut Caller<'_, ToolStore>, out_ptr: i32, out_cap: i32, byt
 /// Register the tool-host imports. Every closure reads the borrowed
 /// [`ToolContext`] out of the store; while reading metadata at load the context
 /// is absent, but those exports call only `host_emit`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "registers every tool-tier host import"
+)]
 fn build_tool_linker<'a>(engine: &Engine) -> Linker<ToolStore<'a>> {
     let mut linker = Linker::new(engine);
     let r = (|| -> Result<(), wasmi::Error> {

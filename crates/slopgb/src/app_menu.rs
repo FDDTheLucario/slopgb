@@ -29,6 +29,10 @@ impl App {
     /// main-menu at the pointer (closing any submenu); left-click applies a
     /// submenu choice, runs a main-menu row's action, opens its submenu, or
     /// dismisses (a click off both popups closes them).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "routes a click to every popup layer in z-order"
+    )]
     pub(crate) fn on_game_click(&mut self, button: MouseButton, event_loop: &ActiveEventLoop) {
         let (px, py) = self.game_cursor;
         // The key-rebind wizard floats above everything (incl. Options): only a

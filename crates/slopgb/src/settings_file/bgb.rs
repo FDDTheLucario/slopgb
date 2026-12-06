@@ -16,6 +16,10 @@ use crate::windows::options::{ModelChoice, PluginConfig, SCHEMES, ScreenshotForm
 /// Read a `Settings` from a parsed bgb.ini; any key absent or unparseable takes
 /// its `Settings::default()` value.
 #[must_use]
+#[expect(
+    clippy::too_many_lines,
+    reason = "reads every setting from its bgb INI key"
+)]
 pub fn from_ini(f: &Ini) -> Settings {
     let d = Settings::default();
     let boolean = |k: &str, def: bool| f.get(k).map_or(def, ini::parse_bool);
@@ -149,6 +153,10 @@ pub fn from_ini(f: &Ini) -> Settings {
 /// Update `f` in place to reflect `s`: overwrite the mapped bgb keys + our
 /// `Slopgb*` extras (bgb ignores unknown keys), preserving every other line.
 /// `model` is written to bgb's `SystemMode` (see module doc).
+#[expect(
+    clippy::too_many_lines,
+    reason = "writes every setting to its bgb INI key"
+)]
 pub fn to_ini(s: &Settings, f: &mut Ini) {
     let Settings {
         model: _,

@@ -212,6 +212,7 @@ fn gen_u16(gens: &std::collections::HashMap<u16, [u8; 2]>, id: u16, default: u16
 }
 
 /// Parse a standard SF2 file's samples + instruments.
+#[expect(clippy::too_many_lines, reason = "walks every SF2 chunk in file order")]
 pub fn parse(bytes: &[u8]) -> Result<Sf2File, String> {
     let top = riff::parse_chunks(bytes)?;
     let riff_chunk = top.first().ok_or("empty RIFF file")?;

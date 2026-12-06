@@ -60,6 +60,10 @@ impl Ppu {
     /// Serialize every field of the live struct, in declaration order, except
     /// `model` (ROM-derived — a state loads into a same-model machine) and
     /// `line_clock` (a state loads into whichever clock the machine runs).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "writes every PPU field in format order"
+    )]
     pub(crate) fn write_state(&self, w: &mut Writer) {
         w.u64(self.frame_count);
         w.bool(self.lcd_regs_written);
@@ -217,6 +221,10 @@ impl Ppu {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "reads every PPU field in format order"
+    )]
     pub(crate) fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         self.frame_count = r.u64()?;
         self.lcd_regs_written = r.bool()?;
