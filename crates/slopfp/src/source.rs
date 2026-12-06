@@ -110,7 +110,8 @@ pub struct FileId {
 
 /// The [`FileId`] of the entry at `path` (not following a final link);
 /// `None` when it cannot be read, or on a platform without a device + inode
-/// (see [`file_id`]). Callers treat `None` as "not the same entry".
+/// (see [`VERIFIES_IDENTITY`]). Callers treat `None` as "not the same
+/// entry".
 #[must_use]
 pub fn identity(path: &Path) -> Option<FileId> {
     let md = path.symlink_metadata().ok()?;
@@ -150,6 +151,12 @@ pub(crate) fn file_id(
 #[must_use]
 pub fn occupied(path: &Path) -> bool {
     !matches!(path.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
+}
+
+/// `path` is a folder (or a link to one).
+#[must_use]
+pub fn is_dir(path: &Path) -> bool {
+    path.is_dir()
 }
 
 /// Create directory `name` inside `parent`, returning its path. Errors

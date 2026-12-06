@@ -406,6 +406,27 @@ fn ops_on_a_non_utf8_name_act_on_that_file_not_its_lossy_twin() {
 }
 
 #[test]
+fn save_with_a_folders_name_opens_the_folder() {
+    let d = unique_temp_dir("ops-save-dir");
+    std::fs::create_dir(d.join("saves")).unwrap();
+    let mut p = Picker::new(Mode::Save, &d, &[]);
+    std::fs::create_dir(d.join("late")).unwrap();
+    for (name, dir) in [("saves", d.join("saves")), ("../late", d.join("late"))] {
+        typed(&mut p, name);
+        assert_eq!(p.on_key(Key::Enter), Outcome::None, "{name}");
+        assert!(!p.overwrite_pending, "{name}: not an overwrite question");
+        assert_eq!(p.cwd(), dir, "{name}: opened");
+        assert!(p.save_name.is_empty(), "{name}: a fresh name");
+    }
+    typed(&mut p, "slot.sav");
+    assert_eq!(
+        p.on_key(Key::Enter),
+        Outcome::Picked(d.join("late/slot.sav"))
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn save_asks_before_replacing_a_file_created_after_the_listing() {
     let d = unique_temp_dir("ops-late-save");
     let mut p = Picker::new(Mode::Save, &d, &[]);

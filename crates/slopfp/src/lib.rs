@@ -133,7 +133,8 @@ pub enum SortDir {
 
 /// Which widget receives keys: the places panel, the directory tree, the
 /// listing (`Browse`), the editable path bar, or the Save filename field.
-/// `Tab` / `BackTab` cycle Places → Tree → Browse → field, skipping any pane
+/// `Tab` / `BackTab` cycle Places → Tree → Browse → (Save mode: SaveName →)
+/// PathBar, skipping any pane
 /// the host gave no room (see [`Picker::set_panes`]). An open prompt (rename,
 /// delete confirm, ...) takes every key regardless of focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

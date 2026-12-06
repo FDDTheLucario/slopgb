@@ -119,10 +119,9 @@ impl Picker {
         Outcome::None
     }
 
-    /// `SaveName` focus: Char/Backspace edit `save_name`; Enter picks
-    /// `cwd.join(save_name)` with the two-stage overwrite confirm (existence is
-    /// checked against the in-memory `entries` list, never the fs, to stay
-    /// pure); Tab / BackTab move focus; Cancel returns to `Browse`.
+    /// `SaveName` focus: Char/Backspace edit `save_name`; Enter submits it
+    /// ([`Self::submit_save_name`]); Tab / BackTab move focus; Cancel
+    /// returns to `Browse`.
     fn on_key_savename(&mut self, key: Key) -> Outcome {
         match key {
             Key::Char(c) => {
@@ -145,13 +144,24 @@ impl Picker {
         Outcome::None
     }
 
-    /// Enter in the save-name field: pick `cwd/save_name`, asking once first
-    /// when that file already exists.
+    /// Enter in the save-name field: the name of a folder opens it (with a
+    /// fresh name); otherwise pick `cwd/save_name`, asking once first when
+    /// something is already there.
     fn submit_save_name(&mut self) -> Outcome {
         if self.save_name.is_empty() {
             return Outcome::None;
         }
         let target = self.cwd.join(&self.save_name);
+        let listed_dir = self
+            .entries
+            .iter()
+            .any(|e| e.is_dir && e.name == self.save_name);
+        if listed_dir || crate::source::is_dir(&target) {
+            if self.go(target) {
+                self.save_name.clear();
+            }
+            return Outcome::None;
+        }
         // The listing may be stale (a file saved since it was read), so the
         // disk is asked too; anything there, or unknowable, asks first.
         let exists = self.entries.iter().any(|e| e.name == self.save_name)
@@ -185,22 +195,24 @@ impl Picker {
         self.focus = focus;
     }
 
-    /// Tab order: Places → Tree → Browse → the text field (the save name in
-    /// Save mode, else the path bar), wrapping, skipping hidden panes.
+    /// Tab order: Places → Tree → Browse → (Save mode: the save name →) the
+    /// path bar, wrapping, skipping hidden panes.
     pub(crate) fn cycle_focus(&mut self, forward: bool) {
-        let field = if self.mode == Mode::Save {
-            Focus::SaveName
-        } else {
-            Focus::PathBar
-        };
-        let order: Vec<Focus> = [Focus::Places, Focus::Tree, Focus::Browse, field]
-            .into_iter()
-            .filter(|f| match f {
-                Focus::Places => self.places_scroll.rows > 0,
-                Focus::Tree => self.tree_visible(),
-                _ => true,
-            })
-            .collect();
+        let order: Vec<Focus> = [
+            Focus::Places,
+            Focus::Tree,
+            Focus::Browse,
+            Focus::SaveName,
+            Focus::PathBar,
+        ]
+        .into_iter()
+        .filter(|f| match f {
+            Focus::Places => self.places_scroll.rows > 0,
+            Focus::Tree => self.tree_visible(),
+            Focus::SaveName => self.mode == Mode::Save,
+            _ => true,
+        })
+        .collect();
         let n = order.len();
         let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
         let next = if forward {

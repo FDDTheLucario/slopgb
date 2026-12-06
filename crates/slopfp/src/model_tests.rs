@@ -603,7 +603,35 @@ fn save_mode_tab_reaches_the_name_field_keeping_its_text() {
     assert_eq!(p.focus, Focus::SaveName);
     assert_eq!(p.save_name, "slot1.state");
     assert_eq!(p.on_key(Key::Tab), Outcome::None);
+    assert_eq!(p.focus, Focus::PathBar);
+    assert_eq!(p.on_key(Key::Tab), Outcome::None);
     assert_eq!(p.focus, Focus::Browse);
+}
+
+#[test]
+fn save_mode_tab_order_includes_the_path_bar() {
+    let mut p = Picker::with_entries(Mode::Save, "/x", vec![]);
+    p.set_panes(5, 5);
+    p.set_focus(Focus::Places);
+    let mut order = vec![p.focus];
+    for _ in 0..5 {
+        assert_eq!(p.on_key(Key::Tab), Outcome::None);
+        order.push(p.focus);
+    }
+    assert_eq!(
+        order,
+        [
+            Focus::Places,
+            Focus::Tree,
+            Focus::Browse,
+            Focus::SaveName,
+            Focus::PathBar,
+            Focus::Places
+        ]
+    );
+    p.set_focus(Focus::PathBar);
+    assert_eq!(p.on_key(Key::BackTab), Outcome::None);
+    assert_eq!(p.focus, Focus::SaveName, "BackTab from the path bar");
 }
 
 #[test]

@@ -63,10 +63,10 @@ theme swap only recolours (pinned by
 
 | Key | Action |
 |---|---|
-| Tab / Shift+Tab | focus places → tree → listing → path bar (Save: name field), skipping hidden panes. In the path bar Tab completes first when it can. |
+| Tab / Shift+Tab | focus places → tree → listing → (Save: name field →) path bar, skipping hidden panes. In the path bar Tab completes first when it can. |
 | Up / Down / PgUp / PgDn / Home / End | move in the focused pane (the tree navigates as it moves) |
 | Left / Right | tree: collapse or go to parent / expand or go to first child |
-| Enter | listing: open folder / pick file; places: go; tree: toggle; path bar: go; name field: save; prompt: yes |
+| Enter | listing: open folder / pick file; places: go; tree: toggle; path bar: go; name field: save (a folder's name opens it instead, fresh name); prompt: yes |
 | Esc | close a prompt / leave a text field, else close the picker |
 | `delete`, Enter | the permanent-delete prompt only: delete (Esc keeps the file; Enter without the word only says what to type) |
 | Alt+Left / Alt+Right | history back / forward |
