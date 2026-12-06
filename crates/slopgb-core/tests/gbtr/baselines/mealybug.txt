@@ -3,7 +3,7 @@
 # mealybug_matrix against the pinned v7.0 collection; shrinking this list is
 # progress, growing it is a regression (harness::assert_against_baseline).
 #
-# 23 of 55 rom x model legs fail. Passing: mbc/mbc3_rtc.gb (both),
+# 14 of 55 rom x model legs fail. Passing: mbc/mbc3_rtc.gb (both),
 # dma/hdma_during_halt-C (HBlank DMA defers across the core-clock gate
 # and re-fires at the wake - the gambatte-shaped HDMA engine),
 # m2_win_en_toggle [Cgb], m3_lcdc_bg_en_change/change2 [Cgb] (mode-0
@@ -53,13 +53,12 @@ mealybug-tearoom-tests/ppu/m3_bgp_change_sprites.gb [Cgb]
 # [Cgb] pixel-exact, but contradicts the hardware-captured gambatte
 # bgtiledata_spx0B_2/_4 cgb04c rows — don't force a single window). The obj_size pair needs
 # the sprite fetcher's own read grid (LCDC.2 sampled at the sprite
-# tile-number read, not the trigger dot); obj_en_variant and the
-# [Dmg] bg_en/obj_en single-pixel legs are boundary-dot residue of the
-# LCDC.0/.1 mix gates.
+# tile-number read, not the trigger dot); obj_en_variant [Cgb] is
+# boundary-dot residue of the LCDC.1 mix gate. bg_en_change [Dmg] renders
+# SameBoy's frame pixel for pixel (its GB_CONFLICT_DMG_LCDC port, which
+# lifted both obj_en [Dmg] legs) — SameBoy misses this photo too.
 mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change.gb [Dmg]
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change.gb [Dmg]
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb [Cgb]
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb [Dmg]
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Cgb]
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Dmg]
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Cgb]

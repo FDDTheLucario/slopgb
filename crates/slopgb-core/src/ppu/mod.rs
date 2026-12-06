@@ -877,7 +877,7 @@ pub struct Ppu {
     /// write's own T-cycle in SameBoy's frame — returns the tile number. 0 =
     /// no glitch pending.
     tile_sel_glitch: u8,
-    /// LCDC.1 history, one bit per PPU dot, bit 0 = this dot: the object
+    /// LCDC.1 history, one bit per PPU dot, bit 0 = this dot: the CGB object
     /// fetcher needs the whole [`OBJ_ENABLE_LAG`]-dot run set rather than the
     /// live level, so an OBJ enable reaches a sprite only if it landed that
     /// many dots before the sprite's fetch trigger
@@ -928,12 +928,11 @@ const RENDER_LCDC_MAP_DELAY: u8 = 4;
 /// data-select bit on CGB single speed (the map bits commit at 0).
 const RENDER_LCDC_DATA_STAGE: u8 = RENDER_LCDC_MAP_DELAY - RENDER_LCDC_DELAY;
 
-/// How far each side of a sprite's fetch trigger dot the OBJ-enable bit still
-/// decides that fetch, in PPU dots: LCDC.1 must be set for the whole run of
-/// this many dots ending on the trigger ([`Ppu::obj_fetch_enabled`]), and a
+/// CGB: how far each side of a sprite's fetch trigger dot the OBJ-enable bit
+/// still decides that fetch, in PPU dots: LCDC.1 must be set for the whole run
+/// of this many dots ending on the trigger ([`Ppu::obj_fetch_enabled`]), and a
 /// clear this many dots after it still aborts a fetch already charged
-/// (`Ppu::stall_tick`). Both edges are pinned two-sided by the gambatte
-/// `sprite_late_*_spx18..1B` ladders.
+/// (`Ppu::stall_tick`). The DMG family reads the trigger dot alone.
 const OBJ_ENABLE_LAG: u8 = 4;
 
 fn pixel_buffer(fill: u32) -> Box<[u32; SCREEN_PIXELS]> {

@@ -136,5 +136,8 @@ mod cgb;
 #[path = "render_tests/sprite.rs"]
 mod sprite;
 
+#[path = "render_tests/obj_enable.rs"]
+mod obj_enable;
+
 #[path = "render_tests/window.rs"]
 mod window;

@@ -121,24 +121,20 @@ against the replay to find the missing term) — not a sixth guess at the setup.
 
 - Every fetch VRAM access samples `eff` clean at its read dot on **both** families, except the two scroll registers, which are read from per-dot rings at a lead (`map_scx_formed` for the column, `map_scy_formed` for the row — see "Mid-mode-3 SCY" below).
 - LCDC.1 gates sprite pixels at the mix as well as the fetch (m3_lcdc_obj_en_change).
-- The fetch-side LCDC.1 gate is a **window straddling each sprite's fetch
-  trigger dot `F`, not a sample at `F`** (`OBJ_ENABLE_LAG` = 4 dots, `ppu/mod.rs`):
-  the bit must have been set for all of `F-4..=F` for the fetch to start
-  (`Ppu::obj_fetch_enabled`, off the per-dot `obj_en_lag` history), and a clear
-  landing anywhere in `F..=F+4` still cancels a fetch already charged
-  (`Ppu::stall_tick` → `abort_obj_fetch`). A cancelled fetch drops its stall to
-  1 remaining dot, un-marks its own `fetched` slot, and takes its pixels back
-  out of the sprite FIFO (a fetch that never completes never pushed them —
-  m3_lcdc_obj_en_change [Cgb] is the pin for the pixel half).
-  Both edges and the 1-dot restart are pinned two-sided by three gambatte
-  ladders over SPX $18-$1B, whose kernels move one write by one NOP per rung:
-  `sprite_late_enable_spx*` (enable 4-7 dots before `F` pays the stall, 0-3
-  dots before pays none), and `sprite_late_disable_spx*` +
-  `sprite_late_late_disable_spx*`, which between them sweep the clear from
-  `F-3` to `F+8` and keep the penalty only from `F+5` on. The two disable
-  ladders read STAT one M-cycle apart, so the same clear offset appears in both
-  with opposite demands — that pair is what fixes the restart cost at 1 dot and
-  rules out a full refund. Unit test: `obj_enable_window_straddles_the_sprite_fetch_trigger`.
+- **DMG family:** the fetch reads LCDC.1 once on its trigger dot and a later
+  clear aborts it — SameBoy's `GB_CONFLICT_DMG_LCDC`, see "DMG-family LCDC
+  writes" below. Pinned by the gambatte `sprite_late_*` [Dmg] ladders.
+- **CGB:** the fetch-side LCDC.1 gate is a window straddling each sprite's fetch
+  trigger dot `F` (`OBJ_ENABLE_LAG` = 4 dots, `ppu/mod.rs`): the bit must have
+  been set for all of `F-4..=F` for the fetch to start (`Ppu::obj_fetch_enabled`,
+  off the per-dot `obj_en_lag` history), and a clear landing anywhere in
+  `F..=F+4` still cancels a fetch already charged (`Ppu::stall_tick` →
+  `abort_obj_fetch`), dropping its stall to 1 remaining dot, un-marking its
+  `fetched` slot and taking its pixels back out of the sprite FIFO
+  (m3_lcdc_obj_en_change [Cgb] pins the pixel half). SameBoy's CGB instead
+  fetches regardless of LCDC.1 (display.c:1986 `|| GB_is_cgb`) and only gates
+  at the pop; not ported. Unit test:
+  `obj_enable_window_straddles_the_sprite_fetch_trigger`.
 - Sprites with OAM X 0-7 fetch during the pause-aware prefill walk (`prefill_pos`), freezing the SCX hunt (gambatte spx0/spx1); penalty math unchanged (mooneye tables frozen).
 - The OBJ **alignment** penalty is measured off whichever tile grid the fetcher
   is on (`Ppu::penalty_pos`). Normally that is the BG's `x + SCX`; a **WX 0-7**
@@ -199,63 +195,49 @@ two; the other 16 are genuine geometry misses. It also re-prioritises them —
 geometry core, while `scx_0360c0/scx_during_m3_ds_2` is the reverse (160 raw,
 11516 rank), i.e. our shade STRUCTURE differs there, not just a few pixels.
 
-### The obj-en-change rows miss in the X<8 prefill region (2026-08-06)
+### DMG-family LCDC writes: SameBoy's `GB_CONFLICT_DMG_LCDC` (2026-12-05, +2/−0)
 
-`m3_lcdc_obj_en_change_variant` [Dmg] misses 202 px spread over 116 rows —
-almost all just ONE or TWO pixels per row, at **x 0-2**, ours white where the
-reference draws black. So the ROM's mid-line LCDC.1 toggling costs us sprite
-pixels only in the prefill region (OAM X < 8), where a sprite's fetch happens
-during the thrown-away first tile rather than on the normal fetch grid. Its
-sibling `m3_lcdc_obj_en_change` [Dmg] (146 px) has a rank mismatch far larger
-than its raw one, i.e. our frame there differs in distinct-colour STRUCTURE, so
-check it separately rather than assuming the same cause.
+Both `m3_lcdc_obj_en_change{,_variant}` [Dmg] legs are pixel-exact against the
+blob photos, and `m3_lcdc_bg_en_change` [Dmg], the gambatte
+`late_disable_group_image_5..9` and gbmicrotest `803-ppu-latch-bgdisplay` now
+render SameBoy's frame pixel for pixel. The port (`Ppu::dmg_lcdc_write_conflict`,
+`ppu/render/mode0.rs`):
 
-The OBJ-enable window itself (`OBJ_ENABLE_LAG` = 4 dots, both edges) is pinned
-two-sided by the gambatte `sprite_late_{enable,disable}_spx18..1B` ladders, so
-the lever here is the prefill path's interaction with it, not the window width.
+- **The pipeline view lands 7 dots after the write M-cycle starts** (`s + 7`
+  in `mcycle_write` terms). That is the deferred `render_lcdc`, re-armed by the
+  architectural commit (the strobe's own commit no longer starts the countdown
+  on DMG). It is SameBoy's `L - 1` write: SameBoy's write M-cycle leading edge
+  `L` sits 8 dots after our stage dot `s`, while both emulators pop the same
+  pixel on the same line dot (traced: mealybug line 29, pixel 0 on dot 105 in
+  both, the LCDC write at our stage dot 100 and SameBoy's `L - 2` at cfl 106).
+- **One dot earlier (`L - 2`) the register reads `old | (new & BG_EN)`**: an
+  LCDC.0 set reaches the mixer a dot early. An LCDC.1 clear does too while an
+  object fetch is running, or — DMG, not MGB — when the next pixel out is pixel
+  0 (SameBoy `position_in_line == 0`). The SGB writes new-then-old there,
+  which only aborts.
+- **The mixer gates OBJ pixels on that view at the pop** (display.c:706), on
+  both families now.
+- **The DMG object fetcher reads LCDC.1 once, on its trigger dot**
+  (display.c:1986), not over the CGB's `OBJ_ENABLE_LAG` window. A clear that
+  reaches a running fetch aborts it (memory.c:1561): the pipeline pops again
+  on the clear's own dot, having paid the dots spent. Only the first object at
+  a position is abortable, for all but its last dot (`during_object_fetch` is
+  raised once per position and dropped before each fetch's final dot,
+  display.c:1984/:2033). An aborted object stays marked fetched (SameBoy keeps
+  it in its list), so the line keeps the DMG object-line flip lead.
 
-**Half the mechanism is identified.** The sprite IS fetched (traced: OAM X 3-4,
-during the prefill walk, colour 1 in the FIFO) and our MIXER then drops it,
-because `obj_en_view & LCDC_OBJ_ENABLE == 0` by the time the pixel pops — the
-drop dots match the missing pixels exactly (line 29 lx 0 and 2, line 30 lx 1,
-line 31 lx 0, line 32 lx 0-1, line 33 lx 2). Hardware keeps them. Exempting
-prefill-fetched pixels from the draw-time gate on DMG takes the variant from
-**202 to 182 px** and `m3_lcdc_obj_en_change` [Dmg] from **146 to 126**,
-collapsing the latter's rank anomaly (22894 → 126) — so the exemption is
-directionally right. It is NOT landed: no row flips on it, and carrying the
-flag through `SpritePixel` changes the save-state format, which is not worth a
-`STATE_VERSION` bump for zero flips. The exemption must be CGB-excluded either
-way — applying it there costs `m3_lcdc_obj_en_change` [Cgb] (0/−1).
+The 23 gambatte `sprite_late_*` [Dmg] ladders (SameBoy passes all) pin the
+fetch half and stay green — but only with the aborted object kept as
+fetched. Clearing the bit (the old CGB-style abort) costs
+`sprite_late{,_late}_disable_spx1A_1`/`spx1B_1` (0/−4): our STAT read frame
+around sprite-line flips is not SameBoy's, and the flip lead is what bridges
+it. Unit tests: `render_tests/obj_enable.rs`.
 
-The residual ~20 px per row is the SAME gate over-applied in the other
-direction: with the blanket DMG exemption, rows 10-22 now draw sprite pixels
-at x 0-1 that hardware leaves white, while rows 24+ are fixed. So the rule is
-not "prefill pixels are exempt" — the gate still decides them, but at a
-different INSTANT than the pop. Gating them on the enable state at FETCH time
-is not that instant either: it is trivially true (the fetch is already gated by
-`obj_fetch_enabled`), and scores the same 182/126.
-
-The pop-instant question is now answered from SameBoy's source, and the answer
-is STRUCTURAL rather than a constant. SameBoy gates OBJ pixels at the pop
-against the LIVE `LCDC` (`display.c:706`) — the same instant we use — but it
-pops the OAM FIFO on **every** pixel, discarded and off-screen ones included:
-the pop at `:704` runs before the fine-scroll block at `:712-730` and before
-the off-screen `return`, with `position_in_line` advancing through the whole
-prefill. Our prefill instead holds `lx` and indexes the sprite FIFO by
-`slot = screen - lx`, so nothing pops until the first real pixel.
-
-Both halves of the obvious port are measured and rejected: shifting the sprite
-FIFO in the DISCARD branch is **0/0** (these lines have `discard == 0`; the
-fine-scroll path is not what runs here), and shifting it through the PREFILL
-walk is **0/−11** — it breaks `m3_lcdc_{bg_map,win_map,tile_sel}_change`,
-`m3_obp0_change` and `m3_bgp_change_sprites` across both models, because our
-slot indexing already accounts for the pixels SameBoy pops.
-
-So the two models are each internally consistent and differ in their position
-accounting; taking SameBoy's gate semantics means taking its
-`position_in_line`-advancing prefill as well. That is a port of the prefill
-walk, not a patch, and it should be scored against the whole sprite corpus at
-once.
+What did NOT work, kept for the record: exempting prefill-fetched pixels from
+the draw gate (202 → 182 px), gating them at fetch time (same), and shifting the
+sprite FIFO through the prefill walk (0/−11). The misses were never the prefill
+position accounting — they were the write landing four dots early (`eff` at
+`s + 3` against SameBoy's `s + 7`) plus the missing early-clear and abort cases.
 
 ### `m3_bgp_change_sprites` [Cgb] is a BGP snapshot, not a palette (2026-08-06)
 
@@ -408,11 +390,11 @@ Status of the `m3_*` ppu_state tests:
 |---|---|
 | Pixel-perfect (both legs) | m3_bgp_change, m3_scx_low_3_bits, m3_window_timing, m3_window_timing_wx_0, m3_lcdc_win_en_change_multiple, m3_wx_4_change_sprites |
 | Pixel-perfect, [Dmg]-only | m3_wx_4_change, m3_wx_5_change, m3_wx_6_change |
-| Pixel-perfect [Dmg] legs | m3_lcdc_tile_sel_change, m3_lcdc_tile_sel_win_change, m3_lcdc_bg_map_change, m3_lcdc_win_map_change, m3_scx_high_5_bits, m3_bgp_change_sprites, m3_obp0_change |
+| Pixel-perfect [Dmg] legs | m3_lcdc_tile_sel_change, m3_lcdc_tile_sel_win_change, m3_lcdc_bg_map_change, m3_lcdc_win_map_change, m3_scx_high_5_bits, m3_bgp_change_sprites, m3_obp0_change, m3_lcdc_obj_en_change, m3_lcdc_obj_en_change_variant |
 
 Remaining (not yet pixel-perfect) legs are mostly:
 - [Cgb] fetch-law residue — see the parked rising-late CGB LCDC fetch view above and the baseline comments (`_cgb_c` photo columns vs hardware-captured gambatte bgtiledata spx0B rows). `m3_scy_change` [Cgb] is down to 493 px on the SCY read frame below (`m3_scy_change` [Dmg] and `m3_scy_change2` [Cgb] now pass).
-- Small [Dmg] bg_en / obj_en single-pixel residue.
+- m3_lcdc_bg_en_change [Dmg]: renders SameBoy's frame exactly; SameBoy misses the photo too.
 - The obj_size pair.
 - Sub-dot LCDC-write races: m3_lcdc_win_en_change_multiple_wx [Dmg] (m2_win_en_toggle now passes on both legs).
 

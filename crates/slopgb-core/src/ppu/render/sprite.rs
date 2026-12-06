@@ -266,22 +266,14 @@ impl Ppu {
         // (mealybug m3_lcdc_obj_en_change: sprites fetched during the
         // prefill turn into background mid-glyph at the disable commit).
         let cgb = self.model.is_cgb();
-        // The mixer's render-only LCDC bits sample the DEFERRED view
-        // (`render_lcdc`), like the BG fetch's map/data bits: a mid-mode-3
-        // toggle lands its column at the SameBoy render dot, not the earlier
-        // flip dot. Only the pixel-draw bits ride it — the fetch-side /
-        // mode-3-length reads keep the live `eff.lcdc`.
+        // The mixer's LCDC bits sample the DEFERRED view (`render_lcdc`), like
+        // the BG fetch's map/data bits: a mid-mode-3 toggle lands its column
+        // at the SameBoy render dot, not the earlier flip dot. LCDC.1 is read
+        // as the pixel pops (SameBoy `render_pixel_if_possible`,
+        // display.c:706); on DMG this view also carries the early bits of
+        // `Ppu::dmg_lcdc_write_conflict`.
         let render_lcdc = self.eff.render_lcdc;
-        // The DMG mixer samples LCDC.1 one dot ahead of the eff view (the
-        // fetch-lead timing — the blob photos put each band's suppression
-        // boundary one column left of the eff commit); CGB-C samples eff,
-        // pixel-exact. On CGB the draw-side suppression is render-only (the
-        // sprite is already fetched; the FETCH-side OBJ enable gating the
-        // stall/length stays on the live `eff.lcdc` in `render.rs`), so it rides
-        // the deferred `render_lcdc`; DMG keeps the live eff view (its
-        // one-dot-ahead calibration is pinned to it).
-        let obj_en_view = if cgb { render_lcdc } else { self.eff.lcdc };
-        if obj_en_view & LCDC_OBJ_ENABLE == 0 {
+        if render_lcdc & LCDC_OBJ_ENABLE == 0 {
             sp = EMPTY_SPRITE_PIXEL;
         }
 

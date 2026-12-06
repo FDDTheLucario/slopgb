@@ -184,9 +184,10 @@ pub(super) struct Render {
     /// (the bare `259+SCX&7` exit does not carry the sprite penalty).
     pub(super) n_sprites: u8,
     fetched: u16,
-    /// Dots left in the newest object fetch's abort window, counting the
+    /// Dots left in the open object fetch's abort window, counting the
     /// trigger dot: while non-zero an LCDC.1 clear cancels the fetch
-    /// (`Ppu::stall_tick`). 0 outside a cancellable fetch.
+    /// (`Ppu::stall_tick` on CGB, `Ppu::dmg_lcdc_write_conflict` on the DMG
+    /// family). 0 outside a cancellable fetch.
     obj_abort: u8,
     /// `sprites` slot the open abort window belongs to. Meaningless while
     /// `obj_abort` is 0.
@@ -488,15 +489,21 @@ impl Ppu {
         }
     }
 
-    /// Whether the object fetcher may start a fetch on this dot: LCDC.1 must
-    /// have been set for the whole window of [`OBJ_ENABLE_LAG`] dots ending
-    /// here, because the fetch is decided that far ahead of the output
-    /// position reaching the sprite. The gambatte `sprite_late_enable_spx*`
-    /// ladder pins the width two-sided — the `_1` rungs enable 4-7 dots before
-    /// the trigger and pay the object stall, the `_2` rungs enable 0-3 dots
-    /// before it and pay none. The mixer's OBJ-enable gate and the STAT read
-    /// laws keep the live view; only the fetch/length side takes this one.
+    /// Whether the object fetcher may start a fetch on this dot.
+    ///
+    /// DMG family: LCDC.1 as the fetcher reads it on the trigger dot (SameBoy
+    /// display.c:1986, `LCDC & OBJ_EN` at the position match) — the deferred
+    /// `render_lcdc` view the mixer also reads. A clear arriving after the
+    /// fetch started aborts it instead (`Ppu::dmg_lcdc_write_conflict`). Pinned
+    /// by the gambatte `sprite_late_{enable,disable}_spx*` and
+    /// `sprite_late_late_disable_spx*` ladders.
+    ///
+    /// CGB: LCDC.1 must have been set for the whole window of
+    /// [`OBJ_ENABLE_LAG`] dots ending here, on the live `eff` view.
     pub(in crate::ppu) fn obj_fetch_enabled(&self) -> bool {
+        if !self.model.is_cgb() {
+            return self.eff.render_lcdc & LCDC_OBJ_ENABLE != 0;
+        }
         let window = (1u8 << (OBJ_ENABLE_LAG + 1)) - 1;
         self.obj_en_lag & window == window
     }
@@ -511,11 +518,20 @@ impl Ppu {
         self.render.fetched |= 1 << i;
         let wait = self.sprite_penalty(s.x);
         self.fetch_sprite(i);
+        if self.model.is_cgb() {
+            // Open this fetch's abort window (see `Ppu::stall_tick`): it stays
+            // cancellable on this dot and the next `OBJ_ENABLE_LAG`.
+            self.render.obj_abort = OBJ_ENABLE_LAG + 1;
+            self.render.obj_abort_slot = i as u8;
+        } else if self.render.stall == 0 {
+            // DMG: only the first object fetched at a position can be aborted,
+            // for its whole length but the last dot — SameBoy raises
+            // `during_object_fetch` once per position and drops it before each
+            // fetch's final dot (display.c:1984, :2033).
+            self.render.obj_abort = (base + wait) as u8;
+            self.render.obj_abort_slot = i as u8;
+        }
         self.render.stall += base + wait;
-        // Open this fetch's abort window (see `Ppu::stall_tick`): it stays
-        // cancellable on this dot and the next `OBJ_ENABLE_LAG`.
-        self.render.obj_abort = OBJ_ENABLE_LAG + 1;
-        self.render.obj_abort_slot = i as u8;
     }
 
     pub(super) fn render_step(&mut self) {

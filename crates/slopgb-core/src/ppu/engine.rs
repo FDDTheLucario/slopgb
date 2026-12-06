@@ -162,11 +162,19 @@ impl Ppu {
                 self.window_abort_render();
             }
         }
+        if !self.model.is_cgb() && stage == Some(1) {
+            let value = self.render_lcdc_pending.map_or(0, |(v, _)| v);
+            self.dmg_lcdc_write_conflict(value, false);
+        }
         let apply_render_lcdc = stage == Some(0);
         if apply_render_lcdc {
             let value = self.render_lcdc_pending.take().map_or(0, |(v, _)| v);
             let old = self.eff.render_lcdc;
-            self.eff.render_lcdc = value;
+            if self.model.is_cgb() {
+                self.eff.render_lcdc = value;
+            } else {
+                self.dmg_lcdc_write_conflict(value, true);
+            }
             // A mid-mode-3 LCDC.5 clear's RENDER re-anchor fires here, at the
             // deferred render frame, when the deferred bit5 view falls 1→0 (the
             // read-law half already fired in `regs.rs::commit_eff`). So the

@@ -11,16 +11,15 @@ impl Ppu {
     /// (`fetch_run`) until it parks with a completed row — see the field
     /// docs.
     pub(super) fn stall_tick(&mut self) {
-        // An LCDC.1 clear still reaches an object fetch for `OBJ_ENABLE_LAG`
-        // dots after its trigger and cancels it: the pipeline restarts on the
-        // next dot instead of paying out the rest of the object stall, and the
-        // line stops counting as sprite-laden. The gambatte
-        // `sprite_late_disable_spx18..1B` and `sprite_late_late_disable_spx18..1B`
-        // ladders together sweep the clear from 3 dots before the trigger to 8
-        // after; the object penalty survives only from 5 dots after it on.
+        // CGB: an LCDC.1 clear still reaches an object fetch for
+        // `OBJ_ENABLE_LAG` dots after its trigger and cancels it: the pipeline
+        // restarts on the next dot instead of paying out the rest of the object
+        // stall, and the line stops counting as sprite-laden. On the DMG family
+        // the window only counts down here; the clear is applied where the
+        // write reaches the fetcher (`Ppu::dmg_lcdc_write_conflict`).
         if self.render.obj_abort > 0 {
             self.render.obj_abort -= 1;
-            if self.eff.lcdc & LCDC_OBJ_ENABLE == 0 {
+            if self.model.is_cgb() && self.eff.lcdc & LCDC_OBJ_ENABLE == 0 {
                 self.render.stall = self.render.stall.min(1);
                 self.render.fetch_run = self.render.fetch_run.min(self.render.stall);
                 self.abort_obj_fetch();
@@ -49,6 +48,66 @@ impl Ppu {
         for p in &mut self.render.sp_fifo {
             if p.oam_idx == idx {
                 *p = EMPTY_SPRITE_PIXEL;
+            }
+        }
+    }
+
+    /// The DMG-family LCDC write as the pixel pipeline sees it (SameBoy
+    /// `GB_CONFLICT_DMG_LCDC`, sm83_cpu.c): one dot before the deferred view
+    /// takes the new value (`last`, the commit), the register already reads
+    /// `old | (new & BG_EN)`, so an LCDC.0 set lands a dot early. An LCDC.1
+    /// clear lands early too while an object fetch is running, or — DMG, not
+    /// MGB — when the next pixel out is pixel 0. Either way, a clear reaching
+    /// a running object fetch aborts it (memory.c:1561, `during_object_fetch`
+    /// LCDC write). The SGB has no early bit: it writes the new value and the
+    /// old back on that dot, which only aborts (`GB_CONFLICT_SGB_LCDC`).
+    pub(in crate::ppu) fn dmg_lcdc_write_conflict(&mut self, value: u8, last: bool) {
+        let old = self.eff.render_lcdc;
+        let falls = old & LCDC_OBJ_ENABLE != 0 && value & LCDC_OBJ_ENABLE == 0;
+        let fetching = self.render.obj_abort > 0;
+        if last {
+            self.eff.render_lcdc = value;
+        } else if !matches!(self.model, Model::Sgb | Model::Sgb2) {
+            let r = &self.render;
+            let pixel0_next = r.lx == 0 && r.prefill_pos >= 8 && r.hunt_done && r.discard == 0;
+            let early_clear = falls && (fetching || (self.model != Model::Mgb && pixel0_next));
+            let obj = if early_clear {
+                0
+            } else {
+                old & LCDC_OBJ_ENABLE
+            };
+            self.eff.render_lcdc = (old & !LCDC_OBJ_ENABLE) | obj | (value & LCDC_BG_ENABLE);
+        }
+        if falls && fetching {
+            self.dmg_abort_obj_fetch();
+        }
+    }
+
+    /// Cancel the running object fetch: the pipeline resumes on this dot
+    /// (SameBoy cuts the fetch's sleep short and pops at once), and neither it
+    /// nor any later object queued at the same position pushes pixels — the
+    /// later ones never start, LCDC.1 now being clear. The objects stay
+    /// marked fetched, as SameBoy keeps an aborted object in its list (the
+    /// jump to display.c:2061 skips its `n_visible_objs--`), so the line
+    /// keeps its object-fetch flip lead.
+    fn dmg_abort_obj_fetch(&mut self) {
+        let slot = usize::from(self.render.obj_abort_slot);
+        self.render.obj_abort = 0;
+        self.render.stall = 0;
+        self.render.fetch_run = 0;
+        let Some(&Sprite { x, .. }) = self.render.sprites.get(slot) else {
+            return;
+        };
+        let r = &mut self.render;
+        let n = usize::from(r.n_sprites);
+        for (j, s) in r.sprites.iter().enumerate().take(n) {
+            if s.x != x || r.fetched & (1 << j) == 0 {
+                continue;
+            }
+            for p in &mut r.sp_fifo {
+                if p.oam_idx == s.idx {
+                    *p = EMPTY_SPRITE_PIXEL;
+                }
             }
         }
     }
