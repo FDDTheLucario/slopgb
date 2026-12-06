@@ -4,7 +4,7 @@
 //! Run a single mooneye test ROM and report pass/fail, final registers and
 //! elapsed cycles. Dev tool for the test fix loop.
 //!
-//! Usage: `run_mooneye <rom.gb> [dmg0|dmg|mgb|sgb|sgb2|cgb|agb]`
+//! Usage: `run_mooneye <rom.gb> [dmg0|dmg|mgb|sgb|sgb2|cgb|cgbe|agb]`
 //!
 //! Without a model argument the ROM's CGB-support header flag picks DMG or
 //! CGB. Exit code 0 = pass, 1 = fail/timeout, 2 = usage or I/O error.
@@ -31,6 +31,7 @@ fn parse_model(s: &str) -> Option<Model> {
         "sgb" => Some(Model::Sgb),
         "sgb2" => Some(Model::Sgb2),
         "cgb" => Some(Model::Cgb),
+        "cgbe" => Some(Model::CgbE),
         "agb" => Some(Model::Agb),
         _ => None,
     }

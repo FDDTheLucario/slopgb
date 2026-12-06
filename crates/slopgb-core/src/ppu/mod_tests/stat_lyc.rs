@@ -100,9 +100,7 @@ fn ly_for_comparison_line_153_schedule() {
             );
         }
     }
-    // AGB shifts earlier, no -1 gap.
-    let mut p = Ppu::new(Model::Agb);
-    p.write(0xFF40, 0x91);
+    // CGB-D/E and AGB (`model > CGB_C`) shift earlier, no -1 gap.
     let expect = |dot: u16| -> i16 {
         match dot {
             0..=3 => -1,
@@ -110,9 +108,17 @@ fn ly_for_comparison_line_153_schedule() {
             _ => 0,
         }
     };
-    for dot in [0u16, 3, 4, 8, 11, 12, 100] {
-        run_to(&mut p, 153, dot);
-        assert_eq!(p.ly_for_comparison(), expect(dot), "agb line 153 dot {dot}");
+    for model in [Model::CgbE, Model::Agb] {
+        let mut p = Ppu::new(model);
+        p.write(0xFF40, 0x91);
+        for dot in [0u16, 3, 4, 8, 11, 12, 100] {
+            run_to(&mut p, 153, dot);
+            assert_eq!(
+                p.ly_for_comparison(),
+                expect(dot),
+                "{model:?} line 153 dot {dot}"
+            );
+        }
     }
 }
 

@@ -11,6 +11,8 @@
 /// `-dmg0`→[`Model::Dmg0`], `-dmgABC`/`-dmgABCmgb`→[`Model::Dmg`],
 /// `-mgb`→[`Model::Mgb`], `-S`/`-sgb`→[`Model::Sgb`], `-sgb2`→[`Model::Sgb2`],
 /// `-GS`→DMG+SGB, `-C`/`-cgb`/`-cgbABCDE`→[`Model::Cgb`], `-A`→[`Model::Agb`].
+/// [`Model::CgbE`] has no mooneye suffix of its own; harnesses route ROMs
+/// whose references name revision E to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Model {
     /// Original DMG, early revision 0 boot ROM.
@@ -29,6 +31,12 @@ pub enum Model {
     /// §CGB revision policy. Revision-agnostic suffixes (`-cgbABCDE`)
     /// also map here.
     Cgb,
+    /// Game Boy Color, CPU CGB E (CGB-CPU-06): [`Model::Cgb`] with the
+    /// revision-E deltas at the sites SameBoy splits on `CGB_C`/`CGB_E`
+    /// (docs/ARCHITECTURE.md §CGB revision policy lists which are modelled).
+    /// Same boot ROM hand-off as [`Model::Cgb`] (mooneye
+    /// `misc/boot_*-cgbABCDE`).
+    CgbE,
     /// Game Boy Advance running in CGB mode.
     Agb,
 }
@@ -37,7 +45,7 @@ impl Model {
     /// True for models with the color PPU and CGB-only hardware
     /// (VRAM/WRAM banking, palettes, HDMA, double speed).
     pub fn is_cgb(self) -> bool {
-        matches!(self, Model::Cgb | Model::Agb)
+        matches!(self, Model::Cgb | Model::CgbE | Model::Agb)
     }
 
     /// True for the Super Game Boy models — the ones whose PPU carries the SGB
@@ -319,12 +327,13 @@ impl Model {
                 hwio: HWIO_SGB,
                 ..base
             },
-            // misc/boot_regs-cgb, misc/boot_div-cgbABCDE, misc/boot_hwio-C.
+            // misc/boot_regs-cgb, misc/boot_div-cgbABCDE, misc/boot_hwio-C
+            // (every CGB revision hands off identically).
             // These are the DMG-cart-on-CGB values (every mooneye ROM is a
             // DMG-mode cart); for CGB-flagged carts `GameBoy::new`
             // overrides DE=$FF56 HL=$000D after the post-boot warmup (Pan
             // Docs "CPU registers" — the cart kind is not known here).
-            Model::Cgb => PostBootState {
+            Model::Cgb | Model::CgbE => PostBootState {
                 a: 0x11,
                 f: 0x80,
                 b: 0x00,

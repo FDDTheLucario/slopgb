@@ -58,9 +58,9 @@ impl Interconnect {
                 match reg {
                     0x0F | 0x45 | 0x41 | 0x4B => Conflict::WriteCpu, // IF, LYC, STAT_CGB, WX
                     // PALETTE_CGB: ≥ CGB-D commits 2 T early, < CGB-D 1 T early.
-                    // Model::Cgb is CGB-C (< D); Model::Agb is ≥ D.
+                    // Model::Cgb is CGB-C (< D); CgbE and Agb are ≥ D.
                     0x47..=0x49 => {
-                        if self.model == Model::Agb {
+                        if matches!(self.model, Model::CgbE | Model::Agb) {
                             Conflict::EarlyTwo
                         } else {
                             Conflict::ReadNew

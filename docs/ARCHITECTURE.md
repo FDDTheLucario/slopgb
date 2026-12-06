@@ -258,7 +258,7 @@ Corruption Bug"): `Interconnect` gates on model/halt/DMA and routes to
 
 ## Models
 
-`Model = {Dmg0, Dmg, Mgb, Sgb, Sgb2, Cgb, Agb}`. By default no boot ROM is
+`Model = {Dmg0, Dmg, Mgb, Sgb, Sgb2, Cgb, CgbE, Agb}`. By default no boot ROM is
 executed (`GameBoy::new`; every golden and test path);
 `Registers::post_boot(model)` + `Interconnect::apply_post_boot_state()` set
 the exact PC=0x100 state including the internal 16-bit DIV counter (this is
@@ -272,11 +272,14 @@ model.rs table docs). A real boot ROM can be attached opt-in
 (`GameBoy::new_with_boot`, the frontend's `--boot`); it overlays 0000-7FFF until
 it writes FF50 and is inert on every other path (`interconnect/boot_rom.rs`).
 
-## CGB revision policy (Model::Cgb)
+## CGB revision policy (Model::Cgb, Model::CgbE)
 
-`Model::Cgb` models **one** CGB revision: **CPU CGB C** (the CGB-CPU-04 SoC).
-There is no revision parameter; revision-incompatible ROMs/references are
-model-skips, exactly like `-dmg0` ROMs on `Model::Dmg` today.
+`Model::Cgb` models **CPU CGB C** (the CGB-CPU-04 SoC); `Model::CgbE` models
+**CPU CGB E** (CGB-CPU-06). They share the boot hand-off and everything else
+except the per-revision deltas at the sites SameBoy splits on
+`CGB_C`/`CGB_D`/`CGB_E` (listed under *CgbE deltas* below). ROMs whose
+references name a revision neither model covers are model-skips, exactly like
+`-dmg0` ROMs on `Model::Dmg`.
 
 Why C: the reference corpus pins it. gambatte's 3,352 `cgb04c`-tagged
 expectations were captured on CGB-CPU-04; mealybug-tearoom's `_cgb_c`
@@ -334,10 +337,18 @@ write conventions — the list is currently empty.
 - **T2:** baseline triage attributes **>10** rom×reference failures to
   genuine C-vs-E divergence that suffix/reference routing cannot absorb.
 
-Upgrade shape: keep `Model::Cgb` ≡ CGB-C (all existing baselines, vendored
-references and the mooneye matrix stay valid), add `Model::CgbE` behind the
-facade, put per-revision deltas in small `match`es at the divergence sites —
-no speculative per-revision behavior tables for unbaselined behaviors.
+Upgrade shape (taken): `Model::Cgb` ≡ CGB-C (all existing baselines, vendored
+references and the mooneye matrix stay valid), `Model::CgbE` behind the
+facade, per-revision deltas in small `match`es at the divergence sites — no
+speculative per-revision behavior tables for unbaselined behaviors.
+
+### CgbE deltas
+
+Ported (SameBoy 1.0.2 branch named): FEA0-FEFF reads echo the high nibble and
+drop writes, no extra OAM RAM (`memory.c` `GB_read_oam`/`write_oam`, `CGB_E`
+case); FF56 RP bit 4 reads 0 (`memory.c` GB_IO_RP, `model != CGB_E`); CGB
+palette writes take the `>= CGB_D` conflict class (`sm83_cpu.c:206`); line
+153's `ly_for_comparison` takes the `model > CGB_C` schedule (`display.c:2272`).
 
 ## Mooneye test protocol (harness)
 

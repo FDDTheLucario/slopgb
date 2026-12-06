@@ -6,20 +6,25 @@
 
 use super::*;
 
-const ALL: [Model; 7] = [
+const ALL: [Model; 8] = [
     Model::Dmg0,
     Model::Dmg,
     Model::Mgb,
     Model::Sgb,
     Model::Sgb2,
     Model::Cgb,
+    Model::CgbE,
     Model::Agb,
 ];
 
 #[test]
 fn is_cgb_only_for_color_models() {
     for m in ALL {
-        assert_eq!(m.is_cgb(), matches!(m, Model::Cgb | Model::Agb), "{m:?}");
+        assert_eq!(
+            m.is_cgb(),
+            matches!(m, Model::Cgb | Model::CgbE | Model::Agb),
+            "{m:?}"
+        );
     }
 }
 
@@ -35,7 +40,7 @@ fn is_sgb_only_for_super_game_boy_models() {
 /// Register values straight from the boot_regs-* assertions.
 #[test]
 fn cpu_registers_match_boot_regs_tests() {
-    let cases: [(Model, [u8; 8]); 7] = [
+    let cases: [(Model, [u8; 8]); 8] = [
         (
             Model::Dmg0,
             [0x01, 0x00, 0xFF, 0x13, 0x00, 0xC1, 0x84, 0x03],
@@ -48,6 +53,10 @@ fn cpu_registers_match_boot_regs_tests() {
             [0xFF, 0x00, 0x00, 0x14, 0x00, 0x00, 0xC0, 0x60],
         ),
         (Model::Cgb, [0x11, 0x80, 0x00, 0x00, 0x00, 0x08, 0x00, 0x7C]),
+        (
+            Model::CgbE,
+            [0x11, 0x80, 0x00, 0x00, 0x00, 0x08, 0x00, 0x7C],
+        ),
         (Model::Agb, [0x11, 0x00, 0x01, 0x00, 0x00, 0x08, 0x00, 0x7C]),
     ];
     for (m, [a, f, b, c, d, e, h, l]) in cases {
@@ -231,4 +240,15 @@ fn post_boot_frame_sequencer_step() {
     assert_eq!(Model::Dmg.post_boot_state().apu_div_step, 1);
     assert_eq!(Model::Cgb.post_boot_state().apu_div_step, 0);
     assert_eq!(Model::Agb.post_boot_state().apu_div_step, 0);
+}
+
+/// Every CGB revision runs the same boot ROM hand-off (mooneye
+/// `misc/boot_regs-cgb`, `misc/boot_div-cgbABCDE`), so CPU CGB E starts from
+/// the CPU CGB C state field for field.
+#[test]
+fn cgb_e_hands_off_like_cgb_c() {
+    assert_eq!(
+        format!("{:?}", Model::CgbE.post_boot_state()),
+        format!("{:?}", Model::Cgb.post_boot_state())
+    );
 }

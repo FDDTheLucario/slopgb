@@ -838,7 +838,7 @@ impl Ppu {
                 _ => 0,
             };
         }
-        if self.model == Model::Agb {
+        if matches!(self.model, Model::CgbE | Model::Agb) {
             // `model > CGB_C`: GB_SLEEP(14,2) lands the first set at dot 4, and
             // `model>CGB_C||ds` keeps it 153 through the LY=0 step; no -1 gap.
             match at_dot {

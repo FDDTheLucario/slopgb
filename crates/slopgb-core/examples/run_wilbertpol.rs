@@ -23,6 +23,7 @@ fn parse_model(s: &str) -> Option<Model> {
         "sgb" => Some(Model::Sgb),
         "sgb2" => Some(Model::Sgb2),
         "cgb" => Some(Model::Cgb),
+        "cgbe" => Some(Model::CgbE),
         "agb" => Some(Model::Agb),
         _ => None,
     }

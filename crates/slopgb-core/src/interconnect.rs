@@ -305,8 +305,8 @@ pub struct Interconnect {
     /// FEA0-FEFF on CPU CGB C ([`Model::Cgb`]): 24 bytes of extra OAM RAM,
     /// mirrored 4 times because low-address bits 3-4 don't decode (Pan
     /// Docs "FEA0-FEFF range" revisions 0-D; gambatte-core memory.cpp
-    /// indexes `(addr - 0xFE00) & 0xE7`). AGB and the DMG family never
-    /// touch this (see [`Self::prohibited_read`]).
+    /// indexes `(addr - 0xFE00) & 0xE7`). CPU CGB E, AGB and the DMG family
+    /// never touch this (see [`Self::prohibited_read`]).
     extra_oam: [u8; 24],
 
     // CGB VRAM DMA (FF51-FF55).

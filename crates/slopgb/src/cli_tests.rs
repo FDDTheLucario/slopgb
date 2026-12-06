@@ -311,6 +311,7 @@ fn parse_model_accepts_every_variant() {
         ("sgb", Model::Sgb),
         ("sgb2", Model::Sgb2),
         ("cgb", Model::Cgb),
+        ("cgbe", Model::CgbE),
         ("agb", Model::Agb),
     ] {
         assert_eq!(parse_model(s).unwrap(), m);

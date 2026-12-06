@@ -75,8 +75,8 @@ impl Interconnect {
     /// * CPU CGB C ([`Model::Cgb`], ARCHITECTURE §CGB revision policy):
     ///   extra OAM RAM behind the same lockout as OAM proper
     ///   ([`Self::extra_oam`]; gambatte oamdma busypushFEA1/FF01 rows).
-    /// * AGB (and CGB revision E): the high nibble of the low address byte
-    ///   twice.
+    /// * AGB and CPU CGB E ([`Model::CgbE`]): the high nibble of the low
+    ///   address byte twice (SameBoy `GB_read_oam`, `CGB_E`/`AGB_A` case).
     fn prohibited_read(&self, addr: u16) -> u8 {
         match self.model {
             Model::Cgb => {
@@ -91,7 +91,7 @@ impl Interconnect {
                     self.extra_oam[Self::extra_oam_index(addr)]
                 }
             }
-            Model::Agb => {
+            Model::CgbE | Model::Agb => {
                 let lo = addr as u8;
                 (lo & 0xF0) | (lo >> 4)
             }
@@ -361,9 +361,17 @@ impl Interconnect {
             // while a HBlank transfer runs, bit 7 set when none is
             // registered (gambatte ioamhram_[0x155]).
             0xFF55 if self.cgb_mode => self.hdma5,
-            // RP: bits 2-5 unimplemented (1), bit 1 = received signal,
-            // active low — no peer, so never receiving.
-            0xFF56 if self.cgb_mode => 0x3C | (self.rp & 0xC1) | 0x02,
+            // RP: bits 2-5 unimplemented (1, except bit 4 on CPU CGB E —
+            // SameBoy memory.c GB_IO_RP `model != CGB_E`), bit 1 = received
+            // signal, active low — no peer, so never receiving.
+            0xFF56 if self.cgb_mode => {
+                let unused = if self.model == Model::CgbE {
+                    0x2C
+                } else {
+                    0x3C
+                };
+                unused | (self.rp & 0xC1) | 0x02
+            }
             // BCPS/OCPS stay readable in DMG-compat mode (boot_hwio-C reads
             // the boot leftovers $C8/$D0); the data ports do not.
             0xFF68 | 0xFF6A => self.ppu.read(addr),

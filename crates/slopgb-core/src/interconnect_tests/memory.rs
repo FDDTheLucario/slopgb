@@ -157,14 +157,18 @@ fn cgb_extra_ram_blocked_during_oam_dma() {
     assert_eq!(b.read(0xFEA0), 0x12, "marker survived the transfer");
 }
 
-/// AGB (and CGB revision E) instead echo the high nibble of the low
-/// address byte twice (Pan Docs "FEA0-FEFF range").
+/// AGB and CPU CGB E instead echo the high nibble of the low address byte
+/// twice and drop writes (Pan Docs "FEA0-FEFF range"; SameBoy `GB_read_oam` /
+/// `write_oam`, `CGB_E`/`AGB_A` cases).
 #[test]
-fn prohibited_area_agb_echoes_high_nibble() {
-    let mut b = ic(Model::Agb);
-    assert_eq!(b.read(0xFEA3), 0xAA);
-    assert_eq!(b.read(0xFEB0), 0xBB);
-    assert_eq!(b.read(0xFEFF), 0xFF);
+fn prohibited_area_agb_and_cgb_e_echo_high_nibble() {
+    for model in [Model::Agb, Model::CgbE] {
+        let mut b = ic(model);
+        b.write(0xFEA3, 0x12);
+        assert_eq!(b.read(0xFEA3), 0xAA, "{model:?}");
+        assert_eq!(b.read(0xFEB0), 0xBB, "{model:?}");
+        assert_eq!(b.read(0xFEFF), 0xFF, "{model:?}");
+    }
 }
 
 #[test]

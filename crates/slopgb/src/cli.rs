@@ -27,7 +27,7 @@ Launched without a ROM, slopgb opens to a blank LCD (like bgb); load a ROM
 later by dropping a file on the window or via the right-click Load ROM... menu.
 
 OPTIONS:
-    --model <MODEL>   Hardware model: dmg, dmg0, mgb, sgb, sgb2, cgb, agb
+    --model <MODEL>   Hardware model: dmg, dmg0, mgb, sgb, sgb2, cgb, cgbe, agb
                       (default: auto-detect from the ROM header)
     --scale <N>       Initial window scale factor, 1-16 (default: 3)
     --mute            Disable audio output
@@ -380,10 +380,11 @@ pub(crate) fn parse_model(s: &str) -> Result<Model, String> {
         "sgb" => Model::Sgb,
         "sgb2" => Model::Sgb2,
         "cgb" => Model::Cgb,
+        "cgbe" => Model::CgbE,
         "agb" => Model::Agb,
         _ => {
             return Err(format!(
-                "unknown model '{s}' (expected dmg, dmg0, mgb, sgb, sgb2, cgb or agb)"
+                "unknown model '{s}' (expected dmg, dmg0, mgb, sgb, sgb2, cgb, cgbe or agb)"
             ));
         }
     })
