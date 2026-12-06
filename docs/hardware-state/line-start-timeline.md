@@ -15,6 +15,7 @@ cross-check column of the summary table.
 - [Grid phases after a speed switch](#grid-phases-after-a-speed-switch)
 - [Consistency report](#consistency-report)
 - [Against today's model](#against-todays-model)
+- [Render-register writes](#render-register-writes)
 - [Not derived in this pass](#not-derived-in-this-pass)
 - [Implementation plan](#implementation-plan)
 
@@ -488,6 +489,33 @@ re-created by a compensating term:
 | `ly_for_comparison*`, `compare_ly_shift`, `compare_ly_irq_shift`, the line-153 LY hold in `engine.rs` | LY at `p = 0`, flag clear `(1,2]`, LY=153 for 6 dots, LYC=0 at `(10,14]` |
 | `stat_ev` / `stat_lyc_ev` / `lyc_ev_m` staging delays (6 / 8 / 2 dots) | the write-commit instant (DMG +0, CGB `(1,2]`) against rises that are themselves 2 dots early |
 
+## Render-register writes
+
+A write to a rendering register is placed by the sample instant `p` of its
+M-cycle, like every other access; `θ` is the cut-off: a write sampled before
+`θ` reaches the named fetch, one sampled at or after it does not. Rungs are
+gambatte `cgb04c` captures (image rows compared pixel for pixel, `out0` /
+`out3` rows by the mode-3 length they read back).
+
+| register → what it reaches | single speed | double speed | both |
+|---|---|---|---|
+| SCY → tile `n`'s map read (row select) | `scy/scy_during_m3_{2,3}`: 86 reaches tile 0, 90 does not; `_{4,5}`: 94 / 98 for tile 1; tail write of `_{2,3}`: 238 reaches tile 19, 242 does not | `scy_during_m3_ds_{2,3}`: 87 / 89 for tile 0; `_ds_{6,7}`: 95 / 97 for tile 1; tail of `_ds_{4,5}`: 239 / 241 for tile 19 | `θ = (87, 88] + 8n` |
+| SCY → tile `n`'s low / high data reads | tail of `_{2,3}`: 242 misses the low read and reaches the high one | tail of `_ds_{3,4}`: 241 reaches both, 243 only the high read; `_ds_2`: 245 neither | low `θ + 2`, high `θ + 4` |
+| WX → the WX = 7 window start, fine scroll `s` | `window/late_wx_{1,2}`: 94 stops it, 98 does not; `late_wx_scx2_{1,2}`, `late_wx_scx3_{1,2}` the same; `late_wx_scx5_{1,2}`: 98 / 102 | `late_wx_ds_{1,2}`: 93 / 95; `late_wx_scx5_ds_{1,2}`: 99 / 101; `window/on_screen/late_wx_ds_{1,2}` (images) | `θ = (94, 95] + s` |
+
+Tiles are eight dots apart from the first one on, and the three reads of a
+tile two dots apart. Each cut-off is the same `p` at both speeds: the
+double-speed write lands one dot after its sample where the single-speed one
+lands two, and the fetch it races is one dot earlier in `p` (as mode 3 is).
+
+In code: the map read of the line's first tile takes SCY from two fetcher
+steps back at both speeds (`map_scy_formed`). A double-speed WX write is held
+as many dots past its M-cycle as a single-speed one (`Ppu::stage_write`),
+which is one dot more in `p`: our WX ≤ 7 comparator sits on one fixed dot,
+a dot after the SCX 0 cut-off above, and only the double-speed rungs resolve
+that dot. The fine-scroll term is still the legacy `window_wx_uncatch` /
+`window_trigger_step` phase bound. Unit tests: `ppu/render_tests/ds_writes.rs`.
+
 ## Not derived in this pass
 
 - The LYC-flag *set* instant below `(2,6]` SS / `(1,3]` DS, and the line-153
@@ -595,12 +623,10 @@ either clock):
 | population | rows | failing, off | failing, on | gained / lost |
 |---|---|---|---|---|
 | A | 5653 | 93 | 78 | +15 / 0 |
-| B | 873 | 77 | 33 | +46 / 2 |
+| B | 873 | 77 | 28 | +49 / 0 |
 | C | 537 | 65 | 21 | +44 / 0 |
 
-Population B's two lost rows are `scy/scy_during_m3_ds_2` and
-`window/on_screen/late_wx_ds_1`, both by their first row only; see
-"Double speed (stage 4)" below.
+No row that passes with the flag off fails with it on.
 
 **The grid across `stop` (stage 5).** Every piece is single speed, LCD on.
 
@@ -659,21 +685,18 @@ therefore consulted two dots on (`Ppu::read_pos_hd`); and the legacy
 post-switch exit table keeps the leave class the legacy clock would have had
 (`Ppu::derived_leave_class`). Both go with stage 7.
 
-Population B's two lost rows are first-row-only differences
-(`scy/scy_during_m3_ds_2`: 8 pixels; `window/on_screen/late_wx_ds_1`: one
-row). Line 0's handler now runs one rung (two dots) later than the other
-lines' instead of two, which the `late_wx_ds_{1,2}` captures confirm (the
-first row of `_1` equals the other rows of `_2`), and that puts line 0 on
-the rung whose ordinary rows already fail on both clocks
-(`window/on_screen/late_wx_ds_2`, `scy/scy_during_m3_ds_3`). They need the
-double-speed WX and SCY write-to-fetch instants, not a line-0 term.
+Line 0's handler runs one rung (two dots) later than the other lines', so
+line 0 of a double-speed image ROM shows what the next rung's other lines
+show (`window/on_screen/late_wx_ds_{1,2}`, `scy/scy_during_m3_ds_{2,3}`).
+The write instants those rungs resolve are in
+[Render-register writes](#render-register-writes).
 
-Still failing with the flag on (every row but the two above fails on both
-clocks). Population B, 33:
+Still failing with the flag on (every row fails on both clocks).
+Population B, 28:
 
 | rows | count | needs |
 |---|---|---|
-| `scx_during_m3/*_ds*` (5), `scy/scy_during_m3_ds_{2,3}`, `bgtiledata/bgtiledata_spx08_ds_*` (1), `window/late_wx_ds_2`, `window/on_screen/late_wx_ds_{1,2}`, `window/late_reenable_scx5_ds_1`, `sprites/space/10spritesPrLine_late_scx4_ds_2` | 13 | the double-speed write-to-fetch instants of the render registers (SCX, SCY, WX, LCDC), not line timing |
+| `scx_during_m3/*_ds*` (5), `bgtiledata/bgtiledata_spx08_ds_*` (1), `window/late_reenable_scx5_ds_1`, `sprites/space/10spritesPrLine_late_scx4_ds_2` | 8 | the double-speed write-to-fetch instants of the render registers (SCX, SCY, WX, LCDC), not line timing |
 | `sprites/late_disable_ds_1`, `sprites/enable/late_disable_ds_3`, `sprites/late_sizechange{,_sp00,_sp01,_sp39}_ds_1` | 6 | the object enable / size write instants in double speed |
 | `oamdma/late_sp{00,01,39}{x,y}_ds_*` | 6 | OAM DMA against the object scan |
 | `m1/m1irq_m2disable_lycdisable_ds_2`, `m1/m1irq_m2enable_lyc_ds_1`, `m1/m2m1irq_ifw_ds_2`, `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1` | 4 | the write rules around line 144 / line 0's mode-1 source (stage 6) |

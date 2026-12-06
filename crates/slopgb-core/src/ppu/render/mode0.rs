@@ -433,7 +433,7 @@ impl Ppu {
         let scy = if t1_frame {
             self.render.t_scy
         } else {
-            map_scy_formed(&self.render, self.ds)
+            map_scy_formed(&self.render, self.ds && !self.derived())
         };
         let scx = self.eff.scx;
         match self.render.phase {
@@ -668,13 +668,19 @@ fn map_scx_formed(r: &Render) -> u8 {
 /// FF42 commit already landing in the fetch's own frame (`stage_write_dots`).
 /// CGB single speed instead takes it on each step's first dot (`fetcher_step`).
 ///
-/// The line's first visible tile takes two steps back at single speed: hardware
-/// fetches that tile once, where we throw the first fetch away and re-run it six
-/// dots later (`first_discard`), so its reads sit that much late on our grid.
+/// The line's first visible tile takes two steps back: hardware fetches that
+/// tile once, where we throw the first fetch away and re-run it six dots later
+/// (`first_discard`), so its reads sit that much late on our grid.
 /// `fetch_x == 0` with the discard already spent is exactly the re-fetch; a
 /// window fetch rows off `win_line` and never reads this value.
-fn map_scy_formed(r: &Render, ds: bool) -> u8 {
-    let d = if !ds && r.fetch_x == 0 && !r.first_discard {
+///
+/// `first_live` leaves the first tile on the live value: double speed on the
+/// legacy clock. The derived clock steps back at both speeds — gambatte
+/// `scy/scy_during_m3_ds_{2,3}` [cgb04c] put tile 0's cut-off between writes
+/// sampled at `p` = 87 and 89, eight dots before tile 1's (`_ds_{6,7}`: 95,
+/// 97), as in single speed (`scy_during_m3_{2,3}` and `_{4,5}`).
+fn map_scy_formed(r: &Render, first_live: bool) -> u8 {
+    let d = if !first_live && r.fetch_x == 0 && !r.first_discard {
         2
     } else {
         0

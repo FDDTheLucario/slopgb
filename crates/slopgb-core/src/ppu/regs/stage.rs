@@ -211,7 +211,18 @@ impl Ppu {
                 // `pending_cycles - 2`, sm83_cpu.c), read by the fine-scroll
                 // comparator at the pop and by the map address on the fetch
                 // step's first dot (`Ppu::fetcher_step`).
-                4
+                //
+                // Derived clock: WX reaches the window comparator a dot
+                // later, as far past the write M-cycle as in single speed.
+                // gambatte `window/late_wx_ds_{1,2}` [cgb04c] (and the
+                // `window/on_screen/late_wx_ds_{1,2}` images): a WX 7 → FF
+                // rewrite sampled at `p = 93` stops the window, one at 95
+                // does not.
+                if addr == 0xFF4B && self.derived() {
+                    8
+                } else {
+                    4
+                }
             } else if matches!(addr, 0xFF47..=0xFF49)
                 || (!self.glitch_line && matches!(addr, 0xFF42 | 0xFF43))
             {
