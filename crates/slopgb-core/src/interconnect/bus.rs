@@ -118,8 +118,8 @@ impl Bus for Interconnect {
         } else {
             addr == 0xFF0F
         };
-        // Derived clock, double speed: an IF write lands a dot on as well
-        // (`line_clock::cgb_write_lag_hd`); STAT carries its own lag.
+        // Derived clock, double speed: an IF write is committed one dot (two
+        // half-dot ticks) after its sample; STAT carries its own lag.
         let borrow = if self.double_speed {
             addr == 0xFF0F && self.ppu.derived()
         } else {
@@ -143,7 +143,8 @@ impl Bus for Interconnect {
         // WriteCpu dot, so the same squash arm applies
         // (`lycint152_lyc153irq_ifw_2`). Shares the borrow's scope.
         //
-        // Double-speed extension: at DS SameBoy's WriteCpu commits 1 T = half a
+        // Double-speed extension (legacy clock; the derived clock borrows
+        // the IF write above): at DS SameBoy's WriteCpu commits 1 T = half a
         // dot into the M-cycle, but the whole-M-cycle tick already lands
         // `write_no_tick` at the SAME dot (measured: `m2int_m0irq_scx{3,4}_ifw_ds`
         // commit dots match), so NO commit-dot borrow is needed — the DS mode-0

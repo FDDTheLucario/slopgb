@@ -13,10 +13,12 @@
 //! read or interrupt check after the tick sees it.
 //!
 //! In double speed a read sees the PPU one dot ahead of `p` instead of two
-//! (`dot = p - 1`, half an M-cycle at either speed): see [`ds_late`].
+//! (`dot = p - 1`, half a double-speed M-cycle): see [`ds_late`].
 //!
-//! The LCD-on line keeps the legacy model under either clock, and so do the
-//! write rules not listed in that document's implementation status.
+//! On the LCD-on line the line-start instants keep the legacy model under
+//! either clock (`Ppu::derived`); the CPU-grid helpers (`law_shift`,
+//! `derived_switch_hd`) hold there too. Write rules not listed in that
+//! document's implementation status keep the legacy model.
 
 use super::*;
 

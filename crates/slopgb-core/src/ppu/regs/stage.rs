@@ -37,10 +37,11 @@ impl Ppu {
             //
             // Derived clock: line 0's handler starts those 2 dots later and
             // no more (the OAM rise at `p (2, 3]` against `(0, 1]`), so line
-            // 0 defers like the rest. In every `scx_during_m3/scx_0060c0/
-            // scx_during_m3_ds_{1..8}` capture the first row shows what the
-            // next rung's other rows do: the line-0 write is one rung, two
-            // dots, on.
+            // 0 defers like the rest. In the `scx_during_m3/scx_0060c0/
+            // scx_during_m3_ds_{1..8}` captures line 0's row of each ROM
+            // matches the other rows of the ROM whose write is two dots
+            // later: the line-0 write lands two dots after the lines 1-143
+            // one.
             if self.line == 0 && !self.derived() {
                 0
             } else {

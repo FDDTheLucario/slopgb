@@ -310,7 +310,9 @@ impl Interconnect {
             self.run_vram_dma();
         }
         // Derived clock: a negative advance is the PPU standing still at
-        // the start of the pause.
+        // the start of the pause. A pause that never ticks (IE & IF already
+        // raised at the STOP) drops that hold: a switch with an interrupt
+        // pending is not modelled on the derived clock.
         let derived_k = self.ppu.derived_switch_hd(entering_ds);
         let mut hold = derived_k.map_or(0, |k| k.min(0).unsigned_abs());
         while self.cycles < target && self.intf & self.ie & IF_MASK == 0 {
@@ -320,7 +322,10 @@ impl Interconnect {
         // The APU's re-pace lag covers the pause's first cycle only; a pause
         // that never ticked (IE & IF already raised) leaves none behind.
         self.apu.set_double_speed_lag(false);
-        // Post-switch CPU↔PPU realignment, K = 2 half-dots per switching STOP.
+        // Post-switch CPU↔PPU realignment. Derived clock: K is
+        // `derived_switch_hd` — +4 half-dots entering; leaving, 0 here, the
+        // -2 being the held dot at the pause's start above. The rest of this
+        // block is the legacy clock, K = 2 half-dots per switching STOP.
         // SameBoy's STOP withholds 5 T from the PPU feed (`speed_switch_freeze`,
         // sm83_cpu.c:435/timing.c:469) while slopgb's gambatte-modeled pause runs
         // the PPU throughout; the net alignment on the gambatte cgb04c pause is
@@ -336,14 +341,14 @@ impl Interconnect {
             // half-dot skew relative to the CPU grid (`dhalf` persists), the
             // odd-mode alignment SameBoy's whole-freeze cannot represent.
             //
-            // LEAVE-only (DS→SS): the DS suite's calibration already ABSORBS the
+            // Legacy clock, LEAVE-only (DS→SS): the DS suite's calibration already ABSORBS the
             // entering switch's frame error, so advancing there double-counts it;
             // only the post-switch single-speed frame carries the un-absorbed
             // gambatte-pause error the speedchange m3stat reads expose. Enter
             // stays 0 (the offset1 dual-traces put the DS rows at the same +2
             // missing as the SS rows, refuting an enter −2 split).
             //
-            // The machine epoch is +2 hd per leave (pinned by the lcd_offset
+            // Legacy clock: the machine epoch is +2 hd per leave (pinned by the lcd_offset
             // enable-phase + offset2 count rows; two leaves fold to +8 ≡ 0
             // mod 8). The m3stat READ laws want +2 hd per leave on top — that
             // law-side surplus is the carried `lcd_phase_hd` (= 4 − k per
