@@ -270,6 +270,7 @@ impl GameBoy {
     /// before the first [`Self::step`].
     pub fn set_line_clock(&mut self, clock: crate::debug::LineClock) {
         self.bus.ppu_mut().set_line_clock(clock);
+        self.bus.apu_mut().set_line_clock(clock);
     }
 
     /// The line-start timeline this machine runs.

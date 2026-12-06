@@ -27,7 +27,8 @@ impl Apu {
         w.u8(self.phase);
         w.u16(self.prev_div);
         w.bool(self.last_double_speed);
-        w.u8(self.lag);
+        w.u8(self.lag as u8);
+        w.u8(self.pulse_rise);
         match self.pending_edge {
             None => w.u8(0),
             Some((offset, DivEdge::Falling)) => {
@@ -75,7 +76,8 @@ impl Apu {
         self.phase = r.u8()?;
         self.prev_div = r.u16()?;
         self.last_double_speed = r.bool()?;
-        self.lag = r.u8()?;
+        self.lag = r.u8()? as i8;
+        self.pulse_rise = r.u8()?;
         self.pending_edge = match r.u8()? {
             1 => Some((r.u8()? as i8, DivEdge::Falling)),
             2 => Some((r.u8()? as i8, DivEdge::Rising)),

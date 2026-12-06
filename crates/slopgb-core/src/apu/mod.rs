@@ -76,11 +76,20 @@ pub struct Apu {
     /// docs/hardware-state/apu.md). Not serialized: a state loads into a
     /// same-model machine, like `Interconnect::model`.
     model: Model,
+    /// The machine runs the hardware-derived rules (the default line clock,
+    /// [`crate::debug::LineClock::Derived`]); the legacy clock keeps the ones
+    /// it was measured with. Not serialized, like `model`.
+    derived: bool,
     /// Bits a PCM12/PCM34 read drops this machine cycle (CGB 0-C, SameBoy
-    /// `apu.pcm_mask`): reset every [`Self::tick`]; a channel that steps on the
-    /// cycle's last 2 MHz edge from a 0 sample hides its new sample from a read
-    /// in that cycle, and a double-speed envelope step masks the volume bits.
+    /// `apu.pcm_mask`): reset every [`Self::tick`]; the noise channel stepping
+    /// on the cycle's last 2 MHz edge from a 0 sample hides its new sample
+    /// from a read in that cycle, and a double-speed envelope step masks the
+    /// volume bits. The pulse channels' part is [`Self::pulse_rise`].
     pcm_mask: [u8; 2],
+    /// Pulse channels that stepped from a 0 sample in the latest 2 MHz cycle
+    /// (bits 0-1: channels 1 and 2) and in the one before (bits 2-3): what
+    /// CPU CGB C's PCM12 hides ([`Self::read_mask`]).
+    pulse_rise: u8,
     /// NR52 bit 7.
     power: bool,
     ch1: Pulse,
@@ -103,34 +112,32 @@ pub struct Apu {
     /// Bit 1 is SameBoy's `lf_div` — the 2 MHz phase bit the pulse trigger
     /// delays are anchored to ("To align the square signal to 1MHz",
     /// SameBoy apu.c). The pulse frequency units step once per 2 dots, when
-    /// this wraps to even. Reset by APU power-on (the APU's divider chain
-    /// is held in reset while off); starts at 2 so `lf_div` reads 1 like
-    /// SameBoy's `GB_apu_init`.
+    /// this wraps to even. Restarts at 2, so `lf_div` reads 1, on an NR52
+    /// power cycle ([`Self::phase_runs_while_off`]).
     phase: u8,
     prev_div: u16,
     /// `double_speed` of the latest [`Self::tick`]: an NR52 power-on (which
     /// lands between ticks) must test the DIV-APU bit the machine is
     /// currently running on.
     last_double_speed: bool,
-    /// One-shot: the next [`Self::tick`] keeps the single-speed pace
+    /// One-shot: the next [`Self::tick`] is two dots longer for the APU
     /// ([`Self::set_double_speed_lag`]). Raised and dropped inside one
     /// switching STOP, so no save state can observe it set.
     speed_lag: bool,
-    /// How far the APU's own clock trails the CPU's, in CPU cycles (4 per
-    /// machine cycle at either speed). The APU advances in whole 2 MHz
-    /// granules — 2 CPU cycles at single speed, 4 at double — and whatever
-    /// is left over stays behind, so the machine observes the APU as of the
-    /// last granule boundary rather than as of its own cycle (gambatte
-    /// sound.cpp `PSG::generateSamples`: `cycles = (cpuCc - lastUpdate_) >>
-    /// (1 + doubleSpeed)`, `lastUpdate_ += cycles << (1 + doubleSpeed)`).
-    /// Zero — the two grids in step — except after an NR52 power-on or a
-    /// STOP that leaves double speed, the two events that re-anchor the
-    /// granule grid ([`Self::power_on`], [`Self::leave_double_speed`]), so it
-    /// only ever holds 0 or 1. A trailing grid is what lets two reads a
-    /// machine cycle apart straddle a length clock: the earlier one lands
-    /// inside the granule that carries the clock and reads the channel still
-    /// on (gambatte speedchange ch2_nr52 `1a`/`1b`).
-    lag: u8,
+    /// How far the APU's own clock trails the CPU's machine-cycle grid, in
+    /// dots. The APU advances in whole 2 MHz granules of two dots, and
+    /// whatever is left over stays behind, so the machine observes the APU
+    /// as of the last granule boundary rather than as of its own cycle
+    /// (gambatte sound.cpp `PSG::generateSamples` truncates the same way).
+    /// 0 — the two grids in step — or 1 at a machine-cycle boundary: an NR52
+    /// power-on sets it ([`Self::power_on`]) and a STOP that leaves double
+    /// speed moves it ([`Self::leave_double_speed`]), the next tick settling
+    /// a negative one.
+    /// A trailing grid is what lets two reads a machine cycle apart straddle
+    /// a length clock: the earlier one lands inside the granule that carries
+    /// the clock and reads the channel still on (gambatte speedchange
+    /// ch2_nr52 `1a`/`1b`).
+    lag: i8,
     /// A DIV-APU edge waiting for the APU's clock, with how far ahead of the
     /// APU's position it was raised (counted down a granule at a time, so it
     /// fires at the first boundary at or past it).
@@ -246,7 +253,9 @@ impl Apu {
         let mut apu = Self {
             cgb,
             model,
+            derived: true,
             pcm_mask: [0xFF; 2],
+            pulse_rise: 0,
             // The boot ROM leaves the APU powered on; the interconnect's
             // post-boot writes assume it is already accepting writes.
             power: true,
@@ -317,7 +326,7 @@ impl Apu {
 
     /// Advance one M-cycle (4 CPU cycles at either speed). `div` is the
     /// timer's internal DIV counter after this cycle; `double_speed` selects
-    /// the DIV-APU bit and the granule width.
+    /// the DIV-APU bit and how many 2 MHz granules the cycle holds.
     pub fn tick(&mut self, div: u16, double_speed: bool) {
         self.pcm_mask = [0xFF; 2];
         // DIV-APU: falling edge of DIV register bit 4 (bit 5 in double
@@ -339,22 +348,21 @@ impl Apu {
                 self.raise_edge(DivEdge::Rising, double_speed);
             }
         }
-        // The APU consumes the machine cycle's 4 CPU cycles two at a time
-        // (four in double speed) — but the first machine cycle after a
-        // switching STOP entered double speed still divides for single speed
-        // (see [`Self::set_double_speed_lag`]).
-        let single_pace = std::mem::take(&mut self.speed_lag);
-        let granule = if double_speed && !single_pace { 4 } else { 2 };
-        let available = self.lag + 4;
-        self.lag = available % granule;
-        let n = available / granule;
+        // The APU consumes the machine cycle's dots two at a time — and the
+        // first machine cycle after a switching STOP entered double speed is
+        // two dots longer for it (see [`Self::set_double_speed_lag`]).
+        let entered = std::mem::take(&mut self.speed_lag);
+        let dots = if double_speed { 2 } else { 4 } + 2 * i8::from(entered);
+        let available = self.lag + dots;
+        self.lag = available % 2;
+        let n = available / 2;
         for i in 0..n {
-            self.run_granule(granule, i + 1 == n);
+            self.run_granule(i + 1 == n);
         }
     }
 
     /// Raise a DIV-APU edge at the CPU's current cycle, which is [`Self::lag`]
-    /// cycles ahead of where the APU's own clock stands — so a trailing grid
+    /// dots ahead of where the APU's own clock stands — so a trailing grid
     /// carries it into the next granule.
     ///
     /// Only in double speed, where a granule spans the whole machine cycle and
@@ -364,14 +372,14 @@ impl Apu {
     /// outranks a gambatte-derived intra-cycle order — see
     /// docs/hardware-state/apu.md).
     fn raise_edge(&mut self, edge: DivEdge, double_speed: bool) {
-        let offset = if double_speed { self.lag as i8 } else { 0 };
+        let offset = if double_speed { self.lag } else { 0 };
         self.pending_edge = Some((offset, edge));
     }
 
     /// One 2 MHz granule: the DIV-APU edge it has reached, if any, then the
-    /// two dots of channel time the granule covers. `granule` is its width in
-    /// CPU cycles, which is how far it carries a pending edge's countdown.
-    fn run_granule(&mut self, granule: u8, last: bool) {
+    /// two dots of channel time the granule covers, which is also how far it
+    /// carries a pending edge's countdown.
+    fn run_granule(&mut self, last: bool) {
         if let Some((offset, edge)) = self.pending_edge {
             if offset <= 0 {
                 self.pending_edge = None;
@@ -386,8 +394,10 @@ impl Apu {
             }
         }
         for _ in 0..2 {
-            if self.power {
+            if self.power || self.phase_runs_while_off() {
                 self.phase = (self.phase + 1) & 3;
+            }
+            if self.power {
                 if self.phase & 1 == 0 {
                     // A full 2 MHz cycle elapsed: step the pulse and noise
                     // units (both run on the 2 MHz clock in hardware).
@@ -404,15 +414,13 @@ impl Apu {
                     self.ch1.sweep_hold_step();
                     let silent = [self.ch1.digital(), self.ch2.digital(), self.ch4.digital()];
                     let stepped = [self.ch1.step(), self.ch2.step(), self.ch4.step(self.model)];
+                    let rose = |k: usize| u8::from(stepped[k] && silent[k] == 0);
+                    self.pulse_rise = (self.pulse_rise << 2 | rose(0) | rose(1) << 1) & 0xF;
                     // The 2 MHz edge ending the granule is the last one before a
                     // read in this machine cycle (the half-granule after it is
                     // the 4 MHz tail of the same edge).
-                    if last {
-                        for (k, mask) in [(0, 0xF0), (1, 0x0F), (2, 0x0F)] {
-                            if stepped[k] && silent[k] == 0 {
-                                self.pcm_mask[k / 2] &= mask;
-                            }
-                        }
+                    if last && rose(2) != 0 {
+                        self.pcm_mask[1] &= 0x0F;
                     }
                 }
                 self.ch3.step();
@@ -420,33 +428,31 @@ impl Apu {
             self.output_cycle();
         }
         if let Some((offset, _)) = &mut self.pending_edge {
-            *offset -= granule as i8;
+            *offset -= 2;
         }
     }
 
-    /// The APU side of a switching STOP that LEAVES double speed: the 2 MHz
-    /// granule grid re-anchors one CPU cycle across the CPU's own counter
-    /// (gambatte sound.cpp `PSG::speedChange`: `lastUpdate_ -= ds`, with `ds`
-    /// the speed being left, so only this direction moves it — entering
-    /// subtracts nothing, its re-pace being the whole extra granule of
-    /// [`Self::set_double_speed_lag`]). The re-anchor moves the grid, not the
-    /// APU's position: slopgb re-anchors at the STOP's toggle, an M-cycle
-    /// ahead of where gambatte times it, so the granule gambatte's subtraction
-    /// leaves owed is one the pause below has already run. Handing the
-    /// re-anchor that debt as well costs four
-    /// `speedchange{4,5}*ch1_duty0_pos6_to_pos7_timing_1` rungs (measured; see
-    /// the APU block in `tests/gbtr/baselines/gambatte.txt`).
+    /// The APU side of a switching STOP that LEAVES double speed. The APU
+    /// keeps real time through a switch, and this one is a dot shorter than
+    /// its machine cycles — the dot the PPU is held for
+    /// (`Ppu::derived_switch_hd`): the grid moves a dot against the CPU's,
+    /// and with the two in step that dot comes out of a whole 2 MHz cycle.
+    /// The gambatte `*ch1_duty0_pos6_to_pos7_timing*` pairs bracket the
+    /// switch to within a dot of that (docs/hardware-state/apu.md). The
+    /// legacy clock moves the grid a dot either way and gives up no cycle.
     pub fn leave_double_speed(&mut self) {
-        self.lag ^= 1;
+        self.lag = if self.derived {
+            self.lag - 1
+        } else {
+            self.lag ^ 1
+        };
     }
 
-    /// A switching STOP that ENTERS double speed re-paces the frequency
-    /// units one machine cycle after the CPU and PPU: the APU's divider is
-    /// still dividing for single speed across the first cycle of the pause,
-    /// so the pause hands the 2 MHz grid one extra cycle. Pinned by the
-    /// gambatte `speedchange{2,4,5}*_ch1_duty0_pos6_to_pos7_timing_2`
-    /// rungs, whose frozen duty position lands one step short without it;
-    /// their `_1` siblings bracket it to a single 2 MHz cycle.
+    /// The pause of a switching STOP that ENTERS double speed is two dots
+    /// longer than its machine cycles, for the APU as for the PPU
+    /// (`Ppu::derived_switch_hd`): its first cycle hands the 2 MHz grid one
+    /// extra cycle. The gambatte `*ch1_duty0_pos6_to_pos7_timing*` pairs
+    /// bracket the pause to within a dot of that.
     ///
     /// The caller raises it for the pause and drops it afterwards: a pause
     /// that exits before ticking (IE & IF raised by the cycles ahead of it)
@@ -461,6 +467,31 @@ impl Apu {
     /// per M-cycle in double speed.
     fn lf_div(&self) -> u16 {
         u16::from(self.phase >> 1) & 1
+    }
+
+    /// 2 MHz cycles by which a pulse trigger starts ahead of CPU CGB E's
+    /// ([`Pulse::trigger`]): one on CPU CGB C. An odd and an even number of
+    /// double-speed cycles after its 1 MHz phase restarted, CPU CGB C steps
+    /// 68 and 67 cycles after a trigger at frequency `$7E0` (gambatte
+    /// `sound/ch1_duty0_pos6_to_pos7_timing_ds_{1,2}` and `_ds_{5,6}`,
+    /// cgb04c: 35 and 36 after the power-off) and CPU CGB E the equivalent of
+    /// 69 and 68 (same-suite `channel_1_align`: 19 and 20 after the
+    /// power-on).
+    fn trigger_ahead(&self) -> u16 {
+        u16::from(self.derived && self.model == Model::Cgb)
+    }
+
+    /// Whether the NRx4 frequency-high step-back fires on either countdown
+    /// parity ([`Pulse::write_nrx4_freq`]): everywhere but the AGB, whose
+    /// same-suite `channel_1_freq_change_timing-A` row has it in the first
+    /// cycle after a step only. The legacy clock, whose CPU CGB C steps a
+    /// cycle later, keeps both parities to CPU CGB E.
+    fn step_back_any_parity(&self) -> bool {
+        if self.derived {
+            self.model != Model::Agb
+        } else {
+            self.model == Model::CgbE
+        }
     }
 
     /// One DIV-APU event (falling edge of the DIV-APU bit), structured like
@@ -486,8 +517,14 @@ impl Apu {
             SkipDivEvent::Inactive => self.div_divider = (self.div_divider + 1) & 7,
         }
         if self.div_divider & 7 == 7 {
-            self.ch1.envelope.countdown_event();
-            self.ch2.envelope.countdown_event();
+            // A clock inside a trigger's restart is lost
+            // ([`Pulse::envelope_hold`]).
+            let holds = self.derived;
+            for ch in [&mut self.ch1, &mut self.ch2] {
+                if !(holds && ch.envelope_hold != 0) {
+                    ch.envelope.countdown_event();
+                }
+            }
             self.ch4.envelope.countdown_event();
         }
         let volumes = [
@@ -509,7 +546,12 @@ impl Apu {
         if self.div_divider & 1 == 1 {
             self.clock_lengths();
         }
-        if self.div_divider & 3 == 3 {
+        // The restart also holds the sweep's 128 Hz counter at its load: a
+        // trigger 4 cycles ahead of the clock loses it on dmg08 and 8 ahead
+        // keeps it, 8 ahead loses it on cgb04c and 12 ahead keeps it
+        // (gambatte `sound/ch1_init_reset_sweep_counter_timing_{1..12}`).
+        let held = self.derived && self.ch1.sweep_restart_hold != 0;
+        if self.div_divider & 3 == 3 && !held {
             let reload = if during_div_write && !self.last_double_speed {
                 1
             } else {
@@ -624,7 +666,7 @@ impl Apu {
                 let was_active = self.ch1.enabled;
                 let old_freq = self.ch1.freq;
                 let cgb_e = self.model == Model::CgbE;
-                self.ch1.write_nrx4_freq(value, cgb_e);
+                self.ch1.write_nrx4_freq(value, self.step_back_any_parity());
                 if write_nrx4(
                     &mut self.ch1.length,
                     &mut self.ch1.enabled,
@@ -632,7 +674,8 @@ impl Apu {
                     next_clocks,
                 ) {
                     let lf_div = self.lf_div();
-                    self.ch1.trigger(lf_div, cgb_e, value, old_freq);
+                    let ahead = self.trigger_ahead();
+                    self.ch1.trigger(lf_div, ahead, cgb_e, value, old_freq);
                     self.ch1.trigger_sweep(
                         lf_div,
                         was_active,
@@ -654,14 +697,15 @@ impl Apu {
             0xFF19 => {
                 let old_freq = self.ch2.freq;
                 let cgb_e = self.model == Model::CgbE;
-                self.ch2.write_nrx4_freq(value, cgb_e);
+                self.ch2.write_nrx4_freq(value, self.step_back_any_parity());
                 if write_nrx4(
                     &mut self.ch2.length,
                     &mut self.ch2.enabled,
                     value,
                     next_clocks,
                 ) {
-                    self.ch2.trigger(self.lf_div(), cgb_e, value, old_freq);
+                    let (lf_div, ahead) = (self.lf_div(), self.trigger_ahead());
+                    self.ch2.trigger(lf_div, ahead, cgb_e, value, old_freq);
                 }
             }
             0xFF1A => {
@@ -726,9 +770,13 @@ impl Apu {
     /// cleared too. Wave RAM is unaffected.
     fn power_off(&mut self) {
         self.power = false;
-        // The divider chain is held in reset while off, so an edge that has
-        // not reached the APU's clock yet never arrives.
+        if self.phase_runs_while_off() {
+            self.phase = 2;
+        }
+        // The frame sequencer is off: an edge that has not reached the APU's
+        // clock yet never arrives.
         self.pending_edge = None;
+        self.pulse_rise = 0;
         let clear_len = self.cgb;
         self.ch1.power_off(clear_len);
         self.ch2.power_off(clear_len);
@@ -738,26 +786,50 @@ impl Apu {
         self.nr51 = 0;
     }
 
-    /// NR52 bit 7 set: the divider chain restarts (div_divider, the 2 MHz
-    /// phase), the pulse duty units restart, and the wave sample buffer is
-    /// cleared (gbdev wiki, "Power Control"; SameBoy `GB_apu_init` runs on
-    /// every NR52 power-on and resets `lf_div`/`div_divider`).
+    /// Whether the 1 MHz phase restarts at the NR52 power-off write and runs
+    /// on while the APU is off: CPU CGB C. Elsewhere the power-on write
+    /// restarts it.
+    ///
+    /// CPU CGB C, powered on 5 double-speed cycles after the power-off, steps
+    /// a pulse on one grid point whether triggered 30 or 31 cycles later
+    /// (gambatte `sound/ch1_duty0_pos6_to_pos7_timing_ds_{1..6}`); powered on
+    /// 4 cycles after it and triggered 25 later, it steps on the grid of a
+    /// trigger 29 after the power-off, not 25 after the power-on (same-suite
+    /// `channel_1_freq_change_timing-cgb0BC`). CPU CGB E steps the same
+    /// distance from the power-on write 4 and 5 cycles after the power-off
+    /// (same-suite `channel_1_align_cpu`).
+    fn phase_runs_while_off(&self) -> bool {
+        self.derived && self.model == Model::Cgb
+    }
+
+    /// NR52 bit 7 set: the frame sequencer restarts (div_divider), the 2 MHz
+    /// granule grid re-anchors, the pulse duty units restart, and the wave
+    /// sample buffer is cleared (gbdev wiki, "Power Control").
     ///
     /// Power-on glitch (see [`SkipDivEvent`]): if the DIV-APU input bit is
-    /// HIGH right now, the first DIV-APU event is skipped and the divider
-    /// parity starts shifted — div_divider = 1 like SameBoy — which also
-    /// flips the NRx4 "extra length clock" phase.
+    /// HIGH when the frame sequencer first samples it, the first DIV-APU event
+    /// is skipped and the divider parity starts shifted — div_divider = 1 like
+    /// SameBoy — which also flips the NRx4 "extra length clock" phase.
+    ///
+    /// That first sample is of the counter after its next increment, one
+    /// machine cycle past the write, and the increment itself is no edge to a
+    /// sequencer that was in reset across it. gambatte
+    /// `sound/ch2_late_reset_nr52{,_ds}_{1,2}{a,b}` (dmg08, cgb04c) bracket it
+    /// to that one increment: powered on 8 cycles short of the bit's rising
+    /// edge a length of 3 expires on the fifth event, 4 cycles short on the
+    /// fourth.
     fn power_on(&mut self) {
         self.power = true;
-        self.phase = 2; // divider chain reset: lf_div restarts at 1
-        // The 2 MHz granule grid re-anchors to the CPU's cycle counter, one
-        // cycle short of it in single speed (gambatte sound.cpp `PSG::reset`:
-        // `lastUpdate_ = ((lastUpdate_ + 3) & -4) - !ds` — the APU's clock
-        // rounds up to the machine-cycle grid, then backs off by the single
-        // speed's odd cycle; the round-up is a no-op here, where the grid is
-        // never more than a granule out).
-        self.lag = u8::from(!self.last_double_speed);
+        if !self.phase_runs_while_off() {
+            self.phase = 2;
+        }
+        // The grid re-anchors to the CPU's machine cycles, a dot short of them
+        // in single speed (gambatte sound.cpp `PSG::reset`).
+        self.lag = i8::from(!self.last_double_speed);
         let bit = if self.last_double_speed { 13 } else { 12 };
+        if self.derived {
+            self.prev_div = self.prev_div.wrapping_add(4);
+        }
         if (self.prev_div >> bit) & 1 == 1 {
             self.skip_div_event = SkipDivEvent::Skip;
             self.div_divider = 1;
@@ -837,14 +909,35 @@ impl Apu {
         (c1 | (c2 << 4)) & self.read_mask(0)
     }
 
-    /// The [`Self::pcm_mask`] a PCM read applies: CPU CGB C only (SameBoy
-    /// memory.c PCM12/PCM34, `model <= GB_MODEL_CGB_C ? pcm_mask : 0xFF`).
+    /// The bits a PCM read drops: CPU CGB C only (SameBoy memory.c
+    /// PCM12/PCM34, `model <= GB_MODEL_CGB_C ? pcm_mask : 0xFF`).
+    ///
+    /// A pulse channel's rising step is hidden for two 2 MHz cycles, the
+    /// read's own machine cycle in single speed. Same-suite
+    /// `channel_1_freq_change_timing-cgb0BC` reads 0 in the step's
+    /// double-speed cycle and in the next one; at single speed 0 in the
+    /// step's machine cycle and the sample in the one after. The legacy
+    /// clock hides the latest cycle's step only.
     fn read_mask(&self, i: usize) -> u8 {
-        if self.model == Model::Cgb {
-            self.pcm_mask[i]
-        } else {
-            0xFF
+        if self.model != Model::Cgb {
+            return 0xFF;
         }
+        let mut mask = self.pcm_mask[i];
+        if i == 0 {
+            let rose = self.pulse_rise & if self.derived { 0b1111 } else { 0b0011 };
+            if rose & 0b0101 != 0 {
+                mask &= 0xF0;
+            }
+            if rose & 0b1010 != 0 {
+                mask &= 0x0F;
+            }
+        }
+        mask
+    }
+
+    /// Follow the machine's line clock ([`crate::GameBoy::set_line_clock`]).
+    pub(crate) fn set_line_clock(&mut self, clock: crate::debug::LineClock) {
+        self.derived = clock == crate::debug::LineClock::Derived;
     }
 
     /// CGB PCM34 (FF77): channel 3 low nibble, channel 4 high nibble.

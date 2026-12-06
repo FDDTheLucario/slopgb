@@ -160,12 +160,12 @@ fn leaving_double_speed_restarts_div_without_a_frame_event() {
 fn a_trailing_granule_grid_defers_the_frame_sequencer_step_one_cycle() {
     for trailing in [false, true] {
         let mut a = Apu::new(Model::Cgb);
-        a.write(0xFF26, 0x00); // power off
-        // The power-on anchors the grid against the speed it lands in: single
-        // speed leaves it a cycle short of the machine-cycle grid.
+        // The power cycle anchors the grid against the speed it lands in:
+        // single speed leaves it a dot short of the machine-cycle grid.
         a.tick(0, !trailing);
+        a.write(0xFF26, 0x00);
         a.write(0xFF26, 0x80);
-        assert_eq!(a.lag, u8::from(trailing));
+        assert_eq!(a.lag, i8::from(trailing));
         let before = a.div_divider;
         a.tick(0x2000, true); // DIV-APU bit 13 rises
         a.tick(0x4000, true); // ...and falls: the frame-sequencer edge
@@ -179,38 +179,42 @@ fn a_trailing_granule_grid_defers_the_frame_sequencer_step_one_cycle() {
     }
 }
 
-/// A STOP that leaves double speed re-anchors the granule grid across the
-/// CPU's cycle counter without leaving the APU a granule in debt
-/// ([`Apu::leave_double_speed`]): the pace stays one granule per double-speed
-/// machine cycle either side of the switch.
+/// A STOP that leaves double speed is a dot shorter for the APU than its
+/// machine cycles ([`Apu::leave_double_speed`]): a grid trailing the CPU's by a
+/// dot falls into step with it, and one in step gives up a whole 2 MHz cycle
+/// to trail by a dot. gambatte `speedchange2_ch1_duty0_pos6_to_pos7_timing_ds_
+/// {1,2}` and `speedchange_..._nop_ds_{1,2}` (a leave from a double-speed
+/// power cycle, the grid in step) lose that cycle;
+/// `speedchange2_ch1_duty0_pos6_to_pos7_timing_{1,2}` (the leave of a round
+/// trip from a single-speed power cycle, the grid trailing) lose none.
 #[test]
-fn leaving_double_speed_flips_the_granule_grid_without_owing_a_granule() {
-    let mut a = Apu::new(Model::Cgb);
-    a.write(0xFF26, 0x00);
-    a.tick(0, false);
-    a.write(0xFF26, 0x80); // power on in single speed: the grid trails by one
-    a.write(0xFF12, 0xF0); // NR12: DAC on
-    a.write(0xFF14, 0x80); // NR14: trigger, frequency 0 (longest period)
-    assert_eq!(a.lag, 1);
-    for want_lag in [0, 1] {
+fn leaving_double_speed_takes_a_dot_off_the_apu_clock() {
+    for (double_speed, cycles, lag) in [(false, 4, 0), (true, 3, 1)] {
+        let mut a = Apu::new(Model::Cgb);
+        a.tick(0, double_speed);
+        a.write(0xFF26, 0x00);
+        a.write(0xFF26, 0x80); // single speed: the grid trails by a dot
+        a.write(0xFF12, 0xF0); // NR12: DAC on
+        a.write(0xFF14, 0x80); // NR14: trigger, frequency 0 (longest period)
+        assert_eq!(a.lag, i8::from(!double_speed));
         a.leave_double_speed();
-        assert_eq!(a.lag, want_lag);
         let before = a.ch1.sample_countdown;
-        a.tick(0, true);
+        a.tick(0, false);
+        a.tick(0, false);
         assert_eq!(
             before - a.ch1.sample_countdown,
-            1,
-            "one 2 MHz cycle per double-speed machine cycle across the re-anchor"
+            cycles,
+            "2 MHz cycles over the two machine cycles after the leave"
         );
+        assert_eq!(a.lag, lag);
     }
 }
 
-/// A STOP that ENTERS double speed re-paces the frequency units one machine
-/// cycle after the CPU and PPU, so the first cycle of its pause still divides
-/// for single speed and the 2 MHz grid gains one cycle over that pause (see
-/// [`Apu::set_double_speed_lag`]).
+/// The pause of a STOP that ENTERS double speed is two dots longer for the
+/// APU than its machine cycles, so its first cycle hands the 2 MHz grid one
+/// extra cycle (see [`Apu::set_double_speed_lag`]).
 #[test]
-fn entering_double_speed_lags_the_frequency_units_one_machine_cycle() {
+fn entering_double_speed_gives_the_apu_two_more_dots() {
     for (lag, want) in [(false, 1u16), (true, 2)] {
         let mut a = Apu::new(Model::Cgb);
         a.write(0xFF26, 0x80); // power on

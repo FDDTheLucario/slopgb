@@ -72,6 +72,12 @@ pub(super) struct Pulse {
     /// `square_channels[].delay`): CGB-E retriggers subtract it from the
     /// countdown to tell where in the period the channel is.
     pub(super) delay: u16,
+    /// 2 MHz cycles left of a trigger's restart, which holds the envelope's
+    /// period counter at its load: a 64 Hz clock landing inside is lost.
+    /// gambatte `sound/ch2_init_reset_env_counter_timing_{9..16}` (dmg08,
+    /// cgb04c) lose the clock 4 cycles after the trigger write's and keep the
+    /// one 8 after.
+    pub(super) envelope_hold: u8,
     // Sweep unit (channel 1 only). Field-by-field port of SameBoy apu.c's
     // sweep machinery (see the module docs).
     pub(super) sweep_period: u8,
@@ -131,6 +137,7 @@ impl Pulse {
             did_tick: false,
             just_reloaded: false,
             delay: 0,
+            envelope_hold: 0,
             sweep_period: 0,
             sweep_negate: false,
             sweep_shift: 0,
@@ -158,6 +165,7 @@ impl Pulse {
     /// freeze until the next trigger re-anchors them.
     /// One 2 MHz cycle; returns whether the duty position stepped.
     pub(super) fn step(&mut self) -> bool {
+        self.envelope_hold = self.envelope_hold.saturating_sub(1);
         if !self.enabled {
             return false;
         }
@@ -190,15 +198,16 @@ impl Pulse {
     /// ≠7" glitch (SameBoy apu.c NR14/NR24): such a write on an active,
     /// already-ticked channel whose countdown holds a freshly reloaded
     /// period steps the sample index BACKWARDS (upstream models its
-    /// T-cycle-imprecise write timing that way) and lifts suppression. On
-    /// CGB-D/E (`cgb_e`) the glitch is unconditional; on every other model it
-    /// only fires with an odd countdown.
-    pub(super) fn write_nrx4_freq(&mut self, value: u8, cgb_e: bool) {
+    /// T-cycle-imprecise write timing that way) and lifts suppression: a
+    /// write in either of the two 2 MHz cycles after a step undoes it. With
+    /// `any_parity` clear it only fires with an odd countdown, the first of
+    /// the two (`Apu::step_back_any_parity`).
+    pub(super) fn write_nrx4_freq(&mut self, value: u8, any_parity: bool) {
         if value & 0x80 == 0
             && self.enabled
             && (self.freq >> 8) & 7 == 7
             && value & 7 != 7
-            && (cgb_e || self.sample_countdown & 1 == 1)
+            && (any_parity || self.sample_countdown & 1 == 1)
             && self.did_tick
             && self.sample_countdown >> 1 == (self.freq ^ 0x7FF)
         {
@@ -457,6 +466,7 @@ impl Pulse {
     }
 
     /// NRx4 trigger. `lf_div` is the APU's machine-global 2 MHz phase bit,
+    /// `ahead` the cycles the start delay is cut by (`Apu::trigger_ahead`),
     /// `value` the NRx4 byte and `old_freq` the frequency before it.
     ///
     /// SameBoy apu.c (NR14/NR24 trigger), hardware-verified:
@@ -472,7 +482,14 @@ impl Pulse {
     ///   then starts unsuppressed; an active one that does not advance,
     ///   retriggered onto frequency $7FF while still suppressed, starts 2
     ///   cycles later.
-    pub(super) fn trigger(&mut self, lf_div: u16, cgb_e: bool, value: u8, old_freq: u16) {
+    pub(super) fn trigger(
+        &mut self,
+        lf_div: u16,
+        ahead: u16,
+        cgb_e: bool,
+        value: u8,
+        old_freq: u16,
+    ) {
         let was_active = self.enabled;
         self.enabled = self.dac;
         let base = (self.freq ^ 0x7FF) * 2;
@@ -489,7 +506,7 @@ impl Pulse {
                     extra = 2;
                 }
             }
-            self.delay = 4 - lf_div + extra;
+            self.delay = 4 - lf_div - ahead + extra;
         } else {
             self.suppressed = true;
             if cgb_e && value & 4 == 0 && early(self.sample_countdown, i32::from(self.delay)) {
@@ -499,11 +516,14 @@ impl Pulse {
                 // 0)` on activation).
                 self.current_sample = 0;
             }
-            self.delay = 6 - lf_div;
+            self.delay = 6 - lf_div - ahead;
         }
         self.sample_countdown = base + self.delay;
         self.did_tick = false;
         self.envelope.trigger();
+        // The restart ends on the 1 MHz edge after the write, like the sweep
+        // unit's on the DMG ([`Self::trigger_sweep`]).
+        self.envelope_hold = 2 - lf_div as u8;
         // Channel 1's sweep-unit trigger tail lives in
         // [`Self::trigger_sweep`], invoked by the APU's NR14 handler only.
     }
@@ -530,6 +550,7 @@ impl Pulse {
         self.did_tick = false;
         self.just_reloaded = false;
         self.delay = 0;
+        self.envelope_hold = 0;
         self.sweep_period = 0;
         self.sweep_negate = false;
         self.sweep_shift = 0;
@@ -561,6 +582,7 @@ impl Pulse {
         w.bool(self.did_tick);
         w.bool(self.just_reloaded);
         w.u16(self.delay);
+        w.u8(self.envelope_hold);
         w.u8(self.sweep_period);
         w.bool(self.sweep_negate);
         w.u8(self.sweep_shift);
@@ -591,6 +613,7 @@ impl Pulse {
         self.did_tick = r.bool()?;
         self.just_reloaded = r.bool()?;
         self.delay = r.u16()?;
+        self.envelope_hold = r.u8()?;
         self.sweep_period = r.u8()?;
         self.sweep_negate = r.bool()?;
         self.sweep_shift = r.u8()?;

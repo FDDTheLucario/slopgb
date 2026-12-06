@@ -1131,23 +1131,22 @@ show (`window/on_screen/late_wx_ds_{1,2}`, `scy/scy_during_m3_ds_{2,3}`).
 The write instants those rungs resolve are in
 [Render-register writes](#render-register-writes).
 
-Still failing with the flag on (every row fails on both clocks).
-Population B, 6:
+Still failing with the flag on (every row fails on both clocks; the APU rows
+listed here before pass with the derived APU rules, [`apu.md`](apu.md)).
+Population B, 4:
 
 | rows | count | needs |
 |---|---|---|
 | `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | an evidence conflict with `scx_0360c0/scx_during_m3_ds_3` (see [Render-register writes](#render-register-writes), "Two captures of one kernel") |
 | `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | not timing: pixel 0 is an object pixel in OBJ palette 0 colour 2, which the ROM never writes (`ppu-render.md`, "two pixel rows decide on an unwritten palette entry") |
 | `bgtiledata/bgtiledata_spx08_ds_4` | 1 | lifted: the LCDC.4 write lands on a tile-data read ([Render-register writes](#render-register-writes)) |
-| `sound/ch1_duty0_pos6_to_pos7_timing_ds_6`, `sound/ch2_late_reset_nr52_ds_2b` | 2 | the APU |
 
-Population C, 11 (the eight `dma/hdma_*speedchange*` rows listed here before
+Population C, 0 (the eight `dma/hdma_*speedchange*` rows listed here before
 passed with the HBlank-DMA rules of [`dma.md`](dma.md), "An HBlank request in
 the M-cycle after HALT or STOP"):
 
 | rows | count | needs |
 |---|---|---|
-| `speedchange/speedchange*_ch1_*duty0_pos6_to_pos7_timing*` | 11 | the APU across the switch |
 
 **Mode-3 exit on object and window lines (stage 7).** FF41 is read at the
 one sample instant on every line: mode 0 from three dots before the last

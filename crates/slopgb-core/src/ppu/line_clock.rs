@@ -33,7 +33,8 @@ pub enum LineClock {
     Legacy,
     /// The timeline derived from hardware captures: one sample instant for
     /// every register read and the dispatch check, events at their derived
-    /// dots. The default.
+    /// dots. The CPU-side and APU rules derived with it ride it too. The
+    /// default.
     #[default]
     Derived,
 }

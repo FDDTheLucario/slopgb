@@ -164,6 +164,260 @@ fn power_on_skip_uses_bit_13_in_double_speed() {
     assert_eq!(apu.read(0xFF26) & 1, 0);
 }
 
+/// The frame sequencer's edge detector leaves reset holding "bit high" and
+/// first samples the DIV-APU bit after the counter's next increment, one
+/// machine cycle past the NR52 write. gambatte `sound/ch2_late_reset_nr52_1{a,b}`
+/// / `_2{a,b}` (dmg08 + cgb04c) and `_ds_` (cgb04c) power on with the counter
+/// 8 and 4 cycles short of the bit's rising edge: the `_1` rungs run the plain
+/// sequence (a length of 3 dies on the fifth event), the `_2` rungs the
+/// skipped one (the fourth).
+#[test]
+fn power_on_samples_the_div_apu_bit_after_the_counters_next_increment() {
+    for (ds, rise) in [(false, 0x1000u16), (true, 0x2000)] {
+        for (short, death) in [(8u16, 5u32), (4, 4)] {
+            let mut apu = Apu::new(Model::Cgb);
+            apu.write(0xFF26, 0x00);
+            let mut div = rise - short;
+            apu.tick(div, ds);
+            apu.write(0xFF26, 0x80);
+            apu.write(0xFF17, 0xF0);
+            apu.write(0xFF16, 64 - 3);
+            apu.write(0xFF19, 0xC7);
+            let mut events = 0;
+            while apu.read(0xFF26) & 2 != 0 {
+                div = div.wrapping_add(4);
+                apu.tick(div, ds);
+                if div & (rise * 2 - 1) == 0 {
+                    events += 1;
+                }
+            }
+            assert_eq!(events, death, "ds {ds}, {short} short of the rising edge");
+        }
+    }
+}
+
+/// The same sample on the falling side: a power-on whose next increment drops
+/// the bit starts from "bit low" — nothing to skip — and that drop is no edge
+/// to a detector that was still in reset when it happened.
+#[test]
+fn power_on_a_cycle_before_the_falling_edge_starts_from_bit_low() {
+    let mut h = H::dmg();
+    h.ticks(2047); // div = 0x1FFC: bit 12 high, low after the next increment
+    h.w(0xFF26, 0x00);
+    h.w(0xFF26, 0x80);
+    arm_ch1_len(&mut h, 2);
+    assert_eq!(h.apu.ch1.length.counter, 2, "length phase: no extra clock");
+    h.tick(); // div = 0x2000
+    assert_eq!(
+        h.apu.div_divider, 0,
+        "the drop is not a frame-sequencer event"
+    );
+    h.fs_edge();
+    assert_eq!(h.apu.ch1.length.counter, 1, "first event clocks lengths");
+}
+
+/// A trigger's restart holds the sweep unit's 128 Hz counter at its load, so a
+/// sweep clock landing inside the hold is lost. gambatte
+/// `sound/ch1_init_reset_sweep_counter_timing_{1..6}` (dmg08) trigger 8 and 4
+/// cycles ahead of the clock and `_{7..12}` (cgb04c) 12 and 8 ahead: the
+/// earlier rung of each model has the period-2 sweep overflow on the second
+/// clock after it, the later one on the third.
+#[test]
+fn a_sweep_clock_inside_the_trigger_restart_hold_is_lost() {
+    for (cgb, ahead, counted) in [
+        (false, 1, false),
+        (false, 2, true),
+        (true, 2, false),
+        (true, 3, true),
+    ] {
+        let mut h = if cgb { H::cgb_c() } else { H::dmg() };
+        h.ticks(3 * 2048 - ahead);
+        h.w(0xFF10, 0x20); // period 2, shift 0
+        h.w(0xFF12, 0xF0);
+        h.w(0xFF14, 0x87);
+        h.ticks(ahead);
+        assert_eq!(h.apu.div_divider, 3, "the 128 Hz clock ran");
+        assert_eq!(
+            h.apu.ch1.sweep_countdown,
+            (2 ^ 7) + u8::from(counted),
+            "cgb {cgb}, trigger {ahead} cycles ahead of the clock"
+        );
+    }
+}
+
+/// The same restart holds the envelope's period counter: its 64 Hz clock in
+/// the machine cycle after the trigger write is lost, the one after that
+/// counts. gambatte `sound/ch2_init_reset_env_counter_timing_{9..12}` (dmg08)
+/// and `_{13..16}` (cgb04c) trigger 8 and 4 cycles ahead of the clock with a
+/// period of 1: the volume steps on the next DIV-APU event from 8 cycles
+/// ahead, eight events later from 4.
+#[test]
+fn an_envelope_clock_inside_the_trigger_restart_hold_is_lost() {
+    for cgb in [false, true] {
+        for (ahead, counted) in [(1, false), (2, true)] {
+            let mut h = if cgb { H::cgb_c() } else { H::dmg() };
+            h.ticks(7 * 2048 - ahead);
+            h.w(0xFF17, 0x09); // volume 0, increasing, period 1
+            h.w(0xFF19, 0x87);
+            h.ticks(ahead);
+            assert_eq!(h.apu.div_divider, 7, "the 64 Hz clock ran");
+            assert_eq!(
+                h.apu.ch2.envelope.countdown,
+                u8::from(!counted),
+                "cgb {cgb}, trigger {ahead} cycles ahead of the clock"
+            );
+        }
+    }
+}
+
+/// Double-speed machine cycles from a pulse trigger to its first duty step,
+/// with the APU powered off `off_to_on` cycles before the power-on write and
+/// triggered `on_to_trigger` cycles after it at frequency `$7E0`.
+fn ds_first_step(model: Model, off_to_on: u32, on_to_trigger: u32) -> u32 {
+    ds_first_step_of(Apu::new(model), off_to_on, on_to_trigger)
+}
+
+fn ds_first_step_of(mut apu: Apu, off_to_on: u32, on_to_trigger: u32) -> u32 {
+    apu.tick(0, true);
+    apu.write(0xFF26, 0x00);
+    for _ in 0..off_to_on {
+        apu.tick(0, true);
+    }
+    apu.write(0xFF26, 0x80);
+    for _ in 0..on_to_trigger {
+        apu.tick(0, true);
+    }
+    apu.write(0xFF12, 0x80);
+    apu.write(0xFF13, 0xE0);
+    apu.write(0xFF14, 0x87);
+    let mut cycles = 0;
+    while apu.ch1.duty_pos == 0 {
+        apu.tick(0, true);
+        cycles += 1;
+    }
+    cycles
+}
+
+/// A trigger's first step waits for the 1 MHz grid. CPU CGB C starts one
+/// 2 MHz cycle ahead of CPU CGB E, on a grid that restarts at the NR52
+/// power-off write and runs on while the APU is off; CPU CGB E's restarts at
+/// the power-on write.
+///
+/// CPU CGB C, gambatte `sound/ch1_duty0_pos6_to_pos7_timing_ds_{1,2}`
+/// (cgb04c): powered on 5 cycles after the power-off and triggered 30 after
+/// that, the seventh step lies between the retriggers 451 and 452 cycles
+/// after the trigger, so the first is 68 after it; `_ds_{5,6}`, triggered 31
+/// after the power-on, between 450 and 451: the same grid point, 67 after.
+/// CPU CGB E, same-suite `channel_1_align`: powered on 4 cycles after the
+/// power-off and triggered 19, 20 and 22 after that at frequency `$7FF`, the
+/// fifth step shows in the PCM12 read 15, 14 and 14 cycles after the
+/// trigger: first steps 7, 6 and 6 cycles after it, 69, 68 and 68 at this
+/// frequency. `channel_1_align_cpu` powers on 5 and 7 cycles after the
+/// power-off and reads the same.
+///
+/// On CPU CGB C the power-on write does not restart the divider: same-suite
+/// `channel_1_freq_change_timing-cgb0BC` (CPU CGB 0/B/C), powered on 4 cycles
+/// after the power-off and triggered 25 after that, steps on the grid the
+/// gambatte rows give a trigger 29 cycles after a power-off, not 25 after a
+/// power-on (`cgb_c_frequency_change_rows_match_the_capture`).
+#[test]
+fn the_power_off_write_anchors_the_pulse_step_grid() {
+    for (model, off_to_on, on_to_trigger, first_step) in [
+        (Model::Cgb, 5, 30, 68),
+        (Model::Cgb, 5, 31, 67),
+        (Model::Cgb, 4, 31, 68),
+        (Model::Cgb, 4, 32, 67),
+        (Model::CgbE, 4, 19, 69),
+        (Model::CgbE, 4, 20, 68),
+        (Model::CgbE, 4, 22, 68),
+        (Model::CgbE, 5, 19, 69),
+        (Model::CgbE, 7, 19, 69),
+    ] {
+        assert_eq!(
+            ds_first_step(model, off_to_on, on_to_trigger),
+            first_step,
+            "{model:?}: on {off_to_on} after off, trigger {on_to_trigger} after on"
+        );
+    }
+}
+
+/// The legacy line clock keeps the APU rules it was measured with
+/// ([`Apu::set_line_clock`]): CPU CGB C's pulse grid restarts at the power-on
+/// write there and its trigger takes CPU CGB E's start delay.
+#[test]
+fn the_legacy_line_clock_keeps_the_measured_pulse_start() {
+    for (on_to_trigger, first_step) in [(30, 68), (31, 69)] {
+        let mut apu = Apu::new(Model::Cgb);
+        apu.set_line_clock(crate::debug::LineClock::Legacy);
+        assert_eq!(ds_first_step_of(apu, 5, on_to_trigger), first_step);
+    }
+}
+
+/// One row of same-suite `channel_1_freq_change_timing`: per delay, the PCM12
+/// read right after an NR14 write that clears the frequency's high bits (high
+/// nibble) and the one 21 machine cycles later (low nibble), with the
+/// kernel's own cycle counts between the accesses.
+fn freq_change_row(model: Model, ds: bool, delays: std::ops::Range<u32>) -> Vec<u8> {
+    let mut apu = Apu::new(model);
+    let run = |apu: &mut Apu, cycles: u32| {
+        for _ in 0..cycles {
+            apu.tick(0, ds);
+        }
+    };
+    delays
+        .map(|delay| {
+            run(&mut apu, 4);
+            apu.write(0xFF26, 0x00);
+            run(&mut apu, 4);
+            apu.write(0xFF26, 0xFF);
+            run(&mut apu, 4);
+            apu.write(0xFF11, 0x00); // duty 0: high on position 7 only
+            run(&mut apu, 5);
+            apu.write(0xFF12, 0xF8);
+            run(&mut apu, 5);
+            apu.write(0xFF13, 0xFC);
+            run(&mut apu, 11);
+            apu.write(0xFF14, 0x87);
+            run(&mut apu, delay + 2);
+            apu.write(0xFF14, 0x00);
+            run(&mut apu, 2);
+            let after = apu.pcm12() & 0x0F;
+            run(&mut apu, 21);
+            (after << 4) | (apu.pcm12() & 0x0F)
+        })
+        .collect()
+}
+
+/// Same-suite `channel_1_freq_change_timing-cgb0BC` (captured on CPU CGB
+/// 0/B/C), `-cgbDE` and `-A`, both speeds. The step the write races is one
+/// 2 MHz cycle earlier on CPU CGB C than on CPU CGB E; a write in either of
+/// the two cycles after a step undoes it on both (the AGB: in the first
+/// only); and CPU CGB C's PCM12 hides a rising step for two cycles, which is
+/// the read's own machine cycle in single speed.
+#[test]
+fn cgb_c_frequency_change_rows_match_the_capture() {
+    for (model, single, double) in [
+        (
+            Model::Cgb,
+            [0x00, 0x00, 0x00, 0x0F, 0x0F, 0xFF, 0xFF, 0xF0],
+            [0x00, 0x00, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F],
+        ),
+        (
+            Model::CgbE,
+            [0x00, 0x00, 0x00, 0x0F, 0xFF, 0xFF, 0xFF, 0xF0],
+            [0x00, 0x00, 0x00, 0x0F, 0x0F, 0x0F, 0x0F, 0xFF],
+        ),
+        (
+            Model::Agb,
+            [0x00, 0x00, 0x00, 0x0F, 0xFF, 0xFF, 0xFF, 0xF0],
+            [0x00, 0x00, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0xFF],
+        ),
+    ] {
+        assert_eq!(freq_change_row(model, false, 22..30), single, "{model:?}");
+        assert_eq!(freq_change_row(model, true, 50..58), double, "{model:?}");
+    }
+}
+
 #[test]
 fn power_cycle_clears_a_pending_skip() {
     // Power on with the bit high (arming the skip), straight off, then

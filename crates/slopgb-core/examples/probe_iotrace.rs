@@ -45,7 +45,7 @@ fn mcycles(op: u8) -> u64 {
 }
 
 fn traced(addr: u16, mem: bool) -> bool {
-    matches!(addr, 0xFF00..=0xFF0F | 0xFF40..=0xFF7F | 0xFFFF)
+    matches!(addr, 0xFF00..=0xFF7F | 0xFFFF)
         || (mem && matches!(addr, 0x8000..=0x9FFF | 0xFE00..=0xFE9F))
 }
 

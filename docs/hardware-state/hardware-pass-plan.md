@@ -42,7 +42,14 @@ missing):
 
 ## Workstreams
 
-### A. APU event timing (21 rows)
+### A. APU event timing (21 rows) — DONE 2026-12-06
+
+All 21 rows pass; the derived instants and their evidence are in
+[`apu.md`](apu.md) ("Derived instants: power-on and trigger restart", "…: the
+pulse step clock"). The rules ride the derived line clock, so the legacy
+census is unchanged. Open: CPU CGB C's power-off anchor of the 1 MHz phase is
+inferred across two suites, not captured in one kernel (a CPU CGB C run of
+same-suite `channel_1_align_cpu` would settle it).
 
 | rows | what differs |
 |---|---|
@@ -207,24 +214,24 @@ replaced deleted or gated.
 
 ```xml
 <plan goal="lift the hardware-pass rows SameBoy fails">
-  <analysis id="A0" model="fable" deps="none">
+  <analysis id="A0" model="fable" deps="none" status="done">
     <do>derive the APU duty-step, frame-sequencer, counter-reload and NR52 instants from the passing sibling ladders</do>
     <done>instants + evidence table in docs/hardware-state/apu.md; unit tests named per instant</done>
     <why>evidence derivation across ladders: the user's derivation passes run on the Fable model</why>
   </analysis>
-  <task id="A1" model="fable" deps="A0">
+  <task id="A1" model="fable" deps="A0" status="done">
     <do>apply the NR52 power-off edge</do>
     <test>sound/ch2_late_reset_nr52_2b [Cgb, Dmg] and _ds_2b expect out0; a unit test pins the edge against the write sample</test>
     <done>three rows pass, census loses nothing</done>
     <why>timing change in a shared clock path</why>
   </task>
-  <task id="A2" model="fable" deps="A0">
+  <task id="A2" model="fable" deps="A0" status="done">
     <do>apply the sweep / envelope counter reload on trigger</do>
     <test>ch1_init_reset_sweep_counter_timing_{4,10}, ch2_init_reset_env_counter_timing_{5,7,11,15} produce the captured sound/silence</test>
     <done>six rows pass</done>
     <why>timing change in a shared clock path</why>
   </task>
-  <task id="A3" model="fable" deps="A0">
+  <task id="A3" model="fable" deps="A0" status="done">
     <do>apply the duty-step and frame-sequencer clock across a speed switch</do>
     <test>the 11 speedchange ch1 duty rows and sound/ch1_duty0_pos6_to_pos7_timing_ds_6 produce sound</test>
     <done>twelve rows pass</done>

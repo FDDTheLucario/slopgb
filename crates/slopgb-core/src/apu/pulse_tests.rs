@@ -12,7 +12,7 @@ fn playing_pulse(duty: u8, freq: u16) -> Pulse {
     p.freq = freq;
     p.envelope.write(0xF0); // volume 15
     p.dac = true;
-    p.trigger(0, false, 0x80, p.freq);
+    p.trigger(0, 0, false, 0x80, p.freq);
     p
 }
 
@@ -121,13 +121,13 @@ fn trigger_delay_depends_on_lf_div() {
     p.envelope.write(0xF0);
     p.dac = true;
     p.freq = 2047;
-    p.trigger(1, false, 0x80, p.freq);
+    p.trigger(1, 0, false, 0x80, p.freq);
     assert_eq!(p.sample_countdown, 5);
     let mut p = Pulse::new();
     p.envelope.write(0xF0);
     p.dac = true;
     p.freq = 2047;
-    p.trigger(0, false, 0x80, p.freq);
+    p.trigger(0, 0, false, 0x80, p.freq);
     assert_eq!(p.sample_countdown, 6);
 }
 
@@ -143,7 +143,7 @@ fn retrigger_while_active_is_two_cycles_earlier_and_not_suppressed() {
     }
     assert_eq!(p.duty_pos, 5);
     assert_eq!(p.digital(), 15);
-    p.trigger(0, false, 0x80, p.freq);
+    p.trigger(0, 0, false, 0x80, p.freq);
     assert_eq!(p.sample_countdown, 4); // (2047^0x7FF)*2 + 4 - 0
     assert_eq!(p.duty_pos, 5, "duty position preserved");
     assert_eq!(p.digital(), 15, "no suppression on retrigger");
@@ -181,7 +181,7 @@ fn sweep_pulse(nr10: u8, freq: u16) -> Pulse {
     p.dac = true;
     p.freq = freq;
     p.write_nr10(nr10, 1, false, true, false);
-    p.trigger(1, false, 0x80, p.freq);
+    p.trigger(1, 0, false, 0x80, p.freq);
     p.trigger_sweep(1, false, false, false, true);
     p
 }
@@ -437,7 +437,7 @@ fn cgb_e_inactive_trigger_advances_mid_period() {
         p.envelope.write(0xF0);
         p.dac = true;
         p.sample_countdown = countdown;
-        p.trigger(1, cgb_e, 0x80, p.freq);
+        p.trigger(1, 0, cgb_e, 0x80, p.freq);
         assert_eq!(p.duty_pos, pos, "cgb_e={cgb_e} countdown={countdown:#x}");
         assert_eq!(p.suppressed, pos == 0);
     }
@@ -463,6 +463,6 @@ fn trigger_with_dac_off_leaves_channel_disabled() {
     let mut p = Pulse::new();
     p.envelope.write(0x00);
     p.dac = p.envelope.dac_enabled();
-    p.trigger(0, false, 0x80, p.freq);
+    p.trigger(0, 0, false, 0x80, p.freq);
     assert!(!p.enabled);
 }

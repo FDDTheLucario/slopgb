@@ -155,7 +155,7 @@ pub const EXC_SGB_TRANSFER: u16 = 1 << 6;
 const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// Save-state format version, bumped on any layout change; an older state is
 /// rejected. History: docs/ui-state/save-states-and-link.md §Format versions.
-const STATE_VERSION: u16 = 30;
+const STATE_VERSION: u16 = 31;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/
