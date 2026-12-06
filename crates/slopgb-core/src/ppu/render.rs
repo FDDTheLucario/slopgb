@@ -160,6 +160,11 @@ pub(super) struct Render {
     fetch_x: u8,
     /// Fetching window tiles instead of BG.
     win_mode: bool,
+    /// An LCDC.5 clear reached a window fetch already past its first dot:
+    /// that fetch still draws the window, and the window ends on the next
+    /// fetch's first dot (SameBoy `GB_FETCHER_GET_TILE_T1`,
+    /// `if (!(LCDC & WIN_ENABLE)) wx_triggered = false`).
+    pub(super) win_end_pending: bool,
     /// First fetch of the line is thrown away (12-dot mode 3 startup).
     first_discard: bool,
     t_no: u8,
@@ -364,6 +369,7 @@ impl Render {
             phase: FetchPhase::TileNoWait,
             fetch_x: 0,
             win_mode: false,
+            win_end_pending: false,
             first_discard: true,
             t_no: 0,
             t_attr: 0,
@@ -447,6 +453,7 @@ impl Ppu {
         r.phase = FetchPhase::TileNoWait;
         r.fetch_x = 0;
         r.win_mode = false;
+        r.win_end_pending = false;
         r.first_discard = true;
         r.fetched = 0;
         r.obj_abort = 0;
@@ -869,6 +876,7 @@ impl Render {
         w.u8(self.phase.to_u8());
         w.u8(self.fetch_x);
         w.bool(self.win_mode);
+        w.bool(self.win_end_pending);
         w.bool(self.first_discard);
         w.u8(self.t_no);
         w.u8(self.t_attr);
@@ -931,6 +939,7 @@ impl Render {
         self.phase = FetchPhase::from_u8(r.u8()?)?;
         self.fetch_x = r.u8()?;
         self.win_mode = r.bool()?;
+        self.win_end_pending = r.bool()?;
         self.first_discard = r.bool()?;
         self.t_no = r.u8()?;
         self.t_attr = r.u8()?;

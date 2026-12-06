@@ -403,6 +403,27 @@ impl Ppu {
             return;
         }
         let cgb = self.model.is_cgb();
+        let tileno_pending = matches!(
+            self.render.phase,
+            FetchPhase::TileNoWait | FetchPhase::TileNo
+        );
+        let latched = matches!(self.render.phase, FetchPhase::Push | FetchPhase::Hi);
+        // The clear abandons a window fetch that has not put out a pixel yet
+        // (the arms below). Otherwise a fetch already past its first dot keeps
+        // drawing the window and the window ends at the next fetch's first dot
+        // (`Render::win_end_pending`). gambatte `on_screen/wx17_weoff_wxA5_weon`
+        // [Cgb]: the clear lands on a tile-number read and that tile still
+        // shows the window.
+        let abandons = {
+            let r = &self.render;
+            (self.ds && cgb && !tileno_pending && !latched && r.bg_count == 0)
+                || (cgb && tileno_pending && r.discard > 0 && r.lx == 0)
+                || (!tileno_pending && !latched && r.discard > 0)
+        };
+        if self.render.phase != FetchPhase::TileNoWait && !abandons {
+            self.render.win_end_pending = true;
+            return;
+        }
         let r = &mut self.render;
         r.win_mode = false;
         // Re-arms the trigger: re-enabling with WX pointing at a pixel
@@ -412,7 +433,6 @@ impl Ppu {
         // belongs to: the FIFO drains bg_count more pops (minus pending
         // discards), and a fetch already past its tile-number read ships
         // one more full row first.
-        let tileno_pending = matches!(r.phase, FetchPhase::TileNoWait | FetchPhase::TileNo);
         let x = i32::from(r.lx) + i32::from(r.bg_count) - i32::from(r.discard)
             + if tileno_pending { 0 } else { 8 };
         let col = (i32::from(self.eff.scx) + x.max(0) + 1 - i32::from(cgb)) >> 3;
@@ -439,12 +459,7 @@ impl Ppu {
         // below, one phase earlier. CGB only: the DMG leg of each pair wants the
         // window's cost kept (`late_disable_scx{2,3,5}_1` want 0 on CGB and 3 on
         // DMG from one ROM).
-        if self.ds
-            && cgb
-            && !tileno_pending
-            && !matches!(r.phase, FetchPhase::Push | FetchPhase::Hi)
-            && r.bg_count == 0
-        {
+        if self.ds && cgb && !tileno_pending && !latched && r.bg_count == 0 {
             // Double speed: the clear catching the fetch mid-flight with an
             // empty FIFO abandons it, and the line no longer waits out the
             // refetch it was going to need — the same 6 dots a window start
@@ -463,8 +478,7 @@ impl Ppu {
             r.discard = 0;
             r.win_stalled = false;
         }
-        if !tileno_pending && !matches!(r.phase, FetchPhase::Push | FetchPhase::Hi) && r.discard > 0
-        {
+        if !tileno_pending && !latched && r.discard > 0 {
             let fine = self.eff.scx & 7;
             let to_boundary = (8 - (fine.wrapping_add(r.lx) & 7)) & 7;
             r.lx = r.lx.saturating_add(to_boundary);

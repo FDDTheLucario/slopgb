@@ -7226,7 +7226,7 @@ gambatte/window/on_screen/late_wx_ds_2.gbc [Cgb] | 135ad547d1dc5225 | b6b0632d99
 gambatte/window/on_screen/late_wx_ds_2.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/window/on_screen/weon_wx18_weoff_weon_wx80.gbc [Cgb] | c0f513fc935b1125 | b6b0632d997517d6
 gambatte/window/on_screen/weon_wx18_weoff_weon_wx80.gbc [Dmg] | c0f513fc935b1125 | b6b0632d997517d6
-gambatte/window/on_screen/wx17_weoff_wxA5_weon.gbc [Cgb] | f9164912da4ba125 | b6b0632d997517d6
+gambatte/window/on_screen/wx17_weoff_wxA5_weon.gbc [Cgb] | 65525810ead67b25 | b6b0632d997517d6
 gambatte/window/on_screen/wx17_weoff_wxA5_weon.gbc [Dmg] | f9164912da4ba125 | b6b0632d997517d6
 gambatte/window/on_screen/wx17_wxA5.gbc [Cgb] | c2e210ea9ab53b25 | b6b0632d997517d6
 gambatte/window/on_screen/wx17_wxA5.gbc [Dmg] | c2e210ea9ab53b25 | b6b0632d997517d6
@@ -7978,8 +7978,8 @@ gbmicrotest/ppu_sprite_testbench.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/ppu_sprite_testbench.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/ppu_spritex_vs_scx.gb [Cgb] | 45d1d6d03e58c925 | b6b0632d997517d6
 gbmicrotest/ppu_spritex_vs_scx.gb [Dmg] | 3865515b0cbcef25 | b6b0632d997517d6
-gbmicrotest/ppu_win_vs_wx.gb [Cgb] | 34b52196c25bdca5 | b6b0632d997517d6
-gbmicrotest/ppu_win_vs_wx.gb [Dmg] | d09d97ced89b7b7c | b6b0632d997517d6
+gbmicrotest/ppu_win_vs_wx.gb [Cgb] | 357392b1d78e56e5 | b6b0632d997517d6
+gbmicrotest/ppu_win_vs_wx.gb [Dmg] | ed095f7204f721bc | b6b0632d997517d6
 gbmicrotest/ppu_wx_early.gb [Cgb] | a204a5461775b0e5 | b6b0632d997517d6
 gbmicrotest/ppu_wx_early.gb [Dmg] | 8c98519f9f747165 | b6b0632d997517d6
 gbmicrotest/sprite4_0_a.gb [Cgb] | c41d57f08f4b9325 | b6b0632d997517d6
@@ -8334,8 +8334,8 @@ mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Cgb] | 90e65a243b2a0
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Dmg] | 6850c4e30aa0c3e2 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Cgb] | 023d73f9e5c6528d | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Dmg] | dc635bce8a413ead | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Cgb] | 621f9006254b877d | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg] | 5fc76a8423ce39c5 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Cgb] | fc26d9c758b33666 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg] | 45c7a73ecdeca0c5 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Cgb] | 239d845b85c960c5 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Dmg] | 8bf4244a34610345 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change2.gb [Cgb] | 85d333b09383128d | b6b0632d997517d6

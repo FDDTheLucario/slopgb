@@ -369,6 +369,11 @@ impl Ppu {
         // step's two dots already switches that read (age `m3-bg-lcdc` [Cgb]
         // photo, where SameBoy, forming the address a dot earlier, draws
         // colour 1).
+        if self.render.phase == FetchPhase::TileNoWait
+            && std::mem::take(&mut self.render.win_end_pending)
+        {
+            self.window_abort_render();
+        }
         let lcdc = self.eff.render_lcdc;
         self.render.scy_ring[ri] = self.eff.scy;
         // CGB: each step forms its VRAM address on its first dot and reads on

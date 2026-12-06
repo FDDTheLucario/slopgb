@@ -166,3 +166,4 @@ change; older states are rejected, there is no migration.
 - v22 re-shapes the noise channel (SameBoy 1.0.2 counter, `delta`) and adds the square channels' pending trigger delay.
 - v23 adds the CGB fetch step's address latches (map select, SCX, SCY).
 - v24 adds the double-speed `tile_sel` glitch's last-data-byte latch.
+- v25 adds the pending window end (an LCDC.5 clear after a window fetch's first dot).

@@ -93,12 +93,13 @@ fn wx_prefill_trigger_survives_midline_wx_rewrites() {
     assert_eq!(px(&p, 10, 80), BLACK, "window continues");
 }
 
-/// Window at WX=15 (pixel 8); WIN_EN staged off so the pipeline view
-/// commits at dot 127, mid-way through the window tile covering pixels
-/// 24-31. That tile (and the fetch already in flight) finishes; the BG
-/// resumes at pixel 32 on a tile boundary at the live map column
-/// (gambatte ppu.cpp Tile::f0: `(scx + xpos + 1 - cgb) / 8`), without
-/// re-showing the columns the window covered.
+/// Window at WX=15 (pixel 8); WIN_EN staged off so the render view takes
+/// the clear while the window tile covering pixels 24-31 pops and the fetch
+/// for 32-39 is past its first dot. That fetch still draws the window; the
+/// next fetch's first dot ends it and forms the BG column from the output
+/// position (SameBoy `GB_FETCHER_GET_TILE_T1`,
+/// `(SCX + position_in_line + 8 - cgb) / 8`), without re-showing the columns
+/// the window covered.
 #[test]
 fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
     let mut p = dmg_on(0xF1); // win map 9C00, win on, data 8000, bg map 9800
@@ -123,17 +124,10 @@ fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
     assert_eq!(px(&p, 2, 7), LIGHT, "BG before the window");
     assert_eq!(px(&p, 2, 8), BLACK, "window from pixel 8");
     assert_eq!(px(&p, 2, 31), BLACK, "current window tile finishes");
-    assert_eq!(
-        px(&p, 2, 32),
-        BLACK,
-        "BG resumes on the tile boundary at the live column (col 4)"
-    );
+    assert_eq!(px(&p, 2, 32), BLACK, "the fetch in flight draws the window");
     assert_eq!(px(&p, 2, 39), BLACK);
-    assert_eq!(
-        px(&p, 2, 40),
-        LIGHT,
-        "BG col 5 follows: columns 0-3 skipped"
-    );
+    assert_eq!(px(&p, 2, 40), DARK, "BG col 5 follows: columns 0-4 skipped");
+    assert_eq!(px(&p, 2, 48), LIGHT, "then col 6");
     // DMG aborted-window line: the flip lead drops to 0 (end 262).
     assert_eq!(v0, 262, "the 6-dot window penalty is not refunded");
 }
@@ -484,4 +478,39 @@ fn pending_window_projection_lands_on_the_flip() {
             );
         }
     }
+}
+
+/// An LCDC.5 clear reaching a window fetch past its first dot leaves that
+/// fetch drawing the window; the window ends on the next fetch's first dot
+/// (SameBoy `GB_FETCHER_GET_TILE_T1`: `if (!(LCDC & WIN_ENABLE))
+/// wx_triggered = false`). gambatte `on_screen/wx17_weoff_wxA5_weon` [Cgb].
+#[test]
+fn window_clear_after_a_fetchs_first_dot_keeps_that_tile() {
+    let mut p = cgb_on(0xF1); // window map 9C00, window on, BG map 9800
+    p.write(0xFF4A, 0);
+    p.write(0xFF4B, 23); // window from pixel 16
+    for row in 0..8 {
+        set_tile_row(&mut p, 0, 2, row, 0xFF, 0xFF);
+    }
+    for col in 0..32 {
+        set_map(&mut p, 0x1C00, 0, col, 2);
+    }
+    run_to(&mut p, 2, 84);
+    while !(p.render.win_mode
+        && p.render.lx >= 40
+        && p.render.phase_of() == super::super::FetchPhase::TileNo)
+    {
+        p.tick();
+    }
+    let tile = usize::from(p.render.lx) + usize::from(p.render.bg_count);
+    p.eff.render_lcdc &= !0x20;
+    p.window_abort_render();
+    finish_line(&mut p);
+    assert_eq!(
+        px(&p, 2, tile),
+        BLACK,
+        "the in-flight fetch draws the window"
+    );
+    assert_eq!(px(&p, 2, tile + 7), BLACK);
+    assert_eq!(px(&p, 2, tile + 8), CGB_WHITE, "the next fetch is BG");
 }

@@ -40,6 +40,18 @@ Parked: chasing the residual late_sp `_ds` out3 rows (half-dot, cc-granular race
 
 `ppu/render/window.rs`.
 
+- **A mid-line LCDC.5 clear ends the window on the next fetch's first dot.**
+  SameBoy decides window-or-BG at `GB_FETCHER_GET_TILE_T1`
+  (`if (!(LCDC & WIN_ENABLE)) wx_triggered = false`), so a fetch already past
+  its first dot when the render view takes the clear still draws the window
+  (`Render::win_end_pending`; traced on gambatte `on_screen/wx17_weoff_wxA5_weon`
+  [Cgb] line 16: the clear lands on cfl 200, the fetch whose first dot was 199
+  is a window tile, x 104-111). Lifted that row (+1/−0). The arms that abandon
+  a window fetch which has not put out a pixel yet stay: SameBoy keeps that
+  fetch too and so reads mode 3 on `late_disable_scx{2,3,5}_1` and
+  `late_disable_{,scx5_}ds_1` [Cgb], where the CGB captures want mode 0 — the
+  early-abort behaviour is hardware, not SameBoy.
+
 - WX comparator runs every dot, including the 8-dot prefill. Match position by WX value:
 
   | WX value | Match dot/column |
