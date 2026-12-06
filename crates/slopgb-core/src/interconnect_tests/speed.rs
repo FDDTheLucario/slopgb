@@ -153,13 +153,13 @@ fn ic_cgb_mode_on(model: Model) -> Interconnect {
 }
 
 /// A speed switch with IE & IF pending has no operand read and no pause, and
-/// its DIV reset lands after the opcode. Age `caution/spsw-interrupts-cgbE`
-/// reads DIV 0 on the 64th M-cycle after the `stop` fetch and 1 on the 65th
-/// (dispatch 5 + `push de` 4 + `ret` 4 + `DELAY $30`/`$31` + `ldh a,[rDIV]`
-/// 3), for all five IF bits and in both directions: on CPU CGB E the divider
-/// restarts at the end of the first M-cycle after the fetch. The `-cgbBC`
-/// build needs `DELAY $31`/`$32` for the same 0 → 1 pair: one M-cycle later
-/// on CPU CGB B/C.
+/// its DIV reset lands after the opcode. Age `caution/spsw-interrupts-cgbBC`
+/// reads DIV 0 on the 65th M-cycle of its handler path (dispatch 5 + `push
+/// de` 4 + `ret` 4 + `DELAY $31`/`$32` + `ldh a,[rDIV]` 3) and 1 on the
+/// 66th, for all five IF bits and in both directions: the divider restarts
+/// at the end of the second M-cycle after the `stop` fetch. The `-cgbE`
+/// build needs `DELAY $30`/`$31` for the same 0 → 1 pair: CPU CGB E's
+/// handler path starts one M-cycle later against the same reset.
 #[test]
 fn pending_irq_speed_switch_div_reset_lands_after_the_opcode() {
     for (model, lag) in [(Model::CgbE, 1), (Model::Cgb, 2)] {
@@ -177,17 +177,44 @@ fn pending_irq_speed_switch_div_reset_lands_after_the_opcode() {
                 assert_eq!(
                     b.read(0xFF04),
                     want,
-                    "{model:?}, leave {leave}, {m_cycles} M-cycles after the fetch"
+                    "{model:?}, leave {leave}, {m_cycles} M-cycles into the handler path"
                 );
             }
         }
     }
 }
 
+/// The reset of a switch taken with an interrupt pending clocks a tap that
+/// rose one M-cycle before it, on CPU CGB E too. Age
+/// `caution/spsw-interrupts-cgbE`, the 16 kHz timer leaving double speed:
+/// the `stop` fetch ends with the divider at 124, the tap rises on the next
+/// M-cycle's step, and the handler reads TIMA 1 until the divider's next
+/// roll (`DELAY $2B` / `$2C`).
+#[test]
+fn pending_irq_speed_switch_reset_clocks_a_tap_raised_the_cycle_before() {
+    for (model, m_cycles) in [(Model::CgbE, 1), (Model::Cgb, 2)] {
+        let mut b = ic_cgb_mode_on(model);
+        b.write(0xFF4D, 0x01);
+        assert!(b.stop(0x0000, true));
+        ticks(&mut b, 100);
+        b.write(0xFF04, 0);
+        ticks(&mut b, 4);
+        b.write(0xFF07, 0x07);
+        ticks(&mut b, 25);
+        b.write(0xFF4D, 0x01);
+        assert_eq!(b.timer.div_counter(), 124);
+        assert!(b.stop(0x0000, true));
+        ticks(&mut b, m_cycles);
+        assert_eq!(b.timer.div_counter(), 0, "{model:?}");
+        assert_eq!(b.read_no_tick(0xFF05), 1, "{model:?}");
+    }
+}
+
 /// The switch's DIV reset clocks TIMA when the selected divider bit is high.
 /// Age `spsw-tima-cgbBC` finds the first STOP that does so at `DELAY 4` for
-/// the 262 kHz timer, `DELAY 6` for the 65 kHz one and `DELAY 14` for the
-/// 16 kHz one.
+/// the 262 kHz timer, `DELAY 6` for the 65 kHz one, `DELAY 14` for the
+/// 16 kHz one and `DELAY 111` for the 4 kHz one; `spsw-tima-cgbE` at 4, 7,
+/// 15 and 111 (`timer::STOP_CARRY_REACH`).
 #[test]
 fn speed_switch_div_reset_tima_edge() {
     // TIMA after the pause, the STOP fetched `delay + 16` M-cycles after a
@@ -202,7 +229,16 @@ fn speed_switch_div_reset_tima_edge() {
         assert!(b.stop(0x0000, false));
         b.read_no_tick(0xFF05)
     };
-    for (model, tac, first) in [(Model::Cgb, 2, 6), (Model::Cgb, 3, 14), (Model::Cgb, 1, 4)] {
+    for (model, tac, first) in [
+        (Model::Cgb, 2, 6),
+        (Model::Cgb, 3, 14),
+        (Model::Cgb, 1, 4),
+        (Model::Cgb, 0, 111),
+        (Model::CgbE, 2, 7),
+        (Model::CgbE, 3, 15),
+        (Model::CgbE, 1, 4),
+        (Model::CgbE, 0, 111),
+    ] {
         let at = |d| tima(model, tac, d);
         assert_eq!(at(first - 2), at(first - 1), "{model:?} TAC {tac}");
         assert_eq!(

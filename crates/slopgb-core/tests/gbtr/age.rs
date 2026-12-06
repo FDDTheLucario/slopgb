@@ -43,13 +43,7 @@ const SUITE_DIR: &str = "age-test-roms";
 ///
 /// age ROMs are multi-rung ladders — dozens of dot-exact assertions per
 /// ROM, so one sub-cycle rung fails the whole rom×model case.
-const BASELINE: &[&str] = &[
-    // CPU CGB E's 65 kHz / 16 kHz TIMA edge on the switch's DIV reset sits one
-    // M-cycle later than CPU CGB B/C's while its 262 kHz and 4 kHz edges do
-    // not move; no mechanism explains that split yet
-    // (docs/hardware-state/cpu-interrupts.md).
-    "age-test-roms/speed-switch/spsw-tima-cgbE.gb [CgbE]",
-];
+const BASELINE: &[&str] = &[];
 
 /// One device segment of an age file stem (age-test-roms/README.md "Test
 /// naming"). Revision letters are kept verbatim for the policy filter in

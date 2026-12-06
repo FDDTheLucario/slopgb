@@ -209,43 +209,53 @@ impl Interconnect {
         own
     }
 
-    /// STOP's DIV reset. STOP resets DIV on every model (Pan Docs "FF04 —
-    /// DIV"), committing like a write occupying the skipped-byte read slot:
-    /// gambatte Memory::stop timestamps `nontrivial_ff_write(0x04, 0, cc)` at
-    /// the slot's *start* cc, and gambatte write timestamps are start-of-cycle
-    /// (cpu.cpp FF_WRITE advances cc afterwards) where ours commit after the
-    /// tick — so the reset lands after that cycle's tick (the gambatte
-    /// speedchange tima/div a/b phase pairs pin the TIMA falling-edge quirk to
-    /// this cell). Modelled as a DIV write so the falling-edge effects apply
-    /// (frame-sequencer edge included, `Apu::div_write` — the speedchange
-    /// ch2_nr52 families).
+    /// How far the carry has come when STOP's reset lands on the divider's
+    /// step (`Timer::stop_div_reset`). The legacy clock has CPU CGB B/C's
+    /// reach on every revision.
+    fn stop_carry_reach(&self) -> u16 {
+        if self.ppu.later_revision() && self.ppu.derived_cpu() {
+            crate::timer::STOP_CARRY_REACH_CGB_E
+        } else {
+            crate::timer::STOP_CARRY_REACH
+        }
+    }
+
+    /// STOP's DIV reset with no interrupt pending. STOP resets DIV on every
+    /// model (Pan Docs "FF04 — DIV"). The reset lands on the divider's step
+    /// at the end of the M-cycle after the operand read, the second after
+    /// the `stop` fetch, on CPU CGB B, C and E alike. The pause is counted
+    /// from the reset (age `spsw-div-cgbBCE`: DIV rolls 64 M-cycles after the
+    /// CPU resumes whatever the divider held), so the reset is applied here,
+    /// at the end of the operand read, with that M-cycle's step run first
+    /// (`Timer::stop_div_reset_next_cycle`). The APU's frame-sequencer tap is
+    /// above the carry's reach on that step and falls only if it is high
+    /// before it (`Apu::div_write`: gambatte `speedchange_ch2_nr52_1a`, the
+    /// step raising the tap, still reads channel 2 on; in `_2b`, the STOP an
+    /// M-cycle later, the reset has stepped the frame sequencer).
     fn stop_div_reset(&mut self, leaving_ds: bool) {
         if leaving_ds {
             self.apu.div_write_switching();
         } else {
             self.apu.div_write(self.double_speed);
         }
-        // The reset samples the divider one M-cycle further along than the
-        // tick order leaves it: gambatte timestamps the FF04 write at the
-        // skipped-byte slot's START, so by the time the reset commits the
-        // divider has advanced through that slot. Feeding the timer those four
-        // T-cycles first lets the reset see the pre-STOP divider hardware sees —
-        // and with TAC selecting bit 5, whether that bit is still set decides an
-        // extra TIMA edge, which is the whole speedchange tima family.
-        // Bracketed to 4..7 T by those rows; 4 is the M-cycle.
-        self.timer.stop_div_presample(4);
-        self.timer.write(0xFF04, 0);
+        self.timer
+            .stop_div_reset_next_cycle(self.stop_carry_reach());
     }
 
     /// End of an M-cycle: the DIV reset of a speed switch taken with IE & IF
     /// pending. That switch has no operand read and no pause, so the CPU sees
-    /// the reset directly: age `caution/spsw-interrupts-cgbE` reads DIV (and a
-    /// 16 kHz TIMA) roll on the 65th M-cycle after the `stop` fetch and not
-    /// on the 64th, for each IF bit and both directions — the reset lands at
-    /// the end of the first M-cycle after the fetch on CPU CGB E. The
-    /// `-cgbBC` build's rungs sit one M-cycle later: the end of the second on
-    /// CPU CGB B/C (no AGB capture: it is given CPU CGB E's). The APU sees
-    /// the tap it had at the STOP.
+    /// the reset directly. It keeps the instant it has without an interrupt,
+    /// the divider's step at the end of the second M-cycle after the `stop`
+    /// fetch: age `caution/spsw-interrupts-cgbBC` reads DIV (and a 16 kHz
+    /// TIMA) roll on the 66th M-cycle after the fetch and not on the 65th,
+    /// for each IF bit and both directions. The `-cgbE` build's handler sees
+    /// the roll one M-cycle sooner, and its 16 kHz timer is clocked by a
+    /// reset whose tap rose on the first M-cycle's step — which CPU CGB E's
+    /// carry does not reach on the reset's own step
+    /// (`timer::STOP_CARRY_REACH_CGB_E`). So the reset is where it is on
+    /// B/C and CPU CGB E's handler starts one M-cycle later (`stop_impl`; no
+    /// AGB capture: it is given CPU CGB E's). The APU sees the tap it had at
+    /// the STOP.
     pub(super) fn stop_div_reset_step(&mut self) {
         if self.stop_div_reset_in == 0 {
             return;
@@ -257,7 +267,7 @@ impl Interconnect {
             } else {
                 self.apu.div_write_switching();
             }
-            self.timer.write(0xFF04, 0);
+            self.timer.stop_div_reset(self.stop_carry_reach());
         }
     }
 
@@ -306,8 +316,8 @@ impl Interconnect {
         }
         if switching && interrupt_pending && self.ppu.derived_cpu() {
             // Derived clock: no operand read and no pause; the DIV reset
-            // follows the opcode (`stop_div_reset_step`).
-            self.stop_div_reset_in = if self.ppu.later_revision() { 1 } else { 2 };
+            // keeps its instant, two M-cycles on (`stop_div_reset_step`).
+            self.stop_div_reset_in = 2;
         } else {
             self.stop_div_reset(switching && !entering_ds);
         }
@@ -320,15 +330,18 @@ impl Interconnect {
         }
         self.key1_armed = false;
         if interrupt_pending {
-            // With IE & IF pending the switch is instantaneous: no
-            // skipped-byte read, no pause (SameBoy stop() gates the halt
-            // countdown on !interrupt_pending; age caution/
-            // spsw-interrupts).
+            // With IE & IF pending the switch has no skipped-byte read and
+            // no pause (SameBoy stop() gates the halt countdown on
+            // !interrupt_pending; age caution/spsw-interrupts).
             if entering_ds {
                 self.double_speed = true;
                 self.ppu.set_double_speed(true);
             }
             self.vram_dma_req = pending_req.or(self.vram_dma_req);
+            if self.ppu.derived_cpu() && self.ppu.later_revision() {
+                // CPU CGB E goes on one M-cycle later (`stop_div_reset_step`).
+                self.tick_machine();
+            }
             return true;
         }
         // The OAM DMA controller freezes after the read cycle (gambatte

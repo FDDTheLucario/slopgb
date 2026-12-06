@@ -550,7 +550,8 @@ fn op_stop(cpu: &mut Cpu, bus: &mut impl Bus) {
     // is not visible through `Bus`): a held button turns STOP into a
     // 1-byte HALT (or a plain 1-byte NOP if an interrupt is also pending).
     // An armed speed switch with an interrupt pending switches at once and
-    // the dispatch follows the opcode (age `caution/spsw-interrupts-*`).
+    // the dispatch follows the opcode, one M-cycle later on CPU CGB E (age
+    // `caution/spsw-interrupts-*`; `Interconnect::stop_div_reset_step`).
     let pending = bus.pending() != 0;
     let skipped = cpu.regs.pc;
     if !pending {

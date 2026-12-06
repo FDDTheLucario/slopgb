@@ -306,20 +306,14 @@ gambatte/sound/ch2_init_reset_env_counter_timing_7_dmg08_outaudio1_cgb04c_outaud
 gambatte/sound/ch2_late_reset_nr52_2b_dmg08_cgb04c_out0.gbc [Dmg]
 gambatte/sound/ch2_late_reset_nr52_2b_dmg08_cgb04c_out0.gbc [Cgb]
 gambatte/sound/ch2_late_reset_nr52_ds_2b_cgb04c_out0.gbc [Cgb]
-# The speedchange TIMA family is SOLVED (`Timer::stop_div_presample`). The STOP
-# DIV reset was sampling the divider one M-cycle behind where hardware has it:
-# gambatte timestamps the FF04 write at the skipped-byte slot's START, so by the
-# time the reset commits the divider has run through that slot. Feeding the timer
-# those four T-cycles before the reset lets it see the pre-STOP divider hardware
-# sees, and with a fast TAC tap whether the selected bit is still set decides one
-# TIMA edge — which was the whole off-by-one. Recovered 14 gambatte rows plus
-# age-test-roms/speed-switch/spsw-tima-cgbBC.
-# The correction is bracketed to 4..7 T (1..3 are byte-identical, 8 overshoots),
-# and 4 is the M-cycle. Two cheaper shapes are refuted: evaluating the reset's
-# edge against the later divider without clocking the intermediate T, and
-# repositioning the divider without clocking, each cost 6 rows.
-# TAC 00 is excluded and that part is measured, not explained — see the comment
-# on `stop_div_presample`.
+# The speedchange TIMA family passes (`Timer::stop_div_reset`). The STOP's DIV
+# reset lands on the divider's step at the end of the M-cycle after the operand
+# read, and the edge detector sees a tap that step raises only as far up the
+# ripple counter as the step's carry has come: the 16 kHz tap on CPU CGB C, not
+# the 4 kHz one (`timer::STOP_CARRY_REACH`; the `tima0{1,2,3}` rows against
+# `tima00_{1a,2a}`, and age-test-roms/speed-switch/spsw-tima-cgbBC).
+# docs/hardware-state/cpu-interrupts.md, "The switch's DIV reset", has the
+# rows.
 # What is LEFT in speedchange after that fix is 20 rows, and 15 of them are APU:
 # nine `ch1_duty0_pos6_to_pos7_timing` variants and six `ch2_nr52`. The nr52 rows
 # want F2 and read F0 — channel 2 switched off, so its length counter clocked one

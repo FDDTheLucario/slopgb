@@ -370,10 +370,12 @@ Derived from CPU CGB E captures, not ported (the default line clock;
 "CGB E and the AGB"): FF44, the previous line's LYC flag, line 153's LY reset
 and its LYC=153 flag one dot later in single speed; single-speed OAM reads
 open a dot later at the end of mode 3; the double-speed OAM read lock from the
-line's first dot; a single-speed palette write one pixel earlier; the DIV reset
-of a speed switch taken with an interrupt pending one M-cycle earlier, and no
-one-M-cycle divider lead for that reset's 65 kHz / 16 kHz TIMA edge
-([`cpu-interrupts.md`](hardware-state/cpu-interrupts.md)).
+line's first dot; a single-speed palette write one pixel earlier; a speed
+switch's DIV reset overtaking the divider step's carry above the 262 kHz
+stage (CPU CGB C: above the 16 kHz one), and the handler of a switch taken
+with an interrupt pending starting one M-cycle later
+([`cpu-interrupts.md`](hardware-state/cpu-interrupts.md), "The switch's DIV
+reset").
 
 **Not ported** — `Model::CgbE` behaves as CGB C at these SameBoy splits, so
 its PPU/DMA timing is CGB C's:

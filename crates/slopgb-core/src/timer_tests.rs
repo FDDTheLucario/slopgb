@@ -359,3 +359,86 @@ fn write_induced_reload_also_commits_in_second_half() {
     assert_eq!(reload.iff, 0x04);
     assert!(reload.late);
 }
+
+/// TIMA after the switching STOP of age `speed-switch/spsw-tima.inc`'s
+/// `TEST_INC_EDGE n, _, tac`: DIV written, the timer started five M-cycles
+/// later, the STOP's operand read ending `17 + n` M-cycles after the DIV
+/// write, the reset one M-cycle after that with the carry at `reach`.
+fn tima_after_switch_reset(tac: u8, n: u32, reach: u16) -> u8 {
+    let mut t = Timer::new();
+    t.write(0xFF04, 0);
+    ticks(&mut t, 5);
+    t.write(0xFF07, 0x04 | tac);
+    ticks(&mut t, 12 + n);
+    t.stop_div_reset_next_cycle(reach);
+    assert_eq!(t.div_counter(), 0);
+    t.read(0xFF05)
+}
+
+/// CPU CGB B/C: the reset meets the step with the carry past the 16 kHz
+/// stage and short of the 4 kHz one. Age `spsw-tima-cgbBC` (and gambatte
+/// `speedchange_tima0{1,2,3}`, `speedchange_tima00` on CPU CGB C): 262 kHz,
+/// 65 kHz and 16 kHz clock TIMA from `DELAY` 4, 6 and 14 — the step raises
+/// the tap — and 4 kHz only from 111, a whole M-cycle after its tap rose.
+#[test]
+fn switch_reset_on_cgb_bc_misses_only_the_4khz_tap_rising_on_its_step() {
+    let bc = STOP_CARRY_REACH;
+    assert_eq!(tima_after_switch_reset(1, 3, bc), 4);
+    assert_eq!(tima_after_switch_reset(1, 4, bc), 5);
+    assert_eq!(tima_after_switch_reset(2, 5, bc), 1);
+    assert_eq!(tima_after_switch_reset(2, 6, bc), 2);
+    assert_eq!(tima_after_switch_reset(3, 13, bc), 0);
+    assert_eq!(tima_after_switch_reset(3, 14, bc), 1);
+    assert_eq!(tima_after_switch_reset(0, 110, bc), 0);
+    assert_eq!(tima_after_switch_reset(0, 111, bc), 1);
+}
+
+/// CPU CGB E: the carry is past the 262 kHz stage only. Age
+/// `spsw-tima-cgbE`: 262 kHz from `DELAY` 4 as on B/C, 65 kHz and 16 kHz
+/// from 7 and 15 (one later than B/C), 4 kHz from 111.
+#[test]
+fn switch_reset_on_cgb_e_misses_every_tap_above_262khz_rising_on_its_step() {
+    let e = STOP_CARRY_REACH_CGB_E;
+    assert_eq!(tima_after_switch_reset(1, 3, e), 4);
+    assert_eq!(tima_after_switch_reset(1, 4, e), 5);
+    assert_eq!(tima_after_switch_reset(2, 6, e), 1);
+    assert_eq!(tima_after_switch_reset(2, 7, e), 2);
+    assert_eq!(tima_after_switch_reset(3, 14, e), 0);
+    assert_eq!(tima_after_switch_reset(3, 15, e), 1);
+    assert_eq!(tima_after_switch_reset(0, 110, e), 0);
+    assert_eq!(tima_after_switch_reset(0, 111, e), 1);
+}
+
+/// A tap the step lowers clocks TIMA once whether the carry reached it (the
+/// step's own edge) or not (the reset's): age `spsw-tima`'s 4 kHz `DELAY`
+/// 237, 238 and 239 all leave one increment on both revisions.
+#[test]
+fn switch_reset_on_a_falling_tap_clocks_tima_once() {
+    for reach in [STOP_CARRY_REACH, STOP_CARRY_REACH_CGB_E] {
+        for n in [237, 238, 239] {
+            assert_eq!(tima_after_switch_reset(0, n, reach), 1, "DELAY {n}");
+        }
+    }
+}
+
+/// The same reset on a step `tick` already made (the switch taken with an
+/// interrupt pending): a tap past the carry's reach that the step raised is
+/// still low, one it raised an M-cycle earlier falls.
+#[test]
+fn switch_reset_after_a_ticked_step_cuts_the_same_carry() {
+    let mut rose_now = timer_with(0x04, 0, 0);
+    ticks(&mut rose_now, 128); // div 512: the 4 kHz tap rose on this step
+    rose_now.stop_div_reset(STOP_CARRY_REACH);
+    assert_eq!(rose_now.read(0xFF05), 0);
+    assert_eq!(rose_now.div_counter(), 0);
+
+    let mut rose_before = timer_with(0x04, 0, 0);
+    ticks(&mut rose_before, 129);
+    rose_before.stop_div_reset(STOP_CARRY_REACH);
+    assert_eq!(rose_before.read(0xFF05), 1);
+
+    let mut reached = timer_with(0x07, 0, 0);
+    ticks(&mut reached, 32); // div 128: the 16 kHz tap rose, within reach
+    reached.stop_div_reset(STOP_CARRY_REACH);
+    assert_eq!(reached.read(0xFF05), 1);
+}

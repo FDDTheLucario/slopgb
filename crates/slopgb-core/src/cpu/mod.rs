@@ -213,8 +213,9 @@ pub trait Bus {
     /// machine keeps running (gambatte-core memory.cpp `Memory::stop`:
     /// `intreq_.setEventTime<intevent_unhalt>(cc + 0x20000 + 4)`). With
     /// `interrupt_pending` true STOP stays a 1-byte opcode and an armed
-    /// switch happens instantly with no pause (SameBoy gates both on
-    /// `!interrupt_pending`; age caution/spsw-interrupts).
+    /// switch happens with no pause (SameBoy gates both on
+    /// `!interrupt_pending`; age caution/spsw-interrupts), after one M-cycle
+    /// on CPU CGB E under the derived line clock.
     fn stop(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool;
     /// Whether the halt about to end took an HBlank-DMA request in the
     /// M-cycle after the HALT opcode (its prefetch): the prefetched byte

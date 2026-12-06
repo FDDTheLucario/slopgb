@@ -147,7 +147,7 @@ end-sampled view. Distinct from the parked CGB whole-cycle mask above.
 The whole tail lives in `Bus::stop(skipped_addr, interrupt_pending)`:
 
 - The skipped byte costs a real read M-cycle.
-- DIV resets, committing like a write in that slot (the gambatte tima/div a/b pairs pin the cell; `Apu::div_write` carries the frame-sequencer edge).
+- DIV resets one M-cycle after that read, on the divider's own step — see "The switch's DIV reset" below (`Apu::div_write` carries the frame-sequencer edge).
 - The CPU then pauses 0x7FFF more M-cycles on the *new* clock while PPU/APU/timer run on.
 
 Pause length — competing models:
@@ -160,28 +160,91 @@ Pause length — competing models:
 Early-exit / pending-IRQ rules:
 
 - IE&IF ends the pause early.
-- A pending IRQ skips read+pause entirely (age `caution/spsw-interrupts-*`).
-  Its DIV reset then lands after the opcode, where the CPU sees it directly:
-  at the end of the first M-cycle after the `stop` fetch on CPU CGB E (the
-  handler reads DIV 0 on the 64th M-cycle after the fetch and 1 on the 65th;
-  `spsw-interrupts-cgbE`, all five IF bits, both directions) and of the second
-  on CPU CGB B/C (65th / 66th; `spsw-interrupts-cgbBC`). Derived clock only
-  (`Interconnect::stop_div_reset_step`, a serialized countdown); the AGB is
-  given CPU CGB E's value. SameBoy 1.0.2 passes the `-cgbE` build and fails
-  the `-cgbBC` one.
-- The reset's immediate TIMA increment, no interrupt pending
-  (`Timer::stop_div_presample`): on CPU CGB B/C the 262 kHz, 65 kHz and 16 kHz
-  taps see the divider one M-cycle further on and the 4 kHz tap does not (the
-  4 kHz exclusion is itself unexplained; see the function's comment). **Open:**
-  age `spsw-tima-cgbE` needs the STOP one M-cycle later than
-  `spsw-tima-cgbBC` for the increment at 65 kHz (`DELAY 7` against `6`) and
-  16 kHz (`15` against `14`), and shares its 4 kHz and 262 kHz rungs. That
-  reads as "CPU CGB E resets one M-cycle before CPU CGB B/C", which the
-  262 kHz tap does not follow; `spsw-div-cgbBCE` (DIV after the pause, one
-  table for B, C and E) shows the pause absorbs the difference. A per-tap,
-  per-revision switch would only restate the ladder, so the row stays
-  baselined until a mechanism for the split (the divider-bit edge detector
-  against the reset instant) is derived. SameBoy 1.0.2 fails it too.
+- A pending IRQ skips read+pause entirely (age `caution/spsw-interrupts-*`);
+  the DIV reset keeps its instant and the CPU sees it directly (below).
+  SameBoy 1.0.2 passes the `-cgbE` build and fails the `-cgbBC` one.
+
+### The switch's DIV reset (2026-12-06)
+
+One instant and one edge detector cover every captured row: the four TIMA
+taps of age `spsw-tima-{cgbBC,cgbE}`, the 35 gambatte
+`speedchange/*tima*` ROMs (CPU CGB C) and `spsw-interrupts-{cgbBC,cgbE}`.
+
+**The instant.** The reset lands at the end of the second M-cycle after the
+`stop` fetch — the M-cycle after the operand read — on CPU CGB B, C and E,
+with or without an interrupt pending.
+
+| evidence | what it fixes |
+|---|---|
+| `spsw-interrupts-cgbBC`: with an interrupt pending the handler (dispatch 5, `push de` 4, `ret` 4, `DELAY n`, `ldh a,[rDIV]` 3) reads DIV 0 with `n = $31` and 1 with `$32`, all five IF bits, both directions | the divider restarts at the end of the second M-cycle after the fetch on CPU CGB B/C |
+| `spsw-tima-cgbBC` 262 kHz, 65 kHz, 16 kHz; gambatte `speedchange{,2}_tima0{1,2,3}`: a tap raised by the step at the end of the M-cycle after the operand read clocks TIMA | without an interrupt the reset is not before that step on B/C — the same instant |
+| `spsw-tima-cgbE` 262 kHz: `DELAY 3` reads `$04`, `DELAY 4` `$05`, as on B/C | nor on CPU CGB E |
+| `spsw-div-cgbBCE` (DIV reads 0 with `DELAY $3C` after any switch and 1 with `$3D`: the divider is 0 as the CPU resumes) with `spsw-mode0-cgbBCE` (LY and the mode-3 ladders after four switches, one capture for B, C and E) | reset to resume and `stop` to resume are both revision-independent, so the reset instant is too |
+| the line clock's count for an entering switch: the CPU resumes 8 + 2^16 dots after the `stop` fetch ends (`Ppu::derived_switch_hd`, from `speedchange_ly44_m3_stat_{1,2}` and the `lcd_offset` grids); the APU's 2 MHz grid is handed the same count (`Apu::set_double_speed_lag`) | two single-speed M-cycles, then 2^17 double-speed T-cycles from the reset. Leaving comes to 2^17 dots + 3 against the 4 of two double-speed M-cycles |
+
+**The edge detector.** The divider is a ripple counter stepped once per
+M-cycle: each stage is clocked by the one below and one line clears them all
+(DMG-CPU schematics, cells UKUP..UPOF; the TIMA mux taps stages UFOR, TERO,
+TAMA and TULU, bits 3, 5, 7 and 9 of the 4 MHz count). The reset comes off the
+clock edge that steps the counter and overtakes the step's carry on its way
+up. Stages the carry has reached show the stepped value; the ones above still
+show the old one, so a tap there that this step raises is cleared before it
+was ever high and TIMA is not clocked. A tap the step lowers falls once either
+way (`spsw-tima` 4 kHz `DELAY` 237, 238, 239: one increment each).
+
+`c` is the divider at the end of the operand read, `4 * (17 + DELAY)` in
+`TEST_INC_EDGE`; the reset's step takes it to `c + 4`.
+
+| tap | the step raises it at | CPU CGB B/C | CPU CGB E |
+|---|---|---|---|
+| 262 kHz (bit 3) | `DELAY 4`, 84 → 88 | clocked: `$04` at 3, `$05` at 4; gambatte `speedchange_tima01_nop_1` against `_1` | clocked: the same rungs |
+| 65 kHz (bit 5) | `DELAY 6`, 92 → 96 | clocked: `$01` at 5, `$02` at 6; `speedchange{,2}_tima02_{1a,2a}` | not: `$01` at 6, `$02` at 7 |
+| 16 kHz (bit 7) | `DELAY 14`, 124 → 128 | clocked: `$00` at 13, `$01` at 14; `speedchange{,2}_tima03_{1a,2a}` | not: `$00` at 14, `$01` at 15 |
+| 4 kHz (bit 9) | `DELAY 110`, 508 → 512 | not: `$80` at 110, `$81` at 111; `speedchange{,2}_tima00_{1a,2a}` | not: the same rungs |
+| DIV-APU (bit 12, the frame sequencer; entering double speed) | gambatte `speedchange{,3,5}_ch2_nr52_1a`, `speedchange2_ch2_nr52_ds_1a`: 4092 → 4096 | not: channel 2 stays on (`F2`); raised one M-cycle before the reset (`…_2b`) the tap falls and the length counter steps (`F0`) | no capture |
+
+The frame-sequencer row is the same rule seen by another circuit: handing the
+APU the divider one M-cycle later at the reset fails the four `_1a` rows, one
+M-cycle earlier the four `_2b` rows, and nothing else in the gambatte suite
+moves either way (probed).
+
+So the carry has passed the 16 kHz stage and not the 4 kHz one on CPU CGB B/C,
+and passed the 262 kHz stage and not the 65 kHz one on CPU CGB E
+(`timer::STOP_CARRY_REACH{,_CGB_E}`, `Timer::stop_div_reset`). One number per
+revision, and the order of the stages is the check: nothing above an unreached
+tap is reached (E's 16 kHz and 4 kHz, B/C's 4 kHz) and nothing below a reached
+one is missed (B/C's 262 kHz and 65 kHz). Where between the two bracketing
+taps the cut falls is not observable: no tap sits there.
+
+**CPU CGB E with an interrupt pending.** `spsw-interrupts-cgbE`'s handler sees
+the divider roll one M-cycle sooner than B/C's (`DELAY $30` / `$31`). Its
+16 kHz timer leaving double speed says which side moved: the `stop` fetch ends
+with the divider at 124, the tap rises on the first M-cycle's step, and the
+handler finds TIMA clocked by the reset (1 with `DELAY $2B`, 2 with `$2C`). A
+reset on that step would have met the tap above CPU CGB E's carry and not
+clocked it. So the reset is on the second M-cycle's step as everywhere else
+and CPU CGB E's handler starts one M-cycle later
+(`Interconnect::stop_impl`). Not excluded by any row: a reset that, only with
+an interrupt pending, comes one M-cycle sooner and after the whole carry. A
+CPU CGB E capture with a 262 kHz timer and an interrupt pending would separate
+the two (the tap raised by the second M-cycle's step clocks TIMA in the first
+reading only), as would one timing the handler against the LCD.
+
+In code the no-interrupt reset is applied at the end of the operand read with
+the next M-cycle's divider step run first
+(`Timer::stop_div_reset_next_cycle`), because `stop_impl` counts the pause
+from there: its 0x7FFF M-cycles after the internal cycle are one short of the
+2^17 T-cycles from the reset, and entering double speed the PPU's +4 half-dots
+and the APU's extra granule make up the same M-cycle. The interrupt-pending
+one is a countdown to its own M-cycle
+(`Interconnect::stop_div_reset_step`, serialized). Derived clock only for the
+CPU CGB E parts: the legacy clock has B/C's carry on every revision and resets
+at the `stop` with an interrupt pending.
+
+Not captured: the AGB (given CPU CGB E's carry and handler delay), STOP with a
+running timer on the DMG family (given B/C's carry), what CPU CGB E does in
+its extra M-cycle, and the PPU's pace through a switch taken with an interrupt
+pending.
 
 Pending HBlank block across the switch (`hdma_transition_speedchange` matrix):
 

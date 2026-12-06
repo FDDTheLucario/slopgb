@@ -119,26 +119,27 @@ mooneye `stat_irq_blocking` [Cgb] still passes. Two findings:
   the three other captured hand-off values
   ([`ppu-timing.md`](ppu-timing.md#post-boot-lcd-phase)).
 
-### E. The speed switch's TIMA edge on CPU CGB E (1 row)
+### E. The speed switch's TIMA edge on CPU CGB E (lifted)
 
-age `speed-switch/spsw-tima-cgbE` [CgbE]. (`spsw-interrupts-cgb{BC,E}`, the
-switch with an interrupt pending, are lifted: the DIV reset lands one / two
-M-cycles after the `stop` fetch on CPU CGB E / B-C.)
+age `speed-switch/spsw-tima-cgbE` [CgbE] passes. The switch's DIV reset has
+one instant on CPU CGB B, C and E, with or without an interrupt pending: the
+divider's step at the end of the second M-cycle after the `stop` fetch. The
+divider is a ripple counter, and the reset overtakes that step's carry: a tap
+the step raises is seen only as far up as the carry has come — past the
+16 kHz stage on B/C, past the 262 kHz stage on E. That is all four taps on
+both revisions, the timer's former `TAC 00` exclusion included (it is B/C's
+4 kHz tap above the carry). With an interrupt pending CPU CGB E's
+handler starts one M-cycle later against the same reset. Rows and the open
+ends: [`cpu-interrupts.md`](cpu-interrupts.md), "The switch's DIV reset".
 
-`spsw-tima-cgbE` needs the switching STOP one M-cycle later than
-`spsw-tima-cgbBC` for the reset's immediate TIMA increment at 65 kHz
-(`DELAY 7` against `6`) and 16 kHz (`15` against `14`), while its 262 kHz and
-4 kHz rungs match B/C. A per-tap, per-revision switch on
-`Timer::stop_div_presample` reproduces it and was **rejected as a fitted law**:
-it restates the ladder without a mechanism. The existing `TAC 00` exclusion in
-that function is the same kind of fit. Derive instead, from gbctr's timer
-circuit (the TIMA increment is a falling edge of `DIV bit & TAC enable`
-through a mux of the selected bit) and the age sources
-(`speed-switch/spsw-tima.inc`, `spsw-div`), WHEN within the switch the DIV
-reset and the selected-bit edge happen on each revision, such that all four
-taps fall out of one reset instant plus the edge detector. Pass: the row
-passes, `stop_div_presample`'s per-tap guards are gone (or each is explained),
-and the gambatte `speedchange*tima*` rows still pass.
+A lead for A3 and a deletion from the same derivation: the pause is 2^17
+new-speed T-cycles from that reset, so entering double speed it holds one
+double-speed M-cycle more than `Interconnect::stop_impl`'s 0x7FFF after its
+internal cycle. Three terms each stand in for that M-cycle today: the timer's
+reset applied one M-cycle ahead (`Timer::stop_div_reset_next_cycle`),
+`Ppu::derived_switch_hd`'s +4 half-dots, and `Apu::set_double_speed_lag`'s
+extra 2 MHz granule. A pause counted from the reset retires all three;
+leaving, the same count is one dot off the line clock's (the held dot).
 
 ### F. DMG STAT / LYC writes (4 rows)
 
@@ -151,8 +152,8 @@ LCD-off comparator agent owns these; nothing to start until it reports.
 
 1. A (independent, largest) and C (render; reuses the derived cut-offs) in
    parallel.
-2. B after the BGP agent reports. (D is done.)
-3. E and F fold into the in-flight agents' follow-ups.
+2. B after the BGP agent reports. D and E are done.
+3. F is done (the write-rules agent).
 
 Each workstream ends with: its rows lifted from the baselines, the
 `floor-census.tsv` regenerated, the derived rules and their evidence written
@@ -215,11 +216,6 @@ replaced deleted or gated.
     <done>twelve rows pass; the 2+(dot&amp;1) term is deleted</done>
     <why>render pipeline change, depends on the in-flight BGP derivation</why>
   </task>
-  <task id="E1" model="fable" deps="none">
-    <do>derive the switch's DIV reset instant against the timer's selected-bit falling-edge detector per revision, replacing stop_div_presample's per-tap guards</do>
-    <test>age spsw-tima-cgbE [CgbE] and spsw-tima-cgbBC [Cgb] pass with one reset instant + the edge detector; gambatte speedchange*tima* still pass</test>
-    <done>one row lifted; no per-tap or per-revision guard left without a mechanism</done>
-    <why>timer-circuit derivation; a per-tap switch was already rejected as a fit</why>
   </task>
 </plan>
 ```

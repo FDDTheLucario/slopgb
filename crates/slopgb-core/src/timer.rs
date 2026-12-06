@@ -17,6 +17,21 @@
 //! selected bit, a DIV write (counter reset), or a TAC write that disables
 //! the timer / switches to a frequency whose bit is currently 0.
 
+/// Highest divider bit the carry has reached when STOP's reset lands on its
+/// step ([`Timer::stop_div_reset`]) on CPU CGB B/C: the 16 kHz tap.
+///
+/// A tap that the reset's step raises is seen set at 262 kHz, 65 kHz and
+/// 16 kHz and clear at 4 kHz. Age `speed-switch/spsw-tima-cgbBC` clocks TIMA
+/// from `DELAY` 4, 6, 14 and 111; the step raises the tap at 4, 6, 14 and
+/// 110. Gambatte `speedchange{,2}_tima01{,_nop}_1`, `_tima0{2,3}_{1a,2a}`
+/// and `_tima00_{1a,2a}` (CPU CGB C) bracket the same four edges. The DMG
+/// family has no capture and takes this value.
+pub const STOP_CARRY_REACH: u16 = 1 << 7;
+
+/// [`STOP_CARRY_REACH`] on CPU CGB E: the 262 kHz tap. Age `spsw-tima-cgbE`
+/// clocks TIMA from `DELAY` 4, 7, 15 and 111.
+pub const STOP_CARRY_REACH_CGB_E: u16 = 1 << 3;
+
 /// Result of one M-cycle [`Timer::tick`].
 pub struct TimerTick {
     /// IF bits to request (bit 2 = timer), 0 if none.
@@ -133,37 +148,53 @@ impl Timer {
                 late = substep >= 2;
             }
         }
+        self.step_div();
+        (iff, late)
+    }
+
+    /// One T-cycle of the divider: TIMA clocks if the step lowers the edge
+    /// detector's input.
+    fn step_div(&mut self) {
         let before = self.mux_out();
         self.div = self.div.wrapping_add(1);
         if before && !self.mux_out() {
             self.clock_tima();
         }
-        (iff, late)
     }
 
-    /// Advance the divider `n` T-cycles for the STOP DIV-reset presample,
-    /// clocking TIMA on each falling edge but NOT running the reload pipeline:
-    /// the reload's 4 T-cycle delay belongs to the machine cycles that actually
-    /// elapse, not to this phase correction (the speedchange tima00 rows sit in
-    /// that window and a pipeline advance moves their overflow).
-    pub fn stop_div_presample(&mut self, n: u8) {
-        // Not for TAC 00. Its selected bit is the slowest one, and the four
-        // T-cycles can only reach a falling edge of it when the divider sits
-        // right on the boundary — which is exactly where the `tima00` rows put
-        // it, and there hardware clocks nothing. Measured, not explained:
-        // without this guard those four rows break while the other fourteen
-        // still recover, so the presample as modelled is slightly too eager for
-        // the slow tap. Worth resolving before trusting it further.
-        if self.tac & 0x03 == 0 {
-            return;
+    /// STOP's divider reset, landing on the step the divider has just made.
+    ///
+    /// The divider is a ripple counter stepped once per M-cycle: each stage
+    /// is clocked by the one below it and one line clears them all (DMG-CPU
+    /// schematics, cells UKUP..UPOF; the TIMA taps are UFOR, TERO, TAMA and
+    /// TULU — bits 3, 5, 7 and 9 here, bits 0-1 being the M-cycle's phase).
+    /// STOP's reset comes off the clock edge that steps the counter and
+    /// overtakes that step's carry on its way up: the stages up to
+    /// `carry_reach` hold the stepped value, the ones above it still the old
+    /// one. A tap above the reach that this step raises is therefore still
+    /// low when it is cleared, and the edge detector sees nothing; a tap the
+    /// step lowers falls once, by the carry or by the reset.
+    /// [`STOP_CARRY_REACH`] and [`STOP_CARRY_REACH_CGB_E`] hold the rows.
+    pub fn stop_div_reset(&mut self, carry_reach: u16) {
+        let tap = self.selected_bit();
+        // Above the reach the tap still shows the divider of one M-cycle ago.
+        let unraised = tap > carry_reach && self.div.wrapping_sub(4) & tap == 0;
+        let falls = self.mux_out() && !unraised;
+        self.div = 0;
+        if falls {
+            self.clock_tima();
         }
-        for _ in 0..n {
-            let before = self.mux_out();
-            self.div = self.div.wrapping_add(1);
-            if before && !self.mux_out() {
-                self.clock_tima();
-            }
+    }
+
+    /// [`Self::stop_div_reset`] applied one M-cycle ahead of its instant: the
+    /// divider first runs through the M-cycle the reset ends, clocking TIMA
+    /// on a falling tap. The reload pipeline stays put: it counts the
+    /// M-cycles the machine ticks.
+    pub fn stop_div_reset_next_cycle(&mut self, carry_reach: u16) {
+        for _ in 0..4 {
+            self.step_div();
         }
+        self.stop_div_reset(carry_reach);
     }
 
     /// Reset the per-M-cycle `reloaded` latch. Test-only (the `tick_substep`

@@ -779,15 +779,16 @@ line").
   `speed-switch/caution/spsw-interrupts-{cgbE,cgbBC}` run with the LCD off and
   show no operand read and no pause; the handler (dispatch 5 M-cycles, `push
   de` 4, `ret` 4, `DELAY n`, `ldh a,[rDIV]` 3) reads DIV 0 with `n = $30` and 1
-  with `$31` on CPU CGB E — the 64th and 65th M-cycle after the `stop` fetch —
-  and with `$31` / `$32` on CPU CGB B/C, the same for all five IF bits and both
-  directions (the last four bytes of the DIV table are padding, not a joypad
-  row). The 16 kHz TIMA rungs roll at the same instants. So the DIV reset lands
-  at the end of the first M-cycle after the fetch on CPU CGB E and of the
-  second on CPU CGB B/C (`Interconnect::stop_div_reset_step`; see
-  [`cpu-interrupts.md`](cpu-interrupts.md)). No captured row switches with an
-  interrupt pending and the LCD on, so which way the PPU moves there is not
-  known.
+  with `$31` on CPU CGB E, and with `$31` / `$32` on CPU CGB B/C — the 65th
+  and 66th M-cycle after the `stop` fetch — the same for all five IF bits and
+  both directions (the last four bytes of the DIV table are padding, not a
+  joypad row). The 16 kHz TIMA rungs roll at the same instants. The DIV reset
+  lands at the end of the second M-cycle after the fetch on all three, and
+  CPU CGB E's handler starts one M-cycle later
+  (`Interconnect::stop_div_reset_step`; [`cpu-interrupts.md`](cpu-interrupts.md),
+  "The switch's DIV reset", has the tap that separates that from an earlier
+  reset). No captured row switches with an interrupt pending and the LCD on,
+  so which way the PPU moves there is not known.
 - CGB E and the AGB below one M-cycle, FF44 apart: see
   [CGB E and the AGB](#cgb-e-and-the-agb).
 - The boot ROM's hand-off below what
@@ -958,14 +959,13 @@ Population B, 6:
 | `bgtiledata/bgtiledata_spx08_ds_4` | 1 | an LCDC.4 write around an object fetch (two tiles a line differ) |
 | `sound/ch1_duty0_pos6_to_pos7_timing_ds_6`, `sound/ch2_late_reset_nr52_ds_2b` | 2 | the APU |
 
-Population C, 12 (the eight `dma/hdma_*speedchange*` rows listed here before
+Population C, 11 (the eight `dma/hdma_*speedchange*` rows listed here before
 passed with the HBlank-DMA rules of [`dma.md`](dma.md), "An HBlank request in
 the M-cycle after HALT or STOP"):
 
 | rows | count | needs |
 |---|---|---|
 | `speedchange/speedchange*_ch1_*duty0_pos6_to_pos7_timing*` | 11 | the APU across the switch |
-| age `speed-switch/caution/spsw-interrupts-cgbBC` | 1 | the switch with an interrupt pending: the DIV reset one M-cycle after the `stop` fetch and the joypad bit's extra M-cycle (see "Not derived in this pass"); LCD off, so not line timing |
 
 **Mode-3 exit on object and window lines (stage 7).** FF41 is read at the
 one sample instant on every line: mode 0 from three dots before the last
@@ -1024,16 +1024,16 @@ new cases, 28 register-checked and 7 screenshot legs.
 | wilbertpol (`-C` and unsuffixed rows) | 14 + 90 | 13 + 89 | 14 + 90 |
 | same-suite | 63 + 1 | 64 | 64 |
 | mooneye (gbtr `mooneye2022`, Agb) | 55 | 55 | 55 |
-| age, CPU CGB E legs | 35 | 23 | 32 |
+| age, CPU CGB E legs | 35 | 23 | 35 |
 
 Gained against `Legacy`: `lcd-align-ly-cgbE`, `oam-read-cgbE`, `oam-read-ncmE`
 (the per-revision terms); `stat-mode-cgbE`, `stat-mode-ncmE`,
 `stat-mode-ds-cgbBCE`, `stat-mode-sprites-ds-cgbBCE`, `stat-int-dmgC-cgbBCE`,
 `spsw-mode0-cgbBCE` (the shared timeline); wilbertpol
-`hblank_ly_scx_timing-C` [CgbE, Agb] (the CGB HALT wake). Still failing on both:
-age `m3-bg-bgp` [CgbE] (the
-CPU CGB E palette-write instant), `spsw-tima-cgbE` (TIMA on the switch's DIV
-reset), `spsw-interrupts-cgbE` (the switch with an interrupt pending).
+`hblank_ly_scx_timing-C` [CgbE, Agb] (the CGB HALT wake); age `m3-bg-bgp`
+[CgbE] (the CPU CGB E palette-write instant), `spsw-tima-cgbE` and
+`spsw-interrupts-cgbE` (the switch's DIV reset,
+[`cpu-interrupts.md`](cpu-interrupts.md)).
 
 **Access locks.** Every OAM, VRAM and palette access is judged on the PPU
 state after its M-cycle's ticks, the instant FF41 is read at
@@ -1094,7 +1094,6 @@ Interrupt-side rows still failing with the flag on (all fail on both clocks):
 
 | rows | needs |
 |---|---|
-| age `speed-switch/caution/spsw-interrupts-cgbBC` | the switch with an interrupt pending |
 | gbmicrotest `halt_op_dupe_delay`, `stat_write_glitch_l154_d`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | asset defects, not timing: `halt_op_dupe_delay` reads DIV 63 M-cycles after resetting it and expects `55` (DIV can only be 0 or 1 there; ours is 1); `stat_write_glitch_l154_d` expects FF0F = `E0` a frame after its only FF0F write, with IE 0 and no handler, so VBlank's bit is set on any machine that passes `vblank2_int_if_b` (its sibling `_c`, the same write on the same dot after an FF0F clear, expects and gets `E0`) |
 
 **CGB writes (pulled forward from stage 6).** A CGB write takes effect two
