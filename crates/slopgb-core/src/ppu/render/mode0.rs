@@ -213,6 +213,13 @@ impl Ppu {
         {
             self.irq_done = true;
         }
+        // Derived clock, double speed: the mode-0 interrupt rises at
+        // `p (254, 255] + SCX`, with the mode-0 reading and a dot before the
+        // render's flip (`m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`: FF0F
+        // clear at `p = 253` / `259`, set at 255 / 261).
+        if self.ds && !self.irq_done && proj <= lead + 1 && self.derived() {
+            self.irq_done = true;
+        }
         if proj <= lead {
             self.m0_src = true;
             self.m0_rise_dot = true;
@@ -250,7 +257,10 @@ impl Ppu {
             // the `vramw_m3end_scx5_ds_{2,4}` write-end floors — the DS read grid
             // stays parked. Bare lines + `!ds`.
             let access_lead = if !self.ds { -8i8 } else { 0i8 };
-            self.m0_access_flip = bare_flip.then_some(access_lead);
+            // (Under the derived clock double speed opens VRAM on the
+            // interrupt's dot, a whole dot back: no sub-cycle stamp.)
+            self.m0_access_flip =
+                (bare_flip && !(self.ds && self.derived())).then_some(access_lead);
             // The STAT mode-bit flip routes the double-speed FF41 mode-bit
             // read at the cc+2 MID phase (sub-dot event-phase model; gambatte
             // sprites m3stat_ds). Gated to

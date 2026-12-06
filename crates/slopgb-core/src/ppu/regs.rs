@@ -208,7 +208,8 @@ impl Ppu {
                     // tick commit+2 (= SameBoy T0), the final value at
                     // commit+4, externals in between edging against the
                     // armed phase-1.
-                    if self.model.is_cgb() && !self.ds && self.law_shift() == 0 {
+                    if self.model.is_cgb() && self.law_shift() == 0 && (!self.ds || self.derived())
+                    {
                         // Single speed: the two-phase engine view (see the
                         // `eng_stat_pending` field doc for the schedule).
                         // phase-1 = mode bits NEW, LYC enable (bit 6) OLD —
@@ -338,7 +339,7 @@ impl Ppu {
                 } else if self.model.is_cgb() {
                     // Derived clock, CGB: effective two dots on (FF4A reads
                     // the old value until then — no read can land inside).
-                    self.wy_check_in = engine::WY_LAG | line_clock::CGB_WRITE_LAG_HD;
+                    self.wy_check_in = engine::WY_LAG | line_clock::cgb_write_lag_hd(self.ds);
                 } else {
                     // Derived clock, DMG: effective at once; the next
                     // compare dot sees it.
@@ -353,7 +354,7 @@ impl Ppu {
             // source has dropped by dot 2; on DMG it is effective on dot 0,
             // under that source, and does not).
             0xFF45 if self.derived() && self.model.is_cgb() => {
-                self.lyc_ev_m_staged = Some((value, line_clock::CGB_LYC_LAG_DOTS));
+                self.lyc_ev_m_staged = Some((value, line_clock::cgb_lyc_lag_dots(self.ds)));
             }
             0xFF45 => {
                 let old = self.lyc;
@@ -461,7 +462,7 @@ impl Ppu {
             // Derived clock, CGB: the window-Y compare sees LCDC.5 two dots
             // on, like a WY write (`late_enable_afterVblank_{1,2,3}`: an
             // enable at the line's dot 448 arms it, at 452 only on DMG).
-            self.wy_check_in = engine::WIN_EN_LAG | line_clock::CGB_WRITE_LAG_HD;
+            self.wy_check_in = engine::WIN_EN_LAG | line_clock::cgb_write_lag_hd(self.ds);
         }
         let now_on = value & LCDC_ENABLE != 0;
         if was_on && !now_on {

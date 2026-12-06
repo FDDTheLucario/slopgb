@@ -118,7 +118,13 @@ impl Bus for Interconnect {
         } else {
             addr == 0xFF0F
         };
-        let borrow = !self.double_speed && !self.ppu.lcd_shift_active() && borrow_addr;
+        // Derived clock, double speed: an IF write lands a dot on as well
+        // (`line_clock::cgb_write_lag_hd`); STAT carries its own lag.
+        let borrow = if self.double_speed {
+            addr == 0xFF0F && self.ppu.derived()
+        } else {
+            !self.ppu.lcd_shift_active() && borrow_addr
+        };
         if borrow {
             let a = self.ppu.tick_half();
             let b = self.ppu.tick_half();

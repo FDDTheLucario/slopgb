@@ -190,7 +190,11 @@ impl Ppu {
         // Derived clock: no window. The lock engages inside `p (1, 2]`
         // (`oam_access/preread_{1,2}` open at `p = -2`, blocked at 2;
         // `preread_lcdoffset1_{1,2}` open at 1, blocked at 5).
-        self.model.is_cgb() && !self.glitch_line && in_window && !self.derived()
+        // In double speed that is the line's second dot
+        // (`preread_ds_{1,2}`: open at `p = 1`, blocked at 3;
+        // `preread_ds_lcdoffset1_{1,2}`: 0, 2).
+        let derived_open = !self.derived() || (self.ds && self.dot < 1);
+        self.model.is_cgb() && !self.glitch_line && in_window && derived_open
     }
 
     pub(crate) fn oam_write_blocked(&self) -> bool {
@@ -247,10 +251,20 @@ impl Ppu {
         }
     }
 
+    /// Derived clock, double speed: VRAM opens to reads and writes with the
+    /// mode-0 interrupt, at `p (254, 255] + SCX`. `vram_m3/postread{,_scx5}_
+    /// ds_{1,2}` read blocked at `p = 253` / 259 and open at 255 / 261;
+    /// `vramw_m3end/vramw_m3end{,_scx5}_ds_{4,5}` write at the same instants,
+    /// dropped and landed.
+    fn derived_ds_m3_over(&self) -> bool {
+        self.ds && self.irq_done && self.derived()
+    }
+
     pub(crate) fn vram_read_blocked(&self) -> bool {
         if !self.enabled
             || self.line > 143
             || self.line_render_done
+            || self.derived_ds_m3_over()
             // Emergent-flip release (see [`Self::eager_access_released`]).
             || self.eager_access_released()
             // Off-screen-window (WX=166) stalled release.
@@ -334,7 +348,7 @@ impl Ppu {
     }
 
     pub(super) fn vram_write_blocked(&self) -> bool {
-        if !self.enabled || self.line > 143 || self.line_render_done {
+        if !self.enabled || self.line > 143 || self.line_render_done || self.derived_ds_m3_over() {
             return false;
         }
         if self.glitch_line {
@@ -423,6 +437,12 @@ impl Ppu {
             } else {
                 84
             }
+        } else if self.ds && self.derived() {
+            // Derived clock, double speed: locked from `p (83, 84]`.
+            // `cgbpal_m3/cgbpal_{read,write}_m3start_ds_{1,2}` are open at
+            // `p = 83` and blocked at 85, `..._ds_lcdoffset1_{1,2}` at 82
+            // and 84.
+            83
         } else {
             84
         };

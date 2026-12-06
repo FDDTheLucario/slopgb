@@ -99,7 +99,12 @@ impl Interconnect {
                 // (`late_m0irq_retrigger*_ds`) takes one dot more; HBLANK is
                 // the enabled STAT source (`stat_src_hblank`) only there.
                 self.ack_squash_dots = if self.double_speed {
-                    if self.ppu.stat_src_hblank() { 2 } else { 1 }
+                    // (The derived clock raises it on its own dot.)
+                    if self.ppu.stat_src_hblank() && !self.ppu.derived() {
+                        2
+                    } else {
+                        1
+                    }
                 } else if !self.ppu.derived()
                     && (matches!(self.ppu.line_dot().0, 0 | 153) || self.ppu.line_dot().1 == 0)
                     && (!self.model.is_cgb() || self.ppu.line_dot().0 != 0)
@@ -304,8 +309,13 @@ impl Interconnect {
             self.vram_dma_req = pending_req;
             self.run_vram_dma();
         }
+        // Derived clock: a negative advance is the PPU standing still at
+        // the start of the pause.
+        let derived_k = self.ppu.derived_switch_hd(entering_ds);
+        let mut hold = derived_k.map_or(0, |k| k.min(0).unsigned_abs());
         while self.cycles < target && self.intf & self.ie & IF_MASK == 0 {
-            self.tick_machine();
+            self.tick_machine_ppu_held(hold);
+            hold = 0;
         }
         // The APU's re-pace lag covers the pause's first cycle only; a pause
         // that never ticked (IE & IF already raised) leaves none behind.
@@ -342,10 +352,10 @@ impl Interconnect {
             // ALIGNMENT-DEPENDENT (the `sb_dsa8` shadow of SameBoy's
             // `double_speed_alignment`): dsa7==4 leaves need +6 (offset3 count
             // rows), dsa7∈{0,6} need +2 (offset1/offset2-leave2/speedchange).
-            let k = if entering_ds {
+            let k = if let Some(k) = derived_k {
+                k.max(0) as u64
+            } else if entering_ds {
                 0
-            } else if let Some(k) = self.ppu.derived_leave_hd() {
-                k
             } else if self.ppu.sb_dsa() & 7 == 4 {
                 6
             } else {
@@ -355,7 +365,8 @@ impl Interconnect {
             // is the table's class variable; LCD checked at the pause-end
             // instant, so the lcdoff2 off-leave stays excluded).
             if !entering_ds {
-                self.ppu.note_switch_leave(k as u8);
+                let class = derived_k.map_or(k as u8, |_| self.ppu.derived_leave_class());
+                self.ppu.note_switch_leave(class);
             }
             for _ in 0..k {
                 let ppu_if = self.ppu.tick_half();

@@ -34,7 +34,18 @@ impl Ppu {
             // cfl 121/245 on line 0 against 119/243 on lines 1+, ours stage 4
             // dots later), so this offsets our late line-0 dispatch; the other
             // DS registers still carry it (docs/hardware-state/ppu-render.md).
-            if self.line == 0 { 0 } else { 2 }
+            //
+            // Derived clock: line 0's handler starts those 2 dots later and
+            // no more (the OAM rise at `p (2, 3]` against `(0, 1]`), so line
+            // 0 defers like the rest. In every `scx_during_m3/scx_0060c0/
+            // scx_during_m3_ds_{1..8}` capture the first row shows what the
+            // next rung's other rows do: the line-0 write is one rung, two
+            // dots, on.
+            if self.line == 0 && !self.derived() {
+                0
+            } else {
+                2
+            }
         } else if !self.model.is_cgb() && matches!(addr, 0xFF47..=0xFF49) && !self.glitch_active() {
             // The DMG palette (BGP/OBP FF47-49) commit anchors to the EVEN
             // (CPU-M-cycle) dot grid. SameBoy commits the palette at the write

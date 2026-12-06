@@ -205,7 +205,10 @@ impl Ppu {
         // `p (-2, -1]` — `dma/hdma_late_enable_{1,2}` arm at `p = -2` (block)
         // and 2 (none), `hdma_late_enable_lcdoffset3_{1,2}` at -5 (block)
         // and -1 (none).
-        if self.derived() {
+        // In double speed the window runs to `p (-1, 0]`, which is the
+        // expression below (`hdma_late_enable_ds_{1,2}`: `p = -1` block,
+        // 1 none; `hdma_late_enable_ds_lcdoffset1_{1,2}`: -2 and 0).
+        if self.derived() && !self.ds {
             return self.hdma_period();
         }
         self.hdma_trigger_level() && self.dot + 1 < self.line_len()
@@ -260,8 +263,8 @@ impl Ppu {
 
     /// Whether the LCD-enable sub-dot offset is active (`law_shift() != 0`):
     /// the CPU/PPU whole-dot grid is shifted, so a whole-dot write-commit
-    /// borrow does not map cleanly. Never under the derived clock in single
-    /// speed, whose grid is the real one. Pure accessor.
+    /// borrow does not map cleanly. Never under the derived clock, whose grid
+    /// is the real one. Pure accessor.
     pub(crate) fn lcd_shift_active(&self) -> bool {
         self.law_shift() != 0
     }

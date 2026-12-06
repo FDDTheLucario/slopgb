@@ -33,14 +33,12 @@ use Status::{Met, Open};
 /// instant.
 type Rung = (&'static str, u64, u16, u8, u8, Status);
 
-const DOUBLE_SPEED: Status = Open("double speed runs the legacy model");
-
 #[rustfmt::skip]
 const RUNGS: &[Rung] = &[
     // LY changes at p = 0.
     ("lycint_ly/lycint_ly_1_dmg08_cgb04c_out5.gbc", 428, 0xFF44, 0xFF, 0x05, Met),
     ("lycint_ly/lycint_ly_2_dmg08_cgb04c_out6.gbc", 432, 0xFF44, 0xFF, 0x06, Met),
-    ("lycint_ly/lycint_ly_ds_1_cgb04c_out5.gbc", 442, 0xFF44, 0xFF, 0x05, DOUBLE_SPEED),
+    ("lycint_ly/lycint_ly_ds_1_cgb04c_out5.gbc", 442, 0xFF44, 0xFF, 0x05, Met),
     ("lycint_ly/lycint_ly_ds_2_cgb04c_out6.gbc", 444, 0xFF44, 0xFF, 0x06, Met),
     // LY reads 153 for p in [0, 6).
     ("ly0/lycint152_ly153_1_dmg08_cgb04c_out98.gbc", 428, 0xFF44, 0xFF, 0x98, Met),
@@ -124,10 +122,26 @@ const RUNGS: &[Rung] = &[
     // Line 0's dot before mode 2: the capture reads mode 0; on CGB mooneye
     // `ppu/stat_irq_blocking` needs it non-zero (see `line_start_mode`).
     ("ly0/lycint152_ly0stat_2_dmg08_cgb04c_outC0.gbc", 888, 0xFF41, 0xFF, 0xC0, Open("contested: mooneye stat_irq_blocking [Cgb]")),
-    // Double speed runs the legacy model under either clock.
-    ("lcd_offset/offset1_lyc8fint_m1stat_ds_1_cgb04c_outC0.gbc", 444, 0xFF41, 0xFF, 0xC0, DOUBLE_SPEED),
-    ("ly0/lycint152_ly153_ds_1_cgb04c_out98.gbc", 442, 0xFF44, 0xFF, 0x98, DOUBLE_SPEED),
-    ("ly0/lycint152_ly153_ds_4_cgb04c_out99.gbc", 448, 0xFF44, 0xFF, 0x99, DOUBLE_SPEED),
+    // Double speed (aligned samples at odd p, `k + 13 - 456 j` after an LYC
+    // interrupt and `k + 11 - 456 j` after an OAM one): LY, the previous
+    // line's LYC flag and line 153's reset at the single-speed p; the
+    // interrupt rises and modes 1, 2 and 3 one dot earlier.
+    ("ly0/lycint152_ly153_ds_1_cgb04c_out98.gbc", 442, 0xFF44, 0xFF, 0x98, Met),
+    ("ly0/lycint152_ly153_ds_4_cgb04c_out99.gbc", 448, 0xFF44, 0xFF, 0x99, Met),
+    ("ly0/lycint152_ly153_ds_5_cgb04c_out00.gbc", 450, 0xFF44, 0xFF, 0x00, Met),
+    ("lcd_offset/offset1_lyc8fint_m1stat_ds_1_cgb04c_outC0.gbc", 444, 0xFF41, 0xFF, 0xC0, Met),
+    ("m2int_m2irq/m2int_m2irq_ds_1_cgb04c_out1.gbc", 444, 0xFF0F, 0x02, 0x00, Met),
+    ("m2int_m2irq/m2int_m2irq_ds_2_cgb04c_out3.gbc", 446, 0xFF0F, 0x02, 0x02, Met),
+    ("m2int_m0stat/m2int_m0stat_ds_1_cgb04c_out0.gbc", 446, 0xFF41, 0x03, 0x00, Met),
+    ("m2int_m0stat/m2int_m0stat_ds_2_cgb04c_out2.gbc", 448, 0xFF41, 0x03, 0x02, Met),
+    ("m2int_m2stat/m2int_m2stat_ds_1_cgb04c_out2.gbc", 70, 0xFF41, 0x03, 0x02, Met),
+    ("m2int_m2stat/m2int_m2stat_ds_2_cgb04c_out3.gbc", 72, 0xFF41, 0x03, 0x03, Met),
+    ("m1/lycint143_m1irq_ds_1_cgb04c_out0.gbc", 444, 0xFF0F, 0x01, 0x00, Met),
+    ("m1/lycint143_m1irq_ds_2_cgb04c_out3.gbc", 446, 0xFF0F, 0x01, 0x01, Met),
+    ("ly0/lycint152_ly0stat_ds_2_cgb04c_outC1.gbc", 900, 0xFF41, 0xFF, 0xC1, Met),
+    ("ly0/lycint152_ly0stat_ds_3_cgb04c_outC2.gbc", 902, 0xFF41, 0xFF, 0xC2, Met),
+    ("ly0/lycint152_lyc153irq_ds_1_cgb04c_outE0.gbc", 444, 0xFF0F, 0x02, 0x00, Met),
+    ("ly0/lycint152_lyc153irq_ds_2_cgb04c_outE2.gbc", 446, 0xFF0F, 0x02, 0x02, Met),
 ];
 
 fn rom_root() -> Option<PathBuf> {

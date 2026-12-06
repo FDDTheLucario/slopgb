@@ -12,9 +12,11 @@
 //! single dot `b - 2`: the state changes on that dot's tick and a register
 //! read or interrupt check after the tick sees it.
 //!
-//! Single speed only: double speed and the LCD-on line keep the legacy
-//! model under either clock, and so do the write rules not listed in that
-//! document's implementation status.
+//! In double speed a read sees the PPU one dot ahead of `p` instead of two
+//! (`dot = p - 1`, half an M-cycle at either speed): see [`ds_late`].
+//!
+//! The LCD-on line keeps the legacy model under either clock, and so do the
+//! write rules not listed in that document's implementation status.
 
 use super::*;
 
@@ -48,26 +50,46 @@ pub(crate) const LY153_RESET_DOT: u16 = 4;
 /// effective after dot 6 no longer raises the interrupt, one effective after
 /// dot 2 does (`lycEnable/lyc153_late_ff45_enable_{3,4}`).
 pub(crate) const LYC153_END_DOT: u16 = 7;
+/// Line 153, double speed: FF41 shows the LYC=153 flag past the match's
+/// end, set at `p = 9` and clear at 11
+/// (`ly0/lycint152_lyc153flag_ds_{3,4}`): to dot 9 or 10, taken as 9.
+pub(crate) const LYC153_FLAG_END_DOT_DS: u16 = 9;
 /// Line 153: the LYC=0 match starts at `p (10, 14]`; the ordinary compare
 /// delayed by the 8 dots the LYC=153 match lasts puts it at 12.
 pub(crate) const LYC0_START_DOT: u16 = 10;
 /// STAT reads mode 3 from `p (82, 83]`.
 pub(crate) const MODE3_DOT: u16 = 81;
 
+/// Dots by which the LY change, the previous line's LYC flag clearing and
+/// line 153's LY reset trail their single-speed dot in double speed.
+///
+/// A double-speed read sees the PPU one dot ahead of `p` (`dot = p - 1`),
+/// a single-speed one two. The interrupt rises and the mode 1 / 2 / 3
+/// readings then fall on the same dots at both speeds — OAM `(0, 1]`, mode 2
+/// `(1, 2]`, LYC / VBlank / line 0's OAM `(2, 3]`, mode 3 `(81, 82]` against
+/// the single-speed `(1, 2]`, `(2, 3]`, `(3, 4]`, `(82, 83]` — while these
+/// three, at the same `p` in both, are a dot later.
+pub(crate) fn ds_late(ds: bool) -> u16 {
+    u16::from(ds)
+}
+
 /// FF44 at `(line, dot)`. LY=153 lasts 6 dots; a CGB read on the change
 /// dot itself returns `old & new`
-/// (`lcd_offset/offset2_lyc98int_ly_count_2`).
-pub(crate) fn ly(cgb: bool, line: u8, dot: u16) -> u8 {
-    let cur = if line == 153 && dot >= LY153_RESET_DOT {
+/// (`lcd_offset/offset2_lyc98int_ly_count_2`,
+/// `offset1_lyc98int_ly_count_ds_2`). Both instants are one dot later in
+/// double speed ([`ds_late`]).
+pub(crate) fn ly(cgb: bool, ds: bool, line: u8, dot: u16) -> u8 {
+    let change = LY_CHANGE_DOT + ds_late(ds);
+    let cur = if line == 153 && dot >= LY153_RESET_DOT + ds_late(ds) {
         0
     } else {
         line
     };
-    if dot < LY_CHANGE_DOT {
+    if dot < change {
         return cur;
     }
     let next = if line == 153 { 0 } else { line + 1 };
-    if cgb && dot == LY_CHANGE_DOT {
+    if cgb && dot == change {
         cur & next
     } else {
         next
@@ -78,6 +100,12 @@ pub(crate) fn ly(cgb: bool, line: u8, dot: u16) -> u8 {
 /// gap between the previous line's match ending (`p (1, 2]`) and this
 /// line's starting. The flag sets inside `p (2, 6]`; it is placed with the
 /// interrupt it raises.
+///
+/// The same dots at both speeds. In double speed a LYC=153 write first
+/// seen on dot 6 still raises the interrupt and one seen on dot 7 does not
+/// (`lycEnable/lyc153_late_ff45_enable_ds_{5,6}`, sampled at `p = 5` / `7`;
+/// `..._ds_lcdoffset1_{1,2}` at 4 / 6), and the LYC=0 flag reads clear at
+/// `p = 9` and set at 11 (`ly0/lycint152_lyc0flag_ds_{1,2}`).
 pub(crate) fn lyc_compare(line: u8, dot: u16) -> Option<u8> {
     match line {
         0 => Some(0),
@@ -96,12 +124,37 @@ pub(crate) fn lyc_compare(line: u8, dot: u16) -> Option<u8> {
 /// to the line's own compare: a new LYC seen on the change dot (`p = 0`)
 /// still meets the ending line, one seen later meets nothing until
 /// `p (3, 4]`. A CGB write is first seen three dots after its sample
-/// ([`CGB_LYC_LAG_DOTS`]): `lycEnable/late_ff45_enable_lcdoffset1_{1,2}`
+/// ([`cgb_lyc_lag_dots`]): `lycEnable/late_ff45_enable_lcdoffset1_{1,2}`
 /// (samples `p = -3` / `1`: interrupt / none) and `late_ff45_enable_{1,2}`
 /// [Cgb] (`p = -6` / `-2`: interrupt / none) put the hold's start inside
 /// `p (0, 1]`.
+///
+/// Double speed holds from the same dot, the LY change's own there: a
+/// write first seen on dot 454 meets the ending line and one seen on 455
+/// does not (`late_ff45_enable_ds_{1,2}`, sampled at `p = 453` / 455;
+/// `late_ff45_enable_ds_lcdoffset1_{1,2}` at 452 / 454), and a held match
+/// carries a write seen inside the hold into the new line without an edge
+/// (`ff45_enable_weirdpoint_ds_{1..4}`, `..._ds_lcdoffset1_{1..4}`).
 pub(crate) fn lyc_compare_held(dot: u16) -> bool {
     dot > LY_CHANGE_DOT
+}
+
+/// The LY value behind the FF41 LYC flag at `(line, dot)`: the comparator's
+/// ([`lyc_compare`]), except that the previous line's flag clears inside
+/// `p (1, 2]` at both speeds, a dot into the line in double speed
+/// (`ly0/lycint152_lyc0flag_ds_{3,4}`: set at `p = 1`, clear at 3;
+/// `lcd_offset/offset1_lyc8fint_m1stat_ds_1`: clear at 2).
+pub(crate) fn lyc_flag(ds: bool, line: u8, dot: u16) -> Option<u8> {
+    if ds && dot == 0 {
+        return Some(match line {
+            0 => 0,
+            l => l - 1,
+        });
+    }
+    if ds && line == 153 && (LYC153_END_DOT..LYC153_FLAG_END_DOT_DS).contains(&dot) {
+        return Some(153);
+    }
+    lyc_compare(line, dot)
 }
 
 /// Whether the window-Y compare (WY against the line) runs on `dot`.
@@ -130,8 +183,11 @@ pub(crate) fn wy_compare_dot(cgb: bool, line: u8, dot: u16) -> bool {
 }
 
 /// Dots from the end of a CGB FF45 write M-cycle to the first dot whose
-/// events see the new LYC: effective two dots on, after that dot's events.
-pub(crate) const CGB_LYC_LAG_DOTS: u8 = 3;
+/// events see the new LYC: effective half an M-cycle on (two dots, one in
+/// double speed — see [`cgb_write_lag_hd`]), after that dot's events.
+pub(crate) fn cgb_lyc_lag_dots(ds: bool) -> u8 {
+    if ds { 2 } else { 3 }
+}
 
 /// Dots from a window-Y compare to the window logic seeing its latch: the
 /// legacy model runs the compare on dots `0 mod 4` against a window
@@ -143,9 +199,19 @@ pub(crate) const CGB_LYC_LAG_DOTS: u8 = 3;
 pub(crate) const WY_LATCH_LAG: u16 = 2;
 
 /// Half-dots from the end of a CGB write M-cycle to the dot after the one
-/// it takes effect on: effective two dots on, and an event on that dot
-/// still sees the old value.
-pub(crate) const CGB_WRITE_LAG_HD: u8 = 5;
+/// it takes effect on: effective half an M-cycle on — two dots, one in
+/// double speed — and an event on that dot still sees the old value.
+///
+/// Double speed: a STAT=00 write sampled at `p = 253` stops the SCX-0
+/// mode-0 interrupt (`(254, 255]`) and one at 255 does not; at SCX 5
+/// (`(259, 260]`) 257 does and 259 does not
+/// (`m0enable/disable{,_scx5}_ds_{1,2}`). An FF0F=00 write sampled at 257
+/// clears the SCX-3 flag (`(257, 258]`) and not the SCX-4 one
+/// (`m2int_m0irq/m2int_m0irq_scx{3,4}_ifw_ds_{1,2}`). Both put the write
+/// between the event one dot after its sample and the next.
+pub(crate) fn cgb_write_lag_hd(ds: bool) -> u8 {
+    if ds { 3 } else { 5 }
+}
 
 /// The STAT mode bits outside the pixel transfer: `None` from the mode-3
 /// start of a visible line on, where the render decides.
@@ -182,10 +248,10 @@ impl Ppu {
         self.halt_refetch
     }
 
-    /// The derived timeline governs this dot: single speed, LCD on, past
-    /// the LCD-on line, on a model the captures cover.
+    /// The derived timeline governs this dot: LCD on, past the LCD-on line,
+    /// on a model the captures cover.
     pub(crate) fn derived(&self) -> bool {
-        self.derived_grid() && self.enabled && !self.ds && !self.glitch_line
+        self.derived_grid() && self.enabled && !self.glitch_line
     }
 
     /// The machine runs the derived clock at all: the CPU grid keeps its
@@ -196,35 +262,49 @@ impl Ppu {
         self.line_clock == LineClock::Derived && !matches!(self.model, Model::CgbE | Model::Agb)
     }
 
-    /// Half-dots the PPU is advanced by when the CPU leaves double speed,
-    /// asked once the PPU is back in single speed; `None` on the legacy
-    /// clock (and with the LCD off, where an enable re-anchors the frame).
+    /// Half-dots the PPU is advanced by across a speed switch's pause, asked
+    /// as the pause begins (the PPU already at the new speed when leaving);
+    /// `None` on the legacy clock (and with the LCD off, where an enable
+    /// re-anchors the frame).
     ///
-    /// The single-speed grid the CPU lands on samples where the `stop`'s own
-    /// double-speed M-cycle did. Double speed still runs the legacy frame,
-    /// which sits one dot off the hardware one in a direction that depends on
-    /// how it was set up, so the leave makes the difference good:
+    /// A register read sees the PPU half an M-cycle ahead of the dot the
+    /// timeline counts it on: `dot = p - 2` in single speed, `p - 1` in
+    /// double speed (an LCD enable gives exactly that at either speed: line
+    /// 1's `p = 0` is 450 dots after the enabling M-cycle starts in single
+    /// speed, 451 in double speed — `enable_display/frame0_m2irq_count{,_ds}`).
     ///
-    /// - entered by `stop` with the LCD running, the legacy frame trails by
-    ///   one dot (`speedchange_ly44_m3_stat_{1,2}` read mode 0 / 2 across
-    ///   the double-speed mode-2 start at `p (1, 2]` from legacy dots 454
-    ///   and 0, where a single-speed sample at `p` sees dot `p - 2`): +1.
-    ///   `lcd_offset/offset1_*`, `offset2_*` and `offset3_*` then sample at
-    ///   `p = 1, 0, 3 mod 4` (the `m0stat_count` SCX ladders and the
-    ///   `ly_count` rows).
-    /// - LCD enabled in double speed (line 1's `p = 0` is 451 dots after the
-    ///   enabling M-cycle starts, 450 in single speed), it leads by one dot:
-    ///   -1, taken as +3. `speedchange2_lcdoff_m2int_m3stat_scx{2_2,3_1}`
-    ///   (`stop` 12 dots after the enable) read mode 0 / 3 on one sample,
-    ///   `p = 257`; `..._lcdoff_nop_..._scx1_1` / `scx4_2` (14 dots) read
-    ///   mode 3 at SCX 1 and, four dots on, mode 0 at SCX 4: `p = 255, 259`.
-    pub(crate) fn derived_leave_hd(&self) -> Option<u64> {
-        // An earlier leave since the enable means double speed was re-entered
-        // by `stop`.
-        let enabled_in_ds = self.lcd_enable_in_ds && !self.stop_leave_lcd_on;
+    /// - Entering, the aligned grid (`p = 2 mod 4`) lands on odd `p` with
+    ///   the first reads after the `stop` at `p = 1` and `3`
+    ///   (`speedchange/speedchange_ly44_m3_stat_{1,2}` read mode 0, then
+    ///   mode 2 across its start at `p (1, 2]`): two dots.
+    /// - Leaving, the single-speed grid samples where the `stop`'s own
+    ///   double-speed M-cycle did, so the PPU gives back the dot between the
+    ///   two frames: -1 (the round trip is +1 in all, which the reads that
+    ///   follow a leave without an interrupt in between pin:
+    ///   `speedchange2_ly44_m3_m3stat_scx{2,3}_{1,2}`).
+    ///   `lcd_offset/offset1_*`, `offset2_*`
+    ///   and `offset3_*` then sample at `p = 1, 0, 3 mod 4` (the
+    ///   `m0stat_count` SCX ladders and the `ly_count` rows), and with the
+    ///   LCD enabled in double speed `speedchange2_lcdoff_m2int_m3stat_
+    ///   scx{2_2,3_1}` (`stop` 12 dots after the enable) read mode 0 / 3 on
+    ///   one sample, `p = 257`; `..._lcdoff_nop_..._scx1_1` / `scx4_2` (14
+    ///   dots) read mode 3 at SCX 1 and, four dots on, mode 0 at SCX 4:
+    ///   `p = 255, 259`.
+    pub(crate) fn derived_switch_hd(&self, entering: bool) -> Option<i8> {
         // Not `derived()`: the grid is the CPU's, so a pause an interrupt
-        // ends on the LCD-on line leaves by the same constant.
-        (self.derived_grid() && self.enabled).then_some(if enabled_in_ds { 6 } else { 2 })
+        // ends on the LCD-on line is the same length.
+        (self.derived_grid() && self.enabled).then_some(if entering { 4 } else { -2 })
+    }
+
+    /// The leave class the legacy post-switch exit table (`vis_exit_hd`,
+    /// still read on sprite and window lines) is keyed on: the advance the
+    /// legacy clock would have applied.
+    pub(crate) fn derived_leave_class(&self) -> u8 {
+        if self.lcd_enable_in_ds && !self.stop_leave_lcd_on {
+            6
+        } else {
+            2
+        }
     }
 
     /// The dots a post-switch access is mapped back by before the
@@ -232,7 +312,7 @@ impl Ppu {
     /// clock keeps the CPU grid's real phase across a switch, so there the
     /// laws read the access where it is.
     pub(in crate::ppu) fn law_shift(&self) -> u16 {
-        if self.derived_grid() && !self.ds {
+        if self.derived_grid() {
             0
         } else {
             self.lcd_shift_dots
@@ -251,14 +331,29 @@ impl Ppu {
     /// effective on its sample, does, and neither at `p = 6`. Line 144's
     /// HBlank source ends on the same dot, where mode 1 begins
     /// (`m1/ly143_late_m0enable{,_lcdoffset1}_{1,2}`).
+    ///
+    /// Double speed ends it a dot earlier, where STAT starts reading mode
+    /// 2: `m0enable/late_enable_ds_{1,2}` (sampled at `p = -1` fires, at 1
+    /// not), `late_enable_ds_lcdoffset1_{1,2}` (0 and 2).
     pub(in crate::ppu) fn m0_source_tail(&self, stat: u8) -> bool {
-        stat & STAT_SRC_HBLANK != 0 && (1..=143).contains(&self.line) && self.dot <= LINE_IRQ_DOT
+        stat & STAT_SRC_HBLANK != 0
+            && (1..=143).contains(&self.line)
+            && self.dot <= LINE_IRQ_DOT - u16::from(self.ds)
+    }
+
+    /// Double speed: a STAT write enabling the OAM source lands while line
+    /// 144's pulse still drives it, from `p (0, 1]` to the mode-1 start at
+    /// `(2, 3]`. `m1/ly143_late_m2enable_ds_{1,2}`: an enable sampled at
+    /// `p = 1` fires and one at 3 does not; `..._ds_lcdoffset1_{1,2}`: 0 and
+    /// 2. Called like [`Self::m0_source_tail`].
+    pub(in crate::ppu) fn line_144_oam_tail(&self, stat: u8) -> bool {
+        self.ds && self.line == 144 && self.dot <= LINE_IRQ_DOT && self.m2_pulse_fires(stat)
     }
 
     /// FF44 under the derived clock.
     pub(in crate::ppu) fn derived_ly(&self) -> Option<u8> {
         self.derived()
-            .then(|| ly(self.model.is_cgb(), self.line, self.dot))
+            .then(|| ly(self.model.is_cgb(), self.ds, self.line, self.dot))
     }
 
     /// FF41 under the derived clock, sampled where every other register is:
@@ -273,23 +368,39 @@ impl Ppu {
             Some(m) => m,
             None => {
                 let r = &self.render;
-                if r.has_line_objects()
-                    || r.win_active
+                let window = r.win_active
                     || r.win_aborted
                     || r.win_stalled
-                    || (self.wy_triggered && self.eff.wx < 167)
-                {
+                    || (self.wy_triggered && self.eff.wx < 167);
+                if window || (r.has_line_objects() && !self.ds) {
                     return None;
                 }
-                // Mode 0 reads from `p (254, 255] + SCX`, one dot before the
-                // mode-0 interrupt (`irq_done`) at `(255, 256] + SCX`.
+                if self.ds {
+                    // Double speed: mode 0 reads from two dots before the
+                    // pixel pipe ends, objects or not. The bare-line
+                    // ladder is `m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds`;
+                    // with objects, `sprites/{1,10}spritesPrLine_m3stat_ds_
+                    // {1,2}` and `sprites/space/3overlap5_scx3_m3stat_ds_
+                    // {1,2}` read mode 3 two dots before the render's flip
+                    // there and mode 0 on it.
+                    let flipped = self.line_render_done
+                        || (self.render.active && self.flip_projection().0 <= 2);
+                    return Some(self.derived_stat_byte(if flipped { 0 } else { 3 }));
+                }
+                // Mode 0 reads from `p (254, 255] + SCX` at both speeds:
+                // the dot before the render's flip, which is a dot later in
+                // double speed (`m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds`).
                 let flipped = self.line_render_done
                     || (self.render.active && self.projected_flip_dot() <= self.dot + 1);
                 if flipped { 0 } else { 3 }
             }
         };
-        let cmp = lyc_compare(self.line, self.dot) == Some(self.lyc);
-        Some(0x80 | self.stat_en | (u8::from(cmp) << 2) | mode)
+        Some(self.derived_stat_byte(mode))
+    }
+
+    fn derived_stat_byte(&self, mode: u8) -> u8 {
+        let cmp = lyc_flag(self.ds, self.line, self.dot) == Some(self.lyc);
+        0x80 | self.stat_en | (u8::from(cmp) << 2) | mode
     }
 }
 

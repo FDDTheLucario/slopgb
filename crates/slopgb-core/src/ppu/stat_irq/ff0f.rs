@@ -60,7 +60,9 @@ impl Ppu {
         // Unshifted frames only (the lcd_offset STOP dances re-phase the poll
         // grid: `offset1_lyc99int_m0irq_count_scx1_ds_1` polls rise−1 and
         // must stay clear).
+        // The derived clock raises it on that dot itself.
         if self.ds
+            && !self.derived()
             && self.stat_rise_oam
             && self.law_shift() == 0
             && self.eng_stat & STAT_SRC_HBLANK != 0

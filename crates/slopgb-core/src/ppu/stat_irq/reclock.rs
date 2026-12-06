@@ -75,7 +75,13 @@ impl Ppu {
                 // lyc153_late_m1disable_2` [Cgb] (the LYC rise still finds the
                 // VBlank source up) and `m0enable/disable_1` [Cgb] put those
                 // two before it.
+                // Double speed needs no such step: its write lands a dot
+                // sooner, ahead of that dot's events
+                // (`miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_
+                // {1,2}`: an LYC enable sampled at `p = 0` meets line 0's
+                // mode-1 source and raises nothing, one at 2 fires).
                 let early = k == 1
+                    && !self.ds
                     && self.derived()
                     && self.dot == line_clock::LINE_IRQ_DOT
                     && matches!(self.line, 0 | 144);
@@ -94,7 +100,8 @@ impl Ppu {
                         mfi_now,
                         self.eng_stat,
                         self.lyc_interrupt_line,
-                    ) || (derived && self.m0_source_tail(phase1));
+                    ) || (derived
+                        && (self.m0_source_tail(phase1) || self.line_144_oam_tail(phase1)));
                     // A rise at T0 is a mode-source enable reaching its
                     // effective instant (bit6 is OLD in phase-1, it cannot
                     // rise here; under the derived clock it is new and an
@@ -369,7 +376,7 @@ impl Ppu {
                 && !m2_rise
                 && self.eng_stat & STAT_SRC_LYC != 0
                 && self.lyc_interrupt_line;
-            let w = if self.ds && m0_rise {
+            let w = if self.ds && m0_rise && !derived {
                 2
             } else if !self.ds && lyc_rise && !derived {
                 1
@@ -382,7 +389,7 @@ impl Ppu {
             // survives and re-sets IF (the retrigger `_1` legs).
             let w_ack = if self.ack_squash_ppu_mask & IF_STAT != 0 {
                 if m0_rise {
-                    u8::from(self.ds)
+                    u8::from(self.ds && !derived)
                 } else if m2_rise || self.ds {
                     // mode-2 pulses (both speeds) and every DS non-m0 rise
                     // sit on the far side of the ack in SameBoy's frame.

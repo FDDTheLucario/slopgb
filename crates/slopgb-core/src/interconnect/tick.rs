@@ -5,6 +5,9 @@
 
 use super::*;
 
+/// IF bit 0 (VBlank).
+const IF_VBLANK_BIT: u8 = 0x01;
+
 impl Interconnect {
     /// This M-cycle's dispatch-ack timer/serial squash mask: `ack_squash_mask
     /// & 0x0C` while the sync-ahead window is open (stepping its countdown),
@@ -33,6 +36,13 @@ impl Interconnect {
     /// from the access sites in `Bus::read`/`write` (`service_vram_dma`), since
     /// a block steals cycles around the CPU's own bus access.
     pub(super) fn tick_machine(&mut self) {
+        self.tick_machine_ppu_held(0);
+    }
+
+    /// [`Self::tick_machine`] with the PPU standing still for the cycle's
+    /// first `hold` half-dots (a speed switch's pause, see
+    /// `Ppu::derived_switch_hd`).
+    pub(super) fn tick_machine_ppu_held(&mut self, mut hold: u8) {
         let dots: u64 = if self.double_speed { 2 } else { 4 };
         self.cycles += dots;
         // Read-only diagnostic (GB-CPU-usage meter): the fraction of elapsed
@@ -64,12 +74,17 @@ impl Interconnect {
             // previous `Bus::write` ticked cc-1's PPU dot ahead of its
             // `write_no_tick` (SameBoy WriteCpu commits 1 T into the
             // M-cycle), so skip it here to restore CPU/PPU phase.
-            if cc == 1 && self.eager_wr_borrow {
-                self.eager_wr_borrow = false;
+            // A borrowed dot is two of a double-speed M-cycle's four steps.
+            if self.eager_wr_borrow && (cc == 1 || (cc == 2 && self.double_speed)) {
+                self.eager_wr_borrow = cc == 1 && self.double_speed;
                 continue;
             }
             let half_dots = if self.double_speed { 1 } else { 2 };
             for _ in 0..half_dots {
+                if hold > 0 {
+                    hold -= 1;
+                    continue;
+                }
                 let ppu_if = self.ppu.tick_half();
                 if self.ppu.dot_completed() {
                     self.fold_ppu_events(ppu_if, cc);
@@ -100,6 +115,17 @@ impl Interconnect {
                 0
             };
             self.intf |= ppu_if & IF_MASK & !dot_squash;
+            if self.double_speed && self.ppu.derived() {
+                // Derived clock: a halted CGB wakes on a flag set a whole
+                // M-cycle before the dispatch sample — two dots in double
+                // speed, so no rise inside this cycle wakes it.
+                // `halt/m0int_m0stat_scx{2,3}_ds_{1,2}` wake at `p` = 259 /
+                // 261 where the running CPU dispatches at 257 / 259; the
+                // halted LYC waits of `dma/gdma_cycles_*_ds_{1,2}` and
+                // `hdma_cycles*_ds_{1,2}` read the mode-0 flip two dots
+                // later than a running dispatch would.
+                self.if_late |= ppu_if & (IF_STAT_BIT | IF_VBLANK_BIT);
+            }
             if self.ppu.take_stat_halt_late() {
                 // Second-half STAT IF commit (line-start OAM pulses):
                 // readable at once, but the halt-exit sampler misses it
