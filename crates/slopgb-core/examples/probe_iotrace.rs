@@ -13,7 +13,7 @@
 //! the instruction boundary.
 //!
 //! ```sh
-//! cargo run -p slopgb-core --example probe_iotrace -- <rom> [dmg|cgb] [frames] [max_events]
+//! cargo run -p slopgb-core --example probe_iotrace -- <rom> [dmg|cgb|cgbe|agb] [frames] [max_events]
 //! ```
 //!
 //! Lines (all times in T-cycles = dots since power-on):
@@ -56,6 +56,8 @@ fn main() {
         .expect("usage: probe_iotrace <rom> [model] [frames] [max]");
     let model = match args.next().as_deref() {
         Some("dmg") => Model::Dmg,
+        Some("cgbe") => Model::CgbE,
+        Some("agb") => Model::Agb,
         _ => Model::Cgb,
     };
     let frames: u64 = args.next().and_then(|f| f.parse().ok()).unwrap_or(16);

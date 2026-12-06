@@ -143,7 +143,7 @@ fn cgb_ly153_loads_two_dots_early() {
 #[test]
 fn cgb_e_ly153_wraps_at_dot_6() {
     for model in [Model::CgbE, Model::Agb] {
-        let mut p = Ppu::new(model);
+        let mut p = legacy(model);
         p.write(0xFF40, 0x81);
         run_to(&mut p, 152, 454);
         assert_eq!(p.read(0xFF44), 153, "{model:?}: LY=153 from (152,454)");

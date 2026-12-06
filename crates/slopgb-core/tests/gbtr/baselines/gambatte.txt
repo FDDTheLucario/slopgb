@@ -17,8 +17,8 @@
 # 11, sound 10, dmgpalette_during_m3 8, halt 4, scx_during_m3 4, sprites 4,
 # lycEnable 2, window 2, and one each in bgtiledata, enable_display, ly0,
 # m0enable, miscmstatirq. The dated blocks below were written against the
-# legacy line clock (still selectable with SLOPGB_LINE_CLOCK=legacy, and what
-# CGB E and the AGB run): their row counts and "rows below" lists describe
+# legacy line clock (still selectable with SLOPGB_LINE_CLOCK=legacy): their
+# row counts and "rows below" lists describe
 # the file as it stood on their date, and their sweep verdicts are
 # legacy-clock measurements.
 #

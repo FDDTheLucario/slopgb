@@ -29,11 +29,13 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let rom_path = args
         .next()
-        .expect("usage: probe_statread <rom> <pc_hex> [dmg]");
+        .expect("usage: probe_statread <rom> <pc_hex> [dmg|cgbe|agb]");
     let read_pc =
         u16::from_str_radix(args.next().expect("pc").trim_start_matches("0x"), 16).expect("hex pc");
     let model = match args.next().as_deref() {
         Some("dmg") => Model::Dmg,
+        Some("cgbe") => Model::CgbE,
+        Some("agb") => Model::Agb,
         _ => Model::Cgb,
     };
     let rom = std::fs::read(&rom_path).expect("read rom");

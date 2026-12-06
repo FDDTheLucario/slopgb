@@ -15,7 +15,7 @@ tool finds it by pattern rather than assuming either.
 
 Usage (from the repo root):
     cargo build -p slopgb-core --example probe_statread
-    python3 age_decode.py <rom.gb> <dmg|cgb> [frames]
+    python3 age_decode.py <rom.gb> <dmg|cgb|cgbe> [frames]
     python3 age_decode.py --all          # every chaseable age row in the census
 """
 import os
@@ -57,7 +57,7 @@ def decode(rom, model, frames=600):
 
 
 def report(rel, model, rom):
-    pc, rungs = decode(rom, 'dmg' if model == 'Dmg' else 'cgb')
+    pc, rungs = decode(rom, {'Dmg': 'dmg', 'CgbE': 'cgbe'}.get(model, 'cgb'))
     if pc is None:
         print(f"{rel:52s} [{model}] no checker found")
         return
@@ -87,7 +87,7 @@ def main():
         return
     rom = sys.argv[1]
     model = sys.argv[2] if len(sys.argv) > 2 else 'dmg'
-    report(os.path.basename(rom), 'Dmg' if model == 'dmg' else 'Cgb', rom)
+    report(os.path.basename(rom), {'dmg': 'Dmg', 'cgbe': 'CgbE'}.get(model, 'Cgb'), rom)
 
 
 if __name__ == '__main__':

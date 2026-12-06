@@ -29,8 +29,7 @@ use super::*;
 pub enum LineClock {
     /// The calibrated model: line-start interrupt rises on M-cycle
     /// boundaries, FF41 read at the M-cycle's leading edge through the
-    /// read-law tables. CGB E and the AGB run it under either setting
-    /// (`Ppu::derived_grid`); selectable elsewhere for A/B measurement.
+    /// read-law tables. Selectable for A/B measurement.
     Legacy,
     /// The timeline derived from hardware captures: one sample instant for
     /// every register read and the dispatch check, events at their derived
@@ -72,18 +71,22 @@ pub(crate) const MODE3_DOT: u16 = 81;
 /// `(1, 2]`, LYC / VBlank / line 0's OAM `(2, 3]`, mode 3 `(81, 82]` against
 /// the single-speed `(1, 2]`, `(2, 3]`, `(3, 4]`, `(82, 83]` — while these
 /// three, at the same `p` in both, are a dot later.
-pub(crate) fn ds_late(ds: bool) -> u16 {
-    u16::from(ds)
+///
+/// CPU CGB E and the AGB have the three on those later dots in single
+/// speed too ([`Ppu::ly_late`]), so `late` is "double speed, or a later
+/// revision".
+pub(crate) fn ds_late(late: bool) -> u16 {
+    u16::from(late)
 }
 
 /// FF44 at `(line, dot)`. LY=153 lasts 6 dots; a CGB read on the change
 /// dot itself returns `old & new`
 /// (`lcd_offset/offset2_lyc98int_ly_count_2`,
 /// `offset1_lyc98int_ly_count_ds_2`). Both instants are one dot later in
-/// double speed ([`ds_late`]).
-pub(crate) fn ly(cgb: bool, ds: bool, line: u8, dot: u16) -> u8 {
-    let change = LY_CHANGE_DOT + ds_late(ds);
-    let cur = if line == 153 && dot >= LY153_RESET_DOT + ds_late(ds) {
+/// double speed and on the later revisions ([`ds_late`]).
+pub(crate) fn ly(cgb: bool, late: bool, line: u8, dot: u16) -> u8 {
+    let change = LY_CHANGE_DOT + ds_late(late);
+    let cur = if line == 153 && dot >= LY153_RESET_DOT + ds_late(late) {
         0
     } else {
         line
@@ -146,15 +149,17 @@ pub(crate) fn lyc_compare_held(dot: u16) -> bool {
 /// ([`lyc_compare`]), except that the previous line's flag clears inside
 /// `p (1, 2]` at both speeds, a dot into the line in double speed
 /// (`ly0/lycint152_lyc0flag_ds_{3,4}`: set at `p = 1`, clear at 3;
-/// `lcd_offset/offset1_lyc8fint_m1stat_ds_1`: clear at 2).
-pub(crate) fn lyc_flag(ds: bool, line: u8, dot: u16) -> Option<u8> {
-    if ds && dot == 0 {
+/// `lcd_offset/offset1_lyc8fint_m1stat_ds_1`: clear at 2). `late` is
+/// [`Ppu::ly_late`]: the later revisions read both late flags on the
+/// double-speed dots in single speed as well.
+pub(crate) fn lyc_flag(late: bool, line: u8, dot: u16) -> Option<u8> {
+    if late && dot == 0 {
         return Some(match line {
             0 => 0,
             l => l - 1,
         });
     }
-    if ds && line == 153 && (LYC153_END_DOT..LYC153_FLAG_END_DOT_DS).contains(&dot) {
+    if late && line == 153 && (LYC153_END_DOT..LYC153_FLAG_END_DOT_DS).contains(&dot) {
         return Some(153);
     }
     lyc_compare(line, dot)
@@ -223,7 +228,8 @@ pub(crate) fn cgb_write_lag_hd(ds: bool) -> u8 {
 /// `ly0/lycint152_ly0stat_2` capture reads mode 0 there, while mooneye
 /// `ppu/stat_irq_blocking` (its mode-0 poll lands on that dot and must not
 /// end) and wilbertpol `ly00_mode1_2-C` need it non-zero. DMG reads 0
-/// (gbmicrotest `lcdon_to_stat1_d`); CGB keeps mode 1.
+/// (gbmicrotest `lcdon_to_stat1_d`); CGB keeps mode 1, which is what CPU
+/// CGB E reads there (age `stat-mode-cgbE`).
 pub(crate) fn line_start_mode(cgb: bool, line: u8, dot: u16) -> Option<u8> {
     match line {
         144 => Some(u8::from(dot >= LINE_IRQ_DOT)),
@@ -257,8 +263,72 @@ impl Ppu {
         self.halt_refetch
     }
 
-    /// The derived timeline governs this dot: LCD on, past the LCD-on line,
-    /// on a model the captures cover.
+    /// FF44, the previous line's LYC flag, line 153's LY reset and the end
+    /// of its LYC=153 flag sit on their later dots ([`ds_late`]): in double
+    /// speed on every CGB, and at either speed on CPU CGB E and the AGB.
+    ///
+    /// Single-speed captures of the later revisions, `p` the sample:
+    ///
+    /// - FF44 reads the old line at `p = 0`, `old & new` at 1 and the new
+    ///   line at 2: age `lcd-align-ly-cgbE` after two and three speed-switch
+    ///   round trips (`lcd-align-ly-cgbBC` reads `old & new` at 0) and on
+    ///   the aligned grid.
+    /// - LY reads 153 at `p = 6` and 0 at 7: age `ly-cgbE`, `ly-ncmE`
+    ///   (aligned: 153 at 6, 0 at 10, where `ly-dmgC-cgbBC` reads 0 at 6),
+    ///   `lcd-align-ly-cgbE` after one round trip (0 at 7); wilbertpol
+    ///   `ly_new_frame-C`.
+    /// - the previous line's LYC flag reads set at `p = 2` and clear at 6:
+    ///   wilbertpol `ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_0-C` (CPU CGB C has
+    ///   it clear at 2: `lycint_lycflag/lycint_lycflag_4`).
+    /// - line 153's LYC=153 flag reads set at `p = 10` and clear at 14:
+    ///   wilbertpol `ly_lyc_153-C` (CPU CGB C: clear at 10,
+    ///   `ly0/lycint152_lyc153flag_3`).
+    ///
+    /// The double-speed rows of `ly-cgbE` and `lcd-align-ly-cgbE` are the
+    /// `-cgbBC` builds'.
+    pub(crate) fn ly_late(&self) -> bool {
+        self.ds || self.later_revision()
+    }
+
+    /// CPU CGB E or the AGB. The age `-cgbE` captures are CPU CGB E's and
+    /// the wilbertpol `-C` ones were verified on a CGB and an AGS; where
+    /// only the first exists the AGB is taken to follow CPU CGB E.
+    fn later_revision(&self) -> bool {
+        matches!(self.model, Model::CgbE | Model::Agb)
+    }
+
+    /// Half-dots by which a single-speed OAM read unlocks after CPU CGB C's
+    /// at the end of mode 3: one dot on the later revisions.
+    ///
+    /// Age `oam-read`, the aligned read at the mode-0 edge (`p = 258` on
+    /// lines 1 and 143): open up to SCX 3 in `oam-read-dmgC-cgbBC` and up
+    /// to SCX 2 in `oam-read-cgbE`, and likewise one SCX step apart on the
+    /// rung after it (SCX 7 against 6) and on the LCD-on line (SCX 1
+    /// against 0). The same ROMs' double-speed rungs there, OAM writes
+    /// (`oam-write-cgbBCE`) and VRAM reads (`vram-read-cgbBCE`) are one
+    /// capture for all three revisions.
+    pub(in crate::ppu) fn oam_read_unlock_lag_hd(&self) -> i32 {
+        if self.derived_grid() && self.later_revision() {
+            2
+        } else {
+            0
+        }
+    }
+
+    /// Double speed: the OAM read lock engages on the line's first dot on
+    /// the later revisions, a dot before CPU CGB C's `p (1, 2]`.
+    ///
+    /// Age `oam-read`, the double-speed read at the mode-2 edge of lines 1
+    /// and 143 and of the next frame's lines 0 and 1: the rung sampling
+    /// `p = 1` is open in `oam-read-dmgC-cgbBC` and locked in
+    /// `oam-read-cgbE` at every SCX; the rungs at -1 and 3 read open and
+    /// locked in both, so the lock is in `(-1, 1]`. The single-speed rungs
+    /// (-2 open, 2 locked) are shared.
+    pub(in crate::ppu) fn ds_oam_lock_from_dot_0(&self) -> bool {
+        self.ds && self.later_revision()
+    }
+
+    /// The derived timeline governs this dot: LCD on, past the LCD-on line.
     pub(crate) fn derived(&self) -> bool {
         self.derived_grid() && self.enabled && !self.glitch_line
     }
@@ -272,9 +342,7 @@ impl Ppu {
     /// The machine runs the derived clock at all: the CPU grid keeps its
     /// real phase across a speed switch, whatever the PPU is doing.
     fn derived_grid(&self) -> bool {
-        // The captures are CPU CGB C and the DMG family; CGB E and the AGB
-        // have their own ladders (age `*-cgbE`) and stay on the legacy clock.
-        self.line_clock == LineClock::Derived && !matches!(self.model, Model::CgbE | Model::Agb)
+        self.line_clock == LineClock::Derived
     }
 
     /// Half-dots the PPU is advanced by across a speed switch's pause, asked
@@ -412,7 +480,7 @@ impl Ppu {
     /// FF44 under the derived clock.
     pub(in crate::ppu) fn derived_ly(&self) -> Option<u8> {
         self.derived()
-            .then(|| ly(self.model.is_cgb(), self.ds, self.line, self.dot))
+            .then(|| ly(self.model.is_cgb(), self.ly_late(), self.line, self.dot))
     }
 
     /// FF41 under the derived clock, sampled where every other register is:
@@ -488,7 +556,7 @@ impl Ppu {
     }
 
     fn derived_stat_byte(&self, mode: u8) -> u8 {
-        let cmp = lyc_flag(self.ds, self.line, self.dot) == Some(self.lyc);
+        let cmp = lyc_flag(self.ly_late(), self.line, self.dot) == Some(self.lyc);
         0x80 | self.stat_en | (u8::from(cmp) << 2) | mode
     }
 }
@@ -496,3 +564,7 @@ impl Ppu {
 #[cfg(test)]
 #[path = "line_clock_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "line_clock_rev_tests.rs"]
+mod rev_tests;

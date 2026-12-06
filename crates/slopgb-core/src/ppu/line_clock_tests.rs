@@ -220,16 +220,20 @@ fn a_speed_switch_moves_the_ppu_between_the_two_frames() {
     ppu.glitch_line = true;
     assert_eq!(ppu.derived_switch_hd(false), Some(-2));
     ppu.glitch_line = false;
-    // LCD off, the legacy clock and the models without captures: legacy.
+    // LCD off and the legacy clock: legacy.
     ppu.enabled = false;
     assert_eq!(ppu.derived_switch_hd(false), None);
     ppu.enabled = true;
     ppu.set_line_clock(LineClock::Legacy);
     assert_eq!(ppu.derived_switch_hd(true), None);
+    // The later revisions switch alike: age spsw-mode0-cgbBCE and the
+    // double-speed halves of stat-mode-ds-cgbBCE are one capture for CPU
+    // CGB B, C and E.
     let mut agb = Ppu::new(Model::Agb);
     agb.set_line_clock(LineClock::Derived);
     agb.enabled = true;
-    assert_eq!(agb.derived_switch_hd(false), None);
+    assert_eq!(agb.derived_switch_hd(true), Some(4));
+    assert_eq!(agb.derived_switch_hd(false), Some(-2));
 }
 
 #[test]

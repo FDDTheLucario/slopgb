@@ -63,6 +63,11 @@ impl Ppu {
     /// `!cgb_double_speed` unblock after `skip_slow_mode_3`) is shared by all
     /// of them (age `vram-read-dmgC`, `oam-read-dmgC-cgbBC`).
     fn eager_access_released(&self) -> bool {
+        self.eager_released_after(0)
+    }
+
+    /// [`Self::eager_access_released`] `lag_hd` half-dots on.
+    fn eager_released_after(&self, lag_hd: i32) -> bool {
         !self.ds
             && self.line < 144
             && self.render.active
@@ -71,7 +76,7 @@ impl Ppu {
             && !self.render.win_aborted
             && !self.render.has_line_objects()
             && !self.wy_triggered
-            && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 6
+            && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 6 + lag_hd
     }
 
     /// Off-screen-window (WX=166) STALLED accessibility release: the twin of
@@ -108,8 +113,9 @@ impl Ppu {
             // _read_ds_1`/`_2`, age oam-read-dmgC-cgbBC [Cgb]).
             && (!self.glitch_line
                 || self.read_pos_hd() >= 2 * i32::from(GLITCH_MODE3_START) + 8)
-            // Emergent-flip release (see [`Self::eager_access_released`]).
-            && !self.eager_access_released()
+            // Emergent-flip release (see [`Self::eager_access_released`]),
+            // a dot later on CPU CGB E and the AGB.
+            && !self.eager_released_after(self.oam_read_unlock_lag_hd())
             // Off-screen-window (WX=166) stalled release.
             && !self.eager_offscreen_win_access()
             // CGB line-start OAM-read window: SameBoy keeps
@@ -192,8 +198,10 @@ impl Ppu {
         // `preread_lcdoffset1_{1,2}` open at 1, blocked at 5).
         // In double speed that is the line's second dot
         // (`preread_ds_{1,2}`: open at `p = 1`, blocked at 3;
-        // `preread_ds_lcdoffset1_{1,2}`: 0, 2).
-        let derived_open = !self.derived() || (self.ds && self.dot < 1);
+        // `preread_ds_lcdoffset1_{1,2}`: 0, 2), and its first on CPU CGB E
+        // and the AGB (`Self::ds_oam_lock_from_dot_0`).
+        let derived_open =
+            !self.derived() || (self.ds && self.dot < 1 && !self.ds_oam_lock_from_dot_0());
         self.model.is_cgb() && !self.glitch_line && in_window && derived_open
     }
 

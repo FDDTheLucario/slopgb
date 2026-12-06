@@ -16,6 +16,7 @@ cross-check column of the summary table.
 - [Consistency report](#consistency-report)
 - [Against today's model](#against-todays-model)
 - [Render-register writes](#render-register-writes)
+- [CGB E and the AGB](#cgb-e-and-the-agb)
 - [Not derived in this pass](#not-derived-in-this-pass)
 - [Implementation plan](#implementation-plan)
 
@@ -578,6 +579,81 @@ Three legacy terms these rows show to be compensations:
 | double speed, line 0, fine scroll 0: the map column is not held back when the first tile shifts out whole | line 0 holds it like every line; the exception stood in for the legacy clock's line-0 handler running four dots late instead of two | model error (ours) |
 | the double-speed first tile reads SCY live; WX lands a dot earlier than in single speed | the cut-offs are the single-speed ones in `p` | model error (ours) |
 
+## CGB E and the AGB
+
+Sources: the age `-cgbE` / `-ncmE` builds (verified on CPU CGB E; each has a
+`-cgbBC` / `-ncmBC` sibling built from the same source with one constant
+changed, so `cmp` of the two ROMs lists the differing rungs), the age `-cgbBCE`
+builds (one capture for B, C and E), and the wilbertpol `-C` rows, whose
+headers record a pass on a CGB and an AGS and which CPU CGB C captures
+contradict. All of them enable the LCD and count M-cycles from there, so they
+sample the aligned grid (`p = 2 mod 4`, odd `p` in double speed) unless a
+speed switch is named. No emulator source was used.
+
+**What is the same.** Every `-cgbBCE` ladder: the mode-3 / mode-0 readings on
+bare, object and window lines at both speeds (`stat-mode-ds`,
+`stat-mode-sprites{,-ds}`, `stat-mode-window{,-ds,-ncm}`), the STAT interrupt
+set (`stat-int`), HALT (`halt/*`), OAM writes, VRAM reads, and the speed
+switch (`spsw-mode0`, `spsw-div`, `spsw-stop-prefetch`). The single-speed
+`stat-mode` ladder differs in one rung (below), so the mode 2 / 3 / 0
+readings are CPU CGB C's at M-cycle resolution. The double-speed halves of
+`ly-cgbE` and `lcd-align-ly-cgbE` are the `-cgbBC` builds' byte for byte. The
+grid across a speed switch is therefore taken as CPU CGB C's; with it
+`lcd-align-ly-cgbE` puts its single-speed rows after 1, 2, 3 and 4 round
+trips at `p = 3, 0, 1, 2 mod 4`.
+
+**What differs, single speed.**
+
+| event | CPU CGB C | CPU CGB E / AGB | rows (sample `p`: value) |
+|---|---|---|---|
+| FF44 changes | `p = 0`: `old & new` | `p = 1`: `old & new`; old at 0 | age `lcd-align-ly-cgbE` after two round trips (0: old, where `-cgbBC` reads `old & new`), after three (1: `old & new`), aligned (-2: old, 2: new) |
+| line 153: LY reads 0 | `(5, 6]` | `(6, 7]` | age `ly-cgbE`, `ly-ncmE` (2: `99`, 6: `99`, 10: `00`; `ly-dmgC-cgbBC` 6: `00`); `lcd-align-ly-cgbE` after one round trip (3: `99`, 7: `00`) and after two (4: `99`, 8: `00`); wilbertpol `ly_new_frame-C` (2, 6: `99`; 10: `00`) |
+| the previous line's LYC flag clears | `(1, 2]` | `(2, 6]` | wilbertpol `ly_lyc-C` rounds 7, 8 (LYC=2, line 3; 2: `C4`, 6: `C2`), `ly_lyc_144-C` rounds 7, 8 (line 145; 2: `C5`, 6: `C1`), `ly_lyc_0-C` rounds 10-12 (line 1; -2: `C4`, 2: `C4`, 6: `C2`); CPU CGB C: `lycint_lycflag/lycint_lycflag_4`, `ly0/lycint152_lyc0flag_4` (2: clear) |
+| line 153: the LYC=153 flag clears | `(6, 10]` | `(10, 14]` | wilbertpol `ly_lyc_153-C` rounds 4, 7, 8 (6: `C5`, 10: `C5`, 14: `C1`); CPU CGB C: `ly0/lycint152_lyc153flag_3` (10: clear) |
+| line 0, the dot before mode 2 | reads mode 0 (see "Contradictions found while implementing") | reads mode 1 | age `stat-mode-cgbE`, `stat-mode-ncmE` (`M1E`; 2: `81`, 6: `82`); wilbertpol `ly00_mode1_2-C` (2: `81`), `ly_lyc_0-C` round 8 (2: `C5`) |
+| OAM reads open at the end of mode 3 | with the mode-0 reading, `(254, 255] + SCX` | one dot later, `(255, 256] + SCX` | age `oam-read-cgbE`, `oam-read-ncmE` against `oam-read-dmgC-cgbBC`: the read at 258 is open up to SCX 3 on C and up to SCX 2 on E, the one at 262 up to SCX 7 / SCX 6; on the LCD-on line the third rung is open up to SCX 1 / SCX 0 |
+
+Unchanged at this resolution: the LYC, VBlank and OAM interrupt flags and the
+LYC flag's set (`ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C` rounds 3-6: clear at
+`p = 2`, set at 6), line 153's LYC=0 flag and interrupt (`ly_lyc_0-C` rounds
+3-6: clear at 10, set at 14), mode 2 (`ly_lyc-C` round 8, `stat-mode-cgbE`).
+
+**What differs, double speed.** The OAM read lock at the start of lines 1..143
+and of line 0: the rung sampling `p = 1` reads open in `oam-read-dmgC-cgbBC`
+and locked in `oam-read-cgbE` at every SCX; -1 is open and 3 locked in both.
+CPU CGB C locks in `(1, 2]`, CPU CGB E in `(-1, 1]`.
+
+**One term for the LY class.** In PPU dots (`dot = p - 2` in single speed,
+`p - 1` in double speed) the first four rows put CPU CGB E's single-speed
+events on the dots CPU CGB C has them on in double speed: FF44 changes on dot
+455 (C single speed: 454), line 153 reads LY 0 from dot 5 (4), the previous
+line's LYC flag clears on dot 1 (0), and line 153's LYC=153 flag clears on dot
+9 — inside E's `(10, 14]`, where C's single-speed bracket `(6, 10]` is dots
+5..8 and its double-speed one `(9, 11]` dot 9 or 10. So the later revisions
+have no speed dependence in these four, and the term is "`ds_late` at either
+speed" (`Ppu::ly_late`). That one term reproduces `ly-cgbE`, `ly-ncmE`, the
+five wilbertpol rows and all 72 rungs of `lcd-align-ly-cgbE` (four grids at
+each speed).
+
+The OAM rows read the same way for the line-start lock (dot 0 at either speed
+on E; C locks on dot 0 in single speed and dot 1 in double speed) and are
+kept as two cited terms (`Ppu::oam_read_unlock_lag_hd`,
+`Ppu::ds_oam_lock_from_dot_0`).
+
+**AGB.** The wilbertpol rows are the only ones with an AGB-family verdict
+(AGS). Where only a CPU CGB E capture exists (the OAM rows, FF44's `old & new`
+dot) `Model::Agb` is given CPU CGB E's value; no AGB row tests it.
+
+**Not known for these revisions.** Everything the CPU CGB C timeline resolves
+below one M-cycle with a shifted grid, apart from FF44: the interrupt rises,
+mode 2 / 3 / 0, the write instants and the HALT rules have only aligned-grid
+captures on CPU CGB E (the `-cgbBCE` set) and are CPU CGB C's.
+`hblank_ly_scx_timing-C` [CgbE, Agb] is not a revision row: its ladder (the
+handler's LY read changes one M-cycle later at SCX 0-2 / 3-6 / 7) is the
+CGB-halted column of D2 at dispatch samples `p` = 262 / 266 / 270, and it
+fails because a halted single-speed CGB is still woken by a mode-0 rise inside
+the M-cycle (stage 3).
+
 ## Not derived in this pass
 
 - The LYC-flag *set* instant below `(2,6]` SS / `(1,3]` DS, and the line-153
@@ -605,9 +681,8 @@ Three legacy terms these rows show to be compensations:
   first — and show no pause. The joypad bit reads 0 one M-cycle longer. No
   captured row switches with an interrupt pending and the LCD on, so which
   way the PPU moves there is not known.
-- CGB-E and AGB: the age suite carries separate captures (`ly-cgbE`,
-  `stat-mode-cgbE`, `lcd-align-ly-cgbE` against `-cgbBC`), so the revisions
-  differ in exactly these families. They were not decoded.
+- CGB E and the AGB below one M-cycle, FF44 apart: see
+  [CGB E and the AGB](#cgb-e-and-the-agb).
 - The post-boot grid of `display_startstate/*` (which line/`p` the boot ROM
   hands over on).
 
@@ -669,16 +744,16 @@ later change: the legacy arms are all still in the tree.
 Stage 0, the single-speed half of stages 1+2, stage 5 (the CPU grid across
 `stop`) and stage 4 (double speed) are in, and `LineClock::Derived` is the
 default: the gbtr baselines and `golden_fingerprint` are the derived clock's.
-`Legacy` is intact and still runs in three places: on CGB E and the AGB
-(`Ppu::derived_grid`), on the LCD-on line and with the LCD off, where
-`Ppu::derived` is false, and wherever `SLOPGB_LINE_CLOCK=legacy` or
-`GameBoy::set_line_clock` selects it for A/B measurement. A legacy census still
-reproduces the pre-flip 235 failing rows. The stage records below predate the
+`Legacy` is intact and still runs in two places: on the LCD-on line and with
+the LCD off, where `Ppu::derived` is false, and wherever
+`SLOPGB_LINE_CLOCK=legacy` or `GameBoy::set_line_clock` selects it for A/B
+measurement. A legacy census still reproduces the pre-flip 235 failing rows
+(247 with the age CPU CGB E legs, which were not run then). The stage records below predate the
 flip: "flag on" is `Derived`, "flag off" is `Legacy`.
 
-What `Derived` changes, single speed, LCD on, past the LCD-on line, on DMG-family
-models and CPU CGB C (CGB E and the AGB stay on the legacy clock — the timeline
-is not derived for them):
+What `Derived` changes, single speed, LCD on, past the LCD-on line, on every
+model (CPU CGB E and the AGB with the terms of
+[CGB E and the AGB](#cgb-e-and-the-agb)):
 
 | piece | code |
 |---|---|
@@ -827,6 +902,33 @@ the dot comes from.
   and the one after it reads 1 (closed). The count matches its comments and
   `dma/hdma_late_if_and_ie_halt_{1,2}`.
 
+**CGB E and the AGB.** Both run the derived clock with three per-revision
+terms; the evidence is in [CGB E and the AGB](#cgb-e-and-the-agb).
+
+| piece | code |
+|---|---|
+| FF44, the previous line's LYC flag, line 153's LY reset and the end of its LYC=153 flag on the double-speed dots at either speed | `Ppu::ly_late`, read by `line_clock::{ly, lyc_flag}` |
+| single-speed OAM reads open a dot later at the end of mode 3 | `Ppu::oam_read_unlock_lag_hd`, `Ppu::oam_read_blocked` |
+| double speed: the OAM read lock from the line's first dot | `Ppu::ds_oam_lock_from_dot_0`, `cgb_linestart_oam_open` |
+
+The age ROMs naming CPU CGB E run on `Model::CgbE` (`tests/gbtr/age.rs`): 35
+new cases, 28 register-checked and 7 screenshot legs.
+
+| CgbE / Agb cases | count | passing, `Legacy` | passing, `Derived` |
+|---|---|---|---|
+| wilbertpol (`-C` and unsuffixed rows) | 14 + 90 | 13 + 89 | 13 + 89 |
+| same-suite | 63 + 1 | 64 | 64 |
+| mooneye (gbtr `mooneye2022`, Agb) | 55 | 55 | 55 |
+| age, CPU CGB E legs | 35 | 23 | 32 |
+
+Gained against `Legacy`: `lcd-align-ly-cgbE`, `oam-read-cgbE`, `oam-read-ncmE`
+(the per-revision terms); `stat-mode-cgbE`, `stat-mode-ncmE`,
+`stat-mode-ds-cgbBCE`, `stat-mode-sprites-ds-cgbBCE`, `stat-int-dmgC-cgbBCE`,
+`spsw-mode0-cgbBCE` (the shared timeline). Still failing on both:
+`hblank_ly_scx_timing-C` [CgbE, Agb] (stage 3), age `m3-bg-bgp` [CgbE] (the
+CPU CGB E palette-write instant), `spsw-tima-cgbE` (TIMA on the switch's DIV
+reset), `spsw-interrupts-cgbE` (the switch with an interrupt pending).
+
 **Interrupts, HALT and the LCD-on line.**
 
 | piece | evidence | code |
@@ -887,8 +989,8 @@ late for it:
   wilbertpol `gpu/ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C` need it still set.
   Resolved as a revision difference: the wilbertpol `-C` builds carry the
   CGB D/E values (SameBoy fails them at CGB C and passes them at CGB E and on
-  the AGB) and now run on `Model::CgbE` + `Agb`, which stay on the legacy
-  clock.
+  the AGB) and run on `Model::CgbE` + `Agb`, where the flag clears a dot
+  later ([CGB E and the AGB](#cgb-e-and-the-agb)).
 - *Line 0's dot before mode 2 on CGB.* `ly0/lycint152_ly0stat_2` (shared want)
   reads mode 0 at `p = 2`. mooneye `acceptance/ppu/stat_irq_blocking` [Cgb]
   polls FF41 for mode 0 exactly there with every STAT source enabled and fails

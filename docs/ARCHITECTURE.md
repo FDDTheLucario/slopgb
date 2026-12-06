@@ -323,7 +323,7 @@ same upgrade shape as the CGB one below.
 | same-suite | `apu/channel_3/*` and top-level `apu/*.gb` (README: C passes them) + `-cgb0BC` + non-APU dirs; CgbE: every unsuffixed `apu/` ROM + `-cgbDE`. The channel 1/2/4 ROMs are also run on Cgb against SameBoy 1.0.2's CGB-C verdicts (`same_suite_cgb_c_matches_sameboy`) | `-cgb0`, `-cgb0B`, `-cgbB` (no C, no E: the extra_length_clocking hole); `-A` → Agb |
 | mealybug ppu | the 27 ROMs with `*_cgb_c.png` | `_cgb_d.png` parked (future CgbE/D); DMG-ref-only ROMs (`m3_wx_4/5/6_change`, `…multiple_wx`) → Dmg only; `win_without_bg` has no ref: never run |
 | mealybug dma | `hdma_during_halt-C`, `hdma_timing-C` | none |
-| age | `-cgbBC(E)`, `-dmgC-cgbBC(E)` CGB leg, `-ncmBC(E)`, unsuffixed `m3-bg-*`, `-ds` | `-cgbE` ×6, `-ncmE` ×3 (each has a running `-cgbBC` sibling; on `Model::CgbE` `ly-cgbE`/`ly-ncmE` pass, the other five SameBoy-E passes need the unported PPU deltas below, so the set stays skipped); `-nocgb`/`-dmgC` → Dmg |
+| age | `-cgbBC(E)`, `-dmgC-cgbBC(E)` CGB leg, `-ncmBC(E)`, unsuffixed `m3-bg-*`, `-ds`; CgbE: every segment naming E (`-cgbE` ×6, `-ncmE` ×3, the `-cgbBCE` / `-ncmBCE` ROMs and references) | none; `-nocgb`/`-dmgC` → Dmg |
 | blargg | `cgb_sound` (real C passes; only B fails case 3) | none |
 | cgb-acid2 / acid-hell | single upstream reference (revision-agnostic) | none |
 
@@ -352,18 +352,21 @@ writes, no extra OAM RAM (`memory.c` `GB_read_oam`/`write_oam`, `CGB_E` case);
 FF56 RP bit 4 reads 0 (`memory.c` GB_IO_RP, `model != CGB_E`); CGB palette
 writes take the `>= CGB_D` conflict class (`sm83_cpu.c:206`; `Bus::write`
 does not consume the class yet); line 153's `ly_for_comparison` and LY wrap
-take the `model > CGB_C` schedule (`display.c:2272-2282`).
+take the `model > CGB_C` schedule (`display.c:2272-2282`) on the legacy line
+clock.
+
+Derived from CPU CGB E captures, not ported (the default line clock;
+[`docs/hardware-state/line-start-timeline.md`](hardware-state/line-start-timeline.md)
+"CGB E and the AGB"): FF44, the previous line's LYC flag, line 153's LY reset
+and its LYC=153 flag one dot later in single speed; single-speed OAM reads
+open a dot later at the end of mode 3; the double-speed OAM read lock from the
+line's first dot.
 
 **Not ported** — `Model::CgbE` behaves as CGB C at these SameBoy splits, so
 its PPU/DMA timing is CGB C's:
 
-- `display.c:543` — while `ly_for_comparison` is -1, `<= C` single speed
-  clears the readable LY=LYC flag (STAT bit 2); E keeps it (the IRQ line holds
-  on both);
 - `display.c:971/1000/1049` — the BG fetcher caches `fetcher_y` on `> C`
   (no mid-line SCY tile mixing);
-- `display.c:1802/2126` — OAM reads stay blocked in double-speed mode 2 and
-  across the mode-3 exit on `>= D`;
 - `display.c:648` — a halted OAM DMA blocks the mode-2 scan on `< E`;
 - `memory.c:318-327` — CPU VRAM reads in the fetcher's state 22 (C: 0 or the
   last tile address; E: the VRAM bus latch);

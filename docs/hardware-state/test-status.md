@@ -21,23 +21,23 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 82 baselined floor cases (per-suite below), all 222 suite tests green.
+- 88 baselined floor cases (per-suite below), all 222 suite tests green.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
-  runs the harness on the legacy clock for A/B scoring: its census fails 233
-  cases, the 82 below plus 151 the derived clock recovered, so that run trips
+  runs the harness on the legacy clock for A/B scoring: its census fails 245
+  cases, the 88 below plus 157 the derived clock recovered, so that run trips
   the stale-entry ratchet by design.
 
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7061 cases, 82 baselined. Re-count after any lift
+row is one rom×model case; 7096 cases, 88 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
 |---|---|---|
 | acid | 4 | 0 |
-| age | 49 | 5 |
+| age | 84 | 8 |
 | blargg | 82 | 1 |
 | gambatte | 5272 | 61 |
 | gbmicrotest | 483 | 3 |
@@ -59,7 +59,7 @@ row is one rom×model case; 7061 cases, 82 baselined. Re-count after any lift
 
 ## Unit tests & ROM availability
 
-- All subsystems implemented; 979 core unit tests (`cargo test -p slopgb-core --lib`).
+- All subsystems implemented; 985 core unit tests (`cargo test -p slopgb-core --lib`).
 - Missing test ROMs skip silently unless `SLOPGB_REQUIRE_ROMS=1` (set in CI) — run `test-roms/download.sh` first.
 
 ## The age ladders — decoded

@@ -68,6 +68,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // `SLOPGB_LINE_CLOCK=legacy` runs the legacy line clock, not the default.
+    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "legacy") {
+        gb.set_line_clock(slopgb_core::debug::LineClock::Legacy);
+    }
     // gbmicrotest verdict mode: run ~0.7 emulated s then print
     // $FF80/$FF81/$FF82 ($FF82==0x01 is PASS). Checks gbmicrotest's cc+4
     // counter ROMs (e.g. int_hblank_halt) without the full gbtr matrix.

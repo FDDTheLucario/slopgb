@@ -18,7 +18,8 @@
 //! Model routing comes from the device segments in each file name
 //! (age-test-roms/README.md "Test naming") filtered through
 //! docs/ARCHITECTURE.md §CGB revision policy: `Model::Cgb` models CPU CGB C
-//! only, so `cgbE`-only and `ncmE`-only variants are revision-skips.
+//! and `Model::CgbE` CPU CGB E, so a segment naming both revisions runs on
+//! both and a `cgbE`-only or `ncmE`-only variant on `Model::CgbE` alone.
 //!
 //! The howto gives no per-ROM runtime figures, only the `LD B,B` exit
 //! condition, so the mooneye 120-emulated-second hang timeout
@@ -51,11 +52,19 @@ const SUITE_DIR: &str = "age-test-roms";
 ///   opposite side is pinned by gambatte and gbmicrotest rows that pass —
 ///   don't shift whole-dot anchors for a single ladder;
 /// * the m3-bg-bgp [Dmg] screenshot leg is the class-H fetch-grid residue
-///   (same families as baselines/mealybug.txt).
+///   (same families as baselines/mealybug.txt);
+/// * the three [CgbE] legs are not line timing: `m3-bg-bgp` needs the
+///   CPU CGB E palette-write instant (ARCHITECTURE.md "CgbE deltas"),
+///   `spsw-tima-cgbE` its one-M-cycle-late TIMA increment on the switch's
+///   DIV reset (65 kHz and 16 kHz timers), `spsw-interrupts-cgbE` the
+///   speed switch with an interrupt pending.
 const BASELINE: &[&str] = &[
     "age-test-roms/lcd-align-ly/lcd-align-ly-cgbBC.gb [Cgb]",
+    "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [CgbE]",
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
     "age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb]",
+    "age-test-roms/speed-switch/caution/spsw-interrupts-cgbE.gb [CgbE]",
+    "age-test-roms/speed-switch/spsw-tima-cgbE.gb [CgbE]",
     "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]",
 ];
@@ -105,23 +114,31 @@ fn parse_segment(token: &str) -> Option<Segment> {
 }
 
 /// The models one device segment maps to, per docs/ARCHITECTURE.md §CGB
-/// revision policy (`Model::Cgb` ≡ CPU CGB C):
+/// revision policy (`Model::Cgb` ≡ CPU CGB C, `Model::CgbE` ≡ CPU CGB E):
 ///
 /// * `dmgC`/`nocgb` → [`Model::Dmg`];
-/// * `cgb<REVS>` → [`Model::Cgb`] iff `C ∈ REVS`, else revision-skip;
+/// * `cgb<REVS>` → [`Model::Cgb`] iff `C ∈ REVS`, and [`Model::CgbE`] iff
+///   `E ∈ REVS`;
 /// * `ncm<REVS>` → [`Model::Cgb`] iff `B ∈ REVS` or `C ∈ REVS` — the
 ///   policy's "`-ncmBC(E)`" run row: non-CGB compat mode does not diverge
-///   between B and C silicon — else revision-skip;
-/// * `ds` → [`Model::Cgb`] (double speed exists on CGB only).
+///   between B and C silicon — and [`Model::CgbE`] iff `E ∈ REVS`;
+/// * `ds` → [`Model::Cgb`] (double speed exists on CGB only; the revision
+///   segment next to it adds [`Model::CgbE`]).
 ///
-/// Empty slice = the segment names only unmodeled silicon (revision-skip).
+/// Empty slice = the segment names only unmodeled silicon (revision-skip);
+/// no shipped ROM does.
 fn segment_models(seg: &Segment) -> &'static [Model] {
-    match seg {
-        Segment::DmgC | Segment::NoCgb => &[Model::Dmg],
-        Segment::Ds => &[Model::Cgb],
-        Segment::Cgb(revs) if revs.contains('C') => &[Model::Cgb],
-        Segment::Ncm(revs) if revs.contains('B') || revs.contains('C') => &[Model::Cgb],
-        Segment::Cgb(_) | Segment::Ncm(_) => &[],
+    let (c, e) = match seg {
+        Segment::DmgC | Segment::NoCgb => return &[Model::Dmg],
+        Segment::Ds => return &[Model::Cgb],
+        Segment::Cgb(revs) => (revs.contains('C'), revs.contains('E')),
+        Segment::Ncm(revs) => (revs.contains('B') || revs.contains('C'), revs.contains('E')),
+    };
+    match (c, e) {
+        (true, true) => &[Model::Cgb, Model::CgbE],
+        (true, false) => &[Model::Cgb],
+        (false, true) => &[Model::CgbE],
+        (false, false) => &[],
     }
 }
 
@@ -169,8 +186,7 @@ fn route_by_suffix(stem: &str) -> Route {
 /// its stem is `<rom stem>-<single device segment>` (a multi-token
 /// remainder like `ds-cgbBCE` belongs to the `-ds` sibling ROM instead).
 /// The segment picks the model per [`segment_models`]; references for
-/// unmodeled silicon are parked (e.g. `m3-bg-bgp-ncmE.png` — policy row
-/// "`-ncmE` ×3").
+/// unmodeled silicon are parked.
 fn m3_legs<'a>(rom_stem: &str, png_stems: &[&'a str]) -> Vec<(Model, &'a str)> {
     let mut legs = Vec::new();
     for &png in png_stems {
@@ -202,8 +218,8 @@ struct Case {
 }
 
 /// All cases for one ROM file. Empty = revision-skip (exempt, per the
-/// [`segment_models`] policy filter — the only documented never-run rule in
-/// this suite).
+/// [`segment_models`] policy filter — the only never-run rule in this
+/// suite, which no ROM of the pinned collection meets).
 fn cases_for(rom_path: &Path) -> Vec<Case> {
     let stem = rom_path
         .file_stem()
@@ -312,9 +328,8 @@ fn suite_roms(test: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
 /// Inventory hook for the global coverage guard: collection-relative
 /// forward-slash paths of every `.gb`/`.gbc` under `age-test-roms/`,
 /// partitioned into (claimed = produces at least one rom×model case,
-/// exempted = the [`segment_models`] revision-skips — `cgbE`-only and
-/// `ncmE`-only variants, ARCHITECTURE.md §CGB revision policy row
-/// "`-cgbE` ×6, `-ncmE` ×3").
+/// exempted = the [`segment_models`] revision-skips — none in the pinned
+/// collection).
 pub fn inventory() -> (Vec<String>, Vec<String>) {
     let Some((root, roms)) = suite_roms("age inventory") else {
         return (Vec::new(), Vec::new());
@@ -362,10 +377,10 @@ fn age_matrix() {
             });
         }
     }
-    // The collection is pinned (v7.0): 47 ROMs route to exactly 49 cases
-    // (39 fib + 10 screenshot legs); a different count means the routing
+    // The collection is pinned (v7.0): 47 ROMs route to exactly 84 cases
+    // (67 fib + 17 screenshot legs); a different count means the routing
     // or the checkout changed.
-    assert_eq!(results.len(), 49, "age case matrix changed size");
+    assert_eq!(results.len(), 84, "age case matrix changed size");
     harness::assert_against_baseline("age", &results, BASELINE);
 }
 
@@ -398,8 +413,8 @@ fn age_eager_cgb_m3_bg_bgp_writecommit_passes() {
 }
 
 /// Self-check for the inventory hook: claimed and exempted are disjoint and
-/// together cover exactly the on-disk `.gb`/`.gbc` set, and the exempted
-/// set is exactly the nine documented revision-skips.
+/// together cover exactly the on-disk `.gb`/`.gbc` set, and nothing is
+/// exempted.
 #[test]
 fn age_inventory_partitions_suite() {
     let Some((root, roms)) = suite_roms("age inventory") else {
@@ -414,23 +429,11 @@ fn age_inventory_partitions_suite() {
     let mut on_disk: Vec<String> = roms.iter().map(|p| harness::rel_unix(&root, p)).collect();
     on_disk.sort();
     assert_eq!(combined, on_disk, "inventory does not cover age-test-roms/");
-    // ARCHITECTURE.md §CGB revision policy, age row: "-cgbE ×6, -ncmE ×3".
-    let mut exempted = exempted;
-    exempted.sort();
-    assert_eq!(
-        exempted,
-        [
-            "age-test-roms/lcd-align-ly/lcd-align-ly-cgbE.gb",
-            "age-test-roms/ly/ly-cgbE.gb",
-            "age-test-roms/ly/ly-ncmE.gb",
-            "age-test-roms/oam/oam-read-cgbE.gb",
-            "age-test-roms/oam/oam-read-ncmE.gb",
-            "age-test-roms/speed-switch/caution/spsw-interrupts-cgbE.gb",
-            "age-test-roms/speed-switch/spsw-tima-cgbE.gb",
-            "age-test-roms/stat-mode/stat-mode-cgbE.gb",
-            "age-test-roms/stat-mode/stat-mode-ncmE.gb",
-        ],
-        "exempt set is not the nine documented revision-skips"
+    // ARCHITECTURE.md §CGB revision policy, age row: every revision the
+    // suite names is modeled.
+    assert!(
+        exempted.is_empty(),
+        "unexpected revision-skips: {exempted:?}"
     );
     // speed-switch/caution/ is *claimed*, not exempted: its WARNING.md
     // documents real-hardware oscillator instability after premature
@@ -489,11 +492,11 @@ mod tests {
         );
         assert_eq!(
             route_by_suffix("ei-halt-dmgC-cgbBCE"),
-            Route::Run(vec![Model::Dmg, Model::Cgb])
+            Route::Run(vec![Model::Dmg, Model::Cgb, Model::CgbE])
         );
         assert_eq!(
             route_by_suffix("halt-m0-interrupt-dmgC-cgbBCE"),
-            Route::Run(vec![Model::Dmg, Model::Cgb])
+            Route::Run(vec![Model::Dmg, Model::Cgb, Model::CgbE])
         );
     }
 
@@ -514,11 +517,11 @@ mod tests {
         assert_eq!(route_by_suffix("ly-ncmBC"), Route::Run(vec![Model::Cgb]));
         assert_eq!(
             route_by_suffix("stat-int-ncmBCE"),
-            Route::Run(vec![Model::Cgb])
+            Route::Run(vec![Model::Cgb, Model::CgbE])
         );
         assert_eq!(
             route_by_suffix("spsw-div-cgbBCE"),
-            Route::Run(vec![Model::Cgb])
+            Route::Run(vec![Model::Cgb, Model::CgbE])
         );
     }
 
@@ -527,17 +530,25 @@ mod tests {
         // `ds` and `cgbBCE` both map to Model::Cgb — one leg, not two.
         assert_eq!(
             route_by_suffix("stat-mode-ds-cgbBCE"),
-            Route::Run(vec![Model::Cgb])
+            Route::Run(vec![Model::Cgb, Model::CgbE])
         );
     }
 
     #[test]
-    fn suffix_routing_revision_skips() {
-        // ARCHITECTURE.md §CGB revision policy: Model::Cgb is CPU CGB C; E-only
-        // variants have no modeled hardware ("-cgbE ×6, -ncmE ×3" skips).
-        assert_eq!(route_by_suffix("spsw-tima-cgbE"), Route::RevisionSkip);
-        assert_eq!(route_by_suffix("lcd-align-ly-cgbE"), Route::RevisionSkip);
-        assert_eq!(route_by_suffix("ly-ncmE"), Route::RevisionSkip);
+    fn suffix_routing_e_only_names() {
+        // ARCHITECTURE.md §CGB revision policy: an E-only variant runs on
+        // Model::CgbE alone; its `-cgbBC` sibling carries the C values.
+        assert_eq!(
+            route_by_suffix("spsw-tima-cgbE"),
+            Route::Run(vec![Model::CgbE])
+        );
+        assert_eq!(
+            route_by_suffix("lcd-align-ly-cgbE"),
+            Route::Run(vec![Model::CgbE])
+        );
+        assert_eq!(route_by_suffix("ly-ncmE"), Route::Run(vec![Model::CgbE]));
+        // A revision neither model covers is still a skip.
+        assert_eq!(route_by_suffix("ly-cgbB"), Route::RevisionSkip);
     }
 
     #[test]
@@ -556,13 +567,14 @@ mod tests {
 
     #[test]
     fn m3_refs_route_dmg_and_compat_legs() {
-        // m3-bg-bgp: DMG-flagged cart; ncmE reference parked per policy.
+        // m3-bg-bgp: DMG-flagged cart, one reference per revision group.
         let pngs = ["m3-bg-bgp-dmgC", "m3-bg-bgp-ncmBC", "m3-bg-bgp-ncmE"];
         assert_eq!(
             m3_legs("m3-bg-bgp", &pngs),
             vec![
                 (Model::Dmg, "m3-bg-bgp-dmgC"),
-                (Model::Cgb, "m3-bg-bgp-ncmBC")
+                (Model::Cgb, "m3-bg-bgp-ncmBC"),
+                (Model::CgbE, "m3-bg-bgp-ncmE"),
             ]
         );
     }
@@ -579,16 +591,23 @@ mod tests {
             m3_legs("m3-bg-lcdc", &pngs),
             vec![
                 (Model::Cgb, "m3-bg-lcdc-cgbBCE"),
+                (Model::CgbE, "m3-bg-lcdc-cgbBCE"),
                 (Model::Dmg, "m3-bg-lcdc-dmgC"),
             ]
         );
         assert_eq!(
             m3_legs("m3-bg-lcdc-ds", &pngs),
-            vec![(Model::Cgb, "m3-bg-lcdc-ds-cgbBCE")]
+            vec![
+                (Model::Cgb, "m3-bg-lcdc-ds-cgbBCE"),
+                (Model::CgbE, "m3-bg-lcdc-ds-cgbBCE"),
+            ]
         );
         assert_eq!(
             m3_legs("m3-bg-lcdc-nocgb", &pngs),
-            vec![(Model::Cgb, "m3-bg-lcdc-nocgb-ncmBCE")]
+            vec![
+                (Model::Cgb, "m3-bg-lcdc-nocgb-ncmBCE"),
+                (Model::CgbE, "m3-bg-lcdc-nocgb-ncmBCE"),
+            ]
         );
     }
 }
