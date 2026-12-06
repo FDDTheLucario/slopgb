@@ -532,16 +532,11 @@ either clock):
 
 | population | rows | failing, off | failing, on | gained / lost |
 |---|---|---|---|---|
-| A | 5653 | 93 | 82 | +12 / -1 |
+| A | 5653 | 93 | 79 | +14 / 0 |
 | B | 873 | 77 | 77 | 0 / 0 |
 | C | 537 | 65 | 73 | +17 / -25 |
 
-Population A's one loss is `lycEnable/lycwirq_trigger_ly00_stat50_2` [Cgb]:
-an LYC write sampled on line 0's dot 0 that must find the VBlank source
-already down (it does on CGB, effective two dots on; not on DMG). FF45 writes
-still go through `write_lyc_cgb`, whose protected windows are keyed to the
-legacy dots; the CGB write lag is applied to WY, LCDC.5 and the STAT
-two-phase write only.
+Population A loses nothing.
 
 Population C's losses are the rows whose legacy shifted-grid arms
 (`lcd_shift_dots`, `lcd_phase_hd`) now sit on top of derived instants; they
@@ -557,6 +552,9 @@ late for it:
 | WY and LCDC.5 reach that compare two dots late on CGB | the same ladders; `window/late_enable_afterVblank_{1,2,3}` | `WY_LAG` / `WIN_EN_LAG` in `Ppu::wy_check_in` |
 | the latch reaches the window logic two dots after its compare; no CGB WX < 7 column cut | `late_wy_FFto2_ly2{,_scx2,_scx3,_scx5,_wx00,_wx0f}`, `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` | `line_clock::WY_LATCH_LAG`, `Ppu::win_activation_lead` |
 | a CGB STAT write sampled two dots before a line-start rise is in time for it, one the same distance before a mode-0 rise is not | `m2enable/disable_ly0_1`, `m1/m1irq_disable_1` against `m0enable/disable_1` | `stat_update_tick` (two-phase write) |
+| on the line-start dot the order is: LYC rise, the CGB STAT write taking effect, line 0's OAM rise / line 144's mode-1 rise | `lycEnable/lyc153_late_m1disable_2` (the LYC rise still finds the VBlank source up) against the two rows above | `stat_update_tick` |
+| a CGB LYC write is effective two dots on, with no write-time trigger: the dot-clocked compare raises the interrupt | `lycEnable/lycwirq_trigger_ly00_stat50_{1,2,3}` (a matching write sampled on line 0's dot 0 fires on CGB, the VBlank source being down by dot 2; not on DMG); `lyc153_late_ff45_enable_{1..5}` | `Ppu::write` FF45, `engine.rs` (`lyc_ev_m_staged` landing) |
+| the LYC=153 match ends inside `p (6, 9]` | `lyc153_late_ff45_enable_{3,4}` [Cgb] | `line_clock::LYC153_END_DOT` |
 | line 0's OAM source stays up to dot 4 | `m2enable/late_enable_ly0_{1,2}` | `update_mode_for_interrupt` |
 
 **Contradictions found while implementing.**

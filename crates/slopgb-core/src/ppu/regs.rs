@@ -338,6 +338,16 @@ impl Ppu {
                     self.wy = value;
                 }
             }
+            // Derived clock, CGB: LYC takes effect two dots after the write's
+            // sample, with no write-time trigger — the dot-clocked compare
+            // raises the interrupt if the new value matches once it is in
+            // (`lycEnable/lycwirq_trigger_ly00_stat50_{1,2,3}`: a matching
+            // write sampled on line 0's dot 0 fires on CGB because the VBlank
+            // source has dropped by dot 2; on DMG it is effective on dot 0,
+            // under that source, and does not).
+            0xFF45 if self.derived() && self.model.is_cgb() => {
+                self.lyc_ev_m_staged = Some((value, line_clock::CGB_LYC_LAG_DOTS));
+            }
             0xFF45 => {
                 let old = self.lyc;
                 self.lyc = value;

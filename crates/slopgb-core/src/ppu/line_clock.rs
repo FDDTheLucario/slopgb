@@ -42,9 +42,11 @@ pub(crate) const MODE2_DOT: u16 = 1;
 pub(crate) const LINE_IRQ_DOT: u16 = 2;
 /// Line 153: LY reads 0 from `p (5, 6]`.
 pub(crate) const LY153_RESET_DOT: u16 = 4;
-/// Line 153: the LYC=153 match ends at `p (6, 10]` (double speed narrows it
-/// to `(9, 11]`; the two overlap at 10).
-pub(crate) const LYC153_END_DOT: u16 = 8;
+/// Line 153: the LYC=153 match ends inside `p (6, 9]`. Reads bracket it to
+/// `(6, 10]` (`ly0/lycint152_lyc153flag_{2,3}`); a CGB LYC=153 write
+/// effective after dot 6 no longer raises the interrupt, one effective after
+/// dot 2 does (`lycEnable/lyc153_late_ff45_enable_{3,4}`).
+pub(crate) const LYC153_END_DOT: u16 = 7;
 /// Line 153: the LYC=0 match starts at `p (10, 14]`; the ordinary compare
 /// delayed by the 8 dots the LYC=153 match lasts puts it at 12.
 pub(crate) const LYC0_START_DOT: u16 = 10;
@@ -113,6 +115,10 @@ pub(crate) fn lyc_compare(line: u8, dot: u16) -> Option<u8> {
 pub(crate) fn wy_compare_dot(cgb: bool, line: u8, dot: u16) -> bool {
     dot % 4 == 2 && !(cgb && line == 0 && dot == LINE_IRQ_DOT)
 }
+
+/// Dots from the end of a CGB FF45 write M-cycle to the first dot whose
+/// events see the new LYC: effective two dots on, after that dot's events.
+pub(crate) const CGB_LYC_LAG_DOTS: u8 = 3;
 
 /// Dots from a window-Y compare to the window logic seeing its latch: the
 /// legacy model runs the compare on dots `0 mod 4` against a window

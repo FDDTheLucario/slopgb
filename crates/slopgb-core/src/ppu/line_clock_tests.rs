@@ -92,6 +92,10 @@ fn line_153_matches_153_then_0() {
     assert_eq!(cmp_at(153, 2), None);
     assert_eq!(cmp_at(153, 6), Some(153));
     assert_eq!(cmp_at(153, 10), None);
+    // lyc153_late_ff45_enable_{3,4} [cgb04c]: a write effective after p = 4
+    // still matches, one effective after p = 8 does not.
+    assert_eq!(cmp_at(153, 8), Some(153));
+    assert_eq!(cmp_at(153, 9), None);
     // lycint152_lyc0flag_{1,2}: p = 10 clear, 14 set; held through line 0.
     assert_eq!(cmp_at(153, 14), Some(0));
     assert_eq!(cmp_at(0, 2), Some(0));

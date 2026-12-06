@@ -178,6 +178,7 @@ impl Ppu {
         // Delayed event-register copies catch up (see `stat_ev`); applied
         // before this dot's events so a value staged K dots ago becomes
         // visible to events from dot W+K on.
+        let lyc_landing = matches!(self.lyc_ev_m_staged, Some((_, 1)));
         for (staged, cur) in [
             (&mut self.stat_ev_staged, &mut self.stat_ev),
             (&mut self.lyc_ev_m_staged, &mut self.lyc_ev_m),
@@ -190,6 +191,15 @@ impl Ppu {
                     *staged = None;
                 }
             }
+        }
+        // Derived clock, CGB: the delayed copy landing IS the LYC write
+        // taking effect (see the FF45 arm of `Ppu::write`).
+        if lyc_landing && self.derived() && self.model.is_cgb() {
+            self.lyc = self.lyc_ev_m;
+            self.lyc_event = self.lyc_ev_m;
+            // The held compare results follow at once, as on a legacy write
+            // (they outlive an LCD-off: mooneye `ppu/stat_lyc_onoff`).
+            self.refresh_cmp(false);
         }
         if !self.enabled {
             // With the LCD off `GB_STAT_update` returns early

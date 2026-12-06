@@ -66,12 +66,19 @@ impl Ppu {
                 // The main update() below evaluates the flip against `fin`.
             } else {
                 let k = k + 1;
-                // Derived clock: the line-start rises on `LINE_IRQ_DOT` come
-                // after a write sampled two dots before them has taken effect
-                // (`m2enable/disable_ly0_1` [Cgb]: the line-0 OAM interrupt is
-                // prevented), where a mode-0 rise at the same distance comes
-                // before it (`m0enable/disable_1` [Cgb]: not prevented).
-                let early = k == 1 && self.derived() && self.dot == line_clock::LINE_IRQ_DOT;
+                // Derived clock: on `LINE_IRQ_DOT` the order is LYC rise, then
+                // a write sampled two dots earlier taking effect, then line
+                // 0's OAM rise / line 144's mode-1 rise; a mode-0 rise at that
+                // distance also precedes the write. `m2enable/disable_ly0_1`
+                // and `m1/m1irq_disable_1` [Cgb] (the rise is prevented) put
+                // the mode rises after the write; `lycEnable/
+                // lyc153_late_m1disable_2` [Cgb] (the LYC rise still finds the
+                // VBlank source up) and `m0enable/disable_1` [Cgb] put those
+                // two before it.
+                let early = k == 1
+                    && self.derived()
+                    && self.dot == line_clock::LINE_IRQ_DOT
+                    && matches!(self.line, 0 | 144);
                 if k == 2 || early {
                     self.eng_stat = phase1;
                     let lvl = crate::stat_update::StatUpdate::level(
