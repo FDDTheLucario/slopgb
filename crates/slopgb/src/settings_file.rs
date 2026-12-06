@@ -17,12 +17,14 @@ use crate::windows::options::Settings;
 const RECENT_MAX: usize = 10;
 
 /// Everything loaded from the settings file: the `Settings` plus App-level state
-/// slopgb has an equivalent for (the recent-ROM list). bgb's window-geometry /
-/// open-on-start keys have no slopgb equivalent, so they're preserved verbatim
-/// but not surfaced here.
+/// slopgb has an equivalent for (the recent-ROM list, the file picker's
+/// bookmarks). bgb's window-geometry / open-on-start keys have no slopgb
+/// equivalent, so they're preserved verbatim but not surfaced here.
 pub struct Loaded {
     pub settings: Settings,
     pub recent: Vec<PathBuf>,
+    /// File-picker bookmarks (`[bookmarks]`, native file only — bgb has none).
+    pub bookmarks: Vec<PathBuf>,
 }
 
 /// The config directory: `$XDG_CONFIG_HOME/slopgb`, else `%APPDATA%\slopgb` on
@@ -90,6 +92,32 @@ pub fn save(settings: &Settings, recent: &[PathBuf]) {
     }
 }
 
+/// Persist the file picker's bookmarks to the native file's `[bookmarks]`
+/// section, leaving every other key as it is. Inert under `cfg(test)`, like
+/// [`save`].
+pub fn save_bookmarks(bookmarks: &[PathBuf]) {
+    if cfg!(test) {
+        return;
+    }
+    if let Some(path) = native_path() {
+        save_bookmarks_to(&path, bookmarks);
+    }
+}
+
+fn save_bookmarks_to(path: &Path, bookmarks: &[PathBuf]) {
+    let mut doc = std::fs::read_to_string(path)
+        .map_or_else(|_| native::Doc::parse(""), |t| native::Doc::parse(&t));
+    doc.set_list("bookmarks", &path_strings(bookmarks));
+    write_atomic(path, &doc.serialize());
+}
+
+fn path_strings(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
+}
+
 /// Load every `[theme.NAME]` custom-theme section from the native settings
 /// file — the theming API's registry (`ThemeChoice::Custom`'s lookup table).
 /// bgb.ini has no equivalent concept, so only the native store is consulted.
@@ -124,17 +152,14 @@ fn load_from_paths(native: Option<&Path>, bgb: Option<&Path>) -> Loaded {
     Loaded {
         settings: Settings::default(),
         recent: Vec::new(),
+        bookmarks: Vec::new(),
     }
 }
 
 fn save_native(path: &Path, settings: &Settings, recent: &[PathBuf]) {
     let mut doc = std::fs::read_to_string(path)
         .map_or_else(|_| native::Doc::parse(""), |t| native::Doc::parse(&t));
-    let recent_str: Vec<String> = recent
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    native::to_doc(settings, &recent_str, &mut doc);
+    native::to_doc(settings, &path_strings(recent), &mut doc);
     write_atomic(path, &doc.serialize());
 }
 
@@ -168,6 +193,11 @@ fn load_native(path: &Path) -> Loaded {
     Loaded {
         settings,
         recent: recent.into_iter().map(PathBuf::from).collect(),
+        bookmarks: doc
+            .list("bookmarks")
+            .into_iter()
+            .map(PathBuf::from)
+            .collect(),
     }
 }
 
@@ -181,6 +211,7 @@ fn load_bgb(path: &Path) -> Loaded {
     Loaded {
         settings: bgb::from_ini(&ini),
         recent,
+        bookmarks: Vec::new(),
     }
 }
 

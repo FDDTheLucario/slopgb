@@ -1,71 +1,76 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The in-app file browser: `slopfp`'s pure state machine wired to the game
-//! window. This is the file picker for every file purpose (Load ROM / Save &
-//! Load state / symbols / bootrom paths / CDL / cheats) — self-contained, with
-//! no dependency on a system dialog utility. Slots into the same sites as the
-//! typed [`crate::ui::dialog::InputDialog`] path modal (see `app_path.rs`,
-//! `main.rs::handle_key`, `app_menu.rs::on_game_click`, and the game redraw);
-//! the typed modal now handles only the non-file purposes (link / MCP port).
+//! The in-app file manager: `slopfp`'s pure state machine drawn over the game
+//! window. It is the file picker for every file purpose (Load ROM / Save &
+//! Load state / symbols / bootrom paths / CDL / cheats / settings / the
+//! plugins dir) — self-contained, with no dependency on a system dialog
+//! utility. Slots into the same sites as the typed
+//! [`crate::ui::dialog::InputDialog`] path modal (see `app_path.rs`,
+//! `app_keys.rs`, `app_menu.rs::on_game_click`, and the game redraw); the
+//! typed modal now handles only the non-file purposes (link / MCP port).
+//!
+//! Layout (`layout`): title, a navigation band (back / forward / up / reload
+//! and the breadcrumbs or the editable path), a toolbar, then places, tree
+//! and listing side by side (the tree, then places, drop out when the window
+//! is narrow), the field band (save name / open / select folder and cancel,
+//! or a prompt's answer), the status line and the key hints. `chrome` draws
+//! the bands, `panes` the three panes; each registers its click targets in
+//! `FilePicker::hits` for [`FilePicker::on_click`]. Behaviour lives in
+//! `slopfp`; see `docs/ui-state/file-picker.md`.
 
 use std::path::PathBuf;
 
-use slopfp::{Key, Mode, Outcome, Picker};
+use slopfp::{Focus, Key, Mode, Outcome, Picker, SortKey};
 use winit::keyboard::{KeyCode, ModifiersState};
 
 use crate::PathPurpose;
 use crate::ui::Theme;
 use crate::ui::canvas::{Canvas, Rect};
-use crate::ui::text::{draw_text, line_height, measure};
-use crate::ui::widgets::scroll_list;
 
-/// Panel padding + max size, centred over the game window.
-const PAD: i32 = 4;
-const MAX_W: i32 = 560;
-const MAX_H: i32 = 420;
-const MARGIN: i32 = 40;
+mod chrome;
+mod layout;
+mod panes;
+
+/// What a click on a drawn element does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Hit {
+    /// A navigation / toolbar button: focus the listing, then feed the key.
+    Tool(Key),
+    /// A prompt's answer button: feed the key to the open prompt.
+    Prompt(Key),
+    Crumb(PathBuf),
+    Sort(SortKey),
+    /// Absolute row of the places panel / tree / listing.
+    Place(usize),
+    Tree(usize),
+    TreeToggle(usize),
+    Row(usize),
+    /// A pane's or field's blank area: focus it.
+    Focus(Focus),
+    /// The field band's Open / Save / Select-this-folder button.
+    Accept,
+    Close,
+}
+
+/// Click targets of the last render, searched first to last.
+type Hits = Vec<(Rect, Hit)>;
 
 pub(crate) struct FilePicker {
     picker: Picker,
     purpose: PathPurpose,
-    /// Scroll offset of the last `view()` (rows are pre-sliced to the window,
-    /// so a click's row index is `last_offset + row_in_view`).
-    last_offset: usize,
-    /// The list's hit-rect from the last `render`, for [`Self::on_click`].
-    list_rect: Rect,
-    /// Number of rows actually drawn in the last `render` (`v.rows.len()`),
-    /// which can be less than `list_rect.h / line_height()` when the list is
-    /// shorter than the viewport, or the rect's height isn't an exact multiple
-    /// of the line height (leaving a sub-row sliver at the bottom). A click
-    /// past this many rows-in-view hits blank space, not an undrawn row.
-    last_rowcount: usize,
-    /// The "select this folder" button's hit-rect from the last `render`
-    /// (`Mode::Directory` only; zero-area otherwise) — clicking it picks `cwd`.
-    select_rect: Rect,
+    /// Every click target drawn by the last `render`, most specific first
+    /// (a row before its pane's background).
+    hits: Hits,
 }
 
 impl FilePicker {
-    /// Open a picker rooted at `start_dir`. `filters` are extensions without
-    /// the dot; empty = show everything.
-    // ponytail: per-purpose ext filters (e.g. gb/gbc/gbs/sav), add when a
-    // purpose needs one — every current purpose just wants "any file".
     #[must_use]
-    pub(crate) fn open(
-        purpose: PathPurpose,
-        start_dir: PathBuf,
-        filters: &[&str],
-        title: &str,
-        mode: Mode,
-    ) -> Self {
-        let picker = Picker::new(mode, start_dir, filters).with_title(title);
+    pub(crate) fn new(purpose: PathPurpose, picker: Picker) -> Self {
         Self {
             picker,
             purpose,
-            last_offset: 0,
-            list_rect: Rect::new(0, 0, 0, 0),
-            last_rowcount: 0,
-            select_rect: Rect::new(0, 0, 0, 0),
+            hits: Vec::new(),
         }
     }
 
@@ -79,164 +84,159 @@ impl FilePicker {
         self.picker.on_key(key)
     }
 
-    /// Draw the panel centred over a `window_w` x `window_h` surface: title,
-    /// path bar, the scrollable listing, an (always-reserved, only-drawn-in-
-    /// Save-mode) filename line, and a status line at the bottom.
+    /// Draw the picker over a `window_w` x `window_h` surface and record the
+    /// click targets. While a prompt is open only its answer buttons stay
+    /// clickable.
     pub(crate) fn render(&mut self, c: &mut Canvas, window_w: i32, window_h: i32, theme: &Theme) {
-        let w = (window_w - MARGIN).clamp(0, MAX_W);
-        let h = (window_h - MARGIN).clamp(0, MAX_H);
-        let panel = Rect::new((window_w - w) / 2, (window_h - h) / 2, w, h);
-        c.fill_rect(panel, theme.bg);
-        c.outline_rect(panel, theme.border);
-        // The fixed text lines below are drawn with `draw_text`, which clips
-        // to the whole canvas, not the panel — at small window scales they'd
-        // otherwise overflow the panel into the game area behind it.
-        let prev_clip = c.push_clip(panel);
-
-        let lh = line_height();
-        let content_x = panel.x + PAD;
-        let title_y = panel.y + PAD;
-        let pathbar_y = title_y + lh + 2;
-        // The shortcut hint is the bottom-most line, then status, then the
-        // (always-reserved) save-name line above that.
-        let hint_y = panel.bottom() - PAD - lh;
-        let status_y = hint_y - lh - 2;
-        // Reserved unconditionally (Save mode only draws into it) — a one-line
-        // blank in Open mode is cheaper than a second `view()` call to learn
-        // the mode first.
-        let filename_y = status_y - lh - 2;
-        let list_y = pathbar_y + lh + 4;
-        let list_rect = Rect::new(
-            content_x,
-            list_y,
-            w - 2 * PAD,
-            (filename_y - 2 - list_y).max(0),
+        let tree_on = self.picker.tree_enabled();
+        let lay = layout::layout(window_w, window_h, tree_on);
+        self.picker.set_panes(
+            lay.places.map_or(0, layout::pane_rows),
+            lay.tree.map_or(0, layout::pane_rows),
         );
-
-        let rows_fit = (list_rect.h / lh).max(0) as usize;
-        let v = self.picker.view(rows_fit);
-
-        draw_text(c, content_x, title_y, &v.title, theme.text);
-        let path_line = if v.path_focused {
-            format!("{}_", v.path_bar)
-        } else {
-            v.path_bar.clone()
-        };
-        draw_text(c, content_x, pathbar_y, &path_line, theme.text);
-
-        let display_rows: Vec<String> = v
-            .rows
-            .iter()
-            .map(|r| {
-                let marker = if r.is_dir { "[]/ " } else { "    " };
-                format!("{marker}{:<40}{:>10}  {}", r.name, r.size, r.mtime)
-            })
-            .collect();
-        let refs: Vec<&str> = display_rows.iter().map(String::as_str).collect();
-        scroll_list(c, list_rect, &refs, 0, v.highlight, theme);
-
-        self.select_rect = Rect::new(0, 0, 0, 0);
-        if let Some(name) = &v.save_name {
-            let hint = if v.overwrite_pending {
-                " (overwrite? press Enter again)"
-            } else {
-                ""
-            };
-            draw_text(
-                c,
-                content_x,
-                filename_y,
-                &format!("Save as: {name}_{hint}"),
-                theme.text,
-            );
-        } else if self.picker.mode() == Mode::Directory {
-            // Directory mode: a button that picks the folder being browsed
-            // (navigating into folders is Enter/double-click; this selects `cwd`).
-            let label = "[ Select this folder ]";
-            let br = Rect::new(content_x, filename_y, measure(label) + 8, lh + 2);
-            theme.frame(c, br, theme.text);
-            draw_text(c, content_x + 4, filename_y + 1, label, theme.text);
-            self.select_rect = br;
+        let v = self.picker.view(layout::list_rows(lay.list));
+        let hits = &mut self.hits;
+        hits.clear();
+        c.fill_rect(lay.panel, theme.bg);
+        theme.frame(c, lay.panel, theme.border);
+        // Text is clipped by the canvas, not by each band, so keep it all
+        // inside the panel at small window sizes.
+        let prev_clip = c.push_clip(lay.panel);
+        chrome::title(c, lay.title, &v, theme);
+        chrome::nav(c, lay.nav, &v, theme, hits);
+        chrome::toolbar(c, lay.tools, &v, tree_on, theme, hits);
+        if let Some(r) = lay.places {
+            panes::places(c, r, &v.places, v.focus == Focus::Places, theme, hits);
         }
-        draw_text(c, content_x, status_y, &v.status, theme.text);
-        // The Ctrl+<letter> hotkeys above have no other affordance (no native
-        // dialog, no menu bar here), so spell them out — dim (hilight) color to
-        // read as a footnote, not a fourth status line.
-        draw_text(
-            c,
-            content_x,
-            hint_y,
-            "^L path  ^K sort  ^R rev  ^H hidden  ^A all  Tab complete",
-            theme.hilight,
-        );
-
+        if let Some(r) = lay.tree {
+            panes::tree(c, r, &v.tree, v.focus == Focus::Tree, theme, hits);
+        }
+        panes::list(c, lay.list, &v, v.focus == Focus::Browse, theme, hits);
+        chrome::field(c, lay.field, &v, self.picker.mode(), theme, hits);
+        chrome::status(c, lay.status, &v, theme);
+        chrome::hint(c, lay.hint, &v, theme);
         c.set_clip(prev_clip);
-
-        self.list_rect = list_rect;
-        self.last_offset = v.offset;
-        self.last_rowcount = v.rows.len();
+        if v.prompt.is_some() {
+            hits.retain(|(_, h)| matches!(h, Hit::Prompt(_)));
+        }
     }
 
-    /// Route a click at `(px, py)`: outside the list is a no-op; inside,
-    /// single-click selects, double-click activates (open dir / pick file).
-    /// A click below the last *drawn* row (the sub-row sliver left when
-    /// `list_rect.h` isn't an exact multiple of `line_height()`, or the list is
-    /// shorter than the viewport) is also a no-op — there is no row there.
+    /// Route a left click at `(px, py)` to the first target under it;
+    /// `double` activates a listing row (open folder / pick file).
     pub(crate) fn on_click(&mut self, px: i32, py: i32, double: bool) -> Outcome {
-        // The "select this folder" button (directory mode) picks the current dir.
-        if self.select_rect.contains(px, py) {
-            return self.picker.pick_cwd();
-        }
-        if !self.list_rect.contains(px, py) {
+        let Some(hit) = self
+            .hits
+            .iter()
+            .find(|(r, _)| r.contains(px, py))
+            .map(|(_, h)| h.clone())
+        else {
             return Outcome::None;
+        };
+        let p = &mut self.picker;
+        match hit {
+            Hit::Tool(key) => {
+                p.set_focus(Focus::Browse);
+                return p.on_key(key);
+            }
+            Hit::Prompt(key) => return p.on_key(key),
+            Hit::Row(i) if double => return p.on_activate(i),
+            Hit::Row(i) => p.on_click(i),
+            Hit::Crumb(path) => p.go_to(path),
+            Hit::Sort(key) => p.sort_by(key),
+            Hit::Place(row) => p.on_place_click(row),
+            Hit::Tree(row) => p.on_tree_click(row),
+            Hit::TreeToggle(row) => p.on_tree_toggle(row),
+            Hit::Focus(f) => p.set_focus(f),
+            Hit::Accept => return self.accept(),
+            Hit::Close => return Outcome::Cancelled,
         }
-        let rel = ((py - self.list_rect.y) / line_height()).max(0) as usize;
-        if rel >= self.last_rowcount {
-            return Outcome::None;
+        Outcome::None
+    }
+
+    /// The field band's main button: Open = Enter on the highlighted entry,
+    /// Save = Enter in the name field, Directory = pick the current folder.
+    fn accept(&mut self) -> Outcome {
+        let p = &mut self.picker;
+        match p.mode() {
+            Mode::Open => {
+                p.set_focus(Focus::Browse);
+                p.on_key(Key::Enter)
+            }
+            Mode::Save => {
+                p.set_focus(Focus::SaveName);
+                p.on_key(Key::Enter)
+            }
+            Mode::Directory => p.pick_cwd(),
         }
-        let abs = self.last_offset + rel;
-        if double {
-            self.picker.on_activate(abs)
-        } else {
-            self.picker.on_click(abs);
-            Outcome::None
-        }
+    }
+}
+
+/// The extensions (no dot) a purpose's picker lists by default; the
+/// "All files" toggle shows everything. Empty = no filter (save targets, and
+/// state files, which have no fixed extension).
+#[must_use]
+pub(crate) fn filters(purpose: PathPurpose) -> &'static [&'static str] {
+    match purpose {
+        PathPurpose::LoadRom => &["gb", "gbc", "sgb", "cgb"],
+        PathPurpose::Bootrom(_) => &["bin", "gb", "rom"],
+        PathPurpose::SymbolFile => &["sym"],
+        PathPurpose::CdlLoad => &["cdl"],
+        PathPurpose::CheatLoad => &["cht"],
+        PathPurpose::SettingsImportBgb => &["ini"],
+        _ => &[],
     }
 }
 
 /// Translate a winit key into the picker's semantic [`Key`], mirroring
 /// `main::dialog_key_from` (the typed-modal translator this picker sits
 /// alongside). `text` is the winit `KeyEvent::text` (a printable char, if
-/// any); `mods` gates the `Ctrl+<letter>` hotkeys (path bar / sort / hidden /
-/// all-files — see the bottom-of-panel hint drawn in [`FilePicker::render`]).
+/// any); `mods` gates the Ctrl / Alt / Shift shortcuts listed on the hint
+/// line drawn by `chrome::hint`.
 #[must_use]
 pub(crate) fn winit_key_to_picker(
     code: KeyCode,
     text: Option<&str>,
     mods: ModifiersState,
 ) -> Option<Key> {
-    match code {
-        KeyCode::ArrowUp => return Some(Key::Up),
-        KeyCode::ArrowDown => return Some(Key::Down),
-        KeyCode::PageUp => return Some(Key::PageUp),
-        KeyCode::PageDown => return Some(Key::PageDown),
-        KeyCode::Home => return Some(Key::Home),
-        KeyCode::End => return Some(Key::End),
-        KeyCode::Enter | KeyCode::NumpadEnter => return Some(Key::Enter),
-        // Browse focus treats Backspace as "up a level"; PathBar/SaveName focus
-        // treat it as a normal delete — both are the picker's own `Key::Backspace`.
-        KeyCode::Backspace => return Some(Key::Backspace),
-        KeyCode::Escape => return Some(Key::Cancel),
-        KeyCode::Tab => return Some(Key::Tab),
-        KeyCode::KeyH if mods.control_key() => return Some(Key::ToggleHidden),
-        KeyCode::KeyL if mods.control_key() => return Some(Key::FocusPath),
-        KeyCode::KeyK if mods.control_key() => return Some(Key::CycleSort),
-        KeyCode::KeyR if mods.control_key() => return Some(Key::ToggleSortDir),
-        KeyCode::KeyA if mods.control_key() => return Some(Key::ToggleAllFiles),
-        _ => {}
-    }
-    let ch = text?.chars().next()?;
-    (!ch.is_control()).then_some(Key::Char(ch))
+    let (ctrl, alt, shift) = (mods.control_key(), mods.alt_key(), mods.shift_key());
+    let key = match code {
+        KeyCode::ArrowLeft if alt => Key::HistoryBack,
+        KeyCode::ArrowRight if alt => Key::HistoryForward,
+        KeyCode::ArrowUp if alt => Key::Parent,
+        KeyCode::ArrowUp => Key::Up,
+        KeyCode::ArrowDown => Key::Down,
+        KeyCode::ArrowLeft => Key::Left,
+        KeyCode::ArrowRight => Key::Right,
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
+        KeyCode::Home => Key::Home,
+        KeyCode::End => Key::End,
+        KeyCode::Enter | KeyCode::NumpadEnter => Key::Enter,
+        // Up a level outside the text fields; a normal delete inside them.
+        KeyCode::Backspace => Key::Backspace,
+        KeyCode::Escape => Key::Cancel,
+        KeyCode::Tab if shift => Key::BackTab,
+        KeyCode::Tab => Key::Tab,
+        KeyCode::F2 => Key::Rename,
+        KeyCode::F5 => Key::Refresh,
+        KeyCode::Delete => Key::Delete,
+        KeyCode::KeyN if ctrl && shift => Key::NewFolder,
+        KeyCode::KeyH if ctrl => Key::ToggleHidden,
+        KeyCode::KeyL if ctrl => Key::FocusPath,
+        KeyCode::KeyK if ctrl => Key::CycleSort,
+        KeyCode::KeyR if ctrl => Key::ToggleSortDir,
+        KeyCode::KeyA if ctrl => Key::ToggleAllFiles,
+        KeyCode::KeyC if ctrl => Key::Copy,
+        KeyCode::KeyX if ctrl => Key::Cut,
+        KeyCode::KeyV if ctrl => Key::Paste,
+        KeyCode::KeyD if ctrl => Key::Bookmark,
+        KeyCode::KeyT if ctrl => Key::ToggleTree,
+        _ => {
+            let ch = text?.chars().next()?;
+            return (!ch.is_control()).then_some(Key::Char(ch));
+        }
+    };
+    Some(key)
 }
 
 #[cfg(test)]

@@ -141,6 +141,24 @@ fn plugin_config_round_trips_dir_allow_mutation_and_disabled() {
 }
 
 #[test]
+fn a_new_top_level_key_lands_before_the_first_section() {
+    let mut d = Doc::parse("[bookmarks]\n0 = /roms\n");
+    d.set("", "version", "1");
+    let back = Doc::parse(&d.serialize());
+    assert_eq!(back.get("", "version"), Some("1"));
+    assert_eq!(back.list("bookmarks"), ["/roms"]);
+}
+
+#[test]
+fn set_list_replaces_a_whole_section() {
+    let mut d = Doc::parse("[bookmarks]\n0 = /a\n1 = /b\n[x]\nk = v\n");
+    d.set_list("bookmarks", &["/c".to_string()]);
+    let back = Doc::parse(&d.serialize());
+    assert_eq!(back.list("bookmarks"), ["/c"]);
+    assert_eq!(back.get("x", "k"), Some("v"));
+}
+
+#[test]
 fn unknown_keys_and_sections_survive_a_save() {
     let src = "version = 1\n[system]\nmodel = dmg\nfuture_key = 42\n\n[weird]\nx = y\n";
     let mut d = Doc::parse(src);

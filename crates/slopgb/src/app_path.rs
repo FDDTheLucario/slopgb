@@ -54,6 +54,19 @@ pub(crate) fn prompt_default(purpose: PathPurpose) -> String {
     }
 }
 
+/// The picker's Recent places: the folders of the recent ROMs, most recent
+/// first, each once.
+#[must_use]
+pub(crate) fn recent_dirs(recent: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in recent.iter().filter_map(|p| p.parent()) {
+        if !dir.as_os_str().is_empty() && !dirs.iter().any(|d| d == dir) {
+            dirs.push(dir.to_path_buf());
+        }
+    }
+    dirs
+}
+
 /// The sidecar `.sym` beside a ROM (`rom.with_extension("sym")`), returned only
 /// when that file exists. Backs auto-load of symbols on ROM load. Pure → unit
 /// tested. `None` keeps auto-load a silent no-op when no sidecar is present.
@@ -116,8 +129,11 @@ impl App {
             PathEntry::Directory => slopfp::Mode::Directory,
             _ => slopfp::Mode::Open,
         };
-        // ponytail: per-purpose ext filters, add when a purpose needs one.
-        self.file_picker = Some(FilePicker::open(purpose, start_dir, &[], title, mode));
+        let picker = slopfp::Picker::new(mode, start_dir, crate::file_picker::filters(purpose))
+            .with_title(title)
+            .with_recent(recent_dirs(&self.recent))
+            .with_bookmarks(self.bookmarks.clone());
+        self.file_picker = Some(FilePicker::new(purpose, picker));
         // Reset the double-click timer: a stale click from a previous picker
         // session (same screen spot, still inside the double-click window)
         // must never combine with the first click of this new session.
@@ -131,7 +147,8 @@ impl App {
     /// Apply an in-app file-picker outcome (shared by the key-feed guard
     /// in `main::handle_key` and the click routing in `app_menu::on_game_click`):
     /// `Picked` runs the picker's own purpose and closes it, `Cancelled` just
-    /// closes it, `None`/no-outcome keeps it open. Always repaints (the
+    /// closes it, `Bookmarks` persists the new bookmark list and keeps it
+    /// open, `None`/no-outcome keeps it open. Always repaints (the
     /// picker's own view may have changed even with no outcome — a nav key).
     /// Both close arms null out `picker_last_click` too — else a stale
     /// double-click timer from this session could combine with the first
@@ -152,7 +169,11 @@ impl App {
                 self.file_picker = None;
                 self.picker_last_click = None;
             }
-            _ => {}
+            Some(PickerOutcome::Bookmarks(list)) => {
+                crate::settings_file::save_bookmarks(&list);
+                self.bookmarks = list;
+            }
+            Some(PickerOutcome::None) | None => {}
         }
         self.request_game_redraw();
     }

@@ -85,6 +85,37 @@ fn native_save_preserves_an_unknown_key() {
 }
 
 #[test]
+fn bookmarks_round_trip_and_survive_a_settings_save() {
+    let path = tmp("bookmarks.conf");
+    let marks = vec![PathBuf::from("/roms/gbc"), PathBuf::from("/srv/my saves")];
+    save_bookmarks_to(&path, &marks);
+    assert_eq!(load_native(&path).bookmarks, marks);
+
+    // The settings writer leaves the bookmark section alone.
+    save_native(&path, &Settings::default(), &[PathBuf::from("/r/a.gb")]);
+    let loaded = load_native(&path);
+    assert_eq!(loaded.bookmarks, marks);
+    assert_eq!(loaded.recent, vec![PathBuf::from("/r/a.gb")]);
+
+    // And the bookmark writer leaves the settings + recents alone.
+    save_bookmarks_to(&path, &marks[1..]);
+    let loaded = load_native(&path);
+    assert_eq!(loaded.bookmarks, marks[1..]);
+    assert_eq!(loaded.recent, vec![PathBuf::from("/r/a.gb")]);
+    save_bookmarks_to(&path, &[]);
+    assert!(load_native(&path).bookmarks.is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn bgb_imports_carry_no_bookmarks() {
+    let path = tmp("nobm.ini");
+    std::fs::write(&path, "SoundMono=1\r\n").unwrap();
+    assert!(import_bgb(&path).bookmarks.is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn export_then_import_bgb_round_trips() {
     let path = tmp("export.ini");
     let s = Settings {

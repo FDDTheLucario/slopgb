@@ -1,77 +1,95 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
+use super::chrome::crumbs_from;
+use super::layout::{columns, fit, fit_tail, layout};
 use super::*;
 use slopfp::Entry;
-use std::path::PathBuf;
 use winit::keyboard::ModifiersState;
 
-/// A `FilePicker` over a pure in-memory listing (no fs), rooted at `/x`,
-/// for the pure hit-test math below — `open()` always reads a real directory,
-/// which these tests don't need.
-fn picker_with(entries: Vec<Entry>) -> FilePicker {
-    // `last_rowcount` defaults to the full entry count, as if `render` had just
-    // drawn every one of them (the common case these hit-test fixtures want);
-    // tests of the "undrawn sliver" guard override it explicitly.
-    let last_rowcount = entries.len();
-    FilePicker {
-        picker: Picker::with_entries(Mode::Open, "/x", entries),
-        purpose: PathPurpose::LoadRom,
-        last_offset: 0,
-        list_rect: Rect::new(0, 0, 0, 0),
-        last_rowcount,
-        select_rect: Rect::new(0, 0, 0, 0),
-    }
+const W: i32 = 900;
+const H: i32 = 600;
+
+fn file(name: &str) -> Entry {
+    Entry::new(name, false, Some(1), Some(1))
 }
 
-// ---- winit_key_to_picker mapping table (task 20) ------------------------
+/// A picker over a pure in-memory listing rooted at `/x` (no disk), with the
+/// tree switched off so rendering never reads the real filesystem.
+fn picker_with(mode: Mode, entries: Vec<Entry>) -> FilePicker {
+    let mut fp = FilePicker::new(
+        PathPurpose::LoadRom,
+        Picker::with_entries(mode, "/x", entries),
+    );
+    assert_eq!(fp.feed_key(Key::ToggleTree), Outcome::None);
+    fp
+}
+
+fn render(fp: &mut FilePicker, w: i32, h: i32, theme: &Theme) -> Vec<u32> {
+    let mut buf = vec![0u32; (w.max(0) * h.max(0)) as usize];
+    let mut c = Canvas::new(&mut buf, w.max(0) as usize, h.max(0) as usize);
+    fp.render(&mut c, w, h, theme);
+    buf
+}
+
+fn rect_of(fp: &FilePicker, want: &Hit) -> Rect {
+    fp.hits
+        .iter()
+        .find(|(_, h)| h == want)
+        .map(|(r, _)| *r)
+        .unwrap_or_else(|| panic!("{want:?} not drawn"))
+}
+
+fn click(fp: &mut FilePicker, want: &Hit, double: bool) -> Outcome {
+    let r = rect_of(fp, want);
+    fp.on_click(r.x + r.w / 2, r.y + r.h / 2, double)
+}
+
+// ---- winit_key_to_picker mapping table ------------------------------------
 
 #[test]
 fn winit_key_to_picker_maps_named_keys() {
     let none = ModifiersState::empty();
+    for (code, key) in [
+        (KeyCode::ArrowUp, Key::Up),
+        (KeyCode::ArrowDown, Key::Down),
+        (KeyCode::ArrowLeft, Key::Left),
+        (KeyCode::ArrowRight, Key::Right),
+        (KeyCode::PageUp, Key::PageUp),
+        (KeyCode::PageDown, Key::PageDown),
+        (KeyCode::Home, Key::Home),
+        (KeyCode::End, Key::End),
+        (KeyCode::Enter, Key::Enter),
+        (KeyCode::NumpadEnter, Key::Enter),
+        (KeyCode::Backspace, Key::Backspace),
+        (KeyCode::Escape, Key::Cancel),
+        (KeyCode::Tab, Key::Tab),
+        (KeyCode::F2, Key::Rename),
+        (KeyCode::F5, Key::Refresh),
+        (KeyCode::Delete, Key::Delete),
+    ] {
+        assert_eq!(winit_key_to_picker(code, None, none), Some(key), "{code:?}");
+    }
+}
+
+#[test]
+fn alt_arrows_walk_history_and_shift_tab_goes_back() {
+    let alt = ModifiersState::ALT;
     assert_eq!(
-        winit_key_to_picker(KeyCode::ArrowUp, None, none),
-        Some(Key::Up)
+        winit_key_to_picker(KeyCode::ArrowLeft, None, alt),
+        Some(Key::HistoryBack)
     );
     assert_eq!(
-        winit_key_to_picker(KeyCode::ArrowDown, None, none),
-        Some(Key::Down)
+        winit_key_to_picker(KeyCode::ArrowRight, None, alt),
+        Some(Key::HistoryForward)
     );
     assert_eq!(
-        winit_key_to_picker(KeyCode::PageUp, None, none),
-        Some(Key::PageUp)
+        winit_key_to_picker(KeyCode::ArrowUp, None, alt),
+        Some(Key::Parent)
     );
     assert_eq!(
-        winit_key_to_picker(KeyCode::PageDown, None, none),
-        Some(Key::PageDown)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::Home, None, none),
-        Some(Key::Home)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::End, None, none),
-        Some(Key::End)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::Enter, None, none),
-        Some(Key::Enter)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::NumpadEnter, None, none),
-        Some(Key::Enter)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::Backspace, None, none),
-        Some(Key::Backspace)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::Escape, None, none),
-        Some(Key::Cancel)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::Tab, None, none),
-        Some(Key::Tab)
+        winit_key_to_picker(KeyCode::Tab, None, ModifiersState::SHIFT),
+        Some(Key::BackTab)
     );
 }
 
@@ -92,126 +110,252 @@ fn winit_key_to_picker_printable_char_from_text() {
 }
 
 #[test]
-fn ctrl_h_toggles_hidden_else_falls_through_to_char() {
+fn ctrl_hotkeys_map_and_fall_back_to_plain_chars_without_ctrl() {
+    let ctrl = ModifiersState::CONTROL;
+    for (code, ch, key) in [
+        (KeyCode::KeyH, "h", Key::ToggleHidden),
+        (KeyCode::KeyL, "l", Key::FocusPath),
+        (KeyCode::KeyK, "k", Key::CycleSort),
+        (KeyCode::KeyR, "r", Key::ToggleSortDir),
+        (KeyCode::KeyA, "a", Key::ToggleAllFiles),
+        (KeyCode::KeyC, "c", Key::Copy),
+        (KeyCode::KeyX, "x", Key::Cut),
+        (KeyCode::KeyV, "v", Key::Paste),
+        (KeyCode::KeyD, "d", Key::Bookmark),
+        (KeyCode::KeyT, "t", Key::ToggleTree),
+    ] {
+        assert_eq!(winit_key_to_picker(code, Some(ch), ctrl), Some(key));
+        let plain = ch.chars().next().map(Key::Char);
+        assert_eq!(
+            winit_key_to_picker(code, Some(ch), ModifiersState::empty()),
+            plain
+        );
+    }
+    let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
     assert_eq!(
-        winit_key_to_picker(KeyCode::KeyH, Some("h"), ModifiersState::CONTROL),
-        Some(Key::ToggleHidden)
+        winit_key_to_picker(KeyCode::KeyN, Some("N"), ctrl_shift),
+        Some(Key::NewFolder)
     );
     assert_eq!(
-        winit_key_to_picker(KeyCode::KeyH, Some("h"), ModifiersState::empty()),
-        Some(Key::Char('h'))
+        winit_key_to_picker(KeyCode::KeyN, Some("n"), ctrl),
+        Some(Key::Char('n')),
+        "Ctrl+N alone is not new-folder"
     );
 }
 
 #[test]
-fn ctrl_hotkeys_reach_the_path_bar_and_sort_toggles() {
-    // These have no other affordance in the file picker (no menu bar), so they
-    // must map through; each falls back to its plain `Char` with no modifier,
-    // same shape as Ctrl+H above.
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyL, Some("l"), ModifiersState::CONTROL),
-        Some(Key::FocusPath)
+fn purposes_filter_by_their_file_types() {
+    assert!(filters(PathPurpose::LoadRom).contains(&"gbc"));
+    assert_eq!(filters(PathPurpose::SymbolFile), ["sym"]);
+    assert!(filters(PathPurpose::SaveState).is_empty());
+    assert!(
+        filters(PathPurpose::LoadState).is_empty(),
+        "no fixed extension"
     );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyL, Some("l"), ModifiersState::empty()),
-        Some(Key::Char('l'))
-    );
-
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyK, Some("k"), ModifiersState::CONTROL),
-        Some(Key::CycleSort)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyK, Some("k"), ModifiersState::empty()),
-        Some(Key::Char('k'))
-    );
-
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyR, Some("r"), ModifiersState::CONTROL),
-        Some(Key::ToggleSortDir)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyR, Some("r"), ModifiersState::empty()),
-        Some(Key::Char('r'))
-    );
-
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyA, Some("a"), ModifiersState::CONTROL),
-        Some(Key::ToggleAllFiles)
-    );
-    assert_eq!(
-        winit_key_to_picker(KeyCode::KeyA, Some("a"), ModifiersState::empty()),
-        Some(Key::Char('a'))
-    );
+    assert!(filters(PathPurpose::PluginsDir).is_empty());
 }
 
-// ---- hit-test row math (task 22) -----------------------------------------
+// ---- layout -----------------------------------------------------------------
 
 #[test]
-fn hit_test_maps_click_to_absolute_row_index() {
-    let entries = vec![
-        Entry::new("a.txt", false, Some(1), Some(1)),
-        Entry::new("b.txt", false, Some(1), Some(1)),
-        Entry::new("c.txt", false, Some(1), Some(1)),
-    ];
-    let mut fp = picker_with(entries);
-    fp.list_rect = Rect::new(10, 20, 200, 100);
-    fp.last_offset = 1; // the view was scrolled down by one row
+fn side_panes_drop_out_tree_first_as_the_window_narrows() {
+    let wide = layout(W, H, true);
+    assert!(wide.places.is_some() && wide.tree.is_some());
+    let a = wide.places.unwrap();
+    let b = wide.tree.unwrap();
+    assert!(
+        a.right() <= b.x && b.right() <= wide.list.x,
+        "places | tree | list"
+    );
+    assert_eq!(wide.list.right(), wide.panel.right() - layout::PAD);
 
-    // A click landing on row-in-view 1 -> abs index = last_offset + 1 = 2 ("c.txt").
-    let py = fp.list_rect.y + line_height() + 1;
+    assert!(layout(W, H, false).tree.is_none(), "tree toggled off");
+    let mid = layout(560, H, true);
+    assert!(mid.places.is_some() && mid.tree.is_none());
+    let narrow = layout(320, H, true);
+    assert!(narrow.places.is_none() && narrow.tree.is_none());
+    assert!(narrow.list.w > 0);
+}
+
+#[test]
+fn the_panel_grows_with_the_window_up_to_a_cap() {
+    let small = layout(480, 432, true).panel;
+    let big = layout(1280, 1152, true).panel;
+    assert!(big.w > small.w && big.h > small.h);
+    let huge = layout(4000, 3000, true).panel;
+    assert!(huge.w < 4000 && huge.h < 3000, "capped on a huge window");
+    let zero = layout(0, 0, true);
+    assert_eq!((zero.panel.w, zero.panel.h), (0, 0));
+}
+
+#[test]
+fn list_columns_drop_date_then_size_when_narrow() {
+    let (n, s, d) = columns(600);
+    assert!(n > 0 && s > 0 && d > 0);
+    let (_, s, d) = columns(230);
+    assert!(s > 0 && d == 0);
+    assert_eq!(columns(100), (100, 0, 0));
+}
+
+#[test]
+fn fit_cuts_with_a_tilde_at_the_end_or_the_front() {
+    assert_eq!(fit("short", 100), "short");
+    assert_eq!(fit("abcdefghij", 7 * 5), "abcd~");
+    assert_eq!(fit_tail("/very/long/path", 7 * 5), "~path");
+}
+
+#[test]
+fn breadcrumbs_keep_the_current_folder_and_drop_from_the_root() {
+    let crumbs: Vec<slopfp::Crumb> = ["/", "home", "me", "roms"]
+        .iter()
+        .map(|l| slopfp::Crumb {
+            label: l.to_string(),
+            path: PathBuf::from(l),
+        })
+        .collect();
+    assert_eq!(crumbs_from(&crumbs, 1000), 0, "all fit");
+    assert_eq!(crumbs_from(&crumbs, 1), 3, "only the current one");
+    let mid = crumbs_from(&crumbs, 7 * 16);
+    assert!(mid > 0 && mid < 3, "{mid}");
+}
+
+// ---- render + click ---------------------------------------------------------
+
+#[test]
+fn double_click_on_a_row_picks_it_single_click_then_open_too() {
+    let entries = vec![file("a.txt"), file("b.txt"), file("c.txt")];
+    let mut fp = picker_with(Mode::Open, entries);
+    render(&mut fp, W, H, &Theme::LIGHT);
     assert_eq!(
-        fp.on_click(10, py, true),
+        click(&mut fp, &Hit::Row(2), true),
         Outcome::Picked(PathBuf::from("/x/c.txt"))
     );
-}
-
-#[test]
-fn hit_test_outside_list_rect_is_none() {
-    let mut fp = picker_with(vec![Entry::new("a.txt", false, Some(1), Some(1))]);
-    fp.list_rect = Rect::new(10, 20, 200, 100);
+    assert_eq!(click(&mut fp, &Hit::Row(1), false), Outcome::None);
+    render(&mut fp, W, H, &Theme::LIGHT);
     assert_eq!(
-        fp.on_click(0, 0, true),
-        Outcome::None,
-        "above/left of the rect"
-    );
-    assert_eq!(fp.on_click(10, 200, true), Outcome::None, "below the rect");
-}
-
-#[test]
-fn hit_test_below_last_drawn_row_is_none() {
-    // Only 2 entries were ever drawn (`last_rowcount = 2`), but the list rect
-    // (as a real `render` would leave it) is taller than exactly 2 lines —
-    // e.g. `list_rect.h` isn't a multiple of `line_height()`. A click landing
-    // in that sub-row sliver, one row-in-view past the last real one, must not
-    // resolve to a row.
-    let entries = vec![
-        Entry::new("a.txt", false, Some(1), Some(1)),
-        Entry::new("b.txt", false, Some(1), Some(1)),
-    ];
-    let mut fp = picker_with(entries);
-    fp.list_rect = Rect::new(10, 20, 200, 100);
-    fp.last_offset = 0;
-    fp.last_rowcount = 2;
-
-    let py = fp.list_rect.y + line_height() * 2 + 1; // row-in-view 2: past the drawn rows
-    assert_eq!(fp.on_click(10, py, true), Outcome::None);
-    assert_eq!(fp.on_click(10, py, false), Outcome::None);
-}
-
-#[test]
-fn single_click_selects_without_picking_then_enter_picks_it() {
-    let entries = vec![
-        Entry::new("a.txt", false, Some(1), Some(1)),
-        Entry::new("b.txt", false, Some(1), Some(1)),
-    ];
-    let mut fp = picker_with(entries);
-    fp.list_rect = Rect::new(10, 20, 200, 100);
-
-    let py = fp.list_rect.y + line_height(); // row-in-view 1 -> "b.txt"
-    assert_eq!(fp.on_click(10, py, false), Outcome::None);
-    assert_eq!(
-        fp.feed_key(Key::Enter),
+        click(&mut fp, &Hit::Accept, false),
         Outcome::Picked(PathBuf::from("/x/b.txt"))
     );
+}
+
+#[test]
+fn a_click_below_the_last_row_or_outside_the_panel_does_nothing() {
+    let mut fp = picker_with(Mode::Open, vec![file("a.txt")]);
+    render(&mut fp, W, H, &Theme::LIGHT);
+    let row = rect_of(&fp, &Hit::Row(0));
+    assert_eq!(
+        fp.on_click(row.x + 5, row.bottom() + 30, true),
+        Outcome::None
+    );
+    assert_eq!(fp.on_click(1, 1, true), Outcome::None);
+}
+
+#[test]
+fn header_click_sorts_and_cancel_closes() {
+    let mut fp = picker_with(Mode::Open, vec![file("a"), file("b")]);
+    render(&mut fp, W, H, &Theme::LIGHT);
+    assert_eq!(
+        click(&mut fp, &Hit::Sort(SortKey::Size), false),
+        Outcome::None
+    );
+    render(&mut fp, W, H, &Theme::LIGHT);
+    let size_header = rect_of(&fp, &Hit::Sort(SortKey::Size));
+    assert!(size_header.w > 0);
+    assert_eq!(click(&mut fp, &Hit::Close, false), Outcome::Cancelled);
+}
+
+#[test]
+fn an_open_prompt_leaves_only_its_buttons_clickable() {
+    let mut fp = picker_with(Mode::Open, vec![file("a.gb")]);
+    assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
+    render(&mut fp, W, H, &Theme::DARK);
+    assert!(fp.hits.iter().all(|(_, h)| matches!(h, Hit::Prompt(_))));
+    assert_eq!(fp.hits.len(), 2, "Yes + No");
+    assert_eq!(
+        click(&mut fp, &Hit::Prompt(Key::Cancel), false),
+        Outcome::None
+    );
+    render(&mut fp, W, H, &Theme::DARK);
+    assert!(
+        fp.hits.iter().any(|(_, h)| *h == Hit::Row(0)),
+        "prompt closed"
+    );
+}
+
+#[test]
+fn toolbar_buttons_act_on_the_listing_whatever_has_focus() {
+    let mut fp = picker_with(Mode::Save, vec![file("a.gb")]);
+    fp.picker.set_focus(Focus::SaveName);
+    render(&mut fp, W, H, &Theme::CLASSIC);
+    assert_eq!(click(&mut fp, &Hit::Tool(Key::Copy), false), Outcome::None);
+    render(&mut fp, W, H, &Theme::CLASSIC);
+    assert!(
+        fp.hits.iter().any(|(_, h)| *h == Hit::Tool(Key::Paste)),
+        "Paste becomes clickable once something is copied"
+    );
+    assert_eq!(
+        click(&mut fp, &Hit::Tool(Key::Bookmark), false),
+        Outcome::Bookmarks(vec![PathBuf::from("/x")])
+    );
+}
+
+#[test]
+fn directory_mode_accept_picks_the_current_folder() {
+    let mut fp = picker_with(Mode::Directory, vec![Entry::new("sub", true, None, None)]);
+    render(&mut fp, W, H, &Theme::LIGHT);
+    assert_eq!(
+        click(&mut fp, &Hit::Accept, false),
+        Outcome::Picked(PathBuf::from("/x"))
+    );
+}
+
+#[test]
+fn breadcrumb_and_place_clicks_are_drawn_for_each_target() {
+    let picker = Picker::with_entries(Mode::Open, "/x/y", vec![])
+        .with_places(vec![slopfp::Place::at("/x", slopfp::Section::Places)]);
+    let mut fp = FilePicker::new(PathPurpose::LoadRom, picker);
+    assert_eq!(fp.feed_key(Key::ToggleTree), Outcome::None);
+    render(&mut fp, W, H, &Theme::LIGHT);
+    rect_of(&fp, &Hit::Crumb(PathBuf::from("/")));
+    rect_of(&fp, &Hit::Crumb(PathBuf::from("/x")));
+    assert!(
+        !fp.hits
+            .iter()
+            .any(|(_, h)| *h == Hit::Crumb(PathBuf::from("/x/y"))),
+        "the current folder is not a link"
+    );
+    rect_of(&fp, &Hit::Place(1));
+    assert!(
+        !fp.hits.iter().any(|(_, h)| *h == Hit::Place(0)),
+        "header row"
+    );
+}
+
+#[test]
+fn every_theme_and_size_renders_and_only_recolours() {
+    let entries = vec![file("a.gb"), Entry::new("dir", true, None, None)];
+    let mut geoms = Vec::new();
+    for theme in [Theme::LIGHT, Theme::DARK, Theme::CLASSIC] {
+        for (w, h) in [(W, H), (320, 288), (100, 60), (0, 0)] {
+            let mut fp = picker_with(Mode::Save, entries.clone());
+            render(&mut fp, w, h, &theme);
+        }
+        let mut fp = picker_with(Mode::Open, entries.clone());
+        let mut buf = vec![0u32; (W * H) as usize];
+        let mut c = Canvas::new_recording(&mut buf, W as usize, H as usize);
+        fp.render(&mut c, W, H, &theme);
+        geoms.push(c.drawn().to_vec());
+    }
+    assert_eq!(geoms[0], geoms[1], "LIGHT vs DARK draw identical rects");
+}
+
+#[test]
+fn the_focused_listing_highlight_uses_the_theme_selection_colour() {
+    for theme in [Theme::LIGHT, Theme::DARK, Theme::CLASSIC] {
+        let mut fp = picker_with(Mode::Open, vec![file("a"), file("b")]);
+        let buf = render(&mut fp, W, H, &theme);
+        let row = rect_of(&fp, &Hit::Row(0));
+        let px = buf[((row.y) * W + row.right() - 1) as usize];
+        assert_eq!(px, theme.selection_bg);
+    }
 }

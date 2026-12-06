@@ -139,3 +139,28 @@ fn picking_from_the_file_picker_clears_the_double_click_timer() {
     assert!(app.file_picker.is_none());
     assert!(app.picker_last_click.is_none());
 }
+
+#[test]
+fn recent_dirs_are_the_rom_folders_deduped_most_recent_first() {
+    let recent = [
+        PathBuf::from("/roms/gbc/a.gbc"),
+        PathBuf::from("/roms/gb/b.gb"),
+        PathBuf::from("/roms/gbc/c.gbc"),
+        PathBuf::from("bare.gb"),
+    ];
+    assert_eq!(
+        recent_dirs(&recent),
+        vec![PathBuf::from("/roms/gbc"), PathBuf::from("/roms/gb")],
+        "a path with no parent folder adds nothing"
+    );
+}
+
+#[test]
+fn a_bookmark_change_from_the_picker_is_kept_and_the_picker_stays_open() {
+    let mut app = blank_app();
+    app.open_file_picker("Load ROM", PathPurpose::LoadRom, PathEntry::OpenFile);
+    let marks = vec![PathBuf::from("/roms")];
+    app.resolve_file_picker(Some(PickerOutcome::Bookmarks(marks.clone())));
+    assert_eq!(app.bookmarks, marks);
+    assert!(app.file_picker.is_some());
+}

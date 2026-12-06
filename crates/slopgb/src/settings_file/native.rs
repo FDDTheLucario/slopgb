@@ -160,23 +160,34 @@ impl Doc {
         });
         match last {
             Some(i) => self.lines.insert(i + 1, pair),
+            // A top-level key must come before the first `[section]` header,
+            // or the next parse files it under that section.
+            None if section.is_empty() => self.lines.insert(0, pair),
             None => {
-                if !section.is_empty() {
-                    self.lines.push(Line::Section(section.to_string()));
-                }
+                self.lines.push(Line::Section(section.to_string()));
                 self.lines.push(pair);
             }
         }
     }
 
-    /// Replace the whole `[recent]` section with `paths` (numbered `0..`),
-    /// dropping any prior recent entries.
-    fn set_recent(&mut self, paths: &[String]) {
+    /// Replace every pair in `section` with `values` (numbered `0..`) — the
+    /// `[recent]` / `[bookmarks]` path lists.
+    pub fn set_list(&mut self, section: &str, values: &[String]) {
         self.lines
-            .retain(|l| !matches!(l, Line::Pair { section, .. } if section == "recent"));
-        for (i, p) in paths.iter().enumerate() {
-            self.set("recent", &i.to_string(), p);
+            .retain(|l| !matches!(l, Line::Pair { section: s, .. } if s == section));
+        for (i, v) in values.iter().enumerate() {
+            self.set(section, &i.to_string(), v);
         }
+    }
+
+    /// The non-empty values of `section`, in order (a [`Self::set_list`] list).
+    #[must_use]
+    pub fn list(&self, section: &str) -> Vec<String> {
+        self.section_pairs(section)
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(_, v)| v.to_string())
+            .collect()
     }
 }
 
@@ -357,13 +368,7 @@ pub fn from_doc(d: &Doc) -> (Settings, Vec<String>) {
             d.get("plugins", "disabled_subsystems").unwrap_or(""),
         ),
     };
-    let recent = d
-        .section_pairs("recent")
-        .into_iter()
-        .filter(|(_, v)| !v.is_empty())
-        .map(|(_, v)| v.to_string())
-        .collect();
-    (settings, recent)
+    (settings, d.list("recent"))
 }
 
 /// Update `d` in place from `settings` + `recent`: set the version + every mapped
@@ -621,7 +626,7 @@ pub fn to_doc(settings: &Settings, recent: &[String], d: &mut Doc) {
         "disabled_subsystems",
         &settings.plugins.disabled_subsystems_joined(),
     );
-    d.set_recent(recent);
+    d.set_list("recent", recent);
 }
 
 /// Every `[theme.NAME]` section as a registered custom theme (the theming

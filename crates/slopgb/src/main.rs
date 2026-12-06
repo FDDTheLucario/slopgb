@@ -417,8 +417,10 @@ struct App {
     /// mirrors `toolwin::ToolView::note_click`).
     picker_last_click: Option<(Instant, i32, i32)>,
     /// Recently loaded ROM paths (MN4), most-recent first, deduped, capped — the
-    /// Recent ROMs submenu. In-memory only (on-disk persistence deferred).
+    /// Recent ROMs submenu. Persisted as the settings file's `[recent]`.
     recent: Vec<PathBuf>,
+    /// The file picker's bookmarked directories (persisted `[bookmarks]`).
+    bookmarks: Vec<PathBuf>,
     /// The current window size, for the "Window size" submenu check-mark and the
     /// stretched-fullscreen blit. Init from `--scale`.
     window_size: WindowSizeChoice,
@@ -483,6 +485,7 @@ impl App {
         // an explicit CLI `--model` wins the session, else the persisted choice.
         let loaded = settings_file::load();
         let recent = loaded.recent;
+        let bookmarks = loaded.bookmarks;
         let custom_themes = settings_file::load_custom_themes();
         let mut settings = windows::options::Settings {
             model: match opts.model {
@@ -583,6 +586,7 @@ impl App {
             mcp,
             plugins,
             recent,
+            bookmarks,
             menu_popup: None,
             plugin_menu_rows: Vec::new(),
             window_size,
