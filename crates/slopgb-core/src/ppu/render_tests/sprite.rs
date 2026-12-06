@@ -203,9 +203,10 @@ fn oam_scan_obj_size_sample_lags_the_commit_on_dmg() {
 /// a WX 0-7 window — which owns the fetcher from before the first pixel pops —
 /// sets the tile phase for the whole line: ten sprites one tile apart shed
 /// 10 dots of penalty per step of WX, until WX 2 clears it entirely. A window
-/// starting mid-line (WX 8 here) keeps the BG phase instead. The gambatte
-/// space/10spritesPrLine_wx{0..7}_m3stat_ds ladder pins the run; the mid-line
-/// side is pinned by m0enable/enable_wxA6_2x_spxA7.
+/// starting mid-line (WX 8 here) restarts the fetcher on its own grid under
+/// the derived clock. The gambatte space/10spritesPrLine_wx{0..7}_m3stat_ds
+/// ladder pins the run; the mid-line side is pinned in
+/// `render_tests/derived_exit.rs`.
 #[test]
 fn obj_alignment_follows_a_left_edge_window_grid() {
     // Ten sprites at OAM X 8, 16, ... 80: one per BG tile, each landing on a
@@ -230,7 +231,11 @@ fn obj_alignment_follows_a_left_edge_window_grid() {
     assert_eq!(flip(2), full - 50, "wx 2 sheds every sprite's alignment");
     assert_eq!(flip(1), flip(2), "the penalty floors at zero");
     assert_eq!(flip(0), flip(2));
-    assert_eq!(flip(8), full, "a mid-line window keeps the BG phase");
+    assert_eq!(
+        flip(8),
+        full - 45,
+        "a WX 8 window puts the nine objects after its start on phase 7"
+    );
 }
 
 #[test]

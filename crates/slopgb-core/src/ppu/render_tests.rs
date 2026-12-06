@@ -139,6 +139,9 @@ mod cgb_fetch;
 #[path = "render_tests/ds_writes.rs"]
 mod ds_writes;
 
+#[path = "render_tests/derived_exit.rs"]
+mod derived_exit;
+
 #[path = "render_tests/sprite.rs"]
 mod sprite;
 

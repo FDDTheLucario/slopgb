@@ -65,13 +65,10 @@ gambatte/speedchange/speedchange_ch1_duty0_pos6_to_pos7_timing_nop_2_cgb04c_outa
 gambatte/speedchange/speedchange_ch1_nr4init_duty0_pos6_to_pos7_timing_2_cgb04c_outaudio1.gbc [Cgb]	gambatte	gambatte/speedchange	Cgb	constant-output	sound	FAIL	hw-capture:cgb04c	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Cgb]	gambatte	gambatte/sprites	Cgb	0	2	FAIL	hw-capture:dmg08+cgb04c	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Dmg]	gambatte	gambatte/sprites	Dmg	0	2	FAIL	hw-capture:dmg08+cgb04c	EXCEED	hardware-captured want that SameBoy also misses
-gambatte/sprites/space/10spritesPrLine_late_scx4_ds_2_cgb04c_out3.gbc [Cgb]	gambatte	gambatte/sprites	Cgb	0	3	PASS	hw-capture:cgb04c	BUG	SameBoy reproduces the captured value; we do not
-gambatte/sprites/space/1pos8_8pos9_wx08_m3stat_ds_1_cgb04c_out3.gbc [Cgb]	gambatte	gambatte/sprites	Cgb	0	3	PASS	hw-capture:cgb04c	BUG	SameBoy reproduces the captured value; we do not
 gambatte/window/late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc [Cgb]	gambatte	gambatte/window	Cgb	3	0	FAIL	hw-capture:cgb04c	EXCEED	hardware-captured want that SameBoy also misses
-gambatte/window/late_reenable_scx5_ds_1_cgb04c_out3.gbc [Cgb]	gambatte	gambatte/window	Cgb	0	3	PASS	hw-capture:cgb04c	BUG	SameBoy reproduces the captured value; we do not
 gbmicrotest/dma_basic.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0xe0	0x46	unknown	defect:self-overwriting-result	JUNK	defective asset (self-overwriting-result)
-gbmicrotest/halt_op_dupe_delay.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0x01	0x55	unknown	hw-verdict:gbmicrotest-hram	BUG	hardware-captured want; SameBoy verdict unmeasured
-gbmicrotest/stat_write_glitch_l154_d.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0xe1	0xe0	unknown	hw-verdict:gbmicrotest-hram	BUG	hardware-captured want; SameBoy verdict unmeasured
+gbmicrotest/halt_op_dupe_delay.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0x01	0x55	unknown	defect:unreachable-expectation	JUNK	defective asset: DIV is read 63 M-cycles after its reset, so only 00 or 01 can be read
+gbmicrotest/stat_write_glitch_l154_d.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0xe1	0xe0	unknown	defect:contradicts-vblank2_int_if_b	JUNK	defective asset: expects VBlank's IF bit clear a frame after the only FF0F write (IE 0, DI)
 mealybug-tearoom-tests/dma/hdma_timing-C.gb [Cgb]	mealybug	mealybug/dma	Cgb	B=42,C=42,D=42,E=42,H=42,L=42	fib:03/05/08/0D/15/22	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
 mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change.gb [Dmg]	mealybug	mealybug/ppu	Dmg	232px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Dmg]	mealybug	mealybug/ppu	Dmg	15px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses

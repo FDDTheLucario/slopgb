@@ -9,8 +9,10 @@
 # their gambatte window/late_* siblings pin the opposite dot, so don't
 # chase one-sidedly); the remaining oam_int/int_oam/lcdon/
 # stat_write_glitch rows are line-0/lcd-enable OAM-pulse chains
-# not yet derived, and halt_op_dupe_delay is halt-bug timing, untriaged
-# (both open work, not floor).
+# not yet derived. halt_op_dupe_delay and stat_write_glitch_l154_d are
+# asset defects (class F): the first expects DIV = $55 63 M-cycles after
+# a DIV reset, the second FF0F = $E0 a frame after its only FF0F write
+# with IE 0, against vblank2_int_if_b.
 #
 # Re-baselined 2026-06 twice: the DMG post-boot LCD phase pin (70164,
 # the poweron tables) + STAT mode-2 pulse wave flipped 60 rows, and the

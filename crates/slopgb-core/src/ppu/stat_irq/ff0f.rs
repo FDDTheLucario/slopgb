@@ -91,6 +91,9 @@ impl Ppu {
         // SS-scoped (DS takes arm (a) above).
         if !self.ds
             && self.render.win_active
+            // (Derived clock: a DMG WX 166 line is a bare line, with a
+            // bare line's rise — `window/m2int_wxA6_m0irq{,2}_{1,2}`.)
+            && !(self.derived() && !self.model.is_cgb() && self.eff.wx == 166)
             && self.eng_stat & STAT_SRC_HBLANK != 0
             && (1..=143).contains(&self.line)
         {

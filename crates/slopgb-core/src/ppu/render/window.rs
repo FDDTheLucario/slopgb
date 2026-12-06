@@ -5,6 +5,10 @@
 
 use super::*;
 
+/// Dots a CGB window start costs when LCDC.5 falls after the start was
+/// decided and before the window fetch begins (`Ppu::window_abort_flags`).
+const DECIDED_START_COST: u16 = 2;
+
 impl Ppu {
     /// The window trigger: the WX position comparator runs every dot
     /// (gambatte ppu.cpp plotPixel: `wx == xpos`, xpos < 168), checked
@@ -55,6 +59,7 @@ impl Ppu {
         // through the start stall and must not re-fire.
         let prev_match = std::mem::replace(&mut self.render.win_match_prev, win_match);
         let win_match = win_match && !prev_match;
+        let edge = win_match;
         // A match that failed only on the window-Y latch stays live until
         // SameBoy's own activation instant (see `Render::win_pending_until`),
         // so a WY write landing in between still catches this line.
@@ -76,6 +81,18 @@ impl Ppu {
             }
             if !wy_ok {
                 self.render.win_pending_until = self.dot + self.win_activation_lead();
+            }
+            if self.model.is_cgb()
+                && self.derived()
+                && wy_ok
+                && self.lcdc & LCDC_WIN_ENABLE == 0
+                && self.render.win_disabled_line
+            {
+                // Derived clock: a WX <= 7 window starts its fine scroll
+                // after this fixed match dot, so a re-enable landing past it
+                // can still be in time (the deadline below decides).
+                self.render.win_pending_until =
+                    (self.dot + self.win_activation_lead() + u16::from(self.ds)).saturating_sub(3);
             }
             true
         } else {
@@ -156,11 +173,27 @@ impl Ppu {
                 self.render.win_pending_until = 0;
                 return false;
             }
-            if self.render.win_reenable_dot != 0
-                && self.render.win_disabled_line
-                && i32::from(self.render.win_reenable_dot) + 5
+            // Derived clock, CGB: the same deadline in `p` at both speeds —
+            // a re-enable sampled by `p = 94 + s` starts a WX 7 window, `s`
+            // the latched fine scroll (`late_reenable_ds_{1,2}`: 93 / 95;
+            // `late_reenable_scx5_ds_{1,2}`: 99 / 101; single speed
+            // `late_reenable{,_scx2,_scx3}_{1,2}`: 94 / 98, `_scx5`: 98 /
+            // 102, `_wx0f`: 102 / 106). The write's M-cycle ends on dot
+            // `p - 2`, `p - 1` in double speed, and the match dot of a
+            // WX <= 7 window is fixed, so the deadline is measured from it.
+            let late = if self.model.is_cgb() && self.derived() {
+                let m = if edge {
+                    self.dot
+                } else {
+                    self.render.wx_match_dot
+                };
+                self.render.win_reenable_dot + 5 - u16::from(self.ds)
+                    > m + self.win_activation_lead()
+            } else {
+                i32::from(self.render.win_reenable_dot) + 5
                     > i32::from(self.dot) + i32::from(self.eff.scx & 7)
-            {
+            };
+            if self.render.win_reenable_dot != 0 && self.render.win_disabled_line && late {
                 self.render.win_pending_until = 0;
                 return false;
             }
@@ -186,6 +219,14 @@ impl Ppu {
                     // re-fire while lx sits at 159 through the stall.
                     self.win_start_pending = true;
                     self.render.win_active = true;
+                    if self.derived() {
+                        // Derived clock: no freeze. The line is a bare
+                        // line's length — `window/m2int_wxA6_scx{2,3}_
+                        // m3stat_{1,2}` [dmg08] read mode 3 at `p = 254`
+                        // and mode 0 at 258, either side of the bare
+                        // exit `(254, 255] + SCX` and of nothing later.
+                        return false;
+                    }
                     self.render.win_stalled = true;
                     // Freeze from the match dot: 2 dots total.
                     self.render.stall += 1;
@@ -193,7 +234,13 @@ impl Ppu {
                     return true;
                 } else {
                     self.m0_unflip();
+                    let regrid = self.derived() && wx > 7;
                     let r = &mut self.render;
+                    if regrid {
+                        // The fetcher restarts on the window's tile grid
+                        // (`Ppu::penalty_pos`).
+                        r.penalty_tiles = WINDOW_GRID;
+                    }
                     r.win_active = true;
                     r.win_stalled = true;
                     r.win_mode = true;
@@ -237,6 +284,9 @@ impl Ppu {
                 // aborted-start freeze. `win_start_pending` doubles as
                 // the once-per-line guard while lx sits at 159.
                 self.win_start_pending = true;
+                if self.derived() {
+                    return false;
+                }
                 self.render.win_stalled = true;
                 self.render.stall += 1;
                 self.m0_unflip();
@@ -293,6 +343,32 @@ impl Ppu {
             // cfl257. `!win_mode` is the pre-draw discriminator. DMG too.
             self.render.win_predraw_abort = true;
             self.render.win_predraw_abort_dot = self.dot;
+            // Derived clock, CGB: the window start is decided ahead of our
+            // comparator's match dot, and a clear landing inside that lead
+            // no longer stops it — the fetcher restarts and the line runs
+            // longer than a bare one. With `m` the match dot, a clear
+            // landing by `m - 4` (`m - 3` in double speed) leaves the bare
+            // line and one from `m - 3` (`m - 2`) does not:
+            // `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`
+            // (landing on 104: mode 0 at the bare exit for WX 15, `m` = 108;
+            // on 108: mode 3 there for WX 16, 17 and 18, `m` = 109, 110,
+            // 111) and `late_disable_early_scx00_wx{0f,10,11,12}_ds_{1,2}`
+            // (`m - 3` bare for WX 15 and 17, `m - 2` long for WX 16 and 18).
+            // The same instant takes a re-enable one dot later
+            // (`window_trigger_step`): the bit reads high for the dot its
+            // old and new values overlap, as LCDC.2 does.
+            //
+            // The cost is bracketed, not resolved: at least one dot (the
+            // rows above) and at most three (`late_disable_wx0f_1`,
+            // `late_scx_late_disable_1` [cgb04c] read mode 0 three dots past
+            // the bare exit).
+            let r = &self.render;
+            let wx = self.eff.wx;
+            let decided =
+                (8..=166).contains(&wx) && wx - 7 >= r.lx && wx - 7 - r.lx <= 2 - u8::from(self.ds);
+            if self.model.is_cgb() && self.derived() && r.active && decided {
+                self.render.add_stall(DECIDED_START_COST);
+            }
         } else if !self.model.is_cgb() {
             self.render.win_aborted = true;
         }
@@ -366,7 +442,12 @@ impl Ppu {
                 self.render.add_stall(6);
                 return;
             }
-            if self.model.is_cgb() {
+            if self.model.is_cgb() && self.derived() && self.render.wx_match_dot == 0 {
+                // Derived clock: a clear ahead of the WX match leaves the
+                // line as `window_abort_flags` decided it — bare, fine
+                // scroll included (`late_disable_early_scx03_wx*_1` read
+                // mode 0 on the bare line's exit, `p (254, 255] + 3`).
+            } else if self.model.is_cgb() {
                 if self.render.active && incomplete {
                     let hf = self.render.hunt_fine & 7;
                     self.render.lx_add(hf);

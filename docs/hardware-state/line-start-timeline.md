@@ -517,6 +517,7 @@ gambatte `cgb04c` captures (image rows compared pixel for pixel, `out0` /
 | LCDC.5 set again (window re-enable) → the WX = 7 window start, fine scroll `s` | `window/late_reenable_{1,2}`: 94 draws, 98 does not; `_scx2_{1,2}`, `_scx3_{1,2}` the same; `_scx5_{1,2}`: 98 / 102; `_wx0f_{1,2}` (WX = 15): 102 / 106 | `late_reenable_ds_{1,2}`: 93 / 95; `late_reenable_scx5_ds_{1,2}`: 99 / 101 | `θ = (94, 95] + s`, the WX row's |
 | LCDC.2 → OAM entry `n`'s height compare, 16 → 8 | `sprites/late_sizechange_sp00_{1,2}`: 2 / 6; `_sp01_{1,2}`: 2 / 6; `_sp02_{1,2}`: 6 / 10; `_sp39_{1,2}`: 78 / 82; `late_sizechange_{1,2}` (entry 9): 18 / 22 | `_sp00_ds_{1,2}`: 3 / 5; `_sp01_ds_{1,2}`: 5 / 7; `_sp39_ds_{1,2}`: 81 / 83; `late_sizechange_ds_{1,2}`: 21 / 23 | `θ = (3, 4] + 2n` |
 | LCDC.2 → the same, 8 → 16 | `late_sizechange2_sp00_{1,2}`: 2 / 6; `_sp01_{1,2}`, `_sp02_{1,2}`: 6 / 10; `_sp39_{1,2}`: 82 / 86 | `late_sizechange2_sp00_ds_{1,2}`: 3 / 5; `_sp01_ds_{1,2}`: 5 / 7; `_sp39_ds_{1,2}`: 81 / 83 | `θ = (4, 5] + 2n` |
+| LCDC.5 cleared → the window start at WX = `w`, fine scroll `s` | `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`: with `s` = 3 a clear sampled at 104 stops a WX 15 window and one at 108 does not stop WX 16, 17 or 18 | `late_disable_early_scx00_wx{0f,10,11,12}_ds_{1,2}`: the cut-off falls between the two rungs for each WX, one dot apart across the four | `θ = (86, 87] + w + s` in single speed: one dot ahead of the re-enable row's |
 | WX → the WX = 7 window start, fine scroll `s` | `window/late_wx_{1,2}`: 94 stops it, 98 does not; `late_wx_scx2_{1,2}`, `late_wx_scx3_{1,2}` the same; `late_wx_scx5_{1,2}`: 98 / 102 | `late_wx_ds_{1,2}`: 93 / 95; `late_wx_scx5_ds_{1,2}`: 99 / 101; `window/on_screen/late_wx_ds_{1,2}` (images) | `θ = (94, 95] + s` |
 
 Tiles are eight dots apart from the first one on, and the three reads of a
@@ -553,11 +554,18 @@ steps back at both speeds (`map_scy_formed`). A double-speed WX write is held
 as many dots past its M-cycle as a single-speed one (`Ppu::stage_write`),
 which is one dot more in `p`: our WX ≤ 7 comparator sits on one fixed dot,
 a dot after the SCX 0 cut-off above, and only the double-speed rungs resolve
-that dot. The fine-scroll term is still the legacy `window_wx_uncatch` /
-`window_trigger_step` phase bound, which is why `late_reenable_scx5_ds_1`
-stays open: a re-enable sampled at `p = 99` is in time for a start at
-`(94, 95] + 5`, but our comparator has fired and gone by then, and a start
-taken late from it comes out six dots short. The double-speed OAM scan reads
+that dot. For a WX write the fine-scroll term is still the legacy
+`window_wx_uncatch` / `window_trigger_step` phase bound. For LCDC.5 it is
+the row above: a CGB re-enable is in time if sampled by `p = 94 + s`
+measured from the comparator's first match, which stays live until then
+(`window_trigger_step`), and a clear sampled a dot earlier than that is the
+last one to stop the start (`window_abort_flags`). The bit reads high for
+the dot its old and new values overlap, like LCDC.2. A clear that comes
+after the start was decided and before the window fetch begins costs the
+line one to three dots over a bare line (`late_disable_early_*_2` read mode
+3 on the bare exit; `late_disable_wx0f_1`, `late_scx_late_disable_1`
+[cgb04c] read mode 0 three dots past it); two are charged
+(`DECIDED_START_COST`). The double-speed OAM scan reads
 LCDC.2 live (`oam_scan_entry`); a CGB on the derived clock always fetches a
 line's objects (`Ppu::obj_fetch_enabled`); the line-0 exception to the held
 map column is gone (`render_step`). Unit tests: `ppu/render_tests/ds_writes.rs`.
@@ -682,8 +690,9 @@ is not derived for them):
 | CGB HALT: an LYC rise inside the M-cycle is always wake-late (D2) | `interconnect/tick.rs` |
 | the evidence tables as a test, open rows marked with their stage | `tests/line_clock.rs` |
 
-Still legacy under `Derived`: the FF41 mode-3 exit on single-speed object
-lines and on window lines at either speed (stage 7), a CGB halt-woken stream's
+Still legacy under `Derived`: the FF41 mode-3 exit of a DMG line whose
+drawing window LCDC.5 switched off (see "Mode-3 exit on object and window
+lines"), a CGB halt-woken stream's
 first FF41 read in single speed (stage 3), the write rules not listed below
 (stage 6), and the LCD-on line apart from its mode-3 exit and SCX write (see
 "Interrupts, HALT and the LCD-on line").
@@ -750,11 +759,9 @@ does not.
 | line 0's handler starts two dots after the other lines', so SCX defers on line 0 like everywhere | in each `scx_during_m3/scx_0060c0/scx_during_m3_ds_{1..8}` capture the first row shows what the next rung's other rows show | `Ppu::stage_write_dots` |
 | legacy double-speed terms bypassed because the instant they stood in for is now modelled: the FF0F mode-0 look-ahead, the IF-write squash window, the mode-0 acknowledge windows, the mode-0 handler's read carry, the write-instant triggers the staged write replaces, the mode-0 access stamp, the shifted law frame | — | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `stat_irq.rs`, `render/mode0.rs`, `Ppu::law_shift` |
 
-Two bridges remain. A window line with objects still takes its FF41 exit from
-the legacy constants, which were fitted on LYC-anchored streams and are
-therefore consulted two dots on (`Ppu::read_pos_hd`); and the legacy
-post-switch exit table keeps the leave class the legacy clock would have had
-(`Ppu::derived_leave_class`). Both go with stage 7.
+One bridge remains: the legacy post-switch exit table keeps the leave class
+the legacy clock would have had (`Ppu::derived_leave_class`); it is read
+only where the legacy FF41 exit still is.
 
 Line 0's handler runs one rung (two dots) later than the other lines', so
 line 0 of a double-speed image ROM shows what the next rung's other lines
@@ -763,16 +770,13 @@ The write instants those rungs resolve are in
 [Render-register writes](#render-register-writes).
 
 Still failing with the flag on (every row fails on both clocks).
-Population B, 9:
+Population B, 6:
 
 | rows | count | needs |
 |---|---|---|
 | `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | the last tile boundary ahead of the tail SCX write: the capture changes map column at x = 141, ours at 144, on every line but the first |
 | `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | pixel 0 of an object line's first tile after an SCX write during the object fetch |
 | `bgtiledata/bgtiledata_spx08_ds_4` | 1 | an LCDC.4 write around an object fetch (two tiles a line differ) |
-| `sprites/space/10spritesPrLine_late_scx4_ds_2` | 1 | the fine-scroll compare against an SCX write on a ten-object line (sampled at `p` = 87: short line, 89: long) |
-| `window/late_reenable_scx5_ds_1` | 1 | the WX <= 7 window start at its fine-scroll instant: see [Render-register writes](#render-register-writes) |
-| `sprites/space/1pos8_8pos9_wx08_m3stat_ds_1` | 1 | the mode-3 exit of a window line with objects (stage 7) |
 | `sound/ch1_duty0_pos6_to_pos7_timing_ds_6`, `sound/ch2_late_reset_nr52_ds_2b` | 2 | the APU |
 
 Population C, 20 (17 of the 18 double-speed rows listed before this stage
@@ -783,6 +787,45 @@ now pass):
 | `speedchange/speedchange*_ch1_*duty0_pos6_to_pos7_timing*` | 11 | the APU across the switch |
 | `dma/hdma_*speedchange*` | 8 | HBlank-DMA state across the pause, not line timing |
 | age `speed-switch/caution/spsw-interrupts-cgbBC` | 1 | the switch with an interrupt pending: the DIV reset one M-cycle after the `stop` fetch and the joypad bit's extra M-cycle (see "Not derived in this pass"); LCD off, so not line timing |
+
+**Mode-3 exit on object and window lines (stage 7).** FF41 is read at the
+one sample instant on every line: mode 0 from three dots before the last
+pixel leaves the pipe, two in double speed (`Ppu::derived_stat`). On a bare
+line that is the timeline's `p (254, 255] + SCX`. Measured against the pipe
+of each line class, every `_m3stat` rung in `sprites/`, `sprites/space/`,
+`window/` and `oamdma/` puts the read on the same side of that instant —
+`{1,4,8,10}spritesPrLine_m3stat{,_ds}_{1,2}`, `m2int_wx{03,07}_scx5_m3stat_
+{1,2}`, `10spritesPrLine_wx{0..7}_m3stat_ds_{1,2}` among them — except
+where the pipe itself was the wrong length:
+
+| line | captures | pipe |
+|---|---|---|
+| an object on the first pixel of a window that started mid-line | `sprites/space/1pos8_8pos9_wx08_m3stat_ds_{1,2}` against `9pos8_wx08_m3stat_ds_{1,2}` (eight objects moved onto the WX 8 window's first pixel: mode 3 at `p` = 323, mode 0 at 325, against 319 / 321); `window/m2int_wxA6_spxA7_m3stat_{4,5}` [cgb04c] (mode 3 at 270, mode 0 at 274: 16 to 19 dots over bare = window 6 + object 6 + alignment 5) | the window start restarts the fetcher, so objects align to the window's tile grid from there (`Ppu::penalty_pos`, `WINDOW_GRID`) |
+| DMG, WX 166 | `window/m2int_wxA6_scx{2,3}_m3stat_{1,2}` [dmg08] (mode 3 at 254, mode 0 at 258 with the bare exit at 257 and 258); `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (258 / 262: the object's six dots, no alignment); `m2int_wxA6_m0irq{,2}_{1,2}` | a bare line: the match holds nothing up (`window_trigger_step`); the legacy two-dot freeze and the FF0F look-ahead on that line are off |
+| an SCX write on an object line | `sprites/space/10spritesPrLine_late_scx4_ds_{1,2}` (SCX 4 sampled at `p` = 87: the SCX 4 line; at 89: the SCX 0 line, 36 dots longer) | objects align to the fine scroll the line's start latched, not the live SCX (`Ppu::penalty_pos`) |
+| CGB, LCDC.5 cleared ahead of the WX match | `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`, `late_disable_early_scx00_wx*_ds_{1,2}` | bare, fine scroll included, if the clear is in time; else one to three dots longer (see [Render-register writes](#render-register-writes)). The legacy "short exit" that dropped the fine scroll was the legacy read frame |
+
+Legacy terms this takes out of the derived path: every arm of
+`Ppu::vis_exit_hd` and the two-dot double-speed read bridge in
+`Ppu::read_pos_hd` (deleted), the CGB pre-draw abort's `lx` give-backs in
+`window_abort_render`, the DMG WX 166 freeze, and `window_trigger_step`'s
+live-SCX re-enable deadline. `vis_exit_hd` still answers on the legacy
+clock, on the LCD-on line with objects or a window, and for one DMG case:
+`window/late_disable_scx5_2` [dmg08] reads mode 3 one dot past our pipe's
+exit after a clear under a drawing window, and no sibling brackets where
+the dot comes from.
+
+**Two review points on the derived code, checked.**
+
+- `stat_write_trigger_cgb`, double speed: the arm comparing the previous
+  line on dot 0 covers line 153 too, so its dot 0 compares 152 and dots 1-7
+  compare 153. That is the timeline (dot 0 is `p = 1`; the previous line's
+  flag clears at `p (1, 2]`). No captured row writes STAT there: forcing 153
+  on that dot changes no double-speed row.
+- `Interconnect::halt_exit_gate` is set when HALT executes, which is after
+  the tick of HALT's own fetch; the next tick is the prefetch (gate 2, open)
+  and the one after it reads 1 (closed). The count matches its comments and
+  `dma/hdma_late_if_and_ie_halt_{1,2}`.
 
 **Interrupts, HALT and the LCD-on line.**
 
@@ -815,11 +858,11 @@ Interrupt-side rows still failing with the flag on (all fail on both clocks):
 | rows | needs |
 |---|---|
 | `ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1`, age `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` [Cgb] | line 0's dot before mode 2 on CPU CGB C (see "Contradictions found while implementing") |
-| `m0enable/lycdisable_ff41_scx3_2`, `miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4`, `lycEnable/lcdoff_lycirqen_4`, gbmicrotest `stat_write_glitch_l154_d` [Dmg] | DMG STAT writes around a mode-0 rise and with the LCD off (the write glitch); not decoded |
+| `m0enable/lycdisable_ff41_scx3_2`, `miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4`, `lycEnable/lcdoff_lycirqen_4` [Dmg] | DMG STAT writes around a mode-0 rise and with the LCD off (the write glitch); not decoded |
 | `lycEnable/lyc_ff45_trigger_delay_2` [Cgb] | a mid-line LYC write that starts a match; the comparator cadence above is applied to a match ending only |
 | `dma/hdma_late_m3halt_m2unhalt_inc_scx{1,2}_2`, `hdma_transition_*halt*` (4), `dma/hdma_*speedchange*` (8), mealybug `hdma_timing-C` | HBlank-DMA state across a halt or a switch pause |
 | age `lcd-align-ly-cgbBC`, `speed-switch/caution/spsw-interrupts-cgbBC` | one rung of 72 not decoded; the switch with an interrupt pending |
-| gbmicrotest `halt_op_dupe_delay`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | not line timing |
+| gbmicrotest `halt_op_dupe_delay`, `stat_write_glitch_l154_d`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | asset defects, not timing: `halt_op_dupe_delay` reads DIV 63 M-cycles after resetting it and expects `55` (DIV can only be 0 or 1 there; ours is 1); `stat_write_glitch_l154_d` expects FF0F = `E0` a frame after its only FF0F write, with IE 0 and no handler, so VBlank's bit is set on any machine that passes `vblank2_int_if_b` (its sibling `_c`, the same write on the same dot after an FF0F clear, expects and gets `E0`) |
 
 **CGB writes (pulled forward from stage 6).** A CGB write takes effect two
 dots after its sample, a DMG one on it, and a write landing on an event is too

@@ -564,11 +564,6 @@ gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Cgb]
 # scan from the start of its double-speed M-cycle, ours from the end — the
 # late double-speed write the oamdma late_sp* _ds block above also waits on
 # (docs/hardware-state/ppu-render.md, "Parked, measured").
-# space/10spritesPrLine_late_scx4_ds_2 (fine phase taken from the live SCX,
-# not the discard) and 1pos8_8pos9_wx08_m3stat_ds_1 (a mid-line window's own
-# first tile): measured leads in docs/hardware-state/ppu-render.md.
-gambatte/sprites/space/10spritesPrLine_late_scx4_ds_2_cgb04c_out3.gbc [Cgb]
-gambatte/sprites/space/1pos8_8pos9_wx08_m3stat_ds_1_cgb04c_out3.gbc [Cgb]
 # (tima/ + div/ + serial/trigger_int8 cleared 2026-06: the late_retrigger
 # DMG/CGB splits are the dispatch-ack source sync-ahead — gambatte
 # Memory::ackIrq, see Interconnect::ack — and tc00_start_2/div/start_inc
@@ -602,10 +597,6 @@ gambatte/sprites/space/1pos8_8pos9_wx08_m3stat_ds_1_cgb04c_out3.gbc [Cgb]
 # session were misread counts). These hold: extending the DMG re-enable pending
 # rule to CGB double speed recovers nothing, and `late_wx_ds_2` fails with the
 # WX un-catch disabled as well as enabled, so that rule is not implicated in it.
-# `late_reenable_scx5_ds_1`: its SS sibling was recovered by keeping a match that
-# failed on LCDC.5 alive to the activation instant (DMG only — CGB wants the
-# opposite verdict from the same ROM). The double-speed leg does not follow.
-gambatte/window/late_reenable_scx5_ds_1_cgb04c_out3.gbc [Cgb]
 # The `m2int_wxA6_*_m0irq_2` rows are SOLVED, and they were never a
 # window-length question: the sibling pair differs by one inserted NOP shifting
 # `LDH A,(FF0F)`, so the wanted 2 is the STAT interrupt FLAG. The ROM clears IF

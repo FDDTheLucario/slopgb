@@ -190,9 +190,8 @@ fn wx_166_advances_window_line_counter_every_line() {
 /// DMG WX=166 quirk: the start request raised at the match cannot be
 /// consumed before the pipeline ends (gambatte handleWinDrawStartReq
 /// honors requests at xpos >= 167 only on CGB), so the match line
-/// shows no window pixel and only pays a short freeze for the
-/// aborted start (m2int_wxA6_m3stat_1/_2 bracket the DMG end between
-/// 1 and 4 dots past the unextended end). The request survives to
+/// shows no window pixel and, on the derived clock, is a bare line's
+/// length (m2int_wxA6_scx{2,3}_m3stat_{1,2} [dmg08]). The request survives to
 /// the next line, which starts with the window drawing from the
 /// left edge (gambatte M3Start::f0; on_screen/wxA6_wy00), re-arms
 /// itself at its own match, and the chain repeats — one window row
@@ -209,14 +208,14 @@ fn dmg_wx_166_no_window_pixels_counter_advances() {
         set_map(&mut p, 0x1C00, 0, col, 2);
     }
     let v0 = render_line(&mut p, 1);
-    assert_eq!(v0, 257, "DMG: only the aborted-start stall extends mode 3");
+    assert_eq!(v0, 254, "DMG, derived clock: the match holds nothing up");
     assert_eq!(px(&p, 1, 159), WHITE, "no window pixel on the match line");
     assert_eq!(p.win_line, 0, "the activation still counted a row");
     let v0 = render_line(&mut p, 2);
     assert_eq!(px(&p, 2, 0), BLACK, "carryover: window from the left edge");
     assert_eq!(px(&p, 2, 159), BLACK);
     assert_eq!(p.win_line, 1, "mode-3 start consumed the request: ++row");
-    assert_eq!(v0, 257, "the re-armed match pays the same freeze");
+    assert_eq!(v0, 254, "the re-armed match holds nothing up either");
     // The carried-over activation suppresses the line's own match
     // increment but re-arms the request: one row per line.
     render_line(&mut p, 3);

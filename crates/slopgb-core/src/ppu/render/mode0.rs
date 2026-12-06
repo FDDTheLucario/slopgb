@@ -330,10 +330,13 @@ impl Ppu {
             && wx - 7 >= r.lx
         {
             let dmg_166 = !self.model.is_cgb() && wx == 166;
+            // Derived clock: a DMG WX 166 match does not hold the line
+            // (`Ppu::window_trigger_step`).
+            let freeze = if self.derived() { 0 } else { 2 };
             if !r.win_active {
-                proj += if dmg_166 { 2 } else { 7 };
+                proj += if dmg_166 { freeze } else { 7 };
             } else if dmg_166 && !self.win_start_pending {
-                proj += 2;
+                proj += freeze;
             }
         }
         // Sprite-laden lines flip 3 dots before the pipe end: the 6-dot

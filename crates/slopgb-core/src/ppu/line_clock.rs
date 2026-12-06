@@ -417,8 +417,8 @@ impl Ppu {
 
     /// FF41 under the derived clock, sampled where every other register is:
     /// after the M-cycle's ticks. `None` where the legacy read still
-    /// answers — a line whose mode-3 length the render extends (sprites, a
-    /// window), whose exit is not placed on this clock.
+    /// answers: the LCD-on line with objects or a window, and a DMG line
+    /// whose drawing window LCDC.5 switched off.
     pub(crate) fn derived_stat(&self) -> Option<u8> {
         if !self.derived() {
             return self.derived_lcd_on_stat();
@@ -427,30 +427,24 @@ impl Ppu {
             Some(m) => m,
             None => {
                 let r = &self.render;
-                let window = r.win_active
-                    || r.win_aborted
-                    || r.win_stalled
-                    || (self.wy_triggered && self.eff.wx < 167);
-                if window || (r.has_line_objects() && !self.ds) {
+                if r.win_aborted {
+                    // DMG, LCDC.5 cleared under a drawing window: the line's
+                    // length after the clear is not placed on this clock
+                    // (`window/late_disable_scx5_2` [dmg08] reads mode 3 a
+                    // dot past our pipe's exit).
                     return None;
                 }
-                if self.ds {
-                    // Double speed: mode 0 reads from two dots before the
-                    // pixel pipe ends, objects or not. The bare-line
-                    // ladder is `m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds`;
-                    // with objects, `sprites/{1,10}spritesPrLine_m3stat_ds_
-                    // {1,2}` and `sprites/space/3overlap5_scx3_m3stat_ds_
-                    // {1,2}` read mode 3 two dots before the render's flip
-                    // there and mode 0 on it.
-                    let flipped = self.line_render_done
-                        || (self.render.active && self.flip_projection().0 <= 2);
-                    return Some(self.derived_stat_byte(if flipped { 0 } else { 3 }));
-                }
-                // Mode 0 reads from `p (254, 255] + SCX` at both speeds:
-                // the dot before the render's flip, which is a dot later in
-                // double speed (`m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds`).
+                // Mode 0 reads from three dots before the pixel pipe ends
+                // (two in double speed), whatever lengthened the line. On
+                // a bare line that is `p (254, 255] + SCX`
+                // (`m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds`, the
+                // `lcd_offset` `m0stat_count` ladders); with objects,
+                // `sprites/{1,4,8,10}spritesPrLine_m3stat{,_ds}_{1,2}`;
+                // with a window, `window/m2int_wx{03,07}_scx5_m3stat_{1,2}`
+                // and `..._m3stat_ds_{1,2}`; with both,
+                // `sprites/space/10spritesPrLine_wx{0..7}_m3stat_ds_{1,2}`.
                 let flipped = self.line_render_done
-                    || (self.render.active && self.projected_flip_dot() <= self.dot + 1);
+                    || (r.active && self.flip_projection().0 <= 3 - u16::from(self.ds));
                 if flipped { 0 } else { 3 }
             }
         };

@@ -511,13 +511,7 @@ impl Ppu {
         // mid-dot / `read_carried` ISR carry) is not reconstructed on the
         // whole-dot clock, so a handful of DS pre-draw-abort / STOP-shift legs
         // stay parked.
-        base + if self.ds && self.derived() && self.render.has_line_objects() {
-            // Derived clock: on a window line with objects the double-speed
-            // exit constants are the legacy clock's, whose frame is its
-            // LYC-anchored dispatch, two dots after the derived sample; the
-            // read meets them two dots on.
-            EAGER_READ_DEBT_HD_DS + 4
-        } else if self.ds {
+        base + if self.ds {
             EAGER_READ_DEBT_HD_DS
         } else {
             EAGER_READ_DEBT_HD_SS

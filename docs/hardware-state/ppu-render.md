@@ -212,38 +212,21 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   gambatte `space/10spritesPrLine_wx{0..7}_m3stat_ds` ladder: ten sprites one
   tile apart shed exactly 10 dots per step of WX (5 dots each at WX 7 down to 0
   at WX 2, floored), which fixes the origin two-sided. A window starting
-  mid-line keeps the BG phase — `m0enable/enable_wxA6_2x_spxA7` puts a WX 166
-  start at lx 159 with a sprite at OAM X 167 in the window's own first tile and
-  charges no alignment there. Whether a *later* tile of a mid-line window
-  switches phase is unpinned by the corpus, so it does not. Unit test:
+  mid-line keeps the BG phase on the legacy clock. Unit test:
   `obj_alignment_follows_a_left_edge_window_grid`.
-- **Measured, not shipped (2026-12-05): a mid-line window's own first tile.**
-  `space/1pos8_8pos9_wx08_m3stat_ds_1` [Cgb] (one object at X 8, eight at X 9,
-  WX 8) wants mode 3 five dots longer than `9pos8_wx08` (SameBoy: mode 0 at
-  cfl 327 against 322; ours flips both at 320). SameBoy activates the WX 8
-  window at x 1 between the two groups (`SBWINACT` cfl 109), clears the FIFO
-  and restarts the fetcher, so the X 9 objects wait out a fresh window tile
-  (display.c:1940-1959, then the :1989 wait); ours keeps the BG grid, where
-  the X 8 object already paid for that tile. Measuring the penalty off the
-  window grid for every window line (the WX 0-7 formula) lifts it but costs
-  `window/m2int_wxA6_spxA7_m3stat_2` [Dmg] and `_5` [Cgb], which SameBoy
-  passes: on DMG a WX 166 window never restarts the fetcher there (display.c:
-  1924, `WX < 166 + GB_is_cgb`), and the CGB WX 166 case is unmeasured.
-  +1/−2 as tried.
-- **Measured, not shipped (2026-12-05): the fine-scroll phase is the
-  discard's, not the live SCX's.** `space/10spritesPrLine_late_scx4_ds_{1,2}`
-  [Cgb] write SCX 0→4 one M-cycle apart around the hunt (ours: dot 88 / 90,
-  the hunt matching on dot 89). SameBoy's discard (display.c:713-729) sees the
-  `_1` write and not the `_2` one, and since the object wait follows the live
-  fetcher (display.c:1989), the `_2` line keeps the SCX-0 tile phase — each
-  of the ten tile-aligned objects waits a whole tile — and its read at cfl 366
-  still sees mode 3 (`_1`: mode 0 from cfl 331). Ours charges `X + SCX`
-  with the live SCX and flips both at dot 324. Taking the fine phase from the
-  discard (`hunt_fine`) instead lifts `_2` and drops `_1`, because our hunt
-  reads the staged `eff.scx`, which the dot-88 write has not reached by dot 89
-  (+1/−1); reading the architectural SCX in the hunt as SameBoy does keeps
-  both but costs 37 scx_during_m3 / late_scx / mealybug m3_scx_low_3_bits
-  rows. Lands with the double-speed SCX write instant.
+- **Derived clock: a mid-line window start moves objects onto the window's
+  grid, and the BG phase is the latched fine scroll.** A window start
+  restarts the fetcher, so an object on the window's first pixel waits out a
+  whole tile: `space/1pos8_8pos9_wx08_m3stat_ds_{1,2}` [Cgb] against
+  `9pos8_wx08_m3stat_ds_{1,2}` (3 to 5 dots longer) and
+  `window/m2int_wxA6_spxA7_m3stat_{4,5}` [Cgb] (window 6 + object 6 +
+  alignment 5 over the bare line). A DMG WX 166 window does not start in its
+  own line and keeps the BG phase (`m2int_wxA6_spxA7_m3stat_{1,2}` [Dmg]).
+  The BG phase is `hunt_fine`, what the line's fine-scroll compare latched,
+  not the live SCX: `space/10spritesPrLine_late_scx4_ds_{1,2}` [Cgb]. Both in
+  `Ppu::penalty_pos`; evidence table in
+  [`line-start-timeline.md`](line-start-timeline.md) ("Mode-3 exit on object
+  and window lines"). Unit tests: `ppu/render_tests/derived_exit.rs`.
 - The BG fetcher free-runs through every sprite stall (prefill included), with the line's first push waiting for the pause-aware startup walk (`push_allowed`), keeping pixel 0 on its stall-shifted dot. That is SameBoy's sequencing too: its object fetch first advances the fetcher until the high-plane read with a non-empty FIFO (`while (fetcher_state < GB_FETCHER_GET_TILE_DATA_HIGH_T2 || fifo_size == 0)`, display.c:1989), then holds it parked in `PUSH` through its own 6 dots; ours steps the same states on the same dots and parks in `Push` (traced on gambatte `bgtiledata_spx08_1` [Cgb] line 0, fetcher states per dot, cfl 97-107).
 
 ### CLOSED as class F: two pixel rows decide on an unwritten palette entry

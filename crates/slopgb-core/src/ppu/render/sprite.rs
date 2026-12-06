@@ -201,20 +201,40 @@ impl Ppu {
     /// `+255` keeps that form non-negative without disturbing the low three bits
     /// or the tile key.
     ///
-    /// A window starting mid-line keeps the BG phase: the pinned case is a
-    /// WX 166 start at lx 159 with a sprite at OAM X 167 landing in the window's
-    /// own first tile, where the reference charges no alignment at all
-    /// (m0enable/enable_wxA6_2x_spxA7). Whether a *later* tile of a mid-line
-    /// window switches phase is unpinned by the corpus, so it does not.
+    /// Legacy clock: a window starting mid-line keeps the BG phase. Derived
+    /// clock: a window start restarts the fetcher, so from there the phase is
+    /// the window's ([`WINDOW_GRID`]) and an object on the window's first
+    /// pixel waits out a whole tile fetch. `sprites/space/1pos8_8pos9_wx08_
+    /// m3stat_ds_{1,2}` [cgb04c] (one object on pixel 0, eight on pixel 1 where
+    /// a WX 8 window starts) read mode 3 at `p = 323` and mode 0 at 325,
+    /// against 319 / 321 for `9pos8_wx08_m3stat_ds_{1,2}` (all nine on
+    /// pixel 0): the line is 3 to 5 dots longer, the 5 of a phase-0 fetch.
+    /// `window/m2int_wxA6_spxA7_m3stat_{4,5}` [cgb04c] (a WX 166 window and
+    /// an object both on pixel 159) read mode 3 at `p = 270` and mode 0 at
+    /// 274: 16 to 19 dots over the bare line, 6 for the window, 6 for the
+    /// object and 5 for its alignment. A DMG WX 166 window never starts in
+    /// its own line, and `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (mode 3 at
+    /// 258, mode 0 at 262) leave room for the object's 6 dots only.
+    ///
+    /// Derived clock: the BG phase is the fine scroll the line's start
+    /// latched, not the live SCX. `sprites/space/10spritesPrLine_late_scx4_
+    /// ds_{1,2}` [cgb04c] write SCX 4 at `p` = 87 / 89 on a line of ten
+    /// objects eight pixels apart: the first shortens the line to the SCX 4
+    /// length (alignment 1 per object, as `10spritesPrLine_scx4_m3stat_ds`),
+    /// the second, past the latch, leaves the SCX 0 length (alignment 5).
     ///
     /// An OAM X 0 object is matched before the fine-scroll discard (SameBoy's
     /// `x_for_object_match` reads 0 across the discard positions), with the
     /// fetcher at the start of its tile, so SCX&7 does not enter its phase.
     pub(super) fn penalty_pos(&self, x: u8) -> u16 {
-        if self.render.win_mode && self.eff.wx <= 7 {
+        if self.render.win_mode
+            && (self.eff.wx <= 7 || self.render.penalty_tiles & WINDOW_GRID != 0)
+        {
             u16::from(x) + 255 - u16::from(self.eff.wx)
         } else if x == 0 {
             u16::from(self.eff.scx & !7)
+        } else if self.derived() && self.render.hunt_done {
+            u16::from(x) + u16::from(self.eff.scx & !7) + u16::from(self.render.hunt_fine & 7)
         } else {
             u16::from(x) + u16::from(self.eff.scx)
         }

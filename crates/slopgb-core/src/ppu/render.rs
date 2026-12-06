@@ -73,6 +73,12 @@ const EMPTY_SPRITE_PIXEL: SpritePixel = SpritePixel {
 /// intr_2_mode0_timing_sprites' X=0 case still flips at 264.
 const OBJ_FETCH_DOTS: u16 = 6;
 
+/// Bit of `Render::penalty_tiles` no tile key reaches (keys end at 52):
+/// set when a window started mid-line under the derived clock, from where
+/// the object alignment penalty is measured on the window's tile grid
+/// (`Ppu::penalty_pos`).
+pub(in crate::ppu) const WINDOW_GRID: u64 = 1 << 63;
+
 /// BG/window fetcher state. Each of the three VRAM reads (tile number, low
 /// bitplane, high bitplane) takes 2 dots — the fetcher steps at half the dot
 /// clock (Pan Docs "Pixel FIFO", "Get Tile"/"Get Tile Data Low"/"Get Tile

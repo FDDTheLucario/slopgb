@@ -463,6 +463,10 @@ impl Ppu {
                 // sampled at `p = 1` still finds it up and one at 3 does not
                 // (`miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}`:
                 // an m1 enable under a held LYC=148 raises nothing / fires).
+                // Line 153 included: its dot 0 is `p = 1`, where line
+                // 152's flag still reads set (it clears at `p (1, 2]`),
+                // so this arm goes before the line-153 one. No captured
+                // row lands a STAT write on that dot.
                 (line, 0) if self.ds && self.derived() => line - 1,
                 (153, 0..=7) => 153,
                 (153, _) => 0,
