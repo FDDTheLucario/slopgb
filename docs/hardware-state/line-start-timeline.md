@@ -1,0 +1,503 @@
+# Line-start / IRQ event timeline, derived from hardware captures
+
+State date: 2026-12-06. **Derivation and plan only — no emulation behaviour
+depends on this file yet.** Every number below comes from hardware-captured test
+ROMs (gambatte `cgb04c` / `dmg08` captures, gbmicrotest HRAM verdicts); no
+emulator source was used to obtain a number. SameBoy appears only in the
+cross-check column of the summary table.
+
+- [Method and conventions](#method-and-conventions)
+- [The CPU side](#the-cpu-side)
+- [The timeline](#the-timeline)
+- [Evidence](#evidence)
+- [Line 144, line 153/0, the LCD-on line](#line-144-line-1530-the-lcd-on-line)
+- [Grid phases after a speed switch](#grid-phases-after-a-speed-switch)
+- [Consistency report](#consistency-report)
+- [Against today's model](#against-todays-model)
+- [Not derived in this pass](#not-derived-in-this-pass)
+- [Implementation plan](#implementation-plan)
+
+## Method and conventions
+
+**Instrument.** `crates/slopgb-core/examples/probe_iotrace.rs` prints the
+T-cycle count at which each I/O access M-cycle, interrupt dispatch, HALT and
+STOP happens; `docs/sameboy-port/tools/iotrace.py` collapses it per ROM. Only
+the CPU-side instants are used (instruction timing is the trusted part: mooneye
+439/439). The values our PPU returns are never evidence — a rung's value is the
+one the ROM's filename / HRAM expectation says hardware produced.
+
+**Rungs.** Gambatte kernels wait in a NOP sled, dispatch, `jp $1000`, run a
+second NOP sled and access a register. A rung is written `k=<n>`: the number of
+dots from the start of the interrupt vector's fetch M-cycle to the start of the
+access M-cycle. Sibling ROMs differ by one NOP (`k` by one M-cycle). The `count`
+kernels repeat the access once per line at a fixed `k mod 456` and report the
+line at which the value first deviates, so one ROM pins a phase on *every* line.
+
+**The line clock `p`.** `p = 0` is the instant the LY register changes
+(lines 1..153). It is observable exactly: a CGB read sampling at that instant
+returns `old AND new` (`lcd_offset/offset2_lyc98int_ly_count_2`,
+`offset1_lyc98int_ly_count_ds_2`, whose loops compare LY against `b & (b+1)`).
+All instants are in dots; an interval `(a, b]` means "not yet visible to a
+sample at `a`, visible to a sample at `b`".
+
+**Gauge.** A read is assigned the sample instant `p_s`; on a given CPU grid
+the samples of consecutive M-cycles are 4 dots apart (2 in double speed). Where
+inside the M-cycle the bus really latches is not observable and not needed:
+every statement is "sample `p_s` is before/after event `e`". The interrupt
+dispatch check and the write commit are then placed *relative to the read
+sample of the same M-cycle* ([The CPU side](#the-cpu-side)).
+
+**CPU grids.** Line length is 456 = 0 mod 4, so a grid keeps its phase on every
+line until a speed switch.
+
+| grid | how a ROM gets there | read samples at |
+|---|---|---|
+| single speed, aligned | power-on / LCD enable in single speed | `p = 2 mod 4` |
+| `offset1` | `stop; ldh (4D),a; stop` (enter and leave double speed) | `p = 1 mod 4` |
+| `offset2` | the `offset1` sequence twice | `p = 0 mod 4` |
+| `offset3` | `stop; ldh (4D),a; nop; stop` | `p = 3 mod 4` |
+| double speed, aligned | one `stop` from the aligned grid, or LCD enable in double speed | `p` odd |
+| double speed, `offset1` | three `stop`s | `p` even |
+
+**Rung → `p`.** With `j` the number of line starts between the anchoring
+interrupt and the access:
+
+| anchor (NOP-sled wait) | sample instant |
+|---|---|
+| LYC interrupt, single speed | `p = k + 26 + s - 456 j`, `s` = 0 aligned, -1 `offset1`, -2 `offset2`, +1 `offset3` |
+| OAM interrupt lines 1..143, single speed aligned | `p = k + 22 - 456 j` |
+| LYC interrupt, double speed | `p = k + 13 - 456 j` (aligned), `k + 14 - 456 j` (`offset1`) |
+| OAM interrupt lines 1..143, double speed aligned | `p = k + 11 - 456 j` |
+| LCD-enable write whose M-cycle starts at `W` | line 1: `p = t - W - 450` (single speed), `t - W - 451` (double speed) |
+
+The constants are themselves results: 26 = dispatch sample at `p = 6` + 5
+M-cycles; the `s` column is fixed by the mode-0 SCX ladders (below); the two
+LCD-enable constants are the OAM-flag rungs of `enable_display/frame0_m2irq_count{,_ds}`.
+
+## The CPU side
+
+All relative to the read sample `p_s` of an M-cycle.
+
+| what | DMG | CGB single speed | CGB double speed | evidence |
+|---|---|---|---|---|
+| register read samples | `p_s` (gauge) | `p_s` | `p_s` | — |
+| running CPU: a dispatch begins at the instruction boundary whose first M-cycle would read the IF bit as set | same instant as the read sample, to the dot | same | same | D1 |
+| HALT wake check | `p_s - 2` | `p_s - 4` | `p_s - 2` | D2 |
+| write effective for STAT-IRQ evaluation / IF clear | `[0, 1)` after `p_s` | `(1, 2]` after `p_s` (STAT `(1,3)`, IF `(0,2)`) | not resolved (`[0, 2)`) | D3 |
+| a rise coincident with a write commit | the rise wins | the rise wins | — | D3 |
+
+**D1 — dispatch sample = read sample.** The mode-0 flag moves one dot per SCX
+step, so an SCX ladder scans both samplers across the M-cycle.
+
+| ROM set | SCX 0 1 2 3 4 5 6 7 |
+|---|---|
+| gbmicrotest `hblank_int_scxN_if_b/c` [Dmg]: first FF0F read M-cycle (start, `t`) returning the flag | 768 768 768 772 772 772 772 776 |
+| the same ROMs: dispatch boundary | 768 768 768 772 772 772 772 776 |
+| gbmicrotest `hblank_int_scxN` (line 1, `t - W`) dispatch boundary | 708 708 708 712 712 712 712 716 |
+| gambatte `m2int_m0irq_scx{2,3,5}_{1,2}` [Cgb]/[Dmg]: first FF0F read seeing it, `p` | 258 (scx2) 262 (scx3) 262 (scx5) |
+| gambatte `m0int_m0stat_scx{2,3}` [Cgb]/[Dmg]: dispatch boundary sample, `p` | 258 (scx2) 262 (scx3) |
+
+The steps fall at the same SCX for the read and the dispatch on both models, so
+the two sample the IF bit at the same instant.
+
+**D2 — HALT wake.** Wake boundary (dispatch start) against the running
+dispatch, mode-0 interrupt on a bare line, sample `p`:
+
+| SCX | event `(255,256]+SCX` | running | DMG halted | CGB halted |
+|---|---|---|---|---|
+| 2 | 258 | 258 | 262 | 262 |
+| 3 | 259 | 262 | 262 | 266 |
+| 4 | 260 | 262 | 262 | 266 |
+| 5 | 261 | 262 | 266 | 266 |
+
+Rows: gambatte `halt/m0int_m0stat_scx{2,3,4,5}_{1,2,3}` (the ISR's FF41 read
+first returns mode 2 at `k` = 180/180/180/176 on `dmg08`, 180/176/176/176 on
+`cgb04c`; the three `dmg08_out0_cgb04c_out2` rows are exactly this split) and
+`m0irq_m0stat_scx*` (IME=0, same thresholds). DMG wakes iff the flag is set 2
+dots before the dispatch sample, CGB iff 4 dots (one whole M-cycle) before.
+The same constants reproduce:
+
+| rows | DMG | CGB |
+|---|---|---|
+| gbmicrotest `int_hblank_halt_scxN` vs `int_hblank_{incs,nops}_scxN` [Dmg], LCD-on line | halted boundaries 256/260/264 at SCX 0-2/3-6/7 against running 252/256/260 at SCX 0/1-4/5-7 — the running ladder shifted by 2 SCX steps | — |
+| OAM interrupt, lines 1..143: gbmicrotest `int_oam_halt` vs `int_oam_incs`; gambatte `halt/noime_m2irq_m0stat_{1,2}` (both models, same wants) | wake one M-cycle after the running dispatch | same boundary as DMG (the flag at `(1,2]` is 4 dots before the `p = 6` sample) |
+| LYC interrupt: gbmicrotest `int_lyc_halt` vs `int_lyc_incs`; gambatte `halt/lycirq_m2stat_{1,2,3}` | wake = running; mode 3 first read at wake+80 | one M-cycle later: mode 3 first read at wake+76 (`_2`: `dmg08_out2_cgb04c_out3`) |
+| VBlank: gbmicrotest `int_vblank2_halt`; gambatte `halt/m1int_ly_{1,2,3}` | wake = running; new LY at `k=432` | one M-cycle later; new LY at `k=428` (`_2`: `dmg08_out90_cgb04c_out91`) |
+| double speed: `halt/m0int_m0stat_scx{2,3}_ds_{1,2}` | — | wake boundaries `p` = 259 / 261 against running 257 / 259 |
+
+**D3 — write commit.** `m0enable/disable_scxN_{1,2,3}` write STAT=00 just
+before the mode-0 interrupt and read FF0F afterwards. First write M-cycle
+(sample `p`) that is too late to prevent the interrupt:
+
+| SCX | 0 | 1 | 2 | 3 | 4 | 5 | 7 |
+|---|---|---|---|---|---|---|---|
+| event `(255,256]+SCX` | 256 | 257 | 258 | 259 | 260 | 261 | 263 |
+| `dmg08` | 258 | 258 | 258 | 262 | 262 | 262 | 266 |
+| `cgb04c` | 254 | 258 | 258 | 258 | 258 | 262 | 262 |
+
+DMG: identical to the dispatch thresholds — the write commits at the sample
+instant and a coincident rise still fires (SCX 2). CGB: the SCX-0 write at 254
+is already too late and the SCX-1 write at 254 is not, so the commit is in
+`(1,3)` after the sample. `m2int_m0irq_scx{3,4}_ifw_{1,2}` [Cgb] (FF0F=00 at
+sample 258 clears the SCX-3 flag but not the SCX-4 one) put the IF clear in
+`(0,2)`. One value in `(1,2]` satisfies both.
+
+The DMG `m2enable/disable_1` / `m0enable/late_enable_2` / `lycEnable` `_2`
+`dmg08`-vs-`cgb04c` splits are this 2-dot difference plus the DMG STAT-write
+glitch (gbmicrotest `stat_write_glitch_l{0,1,143,154}_*`: a write in mode 0 or
+mode 1 raises IF, a write whose sample is at `p = 6` of a visible line or in
+mode 3 does not).
+
+## The timeline
+
+Lines 1..143 unless stated. `SS` = single speed (DMG and CGB — the two models
+give the same value for every aligned-grid rung in these families unless noted),
+`DS` = CGB double speed. DMG has only the aligned grid, so on DMG each row is
+known only as "between the `p = 2 mod 4` samples that bracket the SS interval".
+
+| event | SS `p` | DS `p` | SameBoy (cross-check only) |
+|---|---|---|---|
+| LY register changes | `0` (reads `old & new` at exactly 0 on CGB) | `0` | — |
+| LYC flag of the previous line clears | `(1, 2]` | `(1, 2]` | — |
+| OAM (mode-2) interrupt rise, lines 1..143 and the CGB/DMG line-144 pulse | `(1, 2]` | `(0, 1]` | dot 3 of its own clock, 1 before LYC |
+| STAT reads mode 2 | `(2, 3]` | `(1, 2]` | — |
+| LYC interrupt rise (lines 1..152, and LYC=153 on line 153) | `(3, 4]` | `(2, 3]` | dot 4 |
+| LYC flag sets | `(2, 6]` | `(1, 3]` | — |
+| line 0: STAT stops reading mode 1 (reads 0) | `(1, 2]` | `(1, 2]` | — |
+| line 0: OAM interrupt rise | `(3, 4]` | `(2, 3]` | dot 4 |
+| line 144: VBlank IF, STAT mode-1 interrupt, STAT reads mode 1 | `(3, 4]` | `(2, 3]` | — |
+| line 153: LY reads 0 | `(5, 6]` | `(5, 6]` | — |
+| line 153: LYC=153 flag clears | `(6, 10]` | `(9, 11]` | — |
+| line 153: LYC=0 flag sets and its interrupt rises | `(10, 14]` | `(9, 11]` | — |
+| STAT reads mode 3 | `(82, 83]` | `(81, 82]` | — |
+| STAT reads mode 0, bare line | `(254, 255] + SCX&7` | `(254, 255] + SCX&7` | — |
+| mode-0 interrupt rise, bare line | `(255, 256] + SCX&7` | `(254, 255] + SCX&7` | 1 dot after the visible flip |
+
+Readings that follow directly:
+
+- **The lines 1..143 OAM rise leads the LYC rise by 2 dots** (the difference of
+  the two intervals is in `(1, 3)`), at both speeds. Line 0's OAM rise is in the
+  LYC interval.
+- On the aligned single-speed grid (samples at `p = 2, 6, ...`) the OAM rise is
+  seen at 2 and everything in `(3,4]` at 6: one M-cycle apart. On `offset1` /
+  `offset2` (samples at 1, 5 / 0, 4) they are seen at 5 / 4 for both: the same
+  M-cycle. In double speed (samples at odd `p`) they are seen at 1 and 3: one
+  double-speed M-cycle (2 dots) apart.
+- **Two classes under a speed change.** Relative to the LY change, the LY
+  register, the LYC-flag clear, the line-153 LY reset and the visible mode-0
+  flip sit at the same `p` in both speeds; every interrupt rise and the
+  mode 1/2/3 readings are one dot earlier in double speed. Mode 3 therefore
+  reads one dot longer in double speed (173 against 172 at SCX 0).
+- Line 0 shows mode 0 for less than a dot between mode 1 and mode 2 in single
+  speed (seen only by the aligned grid's sample at `p = 2`); in double speed no
+  grid in the corpus lands inside it.
+
+## Evidence
+
+Each row: ROM (family prefix omitted where it is the anchor's own family), the
+rung, its sample `p`, the captured value, and the side of the event it lands on.
+`C` = `cgb04c` only, `DC` = shared `dmg08_cgb04c` want.
+
+**LY change = 0.**
+
+| ROM | grid | rung | `p` | value |
+|---|---|---|---|---|
+| `lycint_ly/lycint_ly_1` DC | SS aligned | `k=428` | -2 | old LY |
+| `lycint_ly/lycint_ly_2` DC | SS aligned | `k=432` | 2 | new |
+| `lcd_offset/offset3_lyc98int_ly_count_1` C | `offset3` | loop `k=428` | -1 | old, every line |
+| `lcd_offset/offset3_lyc98int_ly_count_2` C | `offset3` | loop `k=432` | 3 | new |
+| `lcd_offset/offset2_lyc98int_ly_count_2` C | `offset2` | loop `k=432` | 0 | `old & new`, lines 1..153 |
+| `lcd_offset/offset2_lyc98int_ly_count_3` C | `offset2` | loop `k=436` | 4 | new |
+| `lycint_ly/lycint_ly_ds_1` C | DS aligned | `k=442` | -1 | old |
+| `lycint_ly/lycint_ly_ds_2` C | DS aligned | `k=444` | 1 | new |
+| `lcd_offset/offset1_lyc98int_ly_count_ds_2` C | DS `offset1` | loop `k=442` | 0 | `old & new` |
+| `lcd_offset/offset1_lyc98int_ly_count_ds_{1,3}` C | DS `offset1` | loop `k=440` / `444` | -2 / 2 | old / new |
+| gbmicrotest `lcdon_to_ly{1,2,3}_{a,b}` [Dmg] | aligned | `t-W` = 448/452 (+456n) | -2 / 2 | old / new |
+
+**OAM interrupt flag, lines 1..143.**
+
+| ROM | grid | rung | `p` | FF0F bit 1 |
+|---|---|---|---|---|
+| `lcd_offset/offset2_lyc99int_m2irq_count_1` C | `offset2` | loop `k=432` | 0 | clear, lines 1..152 |
+| `lcd_offset/offset1_lyc99int_m2irq_count_1` C | `offset1` | loop `k=432` | 1 | clear |
+| `m2int_m2irq/m2int_m2irq_{1,2}` DC | SS aligned | `k=432` / `436` | -2 / 2 | clear / set |
+| `lcd_offset/offset3_lyc99int_m2irq_count_2` C | `offset3` | loop `k=432` | 3 | set, lines 1..144 |
+| `lcd_offset/offset1_lyc99int_m2irq_count_ds_1` C | DS `offset1` | loop `k=442` | 0 | clear |
+| `m2int_m2irq/m2int_m2irq_ds_{1,2}` C | DS aligned | `k=444` / `446` | -1 / 1 | clear / set |
+| gbmicrotest `lcdon_to_if_oam_{a,b}`, `oam_int_if_edge_{a,b}` [Dmg] | aligned | `t-W` = 448 / 452 | -2 / 2 | clear / set |
+| gbmicrotest `int_oam_incs`, `lcdon_to_oam_int_l{0,1,2}` [Dmg] | aligned | 111 `inc a` then dispatch at `t-W` = 452 | 2 | dispatched |
+
+**Mode 2 visible; line 0.**
+
+| ROM | grid | rung | `p` | FF41 mode |
+|---|---|---|---|---|
+| `lcd_offset/offset1_lyc99int_m2stat_count_1` C | `offset1` | first / loop `k=432` | 1 | 1 on line 0; 0 on lines 1..144 |
+| `ly0/lycint152_ly0stat_2` DC | SS aligned | `k=888` | 2 | **0** on line 0 |
+| `m2int_m0stat/m2int_m0stat_1`, `lycint_m0stat/lycint_m0stat_1` DC | SS aligned | `k=436` / `432` | 2 | 0 |
+| `lcd_offset/offset3_lyc99int_m2stat_count_2` C | `offset3` | loop `k=432` | 3 | 2 on lines 0..143 |
+| `m2int_m0stat/m2int_m0stat_2` DC | SS aligned | `k=440` | 6 | 2 |
+| `ly0/lycint152_ly0stat_ds_{2,3}` C | DS aligned | `k=900` / `902` | 1 / 3 | 1 / 2 (line 0) |
+| `m2int_m0stat/m2int_m0stat_ds_{1,2}` C | DS aligned | `k=446` / `448` | 1 / 3 | 0 / 2 |
+| `lcd_offset/offset1_lyc99int_m2stat_count_ds_{1,2}` C | DS `offset1` | loop `k=442` / `444` | 0 / 2 | 0 (1 on line 0) / 2 on lines 0..143 |
+
+**Line-0 OAM flag; VBlank flag and mode 1.**
+
+| ROM | grid | rung | `p` | value |
+|---|---|---|---|---|
+| `ly0/lycint152_m2irq_{1,2}` DC | SS aligned | `k=888` / `892` | 2 / 6 | line-0 OAM flag clear / set |
+| `lcd_offset/offset3_lyc99int_m2irq_count_1` C | `offset3` | first `k=432` | 3 | clear |
+| `lcd_offset/offset2_lyc99int_m2irq_count_2` C | `offset2` | first `k=436` | 4 | set |
+| `ly0/lycint152_m2irq_ds_{1,2}` C | DS aligned | `k=900` / `902` | 1 / 3 | clear / set |
+| `lcd_offset/offset1_lyc99int_m2irq_count_ds_1` C | DS `offset1` | first `k=444` | 2 | clear |
+| `lcd_offset/offset3_lyc99int_m2irq_count_2` C | `offset3` | loop `k=432` on line 144 | 3 | `E2`: OAM pulse set, VBlank clear |
+| `lcd_offset/offset{1,2}_lyc99int_m2irq_count_2` C | `offset1` / `offset2` | loop `k=436` on line 144 | 5 / 4 | not `E2` (loop exits with LY=`90`): VBlank set |
+| `m1/lycint_vblankirq_{1,2}` DC | SS aligned | `k=432` / `436` | 2 / 6 | VBlank clear / set |
+| `lcd_offset/offset3_lyc8fint_m1stat_1` C | `offset3` | `k=432` | 3 | `C0`: LYC flag cleared, mode 0 |
+| `lcd_offset/offset2_lyc8fint_m1stat_{1,2}` C | `offset2` | `k=432` / `436` | 0 / 4 | `C4` / `C1` |
+| `lcd_offset/offset1_lyc8fint_m1stat_{1,2}` C | `offset1` | `k=432` / `436` | 1 / 5 | `C4` (flag still set) / `C1` |
+| `lcd_offset/offset1_lyc8fint_m1{irq,stat}_ds_1` C | DS `offset1` | `k=444` | 2 | VBlank clear; `C0` |
+| `m1/lycint143_m1irq_ds_{1,2}` C | DS aligned | `k=444` / `446` | 1 / 3 | VBlank clear / set |
+| `enable_display/frame0_m1stat_ds_{1,2}` C | DS aligned | `t-W` = 65660 / 65662 | 1 / 3 | mode 0 / 1 |
+| gbmicrotest `vblank2_int_if_{a,b}`, `lcdon_to_stat1_{a,b}`, `int_vblank2_incs` [Dmg] | aligned | `t-W` = 65660 / 65664 | 2 / 6 | clear / set; dispatch at 6 |
+
+**LYC interrupt rise.** There is no shifted-grid FF0F poll of an LYC rise; the
+bracket comes from when each grid *dispatches* it. The ISR's reads then sit at
+`k + 26 + s`, and the mode-0 SCX ladders read on all four grids fix `s`:
+
+| grid | `m0stat_count` rows | reads mode 3 at | reads mode 0 at | so the SCX-0 flip is at ISR + |
+|---|---|---|---|---|
+| `offset3` | `scx0_{1,2}`, `scx1_{1,2}` | `k=680` (scx0), `684` (scx1) | `684` (scx0), `688` (scx1) | `(683, 684]` |
+| `offset2` | `scx1_{1,2}`, `scx2_{1,2}` | `684`, `688` | `688`, `692` | `(686, 687]` |
+| `offset1` | `scx2_{1,2}`, `scx3_{1,2}` | `684`, `688` | `688`, `692` | `(685, 686]` |
+| aligned | `m2int_m3stat` scx0/2/3/5 | — | first mode 0 at one sample for SCX 0-3, the next for SCX 5 | `(684, 685]` |
+
+The ISR therefore starts at 0, -1, -2, +1 dots (aligned, `offset1..3`), i.e.
+the dispatch samples at `p` = 6, 5, 4, 7 on grids `2, 1, 0, 3 mod 4`: each is
+the first sample at or after a rise in `(3, 4]`. The LYC=153 anchors
+(`lyc99int`) and the ordinary ones (`lyc98int`, `lyc8fint`) give the same four
+offsets. Aligned polls agree: `lycint_lycirq/lycint_lycirq_{1,2}` DC (`p` = 2
+clear / 6 set), gbmicrotest `lyc1_int_if_edge_{a,b}`, `int_lyc_incs` [Dmg]
+(dispatch at `t-W` = 456, `p = 6`). Double speed: the aligned and `offset1`
+grids are one dot apart (LY rows above) and dispatch at `p` = 3 and 4, so the
+rise is in `(2, 3]`; `ly0/lycint152_lyc153irq_ds_{1,2}` poll it clear at 1 and
+set at 3.
+
+**Mode 3 and mode 0.**
+
+| ROM | grid | rung | `p` | mode |
+|---|---|---|---|---|
+| `lcd_offset/offset3_lyc99int_m3stat_count_{1,2}` C | `offset3` | loop `k=508` / `512` | 79 / 83 | 2 / 3, lines 0..143 |
+| `m2int_m2stat/m2int_m2stat_{1,2}` DC | SS aligned | `k=60` / `64` | 82 / 86 | 2 / 3 |
+| `m2int_m2stat/m2int_m2stat_ds_{1,2}` C | DS aligned | `k=70` / `72` | 81 / 83 | 2 / 3 |
+| `lcd_offset/offset1_lyc99int_m3stat_count_ds_{1,2}` C | DS `offset1` | loop `k=522` / `524` | 80 / 82 | 2 / 3 |
+| `lcd_offset/offset3_lyc99int_m0stat_count_scx0_2`, `scx1_1` C | `offset3` | loop `k=684` | 255 | 0 at SCX 0, 3 at SCX 1 |
+| `lcd_offset/offset2_…_scx1_2`, `scx2_1` C | `offset2` | loop `k=688` | 258 | 0 at SCX 1, 3 at SCX 2 |
+| `lcd_offset/offset1_…_scx2_2`, `scx3_1` C | `offset1` | loop `k=688` | 257 | 0 at SCX 2, 3 at SCX 3 |
+| `m2int_m3stat/…_{1,2}`, `scx/m2int_scx{2,3,5}_m3stat_{1,2}` DC | SS aligned | first mode 0 | 258 (SCX 0, 2, 3), 262 (SCX 5) | — |
+| `m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds_{1,2}` C | DS aligned | first mode 0 | 255, 257, 257, 259, 259, 261, 261, 263 (SCX 0..7) | — |
+| `lcd_offset/offset1_lyc99int_m0stat_count_scx1_ds_2`, `scx2_ds_1` C | DS `offset1` | loop `k=698` | 256 | 0 at SCX 1, 3 at SCX 2 |
+| `lcd_offset/offset1_lyc99int_m0irq_count_scx1_ds_2`, `scx2_ds_1` C | DS `offset1` | loop `k=698` | 256 | mode-0 flag set at SCX 1, clear at SCX 2 |
+| `m2int_m0irq/m2int_m0irq_scx{2,3}_{1,2}` DC | SS aligned | first FF0F read with the flag | 258 (SCX 2), 262 (SCX 3) | — |
+
+The two aligned SCX ladders were not used to place the mode-0 flip (the
+`lcd_offset` rows were); the timeline predicts all eleven of their thresholds.
+
+## Line 144, line 153/0, the LCD-on line
+
+**Line 144.** The OAM pulse exists on both models at the ordinary position
+(gbmicrotest `line_144_oam_int_{a..d}` [Dmg]: FF0F clear at `t-W` = 65656,
+dispatch at 65660; `offset3_lyc99int_m2irq_count_2` [Cgb] above). VBlank IF and
+mode 1 follow 2 dots later, so on the aligned grid a ROM sees the OAM pulse one
+M-cycle before VBlank and STAT reads mode 0 with LY=144 for that M-cycle
+(gbmicrotest `lcdon_to_stat1_a`; `enable_display/frame0_m1stat_1`).
+
+**Line 153.**
+
+| what | SS `p` | DS `p` | rows |
+|---|---|---|---|
+| LY reads 153 | `[0, 6)` | `[0, 6)` | SS: `ly0/lycint152_ly153_{2,3}` (2: `99`, 6: `00`), `offset1_lyc98int_ly_count_{1,2}` (5: `99`, 9: `00`), `offset2_…_{1,2}` (4: `99`, 8), `offset3_…_{1,2}` (3: `99`, 7: `00`). DS: `lycint152_ly153_ds_{4,5}` (5: `99`, 7: `00`), `offset1_…_ds_{1,2}` (4: `99`, 6: `00`). gbmicrotest `line_153_ly_{b,c}` [Dmg] |
+| LYC=153 flag set | from `(2,6]` to `(6,10]` | from `(1,3]` to `(9,11]` | `ly0/lycint152_lyc153flag_{1,2,3}`, `…_ds_{1..4}`; gbmicrotest `line_153_lyc153_stat_timing_{a,b,c}` |
+| LYC=153 interrupt | `(3, 4]` | `(2, 3]` | the `lyc99int` anchors; `lycint152_lyc153irq{,_ds}_{1,2}` |
+| LYC=0 flag and interrupt | `(10, 14]` | `(9, 11]` | `lycint152_lyc0{flag,irq}_{1,2}`, `…_ds_{1,2}`; gbmicrotest `line_153_lyc0_stat_timing_{c,d}`, `line_153_lyc0_int_inc_sled` (dispatch `p = 14`) |
+| LYC=0 flag clears at line 1 | `(1, 2]` | `(1, 3]` | `lycint152_lyc0flag_{3,4}` (`p` = -2: `C4`, 2: `C0`), `…_ds_{3,4}` (1: `C4`, 3: `C2`) |
+
+If the LYC=0 compare is the ordinary one delayed by 8 dots, the single-speed
+bracket is `(11, 12]` and the double-speed one `(10, 11]`.
+
+**Line 0** differs from lines 1..143 only in its OAM rise (2 dots later, in the
+LYC interval) and in ending mode 1 at `(1, 2]`. Modes 2, 3 and 0 are at the
+ordinary positions on line 0: the `m2stat_count`, `m3stat_count` and
+`m0stat_count` rows hold their value on lines 0..143 inclusive.
+
+**The LCD-on line** (`W` = start of the M-cycle that writes LCDC bit 7; both
+models give the same single-speed values):
+
+| what | single speed, `t - W` | double speed, `t - W` | rows |
+|---|---|---|---|
+| STAT reads 0 until mode 3 | mode 3 from `(76, 80]` | `(78, 80]` | `enable_display/frame0_m3stat_count{,_ds}_{1,2}`, `nextstat_{1,2}`; gbmicrotest `lcdon_to_stat3_{a,b}` |
+| mode 0, SCX 0 | `(248, 252]` | — | gbmicrotest `lcdon_to_stat0_{a,b}` |
+| mode-0 interrupt, SCX `s` | dispatch at 252 (`s`=0), 256 (1-4), 260 (5-7): rise `(251, 252] + s` | — | gbmicrotest `int_hblank_{incs,nops}_scxN` [Dmg] |
+| line 1 `p = 0` | `W + 450` | `W + 451` | `frame0_m2irq_count{,_ds}_{1,2}` |
+| no OAM interrupt, no mode-2 reading on the LCD-on line | — | — | `enable_display_ly0_m2irq`; gbmicrotest `lcdon_to_stat2_a` |
+
+Measured from line 1's `p = 0`, the LCD-on line's mode 3 starts where an
+ordinary line's would (`p = 86` sample) in single speed and its mode-0
+interrupt rise is 2 dots later than an ordinary line's.
+
+## Grid phases after a speed switch
+
+The table in [Method](#method-and-conventions) is a result, not an assumption:
+`offset3` differs from `offset1` only by one `nop` executed in double speed
+before the second `stop`, and its grid is 2 dots — one double-speed M-cycle —
+from `offset1`'s; `offset2` (the `offset1` sequence twice) is twice `offset1`'s
+shift. So:
+
+- entering double speed from the aligned grid puts the samples on odd `p`;
+- a `stop; ldh (4D),a; stop` round trip moves the single-speed grid by -1 dot,
+  additively;
+- leaving double speed preserves the double-speed M-cycle the `stop` was
+  executed on (a `nop` earlier or later moves the resulting grid by 2 dots).
+
+The four single-speed grids are separated by the SCX ladders into four
+consecutive one-dot cells (each grid's SCX-0 flip falls in a different unit
+interval of ISR time), and the `nop` and the doubled round trip each move the
+grid by a whole number of dots; a half-dot component common to all grids is
+not excluded by any row and would shift every bracket above together.
+
+## Consistency report
+
+One timeline (the table above, with the CPU-side constants) satisfies every row
+examined in `m0int_*`, `m2int_*`, `lycint_*`, `ly0`, `lcd_offset`,
+`lyc153int_m2irq`, the `enable_display/frame0_*` set, the `halt/` mode-0, LYC
+and VBlank ladders, the `m0enable/disable_scx*` and `m2int_m0irq` write ladders
+and the gbmicrotest `lcdon_*`, `int_*`, `line_1*`, `*_if_*` sets. No pair of
+hardware rows was found to contradict another. What looked like contradictions
+in earlier notes resolves as follows.
+
+| earlier reading | resolution | kind |
+|---|---|---|
+| "The shifted frame's mode-0 edge — brackets contradict at whole-dot resolution" (`offset1_…_scx3_1`, `offset2_…_scx2_1`, `offset3_…_scx0_2`; ppu-timing.md) | The three reads sample at `p` = 257, 258 and 255 and the flips are at `(257,258]`, `(256,257]`, `(254,255]`: mode 3, 3, 0 as captured. They only collide in a model that puts `offset3` on `offset1`'s grid | evidence-reading error (ours) |
+| "Line 153's LY hold in a shifted frame" — `offset{1,2}_lyc98int_ly_count_1` want `$99` where the aligned rows (`age ly-*`, wilbertpol `ly_lyc_0-GS`) want 0 one M-cycle after the line start | LY reads 153 for `p` in `[0, 6)`. The aligned grid samples at 2 and 6 (`99`, `00`); `offset1` at 5 (`99`), `offset2` at 4 (`99`). One hold length fits all | evidence-reading error |
+| "CGB `getLyReg` +1 window": `halt/m1int_ly_2` [Cgb] reads the next LY four dots before the boundary, while `enable_display/frame*_ly_count_1` and the `dma/*_ly_*` ladders read the old LY at the same dot | Not an LY-read law. The CGB wakes from HALT one M-cycle later than the DMG (D2), so the row's read is one M-cycle later than the same row's on `dmg08`; LY changes at the same `p` on both | evidence-reading error |
+| `enable_display/frame{0,1}_m2stat_count_ds_2` (want mode 2) and `ly0/lycint152_ly0stat_ds_2` (want mode 1) "read the identical state" | They sample at `p = 3` and `p = 1`. In our model the LYC-synced double-speed stream runs one double-speed M-cycle late, which maps both onto the same dot | evidence-reading error |
+| `halt/m0int_m0stat_scx{3,4}_2`, `halt/lycirq_m2stat_2`, `halt/m1int_ly_2`: `dmg08` and `cgb04c` differ | Real model difference: the HALT wake check is 2 dots before the dispatch sample on DMG and 4 on CGB | model difference |
+| `m0enable/disable_{,scx3_,scx4_,scx7_}2`, `m2enable/disable_1`, `m0enable/late_enable_2`, `lycEnable/late_ff4{1,5}_enable_2`, `m1/m1irq_late_enable_2`: `dmg08` and `cgb04c` differ | Real model difference: CGB writes take effect `(1,2]` dots later than DMG writes (D3); the DMG `disable_1` cases additionally fire through the STAT-write glitch | model difference |
+| interrupt rises and modes 1/2/3 are one dot earlier in double speed, relative to the LY change, than in single speed, while LY, the LYC-flag clear, the line-153 reset and the mode-0 flip are not | Two independent ladders per event and per speed (aligned + shifted grid) give the same split, and the two aligned SCX ladders confirm the mode-0 row at both speeds. Treated as real | speed difference |
+
+Reference-asset remarks: none of the rows used disagrees with a sibling. The
+gbmicrotest rows are DMG-only captures; nothing in them resolves below one
+M-cycle, so "DMG = CGB single speed" is established only at that resolution.
+The `lcd_offset` and `_ds` rows are `cgb04c` only.
+
+One ladder is left unexplained by the constants above:
+`halt/late_m0int_halt_m0stat_scx3_{2a,2b}` [Dmg] — HALT executed one M-cycle
+closer to the mode-0 rise than in the `_1a/_1b/_1c` siblings wakes one M-cycle
+*later* than the `p_s - 2` rule gives. The first M-cycle after a HALT opcode
+does not take part in the wake check; that entry rule needs its own ladder
+(`halt/late_*`, gbmicrotest `int_hblank_halt_bug_*`, age `halt-prefetch`).
+
+## Against today's model
+
+Our post-tick PPU dot is the aligned single-speed sample clock: `dot = p - 2`
+(a read whose M-cycle starts at our `n:452` returns the state of dot `n+1:0`).
+
+| event | derived, as `dot` (SS) | ours | on the aligned grid | elsewhere |
+|---|---|---|---|---|
+| OAM rise, lines 1..143 | `(-1, 0]` | 0 | identical | identical |
+| LYC rise | `(1, 2]` | 4 (`(N,4)`) | identical (next sample is 4) | 2 dots late: on `offset1`/`offset2` the dispatch lands one M-cycle late (measured: our PPU is 4 dots further on at the ISR's reads), on `offset3` 2 dots |
+| line-0 OAM rise | `(1, 2]` | 4 | identical | same |
+| VBlank IF / mode-1 STAT | `(1, 2]` | 4 (`144:4`) | identical | same |
+| LYC=0 on line 153 | `(8, 12]` | 12 | identical | — |
+| mode-0 rise | `(253, 254] + SCX` | the render's flip dot, committed up to an M-cycle around it | identical thresholds | sub-M-cycle position carried by `Ppu::m0_stat_flip_reached`, `m0sh_age` |
+| double speed: OAM rise → LYC rise | 2 dots (one DS M-cycle) | 4 dots (two) | — | the LYC-synced DS stream runs one DS M-cycle late against the OAM-synced one |
+| `offset3` grid | 2 dots from `offset1` | same grid as `offset1` (`lcd_offset/offset{1,3}_*` dispatch at the same cycle count and scan position); the 2 dots are carried in `lcd_phase_hd` | — | — |
+| CGB HALT wake | one M-cycle before the dispatch sample, every source | per-event masks | — | — |
+
+Because our LYC-class rises sit *on* an aligned M-cycle boundary instead of 2
+dots before it, every observable the hardware resolves there has to be
+re-created by a compensating term:
+
+| code | what it stands in for |
+|---|---|
+| `Interconnect::ack` `ack_squash_dots` 6-dot widening on line 0/153 and line-start dots (`interconnect/speed.rs`) | the LYC / line-0 OAM / VBlank rise being 2 dots before the boundary, hence already inside the previous M-cycle |
+| `Ppu::stat_update_halt_masks` (`stat_halt_late`, `m0_rise`, `lyc_rise`), `Bus::pending_halt_wake`, `Interconnect::halt_wake_mid_impl`, `Ppu::halt_refetch_read_override` | one rule: wake iff the flag was set 2 (DMG) / 4 (CGB) dots before the dispatch sample |
+| `EAGER_READ_DEBT_HD_SS` / `_DS` in `Ppu::read_pos_hd`, `Ppu::isr_read_carry_hd` (+4 hd OAM ISR, +2 hd mode-0 ISR, -4 hd DS mode-0 ISR) | FF41 sampled on a different instant from FF44/FF0F, then re-aligned per anchoring interrupt; in the derived model every register is read at the one sample instant |
+| `ppu/stat_irq/read_laws.rs` line-start arms (line 0, line 144 hold, visible-line back-dates), `read_laws_exit.rs` exit arms and `over` (`-2` polled / `+2` carried or shifted) | mode 2 at `(2,3]`, mode 1 end at `(1,2]`, mode 3 at `(82,83]`/`(81,82]`, mode 0 at `(254,255]+SCX` read at one instant |
+| `ff0f_stat_peek`, `ff0f_ly0_pulse_mask`, `ff0f_cgb_ds_glitch_m0_mask`, `arm_ff0f_if_squash` (`ppu/stat_irq/ff0f.rs`) | the IF bit being set mid-M-cycle |
+| `lcd_shift_dots`, `lcd_phase_hd`, the leave `k = 2 / 6` and `post_switch_exit_hd` (`interconnect/speed.rs`, `read_laws_exit.rs`), `Ppu::sb_dsa8` | the real CPU grid phase after a speed switch |
+| `ly_for_comparison*`, `compare_ly_shift`, `compare_ly_irq_shift`, the line-153 LY hold in `engine.rs` | LY at `p = 0`, flag clear `(1,2]`, LY=153 for 6 dots, LYC=0 at `(10,14]` |
+| `stat_ev` / `stat_lyc_ev` / `lyc_ev_m` staging delays (6 / 8 / 2 dots) | the write-commit instant (DMG +0, CGB `(1,2]`) against rises that are themselves 2 dots early |
+
+## Not derived in this pass
+
+- The LYC-flag *set* instant below `(2,6]` SS / `(1,3]` DS, and the line-153
+  LYC brackets below 4 dots (no shifted-grid row reads them).
+- The double-speed write commit; the single-speed one is known only through
+  STAT disables and IF clears.
+- The write-side rule set (`miscmstatirq`, `lycEnable`, `m2enable`, `m0enable`
+  beyond the ladders quoted): when a late enable still fires. The ladders show
+  it is not level-triggered at line start on either model — a CGB STAT=`40`
+  whose M-cycle samples at `p = 2`, and a DMG one at `p = 6`, do not fire
+  although the LYC flag is or becomes set — and that a late LYC write must
+  land by `p` in `(-2, 0]` to produce the line's interrupt
+  (`lycEnable/late_ff45_enable_{1,2,3}`).
+- DMG OAM pulses on lines 145..153 and the end of the OAM-source window
+  (`m2enable/late_enable_{1,2}`: a STAT=`20` sampled at `p = 2` fires, at 6
+  does not).
+- The HALT entry rule (above), the IME=1 dispatch's IF re-sample after the
+  pushes, and the acknowledge window.
+- CGB-E and AGB: the age suite carries separate captures (`ly-cgbE`,
+  `stat-mode-cgbE`, `lcd-align-ly-cgbE` against `-cgbBC`), so the revisions
+  differ in exactly these families. They were not decoded.
+- The post-boot grid of `display_startstate/*` (which line/`p` the boot ROM
+  hands over on).
+
+## Implementation plan
+
+**Flag.** A runtime `Ppu` field (`line_clock: LineClock`, `Legacy` default,
+`Derived` opt-in), set at construction and mirrored in `Interconnect`; not a
+cargo feature, so one binary scores both. The gbtr and mooneye harnesses select
+it from `SLOPGB_LINE_CLOCK=derived`. `Legacy` must stay byte-identical
+(`golden_fingerprint`, unchanged baselines) through every stage. The flag is
+construction-time state, joins the save-state header, and is covered by the
+existing "every gate is off by default" unit test.
+
+**Scoring.** For each stage: `SLOPGB_GBTR_CENSUS=<file>` once per flag value,
+then diff. Three populations, reported separately:
+
+| population | census rows (failing today) | requirement at every stage |
+|---|---|---|
+| A — DMG-family rows and CGB rows that never execute STOP (the aligned grid) | 5656 (95) | no passing row is lost. The derived timeline quantises to the same M-cycle as today's on this grid, so a loss is a bug in the stage, not a trade. Gains are expected only from stage 3 (CGB HALT) and the single-speed mode-0 gap on line 0 |
+| B — CGB `_ds` rows (double-speed grid) | 873 (77) | tracked; may dip between stages 2 and 5 |
+| C — `lcd_offset`, `*lcdoffset*`, `speedchange`, age `speed-switch` (shifted grids) | 537 (65) | tracked |
+
+Population A is the regression gate that makes the stages scoreable in
+isolation: it is 80% of the corpus and must not lose a row.
+
+**Stages.**
+
+| # | change (flag on only) | starts from these unit tests | deletes when flipped |
+|---|---|---|---|
+| 0 | flag plumbing; `probe_iotrace` grows a `p` column under the flag; the evidence tables above become a data-driven test (`tests/line_clock.rs`: grid, anchor, `k`, register, expected bits) that runs the listed ROMs' rungs and is `#[ignore]`d per stage until that stage lands | flag default-off test; table parser test | — |
+| 1 | one sample instant: FF41, FF44, FF45, FF0F all read the post-tick state; the dispatch check reads the same state; no read debt, no carry | `read_sample_equals_dispatch_sample` (the D1 SCX ladder on a synthetic line), `ff41_ff44_ff0f_share_one_instant` | `EAGER_READ_DEBT_HD_*`, `isr_read_carry_hd`, `Interconnect::leading_edge_sample` |
+| 2 | event instants from the timeline, single speed: LY `p=0` with the CGB `old & new` read, LYC-flag clear, OAM rise, mode 2, LYC/line-0 OAM/VBlank/mode-1 rises at `p` in `(3,4]`, line-153 hold of 6 dots and LYC=0, mode 3, mode 0 = flip, mode-0 rise = flip + 1 | one test per timeline row, each asserting both sides of its bracket on the grid that resolves it | line-start arms of `read_laws.rs`, `ly_for_comparison*`, `compare_ly*_shift`, `ff0f_ly0_pulse_mask`, the `ack_squash_dots` 6-dot widening |
+| 3 | HALT wake = flag set 2 / 4 dots before the dispatch sample (DMG / CGB; 2 in double speed) | the D2 table, per SCX and per source | `stat_halt_late`, `m0_rise`, `lyc_rise`, `halt_wake_mid_impl` peek, `halt_refetch_read_override` |
+| 4 | double-speed instants (the "one dot earlier" class) and the LCD-on line | DS rows of the evidence tables; `frame0_*_ds` | DS arms of `read_laws_exit.rs`, `ff0f_cgb_ds_glitch_m0_mask` |
+| 5 | real grid phase across STOP: entering lands on odd `p`, a round trip is -1 dot, the leave preserves the DS M-cycle | `offset1/2/3` grid tests built from the three preambles; the `ly_count` AND rows | `lcd_shift_dots`, `lcd_phase_hd`, leave `k`, `post_switch_exit_hd`, `sb_dsa8` |
+| 6 | write commit: DMG +0, CGB `(1,2]`; re-derive which enable copy each rise evaluates | the D3 tables; then the `miscmstatirq` / `lycEnable` / `m2enable` / `m0enable` ladders decoded with `iotrace.py` | `stat_ev` / `stat_lyc_ev` / `lyc_ev_m` staging delays that only bridge the 2-dot rise offset |
+| 7 | mode-3 exit read on sprite/window lines: the read is the render's flip at the one sample instant | `sprites/*m3stat*`, `window/*m3stat*` sub-ladders | remaining `vis_exit_hd` arms |
+
+Stage 1 holds population A only together with stage 2 (the read debt can go
+only once the events sit at their derived instants), so 1 and 2 land as one
+scored unit; they are listed separately because their unit tests are. Stages 3,
+4 and 5 are independent of each other after 2. Stages 6 and 7 need 2 and 4.
+
+**Order of work inside a stage.** Failing unit test from the evidence table →
+change under the flag → population A diff must be empty → record B and C
+deltas in this file → `/rust-diff-review`.
+
+**Flip criterion.** With the flag on: every case that passes with the flag off
+passes (all suites, all models, baselines only shrink), mooneye 439/439, and the
+flag-on census is a strict superset. Then the default flips, the golden is
+re-captured, and the "deletes when flipped" column is removed in the same
+change so no legacy arm survives behind a dead flag.
