@@ -372,9 +372,10 @@ impl Ppu {
             let render_pending = self.render_lcdc_pending;
             self.commit_eff(addr, value);
             if addr == 0xFF40 && !self.model.is_cgb() {
-                // The DMG render view is timed off the architectural commit
-                // (`Ppu::dmg_lcdc_write_conflict`), which re-arms it at the
-                // M-cycle end; the strobe must not start that countdown early.
+                // The DMG render view is timed off the architectural commit:
+                // `Ppu::write`'s `commit_eff` re-arms it at the M-cycle end and
+                // `Ppu::dmg_lcdc_write_conflict` applies it, so the strobe must
+                // not start that countdown early.
                 self.render_lcdc_pending = render_pending;
             }
         }

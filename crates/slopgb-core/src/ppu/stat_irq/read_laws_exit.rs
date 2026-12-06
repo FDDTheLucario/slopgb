@@ -25,8 +25,6 @@ impl Ppu {
         speed + i32::from(self.stop_leave_k) - 2
     }
 
-    /// A non-glitch, sprite-free line — the [`Self::bare_m3_visible`] sub-pair
-    /// reused where the surrounding arm supplies its own mode/line guards.
     /// The window can still start on this line: WY has triggered and WX is in
     /// the activation range. SameBoy compares `WX < 166 + GB_is_cgb`, and the
     /// DMG's WX 166 carries into the next line (display.c, the mode-3 window
@@ -36,6 +34,8 @@ impl Ppu {
         self.wy_triggered && self.eff.wx < 167
     }
 
+    /// A non-glitch, sprite-free line, for arms that supply their own
+    /// mode/line guards.
     fn bare_sprite_free(&self) -> bool {
         !self.glitch_line && self.render.n_sprites == 0
     }
@@ -113,8 +113,7 @@ impl Ppu {
             // of an off-screen WX — is in the render's own flip, so the exit is
             // that flip plus one read-frame offset. The offset is the ISR
             // frame: a polled read sits +4 dots of the flip where a carried
-            // mode-2-ISR read sits -4. Derived from the ROMs rather than swept:
-            // the polled rows (`late_wy_FFto2_ly2_scx{2,3,5}`) bound it above 2
+            // mode-2-ISR read sits -4. The polled rows (`late_wy_FFto2_ly2_scx{2,3,5}`) bound it above 2
             // half-dots and the carried DS rows (`m2int_wx{03,07,0C,57}_m3stat
             // _ds_2` against `..._scx5_m3stat_ds_1`) bracket it to exactly -4;
             // age stat-mode-window WX 162-166 hold it for off-screen windows.

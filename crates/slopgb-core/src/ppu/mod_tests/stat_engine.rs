@@ -136,13 +136,11 @@ fn steady_line_boundaries() {
     assert_eq!(p.read(0xFF44), 2); // state(908)
 }
 
-/// The [`Ppu::stat_update_tick`] halt-commit-mask calibration. The mode-2
-/// (OAM) line-start pulse takes the **halt-exit** mask (`stat_halt_late`) but
-/// NOT the interrupt-sample mask (`stat_late`) on the cc+0 path: the halt mask
+/// The [`Ppu::stat_update_tick`] halt-commit mask. The mode-2 (OAM)
+/// line-start pulse takes only the **halt-exit** mask (`stat_halt_late`): it
 /// delays the canonical mooneye `intr_2_mode0_timing` halt-wake (which then
-/// passes), while dropping the sample mask keeps the non-halt `m2int_m3stat_1`
-/// `ldh a,(FF41)` dispatch in SameBoy's frame so its read still lands on mode 3.
-/// Applying `stat_late` here would re-collapse that pair.
+/// passes), while a running CPU still dispatches it in its own cycle, keeping
+/// the non-halt `m2int_m3stat_1` `ldh a,(FF41)` read on mode 3.
 #[test]
 fn stat_update_mode2_pulse_halt_mask_only_flag_on() {
     let mut p = dmg();

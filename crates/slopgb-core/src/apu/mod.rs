@@ -496,7 +496,9 @@ impl Apu {
             self.ch4.envelope.tick_event(),
         ];
         // Double speed: a stepping envelope also masks PCM12 bits by its
-        // pre-step volume (SameBoy `tick_square_envelope`/`tick_noise_envelope`).
+        // pre-step volume, with SameBoy's bit placement verbatim — channel 2
+        // and channel 4 both mask PCM12 through `(volume << 2) | 0x1F`
+        // (`tick_square_envelope`/`tick_noise_envelope`).
         if self.last_double_speed {
             for (k, v) in volumes.into_iter().enumerate() {
                 if let Some(v) = v {
