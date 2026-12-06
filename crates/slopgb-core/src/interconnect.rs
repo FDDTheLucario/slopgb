@@ -127,6 +127,10 @@ enum HdmaMode {
 enum VramDmaReq {
     /// One 16-byte HBlank block.
     Hblank,
+    /// One 16-byte HBlank block that met the M-cycle after a HALT or STOP
+    /// opcode and waited for the wake: it has no trailing M-cycle (see
+    /// [`Interconnect::vram_dma_unhalt`]).
+    HblankHeld,
     /// The whole remaining length at once.
     Gdma,
 }
@@ -222,7 +226,8 @@ pub struct Interconnect {
     /// Derived clock, CGB: M-cycles left of the window after a HALT that did
     /// not hold (IME clear, an interrupt already pending). 2 while HALT's
     /// prefetch is ahead, 1 for the M-cycle after it, in which an HBlank
-    /// starts no HBlank-DMA block (`tick_machine_ppu_held`). 0 otherwise.
+    /// starts no HBlank-DMA block (`fold_ppu_events`). Also 1 for the first
+    /// M-cycle after a speed switch's pause (`stop_impl`). 0 otherwise.
     halt_exit_gate: u8,
     // Unused fields, always at their 0/false init — nothing reads them. Kept
     // only so the save-state byte layout stays stable (dropping them would
@@ -346,6 +351,14 @@ pub struct Interconnect {
     /// flagged block (see [`Bus::fetch`]). Scoped to one `Bus::read` call, so
     /// it takes no save-state slot.
     hdma_opcode_fetch: bool,
+    /// The operand byte the switching STOP in progress keeps (see
+    /// `stop_impl`). Set and taken inside one STOP instruction
+    /// ([`Bus::stop_operand_kept`]), so it takes no save-state slot.
+    stop_operand_kept: Option<u8>,
+    /// The halt wake in progress resumes on a held prefetch
+    /// ([`Bus::halt_prefetch_held`]). Set and cleared inside one CPU step,
+    /// so it takes no save-state slot.
+    halt_pc_held: bool,
     /// Re-entrancy guard: a VRAM DMA transfer is stalling the CPU and
     /// ticking the machine internally.
     vram_dma_stall: bool,
@@ -492,6 +505,8 @@ impl Interconnect {
             hdma_prev_hblank: false,
             hdma_trigger_edge: None,
             hdma_opcode_fetch: false,
+            stop_operand_kept: None,
+            halt_pc_held: false,
             vram_dma_stall: false,
             vram_dma_owns_bus: false,
             rp: 0,

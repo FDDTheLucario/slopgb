@@ -13,7 +13,8 @@
 #
 # 2026-12-06: the hardware-derived line clock (`LineClock::Derived`,
 # docs/hardware-state/line-start-timeline.md) became the default. 143 rows
-# passed and were removed, none was added; 64 are left: dma 14, speedchange
+# passed and were removed, none was added; 64 were left, 47 since the dma
+# rows went (see the note at the dma swap block): speedchange
 # 11, sound 10, dmgpalette_during_m3 8, halt 4, scx_during_m3 4, sprites 4,
 # lycEnable 2, window 2, and one each in bgtiledata, enable_display, ly0,
 # m0enable, miscmstatirq. The dated blocks below were written against the
@@ -188,31 +189,6 @@
 # strikethrough's glitch sprite is class F.)
 # ---------------------------------------------------------------------
 gambatte/bgtiledata/bgtiledata_spx08_ds_4.gbc [Cgb]
-gambatte/dma/hdma_late_m3halt_m2unhalt_inc_scx1_2_cgb04c_out02.gbc [Cgb]
-gambatte/dma/hdma_late_m3halt_m2unhalt_inc_scx2_2_cgb04c_out02.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_inc_scx1_2_cgb04c_out02.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_ly_scx1_4_cgb04c_out93.gbc [Cgb]
-gambatte/dma/hdma_late_speedchange_inc_scx1_ds_2_cgb04c_out02.gbc [Cgb]
-gambatte/dma/hdma_transition_7fffhalt_inc_m3unhalt_cgb04c_out01.gbc [Cgb]
-gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Cgb]
-gambatte/dma/hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Cgb]
-gambatte/dma/hdma_transition_halt_m0unhalt_ldaaimm_scx1_cgb04c_out02.gbc [Cgb]
-gambatte/dma/hdma_transition_speedchange_7fffstop_inc_cgb04c_out02.gbc [Cgb]
-# The speed-switch HDMA abort: a block flagged by the STOP opcode's own
-# M-cycle (SameBoy flushes it before enter_stop_mode) is pending at the STOP;
-# entering double speed it fires inside the pause and the gated service aborts
-# the transfer (FF55 bit 7 + count), leaving double speed it waits for the
-# pause end. See docs/hardware-state/dma.md "The STOP's own cycle".
-gambatte/dma/hdma_transition_speedchange_ldaaimm_scx1_cgb04c_outFF.gbc [Cgb]
-gambatte/dma/hdma_transition_speedchange_ldaaimm_scx1_ds_cgb04c_out03.gbc [Cgb]
-# A block serviced inside the speed-switch pause advances the frozen OAM
-# DMA by exactly one position on hardware (expected = frozen idx + 1):
-# neither gambatte (dma() gates every advance on !halted()) nor SameBoy
-# (GB_dma_run returns early while halted) models it, and the plain-pause
-# sibling oamdmasrcC0_speedchange_readC000 (passing) pins that the pause
-# exit itself must NOT catch up — so the +1 belongs to the halted block
-# service specifically; unmodelled pending an upstream tie-break.
-gambatte/dma/hdma_transition_speedchange_oamdma_cgb04c_out71.gbc [Cgb]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_3.gb [Dmg]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_4.gb [Dmg]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_5.gb [Dmg]
@@ -649,7 +625,10 @@ gambatte/window/late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc [Cgb]
 #   the interrupt dispatch sample (traded for the hdma_start_2 family).
 # * lcd_offset/offset3_lyc99int_m0stat_count_scx1_2: traded for its
 #   offset1_*_scx2_2 sibling.
-gambatte/dma/hdma_m0speedchange_late_m3wakeup_scx2_2_cgb04c_out00.gbc [Cgb]
+# (2026-12-06: no dma/ row is left here. The HBlank-DMA request meeting the
+# M-cycle after a HALT or STOP opcode, the opcode-fetch-only block seam and
+# the first M-cycle after the pause are derived in docs/hardware-state/dma.md,
+# "An HBlank request in the M-cycle after HALT or STOP".)
 
 # --- window-machine wave swaps ------------------------------------------
 # These entries regressed when the gambatte window machine landed (WX

@@ -165,7 +165,7 @@ emulated s.
 ## State
 
 Baseline (all green, on `main`): mooneye **559/559** (rom×model), gbtr v7.0
-**223/223** suite tests green with **82** baselined floor cases (every entry in
+**223/223** suite tests green with **67** baselined floor cases (every entry in
 `tests/gbtr/baselines/*.txt` plus the in-source `BASELINE` arrays), core lib +
 frontend green, clippy clean. The hardware-derived line clock
 (`LineClock::Derived`, [`docs/hardware-state/line-start-timeline.md`](docs/hardware-state/line-start-timeline.md))
@@ -178,7 +178,7 @@ no `spc700.wasm` + `w65c816.wasm` (or either disabled in Options→Plugins) the
 coprocessor slot stays empty and an SGB machine plays no SGB music. The GB APU, the
 SGB border, palettes and the ATTR/PAL packet handling are core PPU/APU HLE and are
 unaffected. Save states carry the SNES tail only when a coprocessor is installed
-(`STATE_VERSION` 26; older states are rejected outright, there is no migration).
+(`STATE_VERSION` 27; older states are rejected outright, there is no migration).
 UI theming (contemporary Light default / Dark / Classic + custom-theme API; colour-only,
 `T` toggles Light↔Dark): [`docs/ui-state/theming.md`](docs/ui-state/theming.md).
 Known residuals (all SameBoy-FAIL/floored, NOT regressions): DS mid-dot render floor,

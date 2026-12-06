@@ -140,7 +140,7 @@ end-sampled view. Distinct from the parked CGB whole-cycle mask above.
 | MGB | PPU's OAM scan renders the glitch sprite (`test-roms-src/madness/mgb_oam_dma_halt_sprites.s`) |
 | Other models | unreferenced — they keep the $FF scan disconnect, which gambatte's dmg08-verified oamdma_late_halt_stat rows pin for selection |
 
-- HBlank DMA also never proceeds while the gate is on: a pending block defers (`Interconnect::halt_hdma`, gambatte `haltHdmaState_`) and re-fires at the wake without its teardown M-cycle.
+- HBlank DMA also never proceeds while the gate is on: a pending block defers (`Interconnect::halt_hdma`, gambatte `haltHdmaState_`) and re-fires at the wake (derived line clock: see [`dma.md`](dma.md), "An HBlank request in the M-cycle after HALT or STOP", for the request that meets HALT's prefetch or STOP's operand).
 
 ## CGB speed switch (STOP, KEY1 armed)
 

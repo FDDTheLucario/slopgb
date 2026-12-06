@@ -6,22 +6,11 @@
 use super::*;
 
 impl Interconnect {
-    /// Service any flagged VRAM-DMA request at the *head* of a CPU bus
-    /// operation, before that operation's machine tick: the bus steal sits
-    /// between the M-cycle whose dots flagged the request and the CPU's
-    /// next M-cycle. M-cycle (not instruction) granularity is what the
-    /// gambatte hdma_late_destl/_length/_wrambank and hdma_start `_1`/`_2`
-    /// adjacent-cycle pairs resolve, and they also split by access type:
-    /// a *write* whose own cycle contains the trigger commits before the
-    /// steal (hdma_late_destl_1: the racing FF54 write wins), while a
-    /// *read* in the trigger cycle yields — the DMA owns the bus before
-    /// the read samples (hdma_start_2: the fetch's data byte is the
-    /// post-block value), hence the second `service_vram_dma` call after
-    /// the tick in `Bus::read`/`read_inc`. A request flagged during the
-    /// STOP opcode fetch is deliberately still pending when `Bus::stop`
-    /// runs (no bus operation in between) — the
-    /// hdma_transition_speedchange matrix needs exactly that request. The
-    /// running CPU's interrupt dispatch holds the steal off entirely
+    /// Service any flagged VRAM-DMA request: the block stalls the CPU
+    /// between two of its M-cycles. Called after every opcode fetch
+    /// (`Bus::run_dma`), at the halt wake, and — on the legacy line clock
+    /// only — after a data read's tick in `Bus::read`. The running CPU's
+    /// interrupt dispatch holds the steal off entirely
     /// (`dma_dispatch_hold`), so a request flagged while PC is being pushed
     /// waits for the handler's first opcode fetch.
     pub(super) fn service_vram_dma(&mut self) {
@@ -98,7 +87,9 @@ impl Interconnect {
                 }
             }
         }
-        self.tick_machine(); // teardown (gambatte dma(): cc += 4)
+        if req != VramDmaReq::HblankHeld {
+            self.tick_machine(); // teardown (gambatte dma(): cc += 4)
+        }
         if self.cpu_halted {
             // A block serviced while the core clock is gated — only the
             // speed-switch pause can do this (see `Interconnect::stop`) —
@@ -143,7 +134,27 @@ impl Interconnect {
             self.ppu.hdma_period_law()
         };
         match self.halt_hdma {
-            HaltHdmaState::Requested => self.vram_dma_req = Some(VramDmaReq::Hblank),
+            HaltHdmaState::Requested => {
+                // Derived clock: the request met the M-cycle after the HALT
+                // or STOP opcode, and the byte read there runs once more
+                // than it would have (`Bus::halt_prefetch_held`,
+                // `Bus::stop_operand_kept`). The block and that extra
+                // M-cycle together take as long as the block alone:
+                // `dma/hdma_late_m3halt_m2unhalt_ly_scx{1,2}_{3,4}` read LY
+                // change after the same 85 / 86 `nop`s as rungs `_{1,2}`,
+                // and `hdma_late_m3speedchange_tima_scx1_ds_{3,4}` read TIMA
+                // step between 3 and 4 `nop`s after the `stop`. Modelled as
+                // the block having no trailing M-cycle: the fetch after
+                // the held byte's run stands where it was, whether it is
+                // run or aborted by a dispatch
+                // (`hdma_late_ei_m3halt_m2unhalt_ly_scx1_{3,4}`).
+                let held = self.halt_pc_held || self.stop_operand_kept.is_some();
+                self.vram_dma_req = Some(if held {
+                    VramDmaReq::HblankHeld
+                } else {
+                    VramDmaReq::Hblank
+                });
+            }
             HaltHdmaState::Low
                 if self.hdma_mode == HdmaMode::ArmedLcdOn
                     && (in_window || self.ppu.m0_stat_flip_reached()) =>

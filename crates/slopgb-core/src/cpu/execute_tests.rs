@@ -35,6 +35,10 @@ struct TestBus {
     /// `(skipped_addr, interrupt_pending)` of the most recent
     /// [`Bus::stop`] call.
     stop_args: Option<(u16, bool)>,
+    /// What [`Bus::stop_operand_kept`] hands back after the next STOP.
+    stop_kept: Option<u8>,
+    /// What [`Bus::halt_prefetch_held`] answers.
+    halt_held: bool,
     /// M-cycles elapsed since construction (`take_log` does not reset
     /// this).
     cycles: usize,
@@ -71,6 +75,8 @@ impl TestBus {
             stop_result: false,
             stop_calls: 0,
             stop_args: None,
+            stop_kept: None,
+            halt_held: false,
             cycles: 0,
             raise_if: None,
             late_if: false,
@@ -171,6 +177,14 @@ impl Bus for TestBus {
         self.stop_result
     }
 
+    fn stop_operand_kept(&mut self) -> Option<u8> {
+        self.stop_kept.take()
+    }
+
+    fn halt_prefetch_held(&mut self) -> bool {
+        self.halt_held
+    }
+
     fn set_halted(&mut self, halted: bool) {
         if self.halted_state != halted {
             self.halted_state = halted;
@@ -203,6 +217,7 @@ fn cpu() -> Cpu {
         halted: false,
         stopped: false,
         halt_bug: false,
+        halt_ir: None,
         debug_breakpoint: false,
         locked: false,
     }

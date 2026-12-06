@@ -595,3 +595,88 @@ there, so the index is unchanged. SameBoy's `$71` comes from
 4; GB_dma_run`), which also makes it fail
 `oamdma/oamdmasrcC0_speedchange_readC000` (`12`, want `11`) — a trade, not
 ported.
+
+## An HBlank request in the M-cycle after HALT or STOP (derived clock, 2026-12-06, +15/−0)
+
+Derived from the gambatte `cgb04c` ladders and mealybug `hdma_timing-C` alone;
+`SLOPGB_LINE_CLOCK=legacy` keeps the previous behaviour. Four rules, each
+bracketed by captured rows. `P` is the M-cycle after the HALT / STOP opcode
+fetch (HALT's prefetch, STOP's operand read); the request instant on a bare
+line is the HBlank start our trigger models (`Ppu::hdma_trigger_level`), seen
+by the M-cycle sampling `p = 258` at SCX 1 and `262` at SCX 2.
+
+**1. A block starts only after an opcode fetch.** No operand or data read
+lets one in.
+
+| rows | kernel | captured |
+|---|---|---|
+| mealybug `dma/hdma_timing-C`, FF55 rungs (SCX 1 and SCX 2, single and double speed) | `ldh a,(FF55)` after 46, 47, 48, 49 `nop`s, one block armed | SCX 1: `00 FF FF FF`; SCX 2: `00 00 FF FF`. The rung whose *operand* cycle takes the request (SCX 1: 46; SCX 2: 47) still reads the block pending; the rung whose *opcode fetch* takes it reads it done |
+| `hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1` | an `ld a,(80FA)` whose first operand cycle takes line 2's request | `00`: read before the block that copies `$80FA` |
+
+`Bus::read` no longer services a request after a data read's tick
+(`Bus::run_dma` after each opcode fetch is the one seam). The 2026-12-05
+measurement of this change on the legacy clock ("Measured, not shipped: no
+read yields at all") lost `hdma_m0speedchange_late_m3wakeup_scx2_1` to the
+post-STOP CPU frame; with the derived grid across `stop` and rule 4 that row
+holds.
+
+**2. STOP: a request in `P` runs the operand.** The operand is not skipped:
+after the pause one M-cycle passes and the byte runs as an opcode, with the
+value `P` read.
+
+| rows | kernel | captured |
+|---|---|---|
+| `hdma_late_m3speedchange_inc_scx1_{1,2,3}`, `hdma_late_speedchange_inc_scx1_ds_{1,2,3}` | `stop` + `inc a` (A = 1), the STOP one M-cycle later per rung | A = 1, 2, 1 |
+| `hdma_late_m3speedchange_ly_scx1_{1..6}` | FF44 after the switch | rung pair `{3,4}` sees LY change one M-cycle of stream earlier than the spacing of `{1,2}` and `{5,6}` gives |
+| `hdma_transition_speedchange_oamdma` | OAM DMA running across the switch, `ld a,(C000)` | `71`: one byte further than `oamdma/oamdmasrcC0_speedchange_readC000`'s count gives (the extra M-cycle) |
+| `hdma_transition_speedchange_ldaaimm_scx1{,_ds}` | `stop` + `FA 80 80` | `FF` / `03`: `ld a,(8080)` ran |
+| `hdma_transition_speedchange_7fffstop_inc` | `stop` at `$7FFF`, `inc a` at `$8000` | `02`: the `inc a` ran although the pause ends in mode 3, where `$8000` reads `$FF` |
+
+`Bus::stop_operand_kept`, `op_stop`. Leaving double speed the block waits for
+the pause's end (it did already); entering, it is aborted inside the pause.
+
+**3. HALT: a request in `P` holds the prefetch.** The block waits for the
+wake (it did already). Then the prefetched byte runs as `P` read it, with PC
+still on it, and the opcode fetch that follows reads the same address: with
+IME clear the byte runs again, with IME set the dispatch aborts that fetch.
+The block and that extra fetch take as long as a deferred block alone
+(modelled as no trailing M-cycle, `VramDmaReq::HblankHeld`).
+
+| rows | kernel | captured |
+|---|---|---|
+| `hdma_late_m3halt_m2unhalt_inc_scx{1,2}_{1,2,3}` | `halt; inc a` (A = 0), the HALT one M-cycle later per rung; SCX 2 moves the rung by one | A = 1, 2, 1 |
+| `hdma_late_m3halt_m2unhalt_ly_scx{1,2}_{3,4}`, `hdma_late_ei_m3halt_m2unhalt_ly_scx1_{3,4}` | FF44 after 85 / 86 `nop`s | the same counts as rungs `{1,2}`: no net M-cycle |
+| `hdma_transition_halt_m0unhalt_ldaaimm_scx1` | `halt` + `FA 80 00` | `02`: `ld a,(80FA)`, operands read from the held PC |
+| `hdma_transition_halt_hdmadst_unhalt` | HALT at `$7FFF`; the block rewrites `$8000` from `nop` to `inc a` | A = 1: the `nop` as prefetched, then the `inc a` |
+| `hdma_transition_7fffhalt_inc_m3unhalt` | HALT at `$7FFF`, `inc a` at `$8000`, wake in mode 3 | A = 1: the prefetched `inc a` runs; the fetch after it reads `$FF` |
+| `hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_{1,2}` | `ei; halt` + `EA 80 00`; the handler reads `$80EA` | `00` (`ld (80EA),a` ran before the dispatch) / `02` (and line 2's block, copying the stack slot before the pushes, came after the store) |
+| `hdma_late_ei_m3halt_m2unhalt_pc_scx1_{1,2,3}` | pushed PC | the byte after HALT on every rung |
+
+`Bus::halt_prefetch_held`, `Cpu::halt_ir` (the byte `P` read; save-state
+v27), `execute::step`.
+
+**4. The first M-cycle after a switch's pause takes no request.**
+`hdma_m0speedchange_late_m3wakeup_scx{1,2}_{1,2}` end the pause around the
+mode-0 start with two blocks armed and read FF55 three M-cycles on: `_1` reads
+`FF` at both SCX, `_2` (four dots later) `00` at both. At SCX 1 `_2`'s HBlank
+began under the pause; at SCX 2 it begins one dot later, inside the first
+M-cycle after it, and still starts nothing (`Interconnect::halt_exit_gate`).
+Two readings fit the four rows — this one, and a pause ending one dot later
+than the derived grid has it; the grid is pinned to the dot by the
+`lcd_offset` and `speedchange*_m3stat_scx*` SCX ladders, so the gate is the
+one kept.
+
+Lifted (all [Cgb]): `hdma_late_m3halt_m2unhalt_inc_scx{1,2}_2`,
+`hdma_late_m3speedchange_inc_scx1_2`, `hdma_late_m3speedchange_ly_scx1_4`,
+`hdma_late_speedchange_inc_scx1_ds_2`,
+`hdma_m0speedchange_late_m3wakeup_scx2_2`,
+`hdma_transition_7fffhalt_inc_m3unhalt`,
+`hdma_transition_{,ei_}halt_late_unhalt_ldaaimm_hdma_scx1_1`,
+`hdma_transition_halt_m0unhalt_ldaaimm_scx1`,
+`hdma_transition_speedchange_{7fffstop_inc,ldaaimm_scx1,ldaaimm_scx1_ds,oamdma}`,
+mealybug `dma/hdma_timing-C`. No `dma/` row is baselined.
+
+Sections above that describe a data read yielding to a block, the wake block
+costing nine M-cycles in every case, or `Bus::refetch` re-sampling the resumed
+opcode describe the legacy clock; under the derived clock the held wake does
+not re-sample.

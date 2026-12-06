@@ -692,3 +692,81 @@ fn illegal_opcode_reports_debug_undefined_hit() {
     assert!(c.debug_undefined_hit());
     assert!(!c.debug_breakpoint_hit());
 }
+
+/// A switching STOP whose operand cycle met an HBlank-DMA request runs the
+/// operand as an opcode, with the value that cycle read and after one
+/// M-cycle that reads nothing (gambatte
+/// `dma/hdma_late_m3speedchange_inc_scx1_{1,2,3}`: `stop` + `inc a` leaves
+/// A = 1, 2, 1; `hdma_transition_speedchange_7fffstop_inc` runs an operand
+/// that is unreadable when the pause ends).
+#[test]
+fn stop_runs_a_kept_operand_as_read_in_its_own_cycle() {
+    let mut c = cpu();
+    let mut b = bus(&[0x10, 0x00, 0x04]); // STOP; (operand); INC B
+    b.stop_result = true;
+    b.stop_kept = Some(0x3C); // the bus read `inc a` there
+    step(&mut c, &mut b);
+    assert_eq!(b.take_log(), [Read(PC0, 0x10), Tick]);
+    assert_eq!(c.regs.a, 1, "the kept operand ran");
+    assert_eq!(c.regs.pc, PC0 + 2, "and is not fetched again");
+    step(&mut c, &mut b);
+    assert_eq!(c.regs.b, 1);
+}
+
+/// A halt whose prefetch met an HBlank-DMA request resumes, with IME clear,
+/// by running the prefetched byte as it was read and then fetching it
+/// again (gambatte `dma/hdma_late_m3halt_m2unhalt_inc_scx{1,2}_{1,2,3}`:
+/// `halt; inc a` leaves A = 1, 2, 1; `hdma_transition_7fffhalt_inc_m3unhalt`
+/// runs a byte that is unreadable at the wake).
+#[test]
+fn halt_wake_on_a_held_prefetch_runs_the_byte_twice() {
+    let mut c = cpu();
+    let mut b = bus(&[0x76, 0x3C, 0x04]); // HALT; INC A; INC B
+    b.mem[0xFFFF] = 0x04;
+    step(&mut c, &mut b); // HALT
+    step(&mut c, &mut b); // the prefetch: reads INC A, stays halted
+    assert!(c.halted);
+    b.mem[usize::from(PC0) + 1] = 0x00; // the byte changes under the halt
+    b.halt_held = true;
+    b.mem[0xFF0F] = 0x04;
+    step(&mut c, &mut b); // wake: runs the prefetched INC A
+    assert!(!c.halted);
+    assert_eq!(c.regs.a, 1, "the prefetched value ran, not the wake's read");
+    assert_eq!(c.regs.pc, PC0 + 1, "PC still on the byte");
+    b.mem[usize::from(PC0) + 1] = 0x3C;
+    b.halt_held = false;
+    step(&mut c, &mut b);
+    assert_eq!(c.regs.a, 2, "fetched and run again");
+    step(&mut c, &mut b);
+    assert_eq!(c.regs.b, 1);
+}
+
+/// The same wake with IME set runs the held byte once, operands read from
+/// where PC stayed, and then dispatches (gambatte
+/// `dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_{1,2}`: `halt`,
+/// then `EA 80 00`, stores to $80EA; `hdma_late_ei_m3halt_m2unhalt_pc_scx1_2`:
+/// after a one-byte opcode the pushed PC is the byte after HALT).
+#[test]
+fn halt_wake_on_a_held_prefetch_runs_the_byte_then_dispatches() {
+    for (program, ret_off) in [(&[0x76, 0x3C, 0x00][..], 1), (&[0x76, 0xEA, 0xC0][..], 3)] {
+        let mut c = cpu();
+        let mut b = bus(program);
+        b.mem[0xFFFF] = 0x04;
+        c.ime = true;
+        c.regs.a = 0x41;
+        step(&mut c, &mut b);
+        step(&mut c, &mut b);
+        b.halt_held = true;
+        b.mem[0xFF0F] = 0x04;
+        step(&mut c, &mut b);
+        let sp = usize::from(c.regs.sp);
+        let ret = u16::from(b.mem[sp]) | (u16::from(b.mem[sp + 1]) << 8);
+        assert_eq!(ret, PC0 + ret_off);
+        if program[1] == 0x3C {
+            assert_eq!(c.regs.a, 0x42, "inc a ran before the dispatch");
+        } else {
+            // `EA EA C0`: the opcode byte is its own first operand.
+            assert_eq!(b.mem[0xC0EA], 0x41, "ld ($C0EA),a ran");
+        }
+    }
+}

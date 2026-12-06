@@ -189,7 +189,10 @@ pub trait Bus {
     /// first (gambatte `Memory::event` intevent_unhalt), so a block copying
     /// over the resume address changes the byte the CPU runs
     /// (`hdma_transition_halt_hdmadst_unhalt` halts at `$7FFF` and resumes at
-    /// `$8000`, inside the block's destination). Default keeps `current`.
+    /// `$8000`, inside the block's destination; under the derived line clock
+    /// that row's wake is a held prefetch, which does not re-sample — see
+    /// [`halt_prefetch_held`](Bus::halt_prefetch_held)). Default keeps
+    /// `current`.
     fn refetch(&mut self, _addr: u16, current: u8) -> u8 {
         current
     }
@@ -213,6 +216,22 @@ pub trait Bus {
     /// switch happens instantly with no pause (SameBoy gates both on
     /// `!interrupt_pending`; age caution/spsw-interrupts).
     fn stop(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool;
+    /// Whether the halt about to end took an HBlank-DMA request in the
+    /// M-cycle after the HALT opcode (its prefetch): the prefetched byte
+    /// then runs as read, with PC still on it, and the opcode fetch that
+    /// follows — run again, or aborted by a dispatch — reads the same
+    /// address (see `Interconnect::vram_dma_unhalt`). Asked before
+    /// [`set_halted`](Bus::set_halted)`(false)`; takes no time.
+    fn halt_prefetch_held(&mut self) -> bool {
+        false
+    }
+    /// The operand byte of the [`stop`](Bus::stop) just performed, if it is
+    /// to run as an opcode instead of being skipped (an HBlank-DMA request
+    /// met the operand's M-cycle; see `Interconnect::stop_impl`). One-shot;
+    /// takes no time.
+    fn stop_operand_kept(&mut self) -> Option<u8> {
+        None
+    }
     /// Halt/stop mode gated the CPU core clock off (`true`) or the CPU woke
     /// up (`false`). The OAM DMA controller runs on that clock and freezes
     /// with it (madness/mgb_oam_dma_halt_sprites.s; see
@@ -246,6 +265,10 @@ pub struct Cpu {
     stopped: bool,
     /// Halt bug armed: next opcode fetch does not increment PC.
     halt_bug: bool,
+    /// The byte HALT's prefetch read, while the halt holds (`None` awake, and
+    /// until the first idle M-cycle). A wake on a held prefetch
+    /// ([`Bus::halt_prefetch_held`]) runs this value, not a fresh read.
+    halt_ir: Option<u8>,
     /// Set once `LD B,B` (0x40) executes — mooneye "test done" breakpoint.
     debug_breakpoint: bool,
     /// CPU fetched an illegal opcode and is permanently locked up,
@@ -263,6 +286,7 @@ impl Cpu {
             halted: false,
             stopped: false,
             halt_bug: false,
+            halt_ir: None,
             debug_breakpoint: false,
             locked: false,
         }
@@ -294,6 +318,7 @@ impl Cpu {
             halted: false,
             stopped: false,
             halt_bug: false,
+            halt_ir: None,
             debug_breakpoint: false,
             locked: false,
         }
@@ -338,6 +363,8 @@ impl Cpu {
         ] {
             w.bool(b);
         }
+        w.bool(self.halt_ir.is_some());
+        w.u8(self.halt_ir.unwrap_or(0));
     }
     pub(crate) fn read_state(
         &mut self,
@@ -351,6 +378,8 @@ impl Cpu {
         self.halt_bug = r.bool()?;
         self.debug_breakpoint = r.bool()?;
         self.locked = r.bool()?;
+        let (held, ir) = (r.bool()?, r.u8()?);
+        self.halt_ir = held.then_some(ir);
         Ok(())
     }
 }

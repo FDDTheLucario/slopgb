@@ -303,6 +303,7 @@ impl Interconnect {
             // from the regular deferred commit to the scan.
             self.oam_dma_commit_pending();
             self.vram_dma_unhalt(true);
+            self.halt_pc_held = false;
         }
     }
 

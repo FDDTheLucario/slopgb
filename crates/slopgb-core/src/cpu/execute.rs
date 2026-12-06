@@ -61,6 +61,7 @@ fn run_step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // `GB_cpu_run`: one `interrupt_queue` sample serves both paths).
         if bus.pending_halt_wake_mid() == 0 {
             cpu.regs.pc = pc_before;
+            cpu.halt_ir.get_or_insert(opcode);
             // Staying halted: gate the core clock (and with it the OAM DMA
             // controller) off. The gate engages only now — *after* the
             // first idle prefetch — not on HALT execution: the SM83
@@ -73,6 +74,8 @@ fn run_step(cpu: &mut Cpu, bus: &mut impl Bus) {
             bus.set_halted(true);
             return;
         }
+        let held = bus.halt_prefetch_held();
+        let prefetched = cpu.halt_ir.take();
         // Waking: the core clock restarts. The observing prefetch cycle
         // ticked with the gate still in its previous state (on, unless the
         // wake came at the very first prefetch); exact DMA resume timing
@@ -90,6 +93,18 @@ fn run_step(cpu: &mut Cpu, bus: &mut impl Bus) {
             // that saw IF rise, exactly like a dispatch aborting a NOP
             // fetch (acceptance/halt_ime1_timing2-GS rounds 3/4 vs 1/2).
             cpu.regs.pc = pc_before;
+            if held {
+                // The held byte runs before the dispatch, its operands read
+                // from where PC stayed. `dma/hdma_transition_ei_halt_late_
+                // unhalt_ldaaimm_hdma_scx1_{1,2}` follow `ei; halt` with
+                // `EA 80 00`: the handler finds the $00 that `ld ($80EA),a`
+                // stored (`_1`), or the HBlank block that came after the
+                // store and before the pushes (`_2`).
+                // The dispatch then aborts the fetch that follows.
+                execute(cpu, bus, prefetched.unwrap_or(opcode));
+                let _ = bus.fetch(cpu.regs.pc);
+                bus.run_dma();
+            }
             dispatch_interrupt(cpu, bus);
             let vec_pc = cpu.regs.pc;
             let vector_opcode = fetch_opcode(cpu, bus);
@@ -104,7 +119,22 @@ fn run_step(cpu: &mut Cpu, bus: &mut impl Bus) {
             // this path runs the prefetched byte: re-sample it after the copy
             // (see [`Bus::refetch`]). The IME=1 branch discards it for the
             // vector fetch, so it must not re-read there.
-            let opcode = bus.refetch(pc_before, opcode);
+            let opcode = if held {
+                // The byte runs as the prefetch read it, with PC still on
+                // it, so it is fetched and run again afterwards
+                // (`dma/hdma_late_m3halt_m2unhalt_inc_scx{1,2}_{1,2,3}`:
+                // `halt; inc a` leaves A = 1, 2, 1 with the HALT one M-cycle
+                // later per rung). `hdma_transition_halt_hdmadst_unhalt`
+                // has the block rewrite that byte from `nop` to `inc a`
+                // between the two runs and ends with A = 1;
+                // `hdma_transition_7fffhalt_inc_m3unhalt` wakes in mode 3,
+                // where the `inc a` in VRAM reads $FF, and still runs it
+                // once.
+                cpu.regs.pc = pc_before;
+                prefetched.unwrap_or(opcode)
+            } else {
+                bus.refetch(pc_before, opcode)
+            };
             bus.profile_pc(pc_before);
             bus.check_exec(pc_before, opcode);
             execute(cpu, bus, opcode);
@@ -529,6 +559,13 @@ fn op_stop(cpu: &mut Cpu, bus: &mut impl Bus) {
     // mode until the joypad wakes it (see `step`).
     if !bus.stop(skipped, pending) {
         cpu.stopped = true;
+    }
+    if let Some(op) = bus.stop_operand_kept() {
+        // The operand runs as read in STOP's own cycle, after one M-cycle
+        // that reads nothing.
+        bus.tick();
+        bus.run_dma();
+        execute(cpu, bus, op);
     }
 }
 

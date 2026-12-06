@@ -32,16 +32,20 @@ impl Bus for Interconnect {
         }
         self.tick_machine();
         // An opcode fetch samples first and the block follows it in
-        // `Bus::run_dma` (see `Bus::fetch`). A block flagged before a data
-        // read's own cycle takes the bus before the read samples (gambatte:
-        // reads yield, in-flight writes commit first) —
-        // `hdma_m0speedchange_late_m3wakeup_scx2_1`'s FF55 read follows the
-        // operand cycle that flagged its post-STOP block and sees it retired.
-        // A block flagged in the read's own cycle reaches the bus after the
-        // sample and waits for the next seam (`hdma_start_1` must read the
-        // untransferred `$00`; the three `hdma_late_*_1` need their FF5x write
-        // to win M 48).
-        if !self.hdma_opcode_fetch && !self.read_precedes_hdma_trigger() {
+        // `Bus::run_dma` (see `Bus::fetch`). Derived clock: that is the only
+        // seam — a block waits for the instruction in progress, operand and
+        // data reads included. mealybug `dma/hdma_timing-C` reads FF55
+        // around the block (SCX 1 / SCX 2, both speeds): with the request
+        // in the `ldh a,(n)`'s operand cycle the read still finds the block
+        // pending; one `nop` later, the request in the opcode fetch, it
+        // finds it done. gambatte `hdma_transition_halt_late_unhalt_ldaaimm_
+        // hdma_scx1_1`: an `ld a,(nn)` whose first operand cycle takes the
+        // request reads its destination uncopied.
+        // Legacy clock: a block flagged before a data read's own cycle takes
+        // the bus before the read samples, and one flagged in the read's
+        // own cycle waits for the next seam.
+        if !self.hdma_opcode_fetch && !self.read_precedes_hdma_trigger() && !self.ppu.derived_cpu()
+        {
             self.service_vram_dma();
         }
         self.maybe_oam_bug(addr, OamBugKind::Read);
@@ -272,6 +276,16 @@ impl Bus for Interconnect {
 
     fn stop(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool {
         self.stop_impl(skipped_addr, interrupt_pending)
+    }
+
+    fn halt_prefetch_held(&mut self) -> bool {
+        self.halt_pc_held =
+            self.cpu_halted && self.halt_hdma == HaltHdmaState::Requested && self.ppu.derived_cpu();
+        self.halt_pc_held
+    }
+
+    fn stop_operand_kept(&mut self) -> Option<u8> {
+        self.stop_operand_kept.take()
     }
 
     fn set_halted(&mut self, halted: bool) {

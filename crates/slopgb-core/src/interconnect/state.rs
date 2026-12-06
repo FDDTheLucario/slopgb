@@ -13,8 +13,9 @@
 //! into a machine already built with the same boot-ROM-or-not configuration),
 //! and the debugger-only fields (watchpoints, profiler, exception mask) —
 //! those are live UI state, left untouched by a load; and `dma_dispatch_hold`
-//! (set and cleared inside a single interrupt dispatch, so it is always false
-//! at the instruction boundary a state is taken on). Every other field is
+//! `stop_operand_kept` and `halt_pc_held` (set and cleared inside a single
+//! interrupt dispatch / STOP instruction / halt wake, so always clear at the
+//! instruction boundary a state is taken on). Every other field is
 //! serialized, including the unused fields
 //! (`ack_squash_deadline_t`, `wake_skew`, `machine_now`, `vram_dma_req_pre`,
 //! `stat_vis_from_t`, `deferred_squash`) that always stay at
@@ -104,13 +105,15 @@ impl VramDmaReq {
     fn tag(self) -> u8 {
         match self {
             VramDmaReq::Hblank => 0,
+            VramDmaReq::HblankHeld => 1,
             VramDmaReq::Gdma => 2,
         }
     }
     fn from_tag(t: u8) -> Self {
         match t {
             // Tag 1 was a halt-deferred block, now an ordinary one.
-            0 | 1 => VramDmaReq::Hblank,
+            0 => VramDmaReq::Hblank,
+            1 => VramDmaReq::HblankHeld,
             _ => VramDmaReq::Gdma,
         }
     }
