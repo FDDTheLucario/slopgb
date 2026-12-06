@@ -1030,6 +1030,15 @@ relative to it.
 | CGB DS pre-draw abort before the WX match | 0 |
 | bare line | +2 SS / −2 + 2*(SCX&1) DS |
 
+"Bare" includes a WY-triggered line whose WX is 167 or above: SameBoy
+activates the window on `WX < 166 + GB_is_cgb` and only the DMG's WX 166
+carries into the next line, so from WX 167 the window never starts
+(`window_can_start`; age `stat-mode-window` WX 167 rows). The off-screen
+window's −2 SS frame is not the on-screen −4 a carried read takes; unifying
+the two fixes age `stat-mode-window` WX 162-165 but breaks WX 166, whose CGB
+render projection runs a dot short at SCX >= 1 (see `test-status.md` § "The
+age ladders").
+
 The flip carries the line's whole mode-3 cost — fine-scroll discard, window
 start, sprite penalty — because the behaviours that used to be read arms are now
 in the window machine, where they move pixels as well as the STAT read:

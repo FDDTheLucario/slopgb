@@ -27,6 +27,15 @@ impl Ppu {
 
     /// A non-glitch, sprite-free line — the [`Self::bare_m3_visible`] sub-pair
     /// reused where the surrounding arm supplies its own mode/line guards.
+    /// The window can still start on this line: WY has triggered and WX is in
+    /// the activation range. SameBoy compares `WX < 166 + GB_is_cgb`, and the
+    /// DMG's WX 166 carries into the next line (display.c, the mode-3 window
+    /// check and the end-of-line `WX == 166` step), so from WX 167 the window
+    /// never starts and the line is bare (age stat-mode-window WX 167 rows).
+    fn window_can_start(&self) -> bool {
+        self.wy_triggered && self.eff.wx < 167
+    }
+
     fn bare_sprite_free(&self) -> bool {
         !self.glitch_line && self.render.n_sprites == 0
     }
@@ -301,7 +310,7 @@ impl Ppu {
             && self.line < 144
             && !self.render.win_active
             && !self.render.win_aborted
-            && !self.wy_triggered
+            && !self.window_can_start()
             && self.bare_sprite_free()
         {
             let carry = self.isr_read_carry_hd();
@@ -348,7 +357,7 @@ impl Ppu {
                         );
                     }
                 }
-            } else if !self.wy_triggered
+            } else if !self.window_can_start()
                 && !self.render.win_stalled
                 && (m == 3 || m == 0)
                 && (self.line_render_done || self.render.active)

@@ -44,7 +44,7 @@ const SUITE_DIR: &str = "age-test-roms";
 /// age ROMs are multi-rung ladders — dozens of dot-exact assertions per
 /// ROM, so one sub-cycle rung fails the whole rom×model case:
 ///
-/// * the three `*-ds` rows are class A (CGB double-speed sub-cycle phase;
+/// * the two `*-ds` rows are class A (CGB double-speed sub-cycle phase;
 ///   the whole-dot contract cannot place second-half commits inside the
 ///   2-dot ds cell);
 /// * the two `spsw-*` rows are class B (speed-switch sub-M-cycle seam;
@@ -65,8 +65,6 @@ const BASELINE: &[&str] = &[
     "age-test-roms/stat-interrupt/stat-int-dmgC-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-mode-sprites/stat-mode-sprites-ds-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-mode-window/stat-mode-window-cgbBCE.gb [Cgb]",
-    "age-test-roms/stat-mode-window/stat-mode-window-dmgC.gb [Dmg]",
-    "age-test-roms/stat-mode-window/stat-mode-window-ds-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-mode-window/stat-mode-window-ncmBCE.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Dmg]",

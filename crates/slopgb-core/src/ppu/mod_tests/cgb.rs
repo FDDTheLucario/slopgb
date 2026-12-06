@@ -578,3 +578,29 @@ fn cgb_line144_hold_reads_vblank_at_both_speeds() {
         );
     }
 }
+
+/// A window at WX >= 167 never starts (SameBoy activates it on
+/// `WX < 166 + GB_is_cgb`, and only the DMG's WX 166 carries into the next
+/// line), so its WY-triggered lines read STAT exactly like a window-off line
+/// (age stat-mode-window WX 167 rows).
+#[test]
+fn wx167_window_lines_read_stat_as_bare_lines() {
+    for model in [Model::Dmg, Model::Cgb] {
+        let modes = |lcdc: u8| {
+            let mut p = Ppu::new(model);
+            p.write(0xFF4A, 0);
+            p.write(0xFF4B, 167);
+            p.write(0xFF43, 2);
+            p.write(0xFF40, lcdc);
+            run_to(&mut p, 5, 240);
+            (240..270)
+                .map(|_| {
+                    let m = p.read(0xFF41) & 3;
+                    p.tick();
+                    m
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(modes(0xA1), modes(0x81), "{model:?}");
+    }
+}

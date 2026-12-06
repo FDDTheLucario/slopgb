@@ -77,10 +77,8 @@ the single-speed one, never reached the checker and read "0 rungs".
 speed-switch/spsw-mode0-cgbBCE.gb                    [Cgb] 120 rungs,  7 bad  #25:want0E/got0D #100:want83/got80 #102:want83/got80 #108:want83/got80 #110:want83/got80 #116:want83/got80 …
 stat-interrupt/stat-int-dmgC-cgbBCE.gb               [Cgb]  80 rungs,  5 bad  #43:want82/got80 #47:want82/got80 #51:want82/got80 #55:want82/got80 #59:want82/got80
 stat-mode-sprites/stat-mode-sprites-ds-cgbBCE.gb     [Cgb] 128 rungs, 48 bad  #21:wantFF/got00 #22:wantFF/got00 #23:wantFF/got00 #29:wantFF/got00 #30:wantFF/got00 #31:wantFF/got00 …
-stat-mode-window/stat-mode-window-cgbBCE.gb          [Cgb] 128 rungs, 10 bad  #81:wantFF/got01 #82:wantFF/got05 #89:wantFF/got01 #90:wantFF/got05 #97:wantFF/got01 #98:wantFF/got05 …
-stat-mode-window/stat-mode-window-dmgC.gb            [Dmg] 128 rungs,  2 bad  #120:wantFF/got02 #121:wantFF/got06
-stat-mode-window/stat-mode-window-ds-cgbBCE.gb       [Cgb] 128 rungs,  3 bad  #120:wantFF/got02 #121:wantFF/got04 #122:wantFF/got06
-stat-mode-window/stat-mode-window-ncmBCE.gb          [Cgb] 128 rungs, 10 bad  #81:wantFF/got01 #82:wantFF/got05 #89:wantFF/got01 #90:wantFF/got05 #97:wantFF/got01 #98:wantFF/got05 …
+stat-mode-window/stat-mode-window-cgbBCE.gb          [Cgb] 128 rungs,  8 bad  #81:wantFF/got01 #82:wantFF/got05 #89:wantFF/got01 #90:wantFF/got05 #97:wantFF/got01 #98:wantFF/got05 …
+stat-mode-window/stat-mode-window-ncmBCE.gb          [Cgb] 128 rungs,  8 bad  #81:wantFF/got01 #82:wantFF/got05 #89:wantFF/got01 #90:wantFF/got05 #97:wantFF/got01 #98:wantFF/got05 …
 stat-mode/stat-mode-dmgC-cgbBC.gb                    [Dmg] 112 rungs,  3 bad  #9:wantFF/got00 #42:wantFF/got00 #73:wantFF/got00
 stat-mode/stat-mode-ds-cgbBCE.gb                     [Cgb] 112 rungs, 15 bad  #2:wantFF/got00 #3:wantFF/got00 #11:wantFF/got00 #19:wantFF/got00 #20:wantFF/got00 #28:wantFF/got00 …
 ```
@@ -106,7 +104,10 @@ What the rest measure (SameBoy access trace vs ours, access by access):
   read); unifying them fixes WX 162-165 but breaks WX 166, whose CGB render
   projection runs a dot short at SCX >= 1 (`proj` 261, 261, 262 at SCX 0, 1,
   2 against WX 162's 261, 262, 263, where SameBoy's flip is the same for
-  both). WX 167 fails in all three window rows.
+  both). The WX 167 lines now pass in every window row: a window at WX >= 167
+  never starts (SameBoy `WX < 166 + GB_is_cgb`), so `vis_exit_hd`'s bare
+  arm takes those WY-triggered lines (`window_can_start`), which lifted
+  `stat-mode-window-dmgC` [Dmg] and `-ds-cgbBCE` [Cgb].
 * `stat-int` [Cgb]: the double-speed odd-SCX legs. SameBoy dispatches the
   mode-0 IRQ for SCX 2k and 2k+1 at the same instant (one 2-dot DS M-cycle);
   ours lands those legs' reads one DS M-cycle apart (line 3 dot 2 / dot 0,
