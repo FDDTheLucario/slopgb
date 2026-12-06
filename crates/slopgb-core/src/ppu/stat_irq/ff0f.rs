@@ -123,7 +123,7 @@ impl Ppu {
     /// projection while the render is still active ([`Self::projected_flip_dot`]),
     /// else `None` (no visible mode-3 this line). Used by arm (a-win) in
     /// [`Self::ff0f_stat_peek`]'s mode-0 STAT-IF DELIVER window.
-    fn m0_flip_dot(&self) -> Option<u16> {
+    pub(in crate::ppu) fn m0_flip_dot(&self) -> Option<u16> {
         if self.line_render_done && self.flip_dot != 0 {
             Some(self.flip_dot)
         } else if self.render.active {

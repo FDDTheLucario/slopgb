@@ -458,6 +458,12 @@ impl Ppu {
         } else {
             match (ll, ld) {
                 (0, _) => 0,
+                // Derived clock, double speed: the ending line's match holds
+                // the STAT line through the new line's first dot, so a write
+                // sampled at `p = 1` still finds it up and one at 3 does not
+                // (`miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}`:
+                // an m1 enable under a held LYC=148 raises nothing / fires).
+                (line, 0) if self.ds && self.derived() => line - 1,
                 (153, 0..=7) => 153,
                 (153, _) => 0,
                 (line, _) => line,
@@ -653,11 +659,15 @@ impl Ppu {
             // untouched.
             if old & STAT_SRC_VBLANK != 0 {
                 false
-            } else if self.ds && self.derived() && ll == 0 {
-                // Derived clock, double speed: the staged write meets the
-                // sources of the dot it lands after, line 0's mode-1 one
-                // included (`m1/m1irq_late_enable_ds_{1,2}`: sampled at
-                // `p = 1` fires, at 3 not; `..._ds_lcdoffset1_{1,2}`: 0, 2).
+            } else if self.derived() && ll == 0 {
+                // Derived clock: the staged write meets the sources of the
+                // dot it lands after, line 0's mode-1 one included. Double
+                // speed: `m1/m1irq_late_enable_ds_{1,2}` (sampled at `p = 1`
+                // fires, at 3 not), `..._ds_lcdoffset1_{1,2}` (0, 2). Single
+                // speed: `m1irq_late_enable_{1,2,3}` [Cgb] (`p = -2` fires on
+                // line 153; 2, landing on `LINE_IRQ_DOT` after the source
+                // ends, and 6 do not), `m1irq_late_enable_lcdoffset1_{1,2}`
+                // (1 fires, 5 not).
                 lyc_fire
             } else {
                 data & STAT_SRC_VBLANK != 0 || lyc_fire

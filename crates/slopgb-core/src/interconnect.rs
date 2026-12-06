@@ -214,10 +214,14 @@ pub struct Interconnect {
     /// see them immediately ([`Bus::pending_halt_wake`]; `Timer::tick`'s
     /// `late`).
     if_late: u8,
+    /// Derived clock, DMG family: bit 7 plus the IF bits standing when HALT's
+    /// prefetch M-cycle ended, held for the one M-cycle that follows it —
+    /// that cycle's wake check takes no flag set inside it
+    /// (`halt_wake_mid_impl`). 0 otherwise.
+    halt_entry_if: u8,
     // Unused fields, always at their 0/false init — nothing reads them. Kept
     // only so the save-state byte layout stays stable (dropping them would
     // shift every following field). Serialized in `interconnect/state.rs`.
-    m0_halt_hold: u8,
     ack_squash_deadline_t: u64,
     wake_skew: u32,
     machine_now: u64,
@@ -452,7 +456,7 @@ impl Interconnect {
             intf: 0,
             ie: 0,
             if_late: 0,
-            m0_halt_hold: 0,
+            halt_entry_if: 0,
             ack_squash_deadline_t: 0,
             wake_skew: 0,
             machine_now: 0,

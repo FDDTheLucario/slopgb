@@ -13,6 +13,17 @@ use super::*;
 impl Interconnect {
     pub(super) fn halt_wake_mid_impl(&mut self) -> u8 {
         let mut w = self.pending_halt_wake();
+        // Derived clock, DMG: the M-cycle after HALT's prefetch wakes only
+        // on a flag that stood when the prefetch ended. The mode-0 rise at
+        // `p (258, 259]` (SCX 3) wakes a HALT whose prefetch sampled at
+        // `p = 254` on the M-cycle sampling at 262, and one whose prefetch
+        // sampled at 258 an M-cycle later, at 266
+        // (`halt/late_m0irq_halt_m0stat_scx3_{1b,1c}` against `_{2a,2b}`,
+        // `late_m0int_halt_m0stat_scx3_*` likewise).
+        let entry = std::mem::take(&mut self.halt_entry_if);
+        if entry != 0 {
+            w &= entry;
+        }
         // Sub-M-cycle WAKE peek (CGB single-speed). The PPU commits the
         // mode-0 STAT IF at the END of the whole M-cycle that contains the
         // flip, up to one M-cycle later than the projected flip dot; two rows

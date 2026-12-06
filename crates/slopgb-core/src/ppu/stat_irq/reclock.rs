@@ -86,8 +86,15 @@ impl Ppu {
                     && self.dot == line_clock::LINE_IRQ_DOT
                     && matches!(self.line, 0 | 144);
                 if k == 2 || early {
-                    self.eng_stat = phase1;
                     let derived = self.derived();
+                    // Derived clock: the write and the mode rise that follows
+                    // it on this dot are one step for the STAT line, so a
+                    // source the write takes away has still held it — line
+                    // 144's OAM source into mode 1 (`Ppu::line_144_oam_bridge`;
+                    // `m1/m1irq_m2disable_lycdisable_2` [Cgb]: STAT `70` to
+                    // `10` sampled at `p = 2` leaves no STAT flag).
+                    let held = early && self.line_144_oam_bridge(mfi_now);
+                    self.eng_stat = phase1;
                     // Derived clock: the write lands between the previous
                     // dot's events and this one's, so it meets the previous
                     // dot's sources.
@@ -107,7 +114,7 @@ impl Ppu {
                     // rise here; under the derived clock it is new and an
                     // LYC enable rises here too) — fire immediately. A fall
                     // is silent.
-                    if lvl && !self.stat_update.line() {
+                    if lvl && !self.stat_update.line() && !held {
                         self.pending_if |= IF_STAT;
                         self.stat_update_halt_masks(mfi_now);
                     }
@@ -348,10 +355,10 @@ impl Ppu {
         // the delayed copy. The LYC side lands via `lyc_event` above. The
         // engine reads `eng_stat`, the CGB two-phase FF41 write view — per-bit
         // exact where the blanket OR over-delayed.)
-        if self
+        let rose = self
             .stat_update
-            .update(mfi, self.eng_stat, self.lyc_interrupt_line)
-        {
+            .update(mfi, self.eng_stat, self.lyc_interrupt_line);
+        if rose && !self.line_144_oam_bridge(mfi) {
             // The FF0F write-race: a bit1-clearing FF0F write
             // committed within the last 2 dots CONSUMES this rise (SameBoy
             // `GB_CONFLICT_WRITE_CPU`: the CPU's IF write lands +1 T after its

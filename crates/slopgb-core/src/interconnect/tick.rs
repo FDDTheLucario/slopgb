@@ -115,15 +115,21 @@ impl Interconnect {
                 0
             };
             self.intf |= ppu_if & IF_MASK & !dot_squash;
-            if self.double_speed && self.ppu.derived() {
+            if self.ppu.derived()
+                && (self.double_speed || (self.model.is_cgb() && !self.ppu.rise_is_mode0()))
+            {
                 // Derived clock: a halted CGB wakes on a flag set a whole
-                // M-cycle before the dispatch sample — two dots in double
-                // speed, so no rise inside this cycle wakes it.
+                // M-cycle before the dispatch sample, so no rise inside
+                // this cycle wakes it. Double speed:
                 // `halt/m0int_m0stat_scx{2,3}_ds_{1,2}` wake at `p` = 259 /
                 // 261 where the running CPU dispatches at 257 / 259; the
                 // halted LYC waits of `dma/gdma_cycles_*_ds_{1,2}` and
                 // `hdma_cycles*_ds_{1,2}` read the mode-0 flip two dots
-                // later than a running dispatch would.
+                // later than a running dispatch would. Single speed: the
+                // mode-1 rise at `p (3, 4]` wakes at the `p = 10` sample
+                // (`halt/m1int_ly_{1,2,3}`: the handler reads the next LY
+                // one read earlier than on DMG); the mode-0 rise keeps its
+                // own masks below.
                 self.if_late |= ppu_if & (IF_STAT_BIT | IF_VBLANK_BIT);
             }
             if self.ppu.take_stat_halt_late() {
@@ -247,6 +253,9 @@ impl Interconnect {
             return;
         }
         if halted {
+            if !self.model.is_cgb() && self.ppu.derived_cpu() {
+                self.halt_entry_if = 0x80 | (self.intf & IF_MASK);
+            }
             // Backstop-clear an unconsumed halt-woken re-fetch override (the
             // previous round's wake never reached the line-boundary read) so it
             // cannot leak into this round.
@@ -268,8 +277,7 @@ impl Interconnect {
         }
         self.engage_halt_gate(halted);
         if !halted {
-            // Keep the unused `m0_halt_hold` scratch at its 0 default.
-            self.m0_halt_hold = 0;
+            self.halt_entry_if = 0;
             // The halt-mode wake restarts the OAM DMA controller's clock
             // one M-cycle ahead of the CPU pipeline: a single catch-up
             // cycle runs at the wake itself, before the CPU's first

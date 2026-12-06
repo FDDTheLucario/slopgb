@@ -450,12 +450,25 @@ hardware rows:
 | the first row of the double-speed `scx_during_m3` captures "needs line 0's handler four dots late" (the legacy line-0 SCX deferral of 0) | Comparing captures only: the first row of rung `n` equals the other rows of rung `n + 1` in all eight `scx_during_m3/scx_0060c0/scx_during_m3_ds_*` captures and in `window/on_screen/late_wx_ds_{1,2}`. Line 0 is one rung, two dots, late — the OAM rise at `(2, 3]` against `(0, 1]`. The four dots were the legacy dispatch, one M-cycle late, with the deferral removed to match | model error (ours) |
 | line 153 in double speed: FF41 shows the LYC=153 flag at `p = 9` (`ly0/lycint152_lyc153flag_ds_3`), but a LYC=153 write first effective at `p = 8` raises nothing (`lycEnable/lyc153_late_ff45_enable_ds_6`; `..._ds_lcdoffset1_2` at 7) | Not one instant: the comparator stops taking a new match on its single-speed dot while the flag reads set two dots longer. Kept as two instants (`LYC153_END_DOT`, `LYC153_FLAG_END_DOT_DS`); the single-speed brackets `(6, 10]` (read) and `(6, 9]` (write) do not separate them | open |
 
-One ladder is left unexplained by the constants above:
-`halt/late_m0int_halt_m0stat_scx3_{2a,2b}` [Dmg] — HALT executed one M-cycle
-closer to the mode-0 rise than in the `_1a/_1b/_1c` siblings wakes one M-cycle
-*later* than the `p_s - 2` rule gives. The first M-cycle after a HALT opcode
-does not take part in the wake check; that entry rule needs its own ladder
-(`halt/late_*`, gbmicrotest `int_hblank_halt_bug_*`, age `halt-prefetch`).
+**HALT entry.** `halt/late_m0irq_halt_m0stat_scx{2,3}_*`, their IME=1 twins
+`late_m0int_halt_m0stat_*` and `late_m0irq_halt_dec_scx{2,3}_{1,2}` step a HALT
+opcode one M-cycle at a time towards the mode-0 rise. `P` is the M-cycle after
+the opcode's fetch (HALT's prefetch); the samples are `p`, the rise is at
+`(258, 259]` for SCX 3 and `(257, 258]` for SCX 2.
+
+| `P` samples at | rows | captured |
+|---|---|---|
+| 254 (SCX 3) | `late_m0irq_halt_m0stat_scx3_{1a,1b,1c}`, `late_m0irq_halt_dec_scx3_1` | halts; resumes on the M-cycle sampling 262 on `dmg08`, 266 on `cgb04c` (D2); `dec` runs once |
+| 258 (SCX 3) | `..._scx3_{2a,2b}` | halts; resumes on 266 on **both** |
+| 262 (SCX 3) | `..._scx3_{3a,3b}`, `late_m0irq_halt_dec_scx3_2` | does not halt: the next opcode runs from `P` with PC not advanced (`dec` runs twice, the stream is one M-cycle long) |
+| 254 / 258 (SCX 2) | `late_m0irq_halt_dec_scx2_{1,2}` | halts / does not |
+
+So the entry check is `P`'s ordinary sample on both models (the flag at 258
+is seen by a `P` sampling 258, the one at 259 is not), and the M-cycle after
+`P` wakes only on a flag that stood at `P`'s sample: on DMG the half-M-cycle
+late wake check (D2) starts one M-cycle further on. The CGB check, a whole
+M-cycle before the dispatch sample, gives the same instants without a
+separate rule.
 
 ## Against today's model
 
@@ -573,8 +586,17 @@ Three legacy terms these rows show to be compensations:
 - DMG OAM pulses on lines 145..153 and the end of the OAM-source window
   (`m2enable/late_enable_{1,2}`: a STAT=`20` sampled at `p = 2` fires, at 6
   does not).
-- The HALT entry rule (above), the IME=1 dispatch's IF re-sample after the
-  pushes, and the acknowledge window.
+- The IME=1 dispatch's IF re-sample after the pushes, and the acknowledge
+  window.
+- The speed switch with an interrupt pending, LCD on. Age
+  `speed-switch/caution/spsw-interrupts-cgbBC` runs with the LCD off: its
+  DIV and TIMA rungs (the handler reads DIV 0 after 64 M-cycles and 1 after
+  65, either direction, for the VBlank, STAT, timer and serial bits) put the
+  DIV reset at the end of the M-cycle after the `stop` opcode's fetch — the
+  same instant as without an interrupt, that M-cycle being the dispatch's
+  first — and show no pause. The joypad bit reads 0 one M-cycle longer. No
+  captured row switches with an interrupt pending and the LCD on, so which
+  way the PPU moves there is not known.
 - CGB-E and AGB: the age suite carries separate captures (`ly-cgbE`,
   `stat-mode-cgbE`, `lcd-align-ly-cgbE` against `-cgbBC`), so the revisions
   differ in exactly these families. They were not decoded.
@@ -656,7 +678,8 @@ is not derived for them):
 Still legacy under `Derived`: the FF41 mode-3 exit on single-speed object
 lines and on window lines at either speed (stage 7), a CGB halt-woken stream's
 first FF41 read in single speed (stage 3), the write rules not listed below
-(stage 6), the LCD-on line.
+(stage 6), and the LCD-on line apart from its mode-3 exit and SCX write (see
+"Interrupts, HALT and the LCD-on line").
 
 **Score, flag on against flag off** (full gbtr census; mooneye 439/439 with
 either clock):
@@ -742,10 +765,8 @@ Population B, 14:
 | `bgtiledata/bgtiledata_spx08_ds_4` | 1 | an LCDC.4 write around an object fetch (two tiles a line differ) |
 | `sprites/space/10spritesPrLine_late_scx4_ds_2` | 1 | the fine-scroll compare against an SCX write on a ten-object line (sampled at `p` = 87: short line, 89: long) |
 | `window/late_reenable_scx5_ds_1` | 1 | the WX <= 7 window start at its fine-scroll instant: see [Render-register writes](#render-register-writes) |
-| `m1/m1irq_m2disable_lycdisable_ds_2`, `m1/m1irq_m2enable_lyc_ds_1`, `m1/m2m1irq_ifw_ds_2`, `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1` | 4 | the write rules around line 144 / line 0's mode-1 source (stage 6) |
 | `sprites/space/1pos8_8pos9_wx08_m3stat_ds_1` | 1 | the mode-3 exit of a window line with objects (stage 7) |
 | `sound/ch1_duty0_pos6_to_pos7_timing_ds_6`, `sound/ch2_late_reset_nr52_ds_2b` | 2 | the APU |
-| age `stat-mode/stat-mode-ds-cgbBCE` | 1 | not decoded |
 
 Population C, 20 (17 of the 18 double-speed rows listed before this stage
 now pass):
@@ -754,7 +775,29 @@ now pass):
 |---|---|---|
 | `speedchange/speedchange*_ch1_*duty0_pos6_to_pos7_timing*` | 11 | the APU across the switch |
 | `dma/hdma_*speedchange*` | 8 | HBlank-DMA state across the pause, not line timing |
-| age `speed-switch/caution/spsw-interrupts-cgbBC` | 1 | the switch with an interrupt pending (no pause), not decoded |
+| age `speed-switch/caution/spsw-interrupts-cgbBC` | 1 | the switch with an interrupt pending: the DIV reset one M-cycle after the `stop` fetch and the joypad bit's extra M-cycle (see "Not derived in this pass"); LCD off, so not line timing |
+
+**Interrupts, HALT and the LCD-on line.**
+
+| piece | evidence | code |
+|---|---|---|
+| DMG: the M-cycle after HALT's prefetch wakes only on a flag that stood when the prefetch ended | the HALT-entry table of the [Consistency report](#consistency-report) | `Interconnect::halt_entry_if`, `halt_wake_mid_impl` |
+| single-speed CGB: no line-start rise inside an M-cycle wakes a halt in it (D2), VBlank and the mode-1 source included | `halt/m1int_ly_{1,2,3}` (the handler reads the next LY at `k = 428`, one read before `dmg08`) | `Interconnect::fold_ppu_events` |
+| line 144: the OAM source holds the STAT line from its rise to the mode-1 start, so with both enabled mode 1 is not an edge; a write that takes the OAM source away on the mode-1 dot does not open a gap | `m1/m2m1irq_ifw_{1,2,3}`, `m1irq_m2disable_lycdisable_{1,2,3}`, `m1irq_m2enable_lyc_{1,2,3}` on both models (the `_2` rungs differ between `dmg08` and `cgb04c` by the write lag) and their `_ds_{1,2}` rungs; with STAT=`50` (`m1irq_m2enable_lyc_3`) mode 1 does raise the flag, so the ending line's LYC match is down before it | `Ppu::line_144_oam_bridge`, `stat_update_tick` |
+| line 0's mode-1 source is over for a CGB enable landing on the line's OAM dot | `m1/m1irq_late_enable_{1,2,3}` (sampled at `p = -2` fires; 2 and 6 do not; DMG fires at 2), `m1irq_late_enable_lcdoffset1_{1,2}` (1 fires, 5 not) | `stat_write_trigger_cgb` (the staged write decides at either speed) |
+| double speed: the ending line's LYC match holds the STAT line for a write sampled at `p = 1`, not for one at 3 | `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}` | `stat_write_trigger_cgb` |
+| the LCD-on line: FF41 reads mode 0 from `k = 251 + SCX` dots after the enabling M-cycle starts (single speed) and `252 + SCX` (double speed); the mode-0 interrupt is at `252 + SCX` at both speeds | age `stat-mode-dmgC-cgbBC` (first mode-0 read at `k` = 252 for SCX 0-1, 256 for SCX 2-5), `stat-mode-ds-cgbBCE` (252, 254, 254, 256, 256, 258, 258 for SCX 0-6); `enable_display/ly0_m0irq_scx{0,1}{,_ds}_{1,2}`; gbmicrotest `lcdon_to_stat0_{a,b}` | `Ppu::derived_lcd_on_stat` |
+| the LCD-on line: a CGB SCX write reaches the fine-scroll compare one dot after a DMG one | `enable_display/ly0_late_scx7_m3stat_scx{0,1,3}_*`: SCX=7 written 80 / 84 / 88 dots after the enable extends the line from SCX 0 at 84 on `dmg08` and only at 80 on `cgb04c`, from SCX 1 and 3 at 84 and not at 88 on both. With the compare `c + SCX` dots in, a DMG write effective `d` dots after its M-cycle starts and a CGB one `g` later: `84 + d < c <= 85 + d` from the SCX 0 and SCX 3 rows and `g = 1` from the SCX 0 and SCX 1 rows | `Ppu::stage_write` |
+
+Rows these recovered: `halt/late_m0int_halt_m0stat_scx3_2b`,
+`late_m0irq_halt_m0stat_scx3_2b` [Dmg]; `halt/m1int_ly_2` [Cgb];
+`m1/m2m1irq_ifw_2`, `m1irq_m2disable_lycdisable_3`, `m1irq_m2enable_lyc_1`
+[Dmg, Cgb]; `m1irq_m2disable_lycdisable_2`, `m1irq_late_enable_2` [Cgb];
+`m1irq_m2enable_lyc_2` [Dmg]; `m1/m2m1irq_ifw_ds_2`,
+`m1irq_m2disable_lycdisable_ds_2`, `m1irq_m2enable_lyc_ds_1`,
+`miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1`;
+`enable_display/ly0_late_scx7_m3stat_scx1_2` [Dmg, Cgb]; age
+`stat-mode-dmgC-cgbBC` [Dmg], `stat-mode-ds-cgbBCE`.
 
 **CGB writes (pulled forward from stage 6).** A CGB write takes effect two
 dots after its sample, a DMG one on it, and a write landing on an event is too
@@ -787,6 +830,16 @@ late for it:
   if the poll ends; wilbertpol `ly00_mode1_2-C` wants mode 1 then 2. `Derived`
   keeps mode 1 on CGB (the timeline table's `(1,2]` row holds for DMG only) and
   the gambatte row stays open in `tests/line_clock.rs`.
+  Age `stat-mode-dmgC-cgbBC` and `stat-mode-ncmBC` read the same dot as mode
+  0 on CPU CGB B and C, and their source gives CPU CGB E the other value
+  (`M1E`: "no mode-0 m-cycle at the end of mode-1 on CGB-E"); they fail on
+  this dot alone. Measured with single-speed CGB reading mode 0 there: those
+  two, `ly0/lycint152_ly0stat_2` and `enable_display/frame1_m2stat_count_1`
+  [Cgb] pass and mooneye `stat_irq_blocking` [Cgb] fails. Four CPU CGB C
+  captures against one mooneye row whose header names no revision: the
+  likely reading is a revision difference, with the mooneye row belonging on
+  `Model::CgbE` like the wilbertpol `-C` builds. Not changed here, because it
+  moves a mooneye row between models.
 - *LYC=153 is dispatched where every other LYC interrupt is.* `Legacy` is one
   M-cycle late there on CGB and four separate terms compensated for it (the
   line-0 FF0F pulse mask, the 6-dot acknowledge widening, the dot-8 line-0

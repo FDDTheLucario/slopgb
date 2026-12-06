@@ -15,8 +15,8 @@
 //! those are live UI state, left untouched by a load; and `dma_dispatch_hold`
 //! (set and cleared inside a single interrupt dispatch, so it is always false
 //! at the instruction boundary a state is taken on). Every other field is
-//! serialized, including the unused fields (`m0_halt_hold`,
-//! `ack_squash_deadline_t`, `wake_skew`, `machine_now`, `vram_dma_req_pre`,
+//! serialized, including the unused fields
+//! (`ack_squash_deadline_t`, `wake_skew`, `machine_now`, `vram_dma_req_pre`,
 //! `stat_vis_from_t`, `halt_ly_phase`, `deferred_squash`) that always stay at
 //! their 0/false init — serializing them is harmless and guarantees no live
 //! field is silently dropped from a round-trip.
@@ -154,7 +154,7 @@ impl Interconnect {
         w.u8(self.intf);
         w.u8(self.ie);
         w.u8(self.if_late);
-        w.u8(self.m0_halt_hold);
+        w.u8(self.halt_entry_if);
         w.u64(self.ack_squash_deadline_t);
         w.u32(self.wake_skew);
         w.u64(self.machine_now);
@@ -246,7 +246,7 @@ impl Interconnect {
         self.intf = r.u8()?;
         self.ie = r.u8()?;
         self.if_late = r.u8()?;
-        self.m0_halt_hold = r.u8()?;
+        self.halt_entry_if = r.u8()?;
         self.ack_squash_deadline_t = r.u64()?;
         self.wake_skew = r.u32()?;
         self.machine_now = r.u64()?;

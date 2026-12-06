@@ -248,6 +248,16 @@ impl Ppu {
                 // + m3_wx_4_change_sprites (comparator slack 10-16, no drops).
                 match addr {
                     0xFF4B => 12,
+                    // Derived clock, the LCD-on line: SCX reaches the
+                    // fine-scroll compare one dot after a DMG write does.
+                    // `enable_display/ly0_late_scx7_m3stat_scx{0,1,3}_*`
+                    // write SCX=7 80 / 84 / 88 dots after the enable: from
+                    // SCX 0 the line is extended by the write at 84 on
+                    // `dmg08` and only by the one at 80 on `cgb04c`; from
+                    // SCX 1 and 3 by the write at 84 and not at 88 on both.
+                    // With the compare one dot per SCX step that is one dot
+                    // between the models.
+                    0xFF43 if self.glitch_line && self.derived_cpu() => 2,
                     _ => 8,
                 }
             };

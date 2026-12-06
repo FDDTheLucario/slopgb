@@ -243,6 +243,12 @@ impl Ppu {
         self.line_clock = clock;
     }
 
+    /// The STAT IF bit of the dot just ticked came from the mode-0 source
+    /// (not drained: `take_m0_rise` does that).
+    pub(crate) fn rise_is_mode0(&self) -> bool {
+        self.m0_rise
+    }
+
     /// A CGB halt-woken stream's re-fetch override is armed: its first FF41
     /// read keeps the legacy value under either clock, because the wake
     /// itself is not one M-cycle late as on hardware.
@@ -254,6 +260,12 @@ impl Ppu {
     /// on a model the captures cover.
     pub(crate) fn derived(&self) -> bool {
         self.derived_grid() && self.enabled && !self.glitch_line
+    }
+
+    /// The CPU-side rules of the derived clock apply (HALT entry and wake,
+    /// the speed switch): they hold whatever the PPU is doing.
+    pub(crate) fn derived_cpu(&self) -> bool {
+        self.derived_grid()
     }
 
     /// The machine runs the derived clock at all: the CPU grid keeps its
@@ -352,6 +364,29 @@ impl Ppu {
         self.ds && self.line == 144 && self.dot <= LINE_IRQ_DOT && self.m2_pulse_fires(stat)
     }
 
+    /// Line 144's OAM source holds the STAT line from its rise (`p (1, 2]`,
+    /// `(0, 1]` in double speed) until mode 1 starts, so with both sources
+    /// enabled the mode-1 start is not an edge. `mfi` is the mode source of
+    /// the dot being evaluated.
+    ///
+    /// - `m1/m2m1irq_ifw_{1,2,3}` (STAT=`30`, FF0F cleared at `p` = -2 / 2 /
+    ///   6): cleared after the OAM rise and before mode 1, FF0F then shows
+    ///   VBlank alone. `m2m1irq_ifw_ds_{1,2,3}` likewise.
+    /// - `m1/m1irq_m2disable_lycdisable_{1,2,3}` (LYC=143 held, STAT `70` to
+    ///   `10` at the same samples): the write that leaves the OAM source up
+    ///   through the mode-1 start gets no STAT flag, the earlier one does.
+    /// - `m1/m1irq_m2enable_lyc_{1,2,3}` (STAT `50` to `70`): the mirror
+    ///   image, and with STAT=`50` throughout the mode-1 start is an edge.
+    pub(in crate::ppu) fn line_144_oam_bridge(&self, mfi: u8) -> bool {
+        const BOTH: u8 = STAT_SRC_OAM | STAT_SRC_VBLANK;
+        self.derived()
+            && self.line == 144
+            && self.dot == LINE_IRQ_DOT
+            && mfi == 1
+            && self.eng_stat & BOTH == BOTH
+            && !(self.eng_stat & STAT_SRC_LYC != 0 && self.lyc_interrupt_line)
+    }
+
     /// FF44 under the derived clock.
     pub(in crate::ppu) fn derived_ly(&self) -> Option<u8> {
         self.derived()
@@ -364,7 +399,7 @@ impl Ppu {
     /// window), whose exit is not placed on this clock.
     pub(crate) fn derived_stat(&self) -> Option<u8> {
         if !self.derived() {
-            return None;
+            return self.derived_lcd_on_stat();
         }
         let mode = match line_start_mode(self.model.is_cgb(), self.line, self.dot) {
             Some(m) => m,
@@ -398,6 +433,42 @@ impl Ppu {
             }
         };
         Some(self.derived_stat_byte(mode))
+    }
+
+    /// The LCD-on line's mode-3 exit under the derived clock, `None` where
+    /// the legacy read answers (the rest of that line, and a line with
+    /// objects or a window).
+    ///
+    /// With `k` the dots from the start of the LCD-enabling write's M-cycle
+    /// to the start of the read's, FF41 reads mode 0 from `k = 251 + SCX` in
+    /// single speed and `252 + SCX` in double speed: the age `stat-mode`
+    /// ladders (`stat-mode-dmgC-cgbBC`: SCX 0-1 read mode 0 at `k = 252`,
+    /// SCX 2-5 at 256, SCX 6-7 later; `stat-mode-ds-cgbBCE`: 252, 254, 254,
+    /// 256, 256, 258, 258 for SCX 0-6) and
+    /// `enable_display/ly0_late_scx7_m3stat_scx1_2`. The mode-0 interrupt is
+    /// at `252 + SCX` at both speeds (`enable_display/ly0_m0irq_scx{0,1}{,_ds}_
+    /// {1,2}`, gbmicrotest `int_hblank_{incs,nops}_scxN`): a dot after the
+    /// reading in single speed and with it in double speed, as on every
+    /// other line.
+    fn derived_lcd_on_stat(&self) -> Option<u8> {
+        let r = &self.render;
+        if !(self.derived_cpu() && self.enabled && self.glitch_line)
+            || r.win_active
+            || r.has_line_objects()
+        {
+            return None;
+        }
+        let flipped = if self.ds {
+            // The instant FF0F shows the interrupt on this line
+            // (`ff0f_cgb_ds_glitch_m0_mask`); the legacy read catches up
+            // within two double-speed M-cycles.
+            self.m0_flip_dot()
+                .is_some_and(|rise| (rise..rise + 5).contains(&(self.dot + 1)))
+        } else {
+            let (proj, lead) = self.flip_projection();
+            r.active && !self.line_render_done && proj <= lead + 1
+        };
+        flipped.then(|| self.read(0xFF41) & !3)
     }
 
     fn derived_stat_byte(&self, mode: u8) -> u8 {

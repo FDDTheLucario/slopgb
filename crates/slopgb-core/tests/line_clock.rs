@@ -142,6 +142,32 @@ const RUNGS: &[Rung] = &[
     ("ly0/lycint152_ly0stat_ds_3_cgb04c_outC2.gbc", 902, 0xFF41, 0xFF, 0xC2, Met),
     ("ly0/lycint152_lyc153irq_ds_1_cgb04c_outE0.gbc", 444, 0xFF0F, 0x02, 0x00, Met),
     ("ly0/lycint152_lyc153irq_ds_2_cgb04c_outE2.gbc", 446, 0xFF0F, 0x02, 0x02, Met),
+    // A halted CGB takes the mode-1 rise at p (3, 4] on the p = 10 sample, one
+    // M-cycle after the DMG: its handler reads the next LY one read earlier.
+    ("halt/m1int_ly_1_dmg08_cgb04c_out90.gbc", 424, 0xFF44, 0xFF, 0x90, Met),
+    ("halt/m1int_ly_2_dmg08_out90_cgb04c_out91.gbc", 428, 0xFF44, 0xFF, 0x91, Met),
+    // Double speed: the ending line's LYC match still holds the STAT line
+    // for a write sampled at p = 1, not for one at 3.
+    ("miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1_cgb04c_outE0.gbc", 452, 0xFF0F, 0x02, 0x00, Met),
+    ("miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_2_cgb04c_outE2.gbc", 454, 0xFF0F, 0x02, 0x02, Met),
+    // Line 0's mode-1 source ends for a late enable at p (2, 3].
+    ("m1/m1irq_late_enable_1_dmg08_cgb04c_out2.gbc", 892, 0xFF0F, 0x02, 0x02, Met),
+    ("m1/m1irq_late_enable_2_dmg08_out2_cgb04c_out0.gbc", 896, 0xFF0F, 0x02, 0x00, Met),
+    // Line 144: the OAM source holds the STAT line from its rise to the
+    // mode-1 start, so with both enabled mode 1 raises nothing.
+    ("m1/m2m1irq_ifw_1_dmg08_cgb04c_out3.gbc", 440, 0xFF0F, 0x03, 0x03, Met),
+    ("m1/m2m1irq_ifw_2_dmg08_cgb04c_out1.gbc", 444, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2disable_lycdisable_1_dmg08_cgb04c_out3.gbc", 440, 0xFF0F, 0x03, 0x03, Met),
+    ("m1/m1irq_m2disable_lycdisable_2_dmg08_out3_cgb04c_out1.gbc", 444, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2disable_lycdisable_3_dmg08_cgb04c_out1.gbc", 448, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2enable_lyc_1_dmg08_cgb04c_out1.gbc", 440, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2enable_lyc_2_dmg08_out1_cgb04c_out3.gbc", 444, 0xFF0F, 0x03, 0x03, Met),
+    ("m1/m1irq_m2enable_lyc_3_dmg08_cgb04c_out3.gbc", 448, 0xFF0F, 0x03, 0x03, Met),
+    ("m1/m2m1irq_ifw_ds_2_cgb04c_out1.gbc", 450, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2disable_lycdisable_ds_1_cgb04c_out3.gbc", 450, 0xFF0F, 0x03, 0x03, Met),
+    ("m1/m1irq_m2disable_lycdisable_ds_2_cgb04c_out1.gbc", 452, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2enable_lyc_ds_1_cgb04c_out1.gbc", 450, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2enable_lyc_ds_2_cgb04c_out3.gbc", 452, 0xFF0F, 0x03, 0x03, Met),
 ];
 
 fn rom_root() -> Option<PathBuf> {
@@ -160,8 +186,8 @@ fn rom_root() -> Option<PathBuf> {
 
 /// The value the load from `reg` whose M-cycle starts `k` dots into the first interrupt
 /// service routine returned, or `None` if there is no such read.
-fn read_at(rom: Vec<u8>, k: u64, reg: u16) -> Option<u8> {
-    let mut gb = GameBoy::new(Model::Cgb, rom).expect("load rom");
+fn read_at(model: Model, rom: Vec<u8>, k: u64, reg: u16) -> Option<u8> {
+    let mut gb = GameBoy::new(model, rom).expect("load rom");
     gb.set_line_clock(LineClock::Derived);
     let limit = 12 * u64::from(CYCLES_PER_FRAME);
     let mut isr: Option<u64> = None;
@@ -218,7 +244,7 @@ fn derived_clock_reproduces_the_captured_rungs() {
     let mut wrong = Vec::new();
     for &(rel, k, reg, mask, want, status) in RUNGS {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        let got = read_at(rom, k, reg).map(|v| v & mask);
+        let got = read_at(Model::Cgb, rom, k, reg).map(|v| v & mask);
         let met = got == Some(want);
         match (status, met) {
             (Met, true) | (Open(_), false) => {}
@@ -229,6 +255,114 @@ fn derived_clock_reproduces_the_captured_rungs() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// DMG rungs, `k` from the first interrupt routine like [`RUNGS`]. A halted
+/// stream's read sits at a `k` that moves with the wake, so a row is met only
+/// if the wake lands on the captured M-cycle.
+#[rustfmt::skip]
+const DMG_RUNGS: &[Rung] = &[
+    // HALT one M-cycle before the mode-0 rise (SCX 3, `p (258, 259]`): the
+    // M-cycle after HALT's prefetch does not take a flag set inside it, so
+    // the wake is one M-cycle later than from a HALT executed earlier
+    // (`_1b` reads mode 0 at the same `k`, `_1c` mode 2 one read on).
+    ("halt/late_m0irq_halt_m0stat_scx3_1c_dmg08_cgb04c_out2.gbc", 440, 0xFF41, 0x03, 0x02, Met),
+    ("halt/late_m0irq_halt_m0stat_scx3_2a_dmg08_cgb04c_out0.gbc", 436, 0xFF41, 0x03, 0x00, Met),
+    ("halt/late_m0irq_halt_m0stat_scx3_2b_dmg08_cgb04c_out2.gbc", 440, 0xFF41, 0x03, 0x02, Met),
+    ("halt/late_m0int_halt_m0stat_scx3_2a_dmg08_cgb04c_out0.gbc", 436, 0xFF41, 0x03, 0x00, Met),
+    ("halt/late_m0int_halt_m0stat_scx3_2b_dmg08_cgb04c_out2.gbc", 440, 0xFF41, 0x03, 0x02, Met),
+    // Line 144 with the OAM and mode-1 sources (see `RUNGS`): a DMG write is
+    // effective on its sample, so the `_2` rungs differ from `cgb04c`.
+    ("m1/m2m1irq_ifw_2_dmg08_cgb04c_out1.gbc", 444, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2disable_lycdisable_2_dmg08_out3_cgb04c_out1.gbc", 444, 0xFF0F, 0x03, 0x03, Met),
+    ("m1/m1irq_m2disable_lycdisable_3_dmg08_cgb04c_out1.gbc", 448, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2enable_lyc_1_dmg08_cgb04c_out1.gbc", 440, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2enable_lyc_2_dmg08_out1_cgb04c_out3.gbc", 444, 0xFF0F, 0x03, 0x01, Met),
+    ("m1/m1irq_m2enable_lyc_3_dmg08_cgb04c_out3.gbc", 448, 0xFF0F, 0x03, 0x03, Met),
+];
+
+#[test]
+fn derived_clock_reproduces_the_captured_dmg_rungs() {
+    let Some(root) = rom_root() else {
+        return;
+    };
+    for &(rel, k, reg, mask, want, _) in DMG_RUNGS {
+        let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        let got = read_at(Model::Dmg, rom, k, reg).map(|v| v & mask);
+        assert_eq!(got, Some(want), "{rel} k={k}");
+    }
+}
+
+/// `(rom under the bundle root, model, n, k, mask, captured FF41)`: the FF41
+/// read whose M-cycle starts `k` dots after the start of the M-cycle of the
+/// ROM's `n`-th LCD-enabling FF40 write (counted from 0).
+type LcdOnRung = (&'static str, Model, usize, u64, u8, u8);
+
+/// The LCD-on line: FF41 reads mode 0 from `k = 251 + SCX` in single speed —
+/// a dot before the mode-0 interrupt (`enable_display/ly0_m0irq_scx{0,1}_{1,2}`:
+/// FF0F clear at `k` = 248 / 252, set at 252 / 256) — and from `252 + SCX` in
+/// double speed, with it (`ly0_m0irq_scx{0,1}_ds_{1,2}`: 250 / 252, 252 / 254).
+/// The age `stat-mode` ladders read FF41 at `k` = 248, 252, 256 (248..258 by
+/// 2 in double speed) for SCX 0..9, one LCD enable per rung.
+#[rustfmt::skip]
+const LCD_ON_RUNGS: &[LcdOnRung] = &[
+    ("gambatte/enable_display/ly0_late_scx7_m3stat_scx1_2_dmg08_cgb04c_out84.gbc", Model::Dmg, 0, 252, 0x03, 0x00),
+    ("gambatte/enable_display/ly0_late_scx7_m3stat_scx1_2_dmg08_cgb04c_out84.gbc", Model::Cgb, 0, 252, 0x03, 0x00),
+    // SCX 1 at k = 252: mode 0; SCX 2 at 252: mode 3.
+    ("age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb", Model::Dmg, 4, 252, 0x03, 0x00),
+    ("age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb", Model::Cgb, 4, 252, 0x03, 0x00),
+    ("age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb", Model::Cgb, 7, 252, 0x03, 0x03),
+    // Double speed: SCX 0 at 250 mode 3, at 252 mode 0; SCX 1 at 252 mode 3,
+    // at 254 mode 0; SCX 6 at 256 mode 3, at 258 mode 0.
+    ("age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb", Model::Cgb, 1, 250, 0x03, 0x03),
+    ("age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb", Model::Cgb, 2, 252, 0x03, 0x00),
+    ("age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb", Model::Cgb, 8, 252, 0x03, 0x03),
+    ("age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb", Model::Cgb, 9, 254, 0x03, 0x00),
+    ("age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb", Model::Cgb, 40, 256, 0x03, 0x03),
+    ("age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb", Model::Cgb, 41, 258, 0x03, 0x00),
+];
+
+/// FF41 as read `k` dots after the `n`-th LCD-enabling write's M-cycle starts.
+fn lcd_on_read(model: Model, rom: Vec<u8>, n: usize, k: u64) -> Option<u8> {
+    let mut gb = GameBoy::new(model, rom).expect("load rom");
+    gb.set_line_clock(LineClock::Derived);
+    let limit = 700 * u64::from(CYCLES_PER_FRAME);
+    let (mut seen, mut on) = (0, None);
+    while gb.cycles() < limit {
+        let r = gb.cpu_regs();
+        let (op, imm) = (gb.debug_read(r.pc), gb.debug_read(r.pc.wrapping_add(1)));
+        let was_on = gb.debug_read(0xFF40) & 0x80 != 0;
+        gb.step();
+        let mlen: u64 = if gb.double_speed() { 2 } else { 4 };
+        let start = gb.cycles() - mlen;
+        if op == 0xE0 && imm == 0x40 && !was_on && r.a & 0x80 != 0 {
+            if seen == n {
+                on = Some(start);
+            }
+            seen += 1;
+        } else if let (Some(w), 0xF0, 0x41) = (on, op, imm) {
+            if start - w == k {
+                return Some(gb.cpu_regs().a);
+            }
+            if start - w > k {
+                return None;
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn derived_clock_reproduces_the_lcd_on_line_rungs() {
+    let Some(root) = rom_root() else {
+        return;
+    };
+    for &(rel, model, n, k, mask, want) in LCD_ON_RUNGS {
+        let path = root.join("..").join(rel);
+        let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        let got = lcd_on_read(model, rom, n, k).map(|v| v & mask);
+        assert_eq!(got, Some(want), "{rel} [{model:?}] enable {n} k={k}");
+    }
 }
 
 #[test]
