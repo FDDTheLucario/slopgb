@@ -199,6 +199,38 @@ fn eager_emergent_flip_releases_accessibility_at_the_projected_exit() {
     );
 }
 
+/// The mode-3→0 OAM/VRAM read release runs on every rendered line, line 0
+/// and the LCD-enable line included: SameBoy's line loop clears
+/// `oam_read_blocked`/`vram_read_blocked` at the render end for lines
+/// 0..=143 alike, and the LCD-enable line jumps into the same render
+/// (`display.c` `mode_3_start`, the `!cgb_double_speed` unblock). Pinned by
+/// age `vram-read-dmgC` / `oam-read-dmgC-cgbBC`: the line-0 read at the
+/// line-1 open position (SCX 3, dot 256) is open, and the LCD-enable line's
+/// SCX 1 read at dot 252 is open while SCX 2 still blocks.
+#[test]
+fn access_release_covers_line_0_and_the_lcd_enable_line() {
+    for model in [Model::Dmg, Model::Cgb] {
+        let mut p = Ppu::new(model);
+        p.write(0xFF43, 3);
+        p.write(0xFF40, 0x81);
+        run_to(&mut p, 1, 256);
+        assert!(!p.vram_read_blocked(), "{model:?}: line 1 dot 256 open");
+        run_to(&mut p, 0, 256);
+        assert!(!p.vram_read_blocked(), "{model:?}: line 0 dot 256 open");
+        assert!(!p.oam_read_blocked(), "{model:?}: line 0 OAM open");
+
+        for (scx, open) in [(1, true), (2, false)] {
+            let mut p = Ppu::new(model);
+            p.write(0xFF43, scx);
+            p.write(0xFF40, 0x81);
+            run_to(&mut p, 0, 252);
+            assert!(p.glitch_line, "LCD-enable line");
+            assert_eq!(!p.vram_read_blocked(), open, "{model:?} SCX {scx}: VRAM");
+            assert_eq!(!p.oam_read_blocked(), open, "{model:?} SCX {scx}: OAM");
+        }
+    }
+}
+
 /// CGB VRAM read blocking starts 3 dots later than DMG — a read at
 /// state(80) still returns data (gambatte vramReadable `lineCycles <
 /// 76 + 3*cgb`; SameBoy oam_search_index-37 `vram_read_blocked =

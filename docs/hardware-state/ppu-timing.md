@@ -355,8 +355,11 @@ pin opposite ends and will trade against each other otherwise.
 ## The age OAM access cluster — one sample position per period
 
 All six age `oam/` rows are chaseable (SameBoy passes every one, at CGB-C and
-CGB-E both) and all fail the same way: the ladder wants `FF` — the access
-BLOCKED — and we return live OAM. Decoded with `age_decode.py`:
+CGB-E both). A rung is one 12-access `_TEST` run compacted by the suite's
+`compact_results` (age-test-roms `src/_include/utilities.inc`): `$FF` means all
+12 accesses matched, anything else is the index of the FIRST mismatching
+access. Rung `8*row + i` is SCX `row` (rows 8-15: double speed) at the `i`-th
+`DELAY`. Decoded with `age_decode.py` (indices as of the first census):
 
 | rom | rungs | bad | bad indices |
 |---|---|---|---|
@@ -429,11 +432,23 @@ right and SameBoy's `cfl=0` maps later for writes), and relaxing the eager
 gate's `n_sprites == 0` for OBJ-disabled lines is 0/0.
 
 So the mode-3-end release tracks SCX with the correct slope and its offset is
-pinned; the age ladder's failing instant is somewhere else. Remaining suspects:
-the mode-2 scan interior, line 0 / the post-enable FSM, and the OAM-DMA
-conflict path. The tools to settle it are in place — `SLOPGB_OAMHL=1` for our
-per-access grid, `SBOAM` + `--cgb-c` for SameBoy's — so the next step is to
-align the two traces rung by rung instead of probing boundaries by hand.
+pinned; the age ladder's failing instant was elsewhere — **line 0 and the
+LCD-enable line**. Aligning the two traces read by read (SameBoy: a
+`read_vram`/`read_high_memory` tracer; ours: a `Bus::read` trace, both keyed by
+read index — the program flow is identical) puts every miss on line 0: the
+ladder's line-0 read at the line-1 open position (SCX 3, our dot 256, SameBoy
+`cfl=260`) is open in SameBoy and was blocked here, and the LCD-enable line's
+SCX 1 read (our dot 252, SameBoy `cfl=260` with the line's `+8` augment) the
+same. `eager_access_released` was scoped to lines 1..143 and off the
+LCD-enable line, so both fell through to the later `line_render_done` release.
+SameBoy runs one render end for every line 0..143, the LCD-enable line jumping
+into it at `mode_3_start`, so the release now covers both. That lifted
+`vram-read-dmgC` [Dmg], `vram-read-ncmBCE` [Cgb], `oam-read-dmgC-cgbBC` [Dmg]
+and `oam-read-ncmBC` [Cgb].
+
+The `oam-write` rows are a different mechanism (see the DMG line-start write
+below), and the `[Cgb]`-mode `oam-read`/`vram-read` legs still miss their
+double-speed rungs.
 
 ## Frame-0 m2 pulse count — one edge where hardware has 144
 

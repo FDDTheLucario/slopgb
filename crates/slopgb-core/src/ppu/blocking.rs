@@ -58,11 +58,13 @@ impl Ppu {
     /// blocked), `postwrite_2_scx3` (write lands) vs `postwrite_1` (rphd 512 <
     /// 2·254+6 = 514 → blocked). SS bare (sprite/window-free) visible lines
     /// only — sprite/window lines carry their own extended exit; the DS floor
-    /// is a separate lever.
+    /// is a separate lever. Every rendered line takes it, line 0 and the
+    /// LCD-enable line included: SameBoy's render end (`display.c`, the
+    /// `!cgb_double_speed` unblock after `skip_slow_mode_3`) is shared by all
+    /// of them (age `vram-read-dmgC`, `oam-read-dmgC-cgbBC`).
     fn eager_access_released(&self) -> bool {
         !self.ds
-            && !self.glitch_line
-            && (1..144).contains(&self.line)
+            && self.line < 144
             && self.render.active
             && !self.render.win_active
             && !self.render.win_stalled

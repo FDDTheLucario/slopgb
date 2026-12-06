@@ -105,14 +105,16 @@ Reading it:
   reach the checker ZERO times — their ladder bails before it, so they need
   the earlier phase traced, not a rung fixed.
 
-**What a rung value MEANS is still unknown, and the obvious reading is wrong.**
-`$FF` looks like "VRAM read blocked" and `01`/`09` like leaked tile data, which
-would make every failure a too-early unblock. It is not that: traced over the
-whole run, our VRAM reads return only `$FF` or `$00` and never `01`/`09`, so the
-buffer holds something the ladder computes (a count or delta), not raw read
-results. Decoding the measurement phase — where the buffer at `$C600` is filled,
-which is a batched flush well after the reads — is the next step, and it is a
-prerequisite for aiming any fix.
+**What a rung value means.** The ladder source is public (c-sp/age-test-roms,
+`src/`). The suite's `compact_results` (`src/_include/utilities.inc`) folds
+one `_TEST` run — 12 timed accesses — into one rung: `$FF` when all 12 match
+the expected table, otherwise the INDEX (0-11) of the first mismatching
+access. Rung `8*row + i` is SCX `row` at the `i`-th `DELAY` (rows 8-15 repeat
+the sweep at double speed on CGB). So `#26: got 09` is SCX 3, third delay,
+access 9 — for `vram-read` the next frame's line-0 mode-0 edge. Decode the
+failing access this way, then align a SameBoy access trace against ours by
+access index (the program flow is identical, so the N-th access is the same
+instruction in both).
 
 Two levers were swept on the wrong reading and came back negative, which is
 worth knowing regardless: raising the `eager_access_released` constant (6 → 8,
