@@ -73,9 +73,11 @@ pub(super) fn places(
     hits.push((r, Hit::Focus(slopfp::Focus::Places)));
 }
 
-/// Indent per tree level, capped so a deep path keeps its label in view.
-fn indent(depth: usize, area_w: i32) -> i32 {
-    (depth as i32 * 2 * GW).min(area_w / 2)
+/// A tree row's indent: two characters per level below the shallowest row
+/// in view (so a deep window keeps its nesting visible), capped so the label
+/// stays in view.
+pub(super) fn indent(depth: usize, base: usize, area_w: i32) -> i32 {
+    (depth.saturating_sub(base) as i32 * 2 * GW).min(area_w * 2 / 3)
 }
 
 pub(super) fn tree(
@@ -88,20 +90,22 @@ pub(super) fn tree(
 ) {
     let area = frame(c, r, focused, theme);
     let saved = c.push_clip(area);
+    let base = pane.rows.iter().map(|r| r.depth).min().unwrap_or(0);
     for (i, row) in pane.rows.iter().enumerate() {
         let rr = row_rect(area, 0, i);
-        let x = rr.x + 2 + indent(row.depth, rr.w);
-        let fg = if pane.highlight == Some(i) {
-            highlight(c, rr, focused, theme)
+        let x = rr.x + 2 + indent(row.depth, base, rr.w);
+        let (fg, dim) = if pane.highlight == Some(i) {
+            let fg = highlight(c, rr, focused, theme);
+            (fg, fg)
         } else {
-            theme.text
+            (theme.text, theme.hilight)
         };
         let marker = match row.expanded {
             Some(true) => "-",
             Some(false) => "+",
             None => " ",
         };
-        draw_text(c, x, rr.y, marker, theme.hilight);
+        draw_text(c, x, rr.y, marker, dim);
         draw_text(
             c,
             x + 2 * GW,

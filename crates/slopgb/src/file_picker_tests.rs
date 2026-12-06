@@ -198,6 +198,14 @@ fn list_columns_drop_date_then_size_when_narrow() {
 }
 
 #[test]
+fn tree_indent_is_relative_to_the_shallowest_row_in_view_and_capped() {
+    use super::panes::indent;
+    assert_eq!(indent(9, 9, 170), 0);
+    assert_eq!(indent(11, 9, 170), 4 * 7);
+    assert_eq!(indent(40, 0, 150), 100, "capped at two thirds");
+}
+
+#[test]
 fn fit_cuts_with_a_tilde_at_the_end_or_the_front() {
     assert_eq!(fit("short", 100), "short");
     assert_eq!(fit("abcdefghij", 7 * 5), "abcd~");
