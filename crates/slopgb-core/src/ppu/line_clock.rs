@@ -293,7 +293,7 @@ impl Ppu {
     /// CPU CGB E or the AGB. The age `-cgbE` captures are CPU CGB E's and
     /// the wilbertpol `-C` ones were verified on a CGB and an AGS; where
     /// only the first exists the AGB is taken to follow CPU CGB E.
-    fn later_revision(&self) -> bool {
+    pub(crate) fn later_revision(&self) -> bool {
         matches!(self.model, Model::CgbE | Model::Agb)
     }
 

@@ -548,9 +548,9 @@ fn op_stop(cpu: &mut Cpu, bus: &mut impl Bus) {
     // gated on no pending interrupt); with IE & IF != 0 it stays a 1-byte
     // opcode with no read. Branches not modelled (the joypad input state
     // is not visible through `Bus`): a held button turns STOP into a
-    // 1-byte HALT (or a plain 1-byte NOP if an interrupt is also pending),
-    // and a pending interrupt with IME=1 while a speed switch is armed
-    // glitches the CPU non-deterministically.
+    // 1-byte HALT (or a plain 1-byte NOP if an interrupt is also pending).
+    // An armed speed switch with an interrupt pending switches at once and
+    // the dispatch follows the opcode (age `caution/spsw-interrupts-*`).
     let pending = bus.pending() != 0;
     let skipped = cpu.regs.pc;
     if !pending {

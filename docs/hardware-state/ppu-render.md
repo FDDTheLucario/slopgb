@@ -112,6 +112,10 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   | CGB | 6 dots |
   | ds (double-speed) | 5 dots |
 
+- DMG, derived clock: the first pixel does not show a BGP write's `old | new` blend dot; it shows the new value (`output_pixel`'s `staged` peek). Age `m3-bg-bgp-dmgC.png`: the `$FF` pulse's closing blend pixel is black at x = 1 (lines 8, 20) and absent at x = 0 (lines 9, 21: white from x = 0), while a pulse opening on x = 0 is black there (lines 33, 45). SameBoy 1.0.2 draws the blend at x = 0 and misses the reference by those 2 pixels. OBP0/OBP1 at x = 0 have no capture and keep the blend.
+  The same rule takes gambatte `dmgpalette_during_m3_scx1_4` [dmg08] from 144 differing pixels to 1: its `$FF` → `$00` write (M-cycle ending on dot 96, SCX 1) puts the blend on x = 0 on lines 1..143, and the capture is white there.
+  **Contradiction, not resolved:** the gambatte `dmg08` captures show no blend pixel for that write at any x — `dmgpalette_during_m3_4` (x = 1), `_5` (x = 5), `scx3/dmgpalette_during_m3_5` (x = 2), `lycint_dmgpalette_during_m3_{3,4}` (x = 1, 5) are white where we draw it — while age line 8 (the `$FF` → `$E4` write ending on the same dot 96, SCX 0) and line 20 are black at x = 1, and the mealybug `m3_bgp_change_dmg_blob` photo has the blend at every transition. In our frame the gambatte and age writes sit on the same dot of the same grid, so the captures disagree on one pixel; the gambatte rows stay baselined (SameBoy misses them too).
+- CPU CGB D/E (`Model::CgbE`, `Model::Agb`), derived clock, single speed: a palette write shows one pixel earlier than on CPU CGB C — see [`line-start-timeline.md`](line-start-timeline.md) "CGB E and the AGB".
 - WX commits to the pipeline 1 dot later than the palette strobe (`stage_write` FF4B dots+1, pinned by m3_wx_4/5/6_change).
 - The shadow WY trigger's extend deadline (`Ppu::win_extend_deadline`, consumed
   by `win_extends_sb`) is `wx_match_dot + discard + phase`. The discard is the

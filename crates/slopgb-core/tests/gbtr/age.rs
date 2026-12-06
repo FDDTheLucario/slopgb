@@ -43,27 +43,12 @@ const SUITE_DIR: &str = "age-test-roms";
 ///
 /// Floor classes (letters per the index in `baselines/gambatte.txt`).
 /// age ROMs are multi-rung ladders — dozens of dot-exact assertions per
-/// ROM, so one sub-cycle rung fails the whole rom×model case:
-///
-/// * `spsw-interrupts` is class B (speed-switch sub-M-cycle seam; its
-///   gambatte `speedchange/` siblings document the A/B trades);
-/// * the stat-mode ladders are class H: their failing rungs are
-///   one-dot STAT-event / access-edge / halt-wake-sampler cells whose
-///   opposite side is pinned by gambatte and gbmicrotest rows that pass —
-///   don't shift whole-dot anchors for a single ladder;
-/// * the m3-bg-bgp [Dmg] screenshot leg is the class-H fetch-grid residue
-///   (same families as baselines/mealybug.txt);
-/// * the three [CgbE] legs are not line timing: `m3-bg-bgp` needs the
-///   CPU CGB E palette-write instant (ARCHITECTURE.md "CgbE deltas"),
-///   `spsw-tima-cgbE` its one-M-cycle-late TIMA increment on the switch's
-///   DIV reset (65 kHz and 16 kHz timers), `spsw-interrupts-cgbE` the
-///   speed switch with an interrupt pending.
+/// ROM, so one sub-cycle rung fails the whole rom×model case. The stat-mode
+/// ladders are class H: their failing rungs are one-dot STAT-event /
+/// access-edge / halt-wake-sampler cells whose opposite side is pinned by
+/// gambatte and gbmicrotest rows that pass — don't shift whole-dot anchors
+/// for a single ladder.
 const BASELINE: &[&str] = &[
-    "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [CgbE]",
-    "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
-    "age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb]",
-    "age-test-roms/speed-switch/caution/spsw-interrupts-cgbE.gb [CgbE]",
-    "age-test-roms/speed-switch/spsw-tima-cgbE.gb [CgbE]",
     "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]",
 ];

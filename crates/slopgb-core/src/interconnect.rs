@@ -229,6 +229,9 @@ pub struct Interconnect {
     /// starts no HBlank-DMA block (`fold_ppu_events`). Also 1 for the first
     /// M-cycle after a speed switch's pause (`stop_impl`). 0 otherwise.
     halt_exit_gate: u8,
+    /// M-cycles until the DIV reset of a speed switch taken with an interrupt
+    /// pending (`stop_div_reset_step`). 0 when none is in flight.
+    stop_div_reset_in: u8,
     // Unused fields, always at their 0/false init — nothing reads them. Kept
     // only so the save-state byte layout stays stable (dropping them would
     // shift every following field). Serialized in `interconnect/state.rs`.
@@ -481,6 +484,7 @@ impl Interconnect {
             dma_dispatch_hold: false,
             stat_vis_from_t: 0,
             halt_exit_gate: 0,
+            stop_div_reset_in: 0,
             m0_access_edge: None,
             pal_access_edge: None,
             stat_mode_edge: None,

@@ -19,6 +19,8 @@ Usage: python3 classify_pixel.py rowlist.txt outprefix [threshold]
 Reference-PNG resolution mirrors the gbtr harness:
   DMG -> <stem>_dmg08.png else <stem>.png
   CGB -> <stem>_cgb04c.png else <stem>_cgb.png else <stem>.png
+  age -> <stem>-dmgC.png / -ncmBC.png / -ncmE.png by model; a `[CgbE]` row
+         runs the tester at `--cgb` (CPU CGB E)
 Writes <outprefix>_pass.txt (blockers) / _fail.txt (rebaseline) / _unk.txt.
 """
 import struct, subprocess, os, sys, shutil, tempfile
@@ -76,9 +78,17 @@ def read_png(path):
     return a
 
 
-def ref_png(rel, cgb):
+# age names the captured silicon after a dash; one ROM has a reference per
+# revision group (`m3-bg-bgp-{dmgC,ncmBC,ncmE}.png`).
+_AGE_REFS = {'Dmg': ('-dmgC',), 'Cgb': ('-ncmBC', '-cgbBC', '-ncmBCE', '-cgbBCE'),
+             'CgbE': ('-ncmE', '-cgbE', '-ncmBCE', '-cgbBCE')}
+
+
+def ref_png(rel, cgb, tag=None):
     stem = os.path.join(ROOT, rel.rsplit('.', 1)[0])
-    if cgb:
+    if rel.startswith('age-test-roms/'):
+        cands = [stem + s + '.png' for s in _AGE_REFS.get(tag, ())]
+    elif cgb:
         # gambatte `_cgb04c`/`_cgb`, mealybug `_cgb_c`/`_cgb_d`, bare.
         cands = [stem + '_cgb04c.png', stem + '_cgb.png',
                  stem + '_cgb_c.png', stem + '_cgb_d.png', stem + '.png']
@@ -150,10 +160,11 @@ def main():
     for line in rows:
         parts = line.split()
         rel = parts[0]
-        cgb = '[Cgb]' in line or '[Agb]' in line
-        tag = 'Cgb' if cgb else 'Dmg'
+        cgb_e = '[CgbE]' in line
+        cgb = cgb_e or '[Cgb]' in line or '[Agb]' in line
+        tag = 'CgbE' if cgb_e else 'Cgb' if cgb else 'Dmg'
         src = os.path.join(ROOT, rel)
-        rp = ref_png(rel, cgb)
+        rp = ref_png(rel, cgb, tag)
         if not os.path.exists(src) or not rp:
             unk.append((rel, tag, 'no-src-or-ref', 0)); continue
         ext = rel.rsplit('.', 1)[1]
@@ -162,7 +173,8 @@ def main():
         if os.path.exists(bmp):
             os.remove(bmp)
         shutil.copy(src, dst)
-        subprocess.run([SBT, CGB_FLAG if cgb else '--dmg', '--length', '4', dst],
+        flag = '--cgb' if cgb_e else CGB_FLAG if cgb else '--dmg'
+        subprocess.run([SBT, flag, '--length', '4', dst],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not os.path.exists(bmp):
             unk.append((rel, tag, 'no-bmp', 0)); continue

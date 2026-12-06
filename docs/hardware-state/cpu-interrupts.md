@@ -160,7 +160,25 @@ Pause length — competing models:
 Early-exit / pending-IRQ rules:
 
 - IE&IF ends the pause early.
-- A pending IRQ skips read+pause entirely (SameBoy gate, age spsw).
+- A pending IRQ skips read+pause entirely (age `caution/spsw-interrupts-*`).
+  Its DIV reset then lands after the opcode, where the CPU sees it directly:
+  at the end of the first M-cycle after the `stop` fetch on CPU CGB E (the
+  handler reads DIV 0 on the 64th M-cycle after the fetch and 1 on the 65th;
+  `spsw-interrupts-cgbE`, all five IF bits, both directions) and of the second
+  on CPU CGB B/C (65th / 66th; `spsw-interrupts-cgbBC`). Derived clock only
+  (`Interconnect::stop_div_reset_step`, a serialized countdown); the AGB is
+  given CPU CGB E's value. SameBoy 1.0.2 passes the `-cgbE` build and fails
+  the `-cgbBC` one.
+- The reset's immediate TIMA increment, no interrupt pending
+  (`Timer::stop_div_presample`): on CPU CGB B/C the 262 kHz, 65 kHz and 16 kHz
+  taps see the divider one M-cycle further on and the 4 kHz tap does not. On
+  CPU CGB E only the 262 kHz tap does: age `spsw-tima-cgbE` needs the STOP one
+  M-cycle later than `spsw-tima-cgbBC` for the increment at 65 kHz (`DELAY 7`
+  against `6`) and 16 kHz (`15` against `14`), and shares its 4 kHz and
+  262 kHz rungs. Both read as "CPU CGB E resets one M-cycle before CPU CGB
+  B/C", which the 262 kHz tap alone does not follow; `spsw-div-cgbBCE` (DIV
+  after the pause, one table for B, C and E) shows the pause absorbs the
+  difference. SameBoy 1.0.2 fails `spsw-tima-cgbE`.
 
 Pending HBlank block across the switch (`hdma_transition_speedchange` matrix):
 

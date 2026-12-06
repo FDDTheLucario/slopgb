@@ -209,6 +209,59 @@ impl Interconnect {
         own
     }
 
+    /// STOP's DIV reset. STOP resets DIV on every model (Pan Docs "FF04 —
+    /// DIV"), committing like a write occupying the skipped-byte read slot:
+    /// gambatte Memory::stop timestamps `nontrivial_ff_write(0x04, 0, cc)` at
+    /// the slot's *start* cc, and gambatte write timestamps are start-of-cycle
+    /// (cpu.cpp FF_WRITE advances cc afterwards) where ours commit after the
+    /// tick — so the reset lands after that cycle's tick (the gambatte
+    /// speedchange tima/div a/b phase pairs pin the TIMA falling-edge quirk to
+    /// this cell). Modelled as a DIV write so the falling-edge effects apply
+    /// (frame-sequencer edge included, `Apu::div_write` — the speedchange
+    /// ch2_nr52 families).
+    fn stop_div_reset(&mut self, leaving_ds: bool) {
+        if leaving_ds {
+            self.apu.div_write_switching();
+        } else {
+            self.apu.div_write(self.double_speed);
+        }
+        // The reset samples the divider one M-cycle further along than the
+        // tick order leaves it: gambatte timestamps the FF04 write at the
+        // skipped-byte slot's START, so by the time the reset commits the
+        // divider has advanced through that slot. Feeding the timer those four
+        // T-cycles first lets the reset see the pre-STOP divider hardware sees —
+        // and with TAC selecting bit 5, whether that bit is still set decides an
+        // extra TIMA edge, which is the whole speedchange tima family.
+        // Bracketed to 4..7 T by those rows; 4 is the M-cycle.
+        let later = self.ppu.later_revision() && self.ppu.derived_cpu();
+        self.timer.stop_div_presample(4, later);
+        self.timer.write(0xFF04, 0);
+    }
+
+    /// End of an M-cycle: the DIV reset of a speed switch taken with IE & IF
+    /// pending. That switch has no operand read and no pause, so the CPU sees
+    /// the reset directly: age `caution/spsw-interrupts-cgbE` reads DIV (and a
+    /// 16 kHz TIMA) roll on the 65th M-cycle after the `stop` fetch and not
+    /// on the 64th, for each IF bit and both directions — the reset lands at
+    /// the end of the first M-cycle after the fetch on CPU CGB E. The
+    /// `-cgbBC` build's rungs sit one M-cycle later: the end of the second on
+    /// CPU CGB B/C (no AGB capture: it is given CPU CGB E's). The APU sees
+    /// the tap it had at the STOP.
+    pub(super) fn stop_div_reset_step(&mut self) {
+        if self.stop_div_reset_in == 0 {
+            return;
+        }
+        self.stop_div_reset_in -= 1;
+        if self.stop_div_reset_in == 0 {
+            if self.double_speed {
+                self.apu.div_write(false);
+            } else {
+                self.apu.div_write_switching();
+            }
+            self.timer.write(0xFF04, 0);
+        }
+    }
+
     pub(super) fn stop_impl(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool {
         let switching = self.cgb_mode && self.key1_armed;
         let entering_ds = switching && !self.double_speed;
@@ -252,31 +305,13 @@ impl Interconnect {
             let own = self.stop_operand_cycle(skipped_addr, switching, entering_ds);
             pending_req = pending_req.or(own);
         }
-        // STOP resets DIV on every model (Pan Docs "FF04 — DIV"),
-        // committing like a write occupying the skipped-byte read slot:
-        // gambatte Memory::stop timestamps `nontrivial_ff_write(0x04, 0,
-        // cc)` at the slot's *start* cc, and gambatte write timestamps are
-        // start-of-cycle (cpu.cpp FF_WRITE advances cc afterwards) where
-        // ours commit after the tick — so the reset lands here, after that
-        // cycle's tick (the gambatte speedchange tima/div a/b phase pairs
-        // pin the TIMA falling-edge quirk to this cell). Modelled as a DIV
-        // write so the falling-edge effects apply (frame-sequencer edge
-        // included, `Apu::div_write` — the speedchange ch2_nr52 families).
-        if switching && !entering_ds {
-            self.apu.div_write_switching();
+        if switching && interrupt_pending && self.ppu.derived_cpu() {
+            // Derived clock: no operand read and no pause; the DIV reset
+            // follows the opcode (`stop_div_reset_step`).
+            self.stop_div_reset_in = if self.ppu.later_revision() { 1 } else { 2 };
         } else {
-            self.apu.div_write(self.double_speed);
+            self.stop_div_reset(switching && !entering_ds);
         }
-        // The STOP DIV reset samples the divider one M-cycle further along than
-        // slopgb's tick order leaves it: gambatte timestamps the FF04 write at
-        // the skipped-byte slot's START, so by the time the reset commits the
-        // divider has advanced through that slot. Feeding the timer those four
-        // T-cycles first lets the reset see the pre-STOP divider hardware sees —
-        // and with TAC selecting bit 5, whether that bit is still set decides an
-        // extra TIMA edge, which is the whole speedchange tima family.
-        // Bracketed to 4..7 T by those rows; 4 is the M-cycle.
-        self.timer.stop_div_presample(4);
-        self.timer.write(0xFF04, 0);
         if !switching {
             // Deep stop: hand a still-pending block request back — the
             // CPU's stop idle engages the halt gate, which defers it
@@ -349,8 +384,8 @@ impl Interconnect {
         }
         // Derived clock: a negative advance is the PPU standing still at
         // the start of the pause. A pause that never ticks (IE & IF already
-        // raised at the STOP) drops that hold: a switch with an interrupt
-        // pending is not modelled on the derived clock.
+        // raised at the STOP) drops that hold: the PPU grid of a switch with
+        // an interrupt pending is not modelled on the derived clock.
         let derived_k = self.ppu.derived_switch_hd(entering_ds);
         let mut hold = derived_k.map_or(0, |k| k.min(0).unsigned_abs());
         while self.cycles < target && self.intf & self.ie & IF_MASK == 0 {

@@ -99,7 +99,12 @@ fn view_lands(addr: u16) -> u16 {
 }
 
 fn view_lands_at(addr: u16, ds: bool) -> u16 {
+    view_lands_on(Model::Cgb, addr, ds)
+}
+
+fn view_lands_on(model: Model, addr: u16, ds: bool) -> u16 {
     let mut p = cgb_on(0x91);
+    p.model = model;
     p.ds = ds;
     run_to(&mut p, 3, 120);
     let s = p.dot;
@@ -113,6 +118,8 @@ fn view_lands_at(addr: u16, ds: bool) -> u16 {
         let view = match addr {
             0xFF42 => p.eff.scy,
             0xFF43 => p.eff.scx,
+            0xFF48 => p.eff.obp0,
+            0xFF49 => p.eff.obp1,
             _ => p.eff.bgp,
         };
         if view == 0x5A {
@@ -134,6 +141,22 @@ fn cgb_render_registers_land_on_sameboy_write_instants() {
     assert_eq!(view_lands(0xFF47), 7, "BGP");
     assert_eq!(view_lands(0xFF42), 8, "SCY");
     assert_eq!(view_lands(0xFF43), 8, "SCX");
+}
+
+/// CPU CGB D and E show a single-speed palette write one pixel before CPU CGB
+/// C does. Age `m3-bg-bgp-ncmE.png` against `-ncmBC.png` (one ROM): both edges
+/// of the `$FF` BGP pulse sit one pixel to the left on each of the 72 test
+/// lines. Mealybug `m3_bgp_change{,_sprites}_cgb_d.png` and
+/// `m3_obp0_change_cgb_d.png` against the `_cgb_c` photos: every palette
+/// transition column is one pixel earlier.
+#[test]
+fn later_cgb_revisions_show_a_palette_write_one_dot_earlier() {
+    for model in [Model::CgbE, Model::Agb] {
+        for addr in [0xFF47, 0xFF48, 0xFF49] {
+            assert_eq!(view_lands_on(model, addr, false), 6, "{model:?} {addr:04X}");
+        }
+        assert_eq!(view_lands_on(model, 0xFF42, false), 8, "{model:?} SCY");
+    }
 }
 
 /// The double-speed `tile_sel` glitch (SameBoy `GB_CONFLICT_LCDC_CGB_DOUBLE` +

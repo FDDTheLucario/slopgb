@@ -641,6 +641,15 @@ trips at `p = 3, 0, 1, 2 mod 4`.
 | line 0, the dot before mode 2 | reads mode 0 (see "Contradictions found while implementing") | reads mode 1 | age `stat-mode-cgbE`, `stat-mode-ncmE` (`M1E`; 2: `81`, 6: `82`); wilbertpol `ly00_mode1_2-C` (2: `81`), `ly_lyc_0-C` round 8 (2: `C5`) |
 | OAM reads open at the end of mode 3 | with the mode-0 reading, `(254, 255] + SCX` | one dot later, `(255, 256] + SCX` | age `oam-read-cgbE`, `oam-read-ncmE` against `oam-read-dmgC-cgbBC`: the read at 258 is open up to SCX 3 on C and up to SCX 2 on E, the one at 262 up to SCX 7 / SCX 6; on the LCD-on line the third rung is open up to SCX 1 / SCX 0 |
 
+**Palette writes, single speed.** CPU CGB E shows a BGP write one pixel
+before CPU CGB C: age `m3-bg-bgp-ncmE.png` against `m3-bg-bgp-ncmBC.png` (one
+ROM, a `$FF` pulse 12 dots long on 72 lines, SCX 0..7) has both edges one pixel
+to the left on every line. CPU CGB D does too, for BGP and OBP0: mealybug
+`m3_bgp_change{,_sprites}_cgb_d.png` and `m3_obp0_change_cgb_d.png` differ from
+the `_cgb_c` photos by exactly the one pixel column before each transition.
+`Ppu::stage_write` (10 half-dots where CPU CGB C has 12); with it `Model::CgbE`
+reproduces all three `_cgb_d` photos pixel for pixel.
+
 Unchanged at this resolution: the LYC, VBlank and OAM interrupt flags and the
 LYC flag's set (`ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C` rounds 3-6: clear at
 `p = 2`, set at 6), line 153's LYC=0 flag and interrupt (`ly_lyc_0-C` rounds
@@ -711,14 +720,18 @@ line").
 - The IME=1 dispatch's IF re-sample after the pushes, and the acknowledge
   window.
 - The speed switch with an interrupt pending, LCD on. Age
-  `speed-switch/caution/spsw-interrupts-cgbBC` runs with the LCD off: its
-  DIV and TIMA rungs (the handler reads DIV 0 after 64 M-cycles and 1 after
-  65, either direction, for the VBlank, STAT, timer and serial bits) put the
-  DIV reset at the end of the M-cycle after the `stop` opcode's fetch — the
-  same instant as without an interrupt, that M-cycle being the dispatch's
-  first — and show no pause. The joypad bit reads 0 one M-cycle longer. No
-  captured row switches with an interrupt pending and the LCD on, so which
-  way the PPU moves there is not known.
+  `speed-switch/caution/spsw-interrupts-{cgbE,cgbBC}` run with the LCD off and
+  show no operand read and no pause; the handler (dispatch 5 M-cycles, `push
+  de` 4, `ret` 4, `DELAY n`, `ldh a,[rDIV]` 3) reads DIV 0 with `n = $30` and 1
+  with `$31` on CPU CGB E — the 64th and 65th M-cycle after the `stop` fetch —
+  and with `$31` / `$32` on CPU CGB B/C, the same for all five IF bits and both
+  directions (the last four bytes of the DIV table are padding, not a joypad
+  row). The 16 kHz TIMA rungs roll at the same instants. So the DIV reset lands
+  at the end of the first M-cycle after the fetch on CPU CGB E and of the
+  second on CPU CGB B/C (`Interconnect::stop_div_reset_step`; see
+  [`cpu-interrupts.md`](cpu-interrupts.md)). No captured row switches with an
+  interrupt pending and the LCD on, so which way the PPU moves there is not
+  known.
 - CGB E and the AGB below one M-cycle, FF44 apart: see
   [CGB E and the AGB](#cgb-e-and-the-agb).
 - The post-boot grid of `display_startstate/*` (which line/`p` the boot ROM

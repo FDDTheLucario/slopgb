@@ -235,8 +235,16 @@ impl Ppu {
                 // SameBoy's pop takes BGP from cfl `s + 7`. 12 half-dots lands
                 // on dot `s + 7`, 14 on `s + 8`. The LCD-enable line keeps its
                 // own scroll commit (see `Ppu::glitch_active`).
+                //
+                // Derived clock: CPU CGB D and E show a palette write one
+                // pixel earlier still (10 half-dots, dot `s + 6`). Age
+                // `m3-bg-bgp-ncmE.png` has both edges of its BGP pulse one
+                // pixel left of `-ncmBC.png`'s on all 72 lines; mealybug
+                // `m3_bgp_change{,_sprites}_cgb_d.png` and
+                // `m3_obp0_change_cgb_d.png` differ from the `_cgb_c` photos
+                // by the one column before each transition.
                 let total = if matches!(addr, 0xFF47..=0xFF49) {
-                    12
+                    12 - 2 * i32::from(self.later_revision() && self.derived())
                 } else {
                     14
                 };

@@ -145,3 +145,95 @@ fn double_speed_halves_dots_per_m_cycle() {
     ticks(&mut b, 226); // glitched enable line is 452 dots
     assert_eq!(b.read(0xFF44), 1);
 }
+
+fn ic_cgb_mode_on(model: Model) -> Interconnect {
+    let mut rom = test_rom();
+    rom[0x143] = 0x80;
+    Interconnect::new(model, Cartridge::from_bytes(rom).unwrap())
+}
+
+/// A speed switch with IE & IF pending has no operand read and no pause, and
+/// its DIV reset lands after the opcode. Age `caution/spsw-interrupts-cgbE`
+/// reads DIV 0 on the 64th M-cycle after the `stop` fetch and 1 on the 65th
+/// (dispatch 5 + `push de` 4 + `ret` 4 + `DELAY $30`/`$31` + `ldh a,[rDIV]`
+/// 3), for all five IF bits and in both directions: on CPU CGB E the divider
+/// restarts at the end of the first M-cycle after the fetch. The `-cgbBC`
+/// build needs `DELAY $31`/`$32` for the same 0 → 1 pair: one M-cycle later
+/// on CPU CGB B/C.
+#[test]
+fn pending_irq_speed_switch_div_reset_lands_after_the_opcode() {
+    for (model, lag) in [(Model::CgbE, 1), (Model::Cgb, 2)] {
+        for leave in [false, true] {
+            for (m_cycles, want) in [(63 + lag, 0), (64 + lag, 1)] {
+                let mut b = ic_cgb_mode_on(model);
+                if leave {
+                    b.write(0xFF4D, 0x01);
+                    assert!(b.stop(0x0000, true));
+                }
+                ticks(&mut b, 100);
+                b.write(0xFF4D, 0x01);
+                assert!(b.stop(0x0000, true));
+                ticks(&mut b, m_cycles - 1);
+                assert_eq!(
+                    b.read(0xFF04),
+                    want,
+                    "{model:?}, leave {leave}, {m_cycles} M-cycles after the fetch"
+                );
+            }
+        }
+    }
+}
+
+/// The switch's DIV reset clocks TIMA when the selected divider bit is high.
+/// Age `spsw-tima-cgbBC` finds the first STOP that does so at `DELAY 6` for
+/// the 65 kHz timer and `DELAY 14` for the 16 kHz one; `spsw-tima-cgbE` at
+/// `DELAY 7` and `15`. The 262 kHz rungs (`DELAY 4`) are shared.
+#[test]
+fn speed_switch_div_reset_tima_edge_per_revision() {
+    // TIMA after the pause, the STOP fetched `delay + 16` M-cycles after a
+    // DIV write (`TIMER_RESTART_CLEAN`, `DELAY`, `SWITCH_SPEED`).
+    let tima = |model, tac: u8, delay: u32| {
+        let mut b = ic_cgb_mode_on(model);
+        b.write(0xFF04, 0);
+        ticks(&mut b, 4);
+        b.write(0xFF07, 0x04 | tac);
+        ticks(&mut b, delay + 10);
+        b.write(0xFF4D, 0x01);
+        assert!(b.stop(0x0000, false));
+        b.read_no_tick(0xFF05)
+    };
+    for (model, tac, first) in [
+        (Model::Cgb, 2, 6),
+        (Model::CgbE, 2, 7),
+        (Model::Cgb, 3, 14),
+        (Model::CgbE, 3, 15),
+        (Model::Cgb, 1, 4),
+        (Model::CgbE, 1, 4),
+    ] {
+        let at = |d| tima(model, tac, d);
+        assert_eq!(at(first - 2), at(first - 1), "{model:?} TAC {tac}");
+        assert_eq!(
+            at(first),
+            at(first - 1).wrapping_add(1),
+            "{model:?} TAC {tac}"
+        );
+    }
+}
+
+/// That reset is in flight for up to two M-cycles after the STOP; a state
+/// taken there keeps it.
+#[test]
+fn pending_irq_speed_switch_div_reset_survives_a_save_state() {
+    let mut b = ic_cgb_mode();
+    ticks(&mut b, 100);
+    b.write(0xFF4D, 0x01);
+    assert!(b.stop(0x0000, true));
+    let mut w = crate::state::Writer::new();
+    b.write_state(&mut w);
+    let bytes = w.into_vec();
+    let mut c = ic_cgb_mode();
+    c.read_state(&mut crate::state::Reader::new(&bytes))
+        .unwrap();
+    ticks(&mut c, 2);
+    assert_eq!(c.timer.div_counter(), 0);
+}

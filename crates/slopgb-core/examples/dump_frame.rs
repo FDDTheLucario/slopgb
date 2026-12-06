@@ -16,6 +16,7 @@ fn parse_model(s: &str) -> Option<Model> {
     match s.to_ascii_lowercase().as_str() {
         "dmg" => Some(Model::Dmg),
         "cgb" => Some(Model::Cgb),
+        "cgbe" => Some(Model::CgbE),
         _ => None,
     }
 }
@@ -25,12 +26,12 @@ fn main() -> ExitCode {
     let (rom_p, model_s, out_p) = match (a.next(), a.next(), a.next()) {
         (Some(r), Some(m), Some(o)) => (r, m, o),
         _ => {
-            eprintln!("usage: dump_frame <rom> <dmg|cgb> <out.raw>");
+            eprintln!("usage: dump_frame <rom> <dmg|cgb|cgbe> <out.raw>");
             return ExitCode::from(2);
         }
     };
     let rom = std::fs::read(&rom_p).expect("read rom");
-    let model = parse_model(&model_s).expect("model dmg|cgb");
+    let model = parse_model(&model_s).expect("model dmg|cgb|cgbe");
     let mut gb = GameBoy::new(model, rom).expect("cart");
     while !gb.debug_breakpoint_hit() {
         if gb.cycles() > TIMEOUT_TCYCLES {

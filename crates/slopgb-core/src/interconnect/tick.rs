@@ -98,6 +98,7 @@ impl Interconnect {
         self.intf |= self.joypad.take_irq() & IF_MASK;
         // RTC wall time is dot time (2 dots per M-cycle in double speed).
         self.cart.tick_time(dots as u32);
+        self.stop_div_reset_step();
     }
 
     /// Fold a completed PPU dot's IF bits, halt-late masks, accessibility/STAT

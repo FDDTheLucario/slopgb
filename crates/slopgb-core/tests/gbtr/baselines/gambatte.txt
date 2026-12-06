@@ -74,8 +74,8 @@
 #    by the unit test single_speed_ff41_keeps_end_view_under_every_edge (both
 #    models).
 # B. Speed-switch / HDMA sub-M-cycle seam — the dma/ + speedchange/ +
-#    oamdma *speedchange* rows (~165 here) plus mealybug hdma_timing-C
-#    and age spsw-interrupts-cgbBC. A/B sweeps over the pause constant
+#    oamdma *speedchange* rows (~165 here) plus mealybug hdma_timing-C.
+#    A/B sweeps over the pause constant
 #    (0x7FFE..0x8000 M), the DIV-reset cell, the trigger lead (0..3
 #    dots) and the service seam each flip one _1/_2 sibling per family
 #    at the cost of the other (see the speed-switch swap block below);

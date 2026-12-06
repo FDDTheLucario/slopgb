@@ -115,6 +115,34 @@ fn strobe_bgp_write_commits_with_a_dmg_blend_pixel() {
     );
 }
 
+/// The DMG's first pixel does not show the blend: a BGP write whose
+/// transition dot is pixel 0's shows the new value there. Age
+/// `m3-bg-bgp-dmgC.png`: the `$FF` pulse ends on its blend pixel, drawn black
+/// at x = 1 on line 8 (SCX 0) and line 20 (SCX 4); one SCX step on, where it
+/// would be x = 0, lines 9 and 21 are white from x = 0. The pulse's leading
+/// blend pixel at x = 0 is black like the pulse (lines 33, 45).
+#[test]
+fn dmg_bgp_blend_pixel_is_not_shown_at_x0() {
+    let line_after = |write_dot| {
+        let mut p = dmg_on(0x91);
+        set_tile_row(&mut p, 0, 1, 2, 0xFF, 0x00); // solid color 1
+        for col in 0..32 {
+            set_map(&mut p, 0x1800, 0, col, 1);
+        }
+        p.write(0xFF43, 1);
+        run_to(&mut p, 2, write_dot);
+        mcycle_write(&mut p, 0xFF47, 0xE8);
+        finish_line(&mut p);
+        [px(&p, 2, 0), px(&p, 2, 1), px(&p, 2, 2), px(&p, 2, 3)]
+    };
+    assert_eq!(
+        line_after(88),
+        [LIGHT, LIGHT, BLACK, DARK],
+        "blend at x = 2"
+    );
+    assert_eq!(line_after(86), [DARK, DARK, DARK, DARK], "none at x = 0");
+}
+
 #[test]
 fn strobe_bgp_write_clean_switch_on_cgb() {
     let mut p = cgb_on(0x91);

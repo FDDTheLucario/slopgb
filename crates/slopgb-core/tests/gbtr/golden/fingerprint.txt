@@ -17,7 +17,7 @@ age-test-roms/ly/ly-ncmBC.gb [Dmg] | 6bebcf4fcb693017 | b6b0632d997517d6
 age-test-roms/ly/ly-ncmE.gb [Cgb] | 208bcb3cd7e7c809 | b6b0632d997517d6
 age-test-roms/ly/ly-ncmE.gb [Dmg] | 6bebcf4fcb693017 | b6b0632d997517d6
 age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Cgb] | adf32e905acd1125 | b6b0632d997517d6
-age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg] | fef0d6703481fcc5 | b6b0632d997517d6
+age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg] | af055ea917fb4625 | b6b0632d997517d6
 age-test-roms/m3-bg-lcdc/m3-bg-lcdc-ds.gb [Cgb] | a2cf5b39aa716d25 | b6b0632d997517d6
 age-test-roms/m3-bg-lcdc/m3-bg-lcdc-ds.gb [Dmg] | ac01a0bb14acfb55 | b6b0632d997517d6
 age-test-roms/m3-bg-lcdc/m3-bg-lcdc-nocgb.gb [Cgb] | af706862ff2a2065 | b6b0632d997517d6
@@ -44,9 +44,9 @@ age-test-roms/oam/oam-write-dmgC.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 age-test-roms/oam/oam-write-dmgC.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 age-test-roms/oam/oam-write-ncmBCE.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 age-test-roms/oam/oam-write-ncmBCE.gb [Dmg] | 6bebcf4fcb693017 | b6b0632d997517d6
-age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb] | 1110379dfc23d42a | e8009885c27401d6
+age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb] | 65ced77dc56b52e5 | e8009885c27401d6
 age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Dmg] | ac01a0bb14acfb55 | b6b0632d997517d6
-age-test-roms/speed-switch/caution/spsw-interrupts-cgbE.gb [Cgb] | 1110379dfc23d42a | e8009885c27401d6
+age-test-roms/speed-switch/caution/spsw-interrupts-cgbE.gb [Cgb] | 6c36f7788a5e2aba | e8009885c27401d6
 age-test-roms/speed-switch/caution/spsw-interrupts-cgbE.gb [Dmg] | ac01a0bb14acfb55 | b6b0632d997517d6
 age-test-roms/speed-switch/spsw-ch2-lc-delay-cgbBCE.gb [Cgb] | 00e9c7f1d1b2b325 | 14262e80a5318f04
 age-test-roms/speed-switch/spsw-ch2-lc-delay-cgbBCE.gb [Dmg] | ac01a0bb14acfb55 | b6b0632d997517d6
@@ -919,7 +919,7 @@ gambatte/dmgpalette_during_m3/dmgpalette_during_m3_5.gb [Dmg] | 16aa70fcabd96165
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx1_1.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx1_1.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx1_4.gb [Cgb] | 88f6e82d0bf81725 | b6b0632d997517d6
-gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx1_4.gb [Dmg] | 9abaf393f3a28d65 | b6b0632d997517d6
+gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx1_4.gb [Dmg] | a7f1d4e6a30bb9fc | b6b0632d997517d6
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx2_1.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx2_1.gb [Dmg] | 381d682041b068cc | b6b0632d997517d6
 gambatte/dmgpalette_during_m3/lycint_dmgpalette_during_m3_1.gb [Cgb] | 86012944f3fa8995 | b6b0632d997517d6

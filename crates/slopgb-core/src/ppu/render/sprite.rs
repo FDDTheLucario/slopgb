@@ -436,7 +436,25 @@ impl Ppu {
             sgb_shade = Some(0);
             self.dmg_shade(self.render.lx, 0)
         } else {
-            let shade = usize::from((self.eff.bgp >> (bg_c * 2)) & 3);
+            // Derived clock: the first pixel shows a BGP write's new value on
+            // the write's transition dot, not the blend `strobe_tick` puts in
+            // the view. Age `m3-bg-bgp-dmgC.png` lines 9 and 21 are white at
+            // x = 0, where the `$FF` pulse's closing blend pixel falls (it is
+            // black at x = 1 on lines 8 and 20); gambatte
+            // `dmgpalette_during_m3_scx1_4` [dmg08] is white at x = 0 on
+            // lines 1..143 likewise.
+            let bgp = match &self.staged {
+                Some(s)
+                    if self.render.lx == 0
+                        && s.addr == 0xFF47
+                        && s.dots_left == 0
+                        && self.derived() =>
+                {
+                    s.value
+                }
+                _ => self.eff.bgp,
+            };
+            let shade = usize::from((bgp >> (bg_c * 2)) & 3);
             sgb_shade = Some(shade as u8);
             self.dmg_shade(self.render.lx, shade)
         };
