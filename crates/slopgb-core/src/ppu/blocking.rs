@@ -456,6 +456,19 @@ impl Ppu {
         Some((self.dot / 4 * 8) as u8)
     }
 
+    /// The DMG scan still sits on row 0: the access lands in the line-start
+    /// cycle before [`Self::oam_bug_row`]'s first row (SameBoy sets
+    /// `accessed_oam_row = 0` at the line start of every visible line and
+    /// moves it to row 8 at the first row fetch). A write landing here
+    /// glitches row 0 (age oam-write-dmgC).
+    pub(super) fn oam_scan_on_row0(&self) -> bool {
+        !self.model.is_cgb()
+            && self.enabled
+            && self.line <= 143
+            && !self.glitch_line
+            && self.dot < 4
+    }
+
     /// Apply the DMG OAM corruption bug for an access of the given kind
     /// happening this M-cycle. The interconnect gates on model family,
     /// address range, halt state and OAM DMA; everything PPU-positional

@@ -119,7 +119,11 @@ impl Ppu {
             }
             0xFE00..=0xFE9F => {
                 if !self.oam_write_blocked() {
-                    self.oam[usize::from(addr - 0xFE00)] = value;
+                    let i = usize::from(addr - 0xFE00);
+                    self.oam[i] = value;
+                    if self.oam_scan_on_row0() {
+                        oam_bug_row0_write_pattern(&mut self.oam, i);
+                    }
                 }
             }
             0xFF40 => self.write_lcdc(value),

@@ -62,7 +62,6 @@ const BASELINE: &[&str] = &[
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
     "age-test-roms/oam/oam-read-dmgC-cgbBC.gb [Cgb]",
     "age-test-roms/oam/oam-write-cgbBCE.gb [Cgb]",
-    "age-test-roms/oam/oam-write-dmgC.gb [Dmg]",
     "age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb]",
     "age-test-roms/speed-switch/spsw-mode0-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-interrupt/stat-int-dmgC-cgbBCE.gb [Cgb]",

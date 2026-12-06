@@ -75,3 +75,20 @@ pub(super) fn oam_bug_read_increase_pattern(oam: &mut [u8; 0xA0], row: usize) {
         oam[row + i] = byte;
     }
 }
+
+/// A write that lands while the scan sits on row 0 (the line start, before its
+/// first row fetch): row 0's first word becomes `((a ^ c) & (b ^ c)) ^ c` with
+/// a = row 0's first word, b = the written row's first word, c = the written
+/// word, and the rest of row 0 copies the written row (SameBoy memory.c
+/// `write_high_memory`, `accessed_oam_row == 0`). `addr` is the OAM offset,
+/// already written.
+pub(super) fn oam_bug_row0_write_pattern(oam: &mut [u8; 0xA0], addr: usize) {
+    let (row, word) = (addr & 0xF8, addr & 0xFE);
+    for i in 0..2 {
+        let (a, b, c) = (oam[i], oam[row + i], oam[word + i]);
+        oam[i] = ((a ^ c) & (b ^ c)) ^ c;
+    }
+    for i in 2..8 {
+        oam[i] = oam[row + i];
+    }
+}

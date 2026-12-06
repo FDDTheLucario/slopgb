@@ -429,6 +429,7 @@ Remaining (not yet pixel-perfect) legs are mostly:
 - Implemented via `Ppu::oam_bug` + `Bus::tick_addr` / `read_inc`.
 - DMG-family only; suppressed while halted / during OAM DMA.
 - Window + patterns are CRC-calibrated against blargg `oam_bug/` — all green **except** 7-timing_effect, a defective single build that self-destructs on real hardware too (see the baseline note in `tests/gbtr/blargg.rs`).
+- A write that LANDS in the line-start cycle before the scan's first row (dots 0-3 of a visible, non-LCD-enable line — the DMG write-open gap) still glitches: the scan sits on row 0, so row 0's first word takes `((a ^ c) & (b ^ c)) ^ c` against the written row and word and the rest of row 0 copies the written row (`oam_bug_row0_write_pattern`; SameBoy `write_high_memory`, `accessed_oam_row == 0`). age `oam-write-dmgC` pins it — every `ld [hl+],a` at a line start copies its row into row 0. Not ported: SameBoy's twin for a write landing on row `0xA0` (the dots-80-83 gap) and its blocked-read row-0 glitch.
 
 ## Post-boot VRAM (boot logo)
 

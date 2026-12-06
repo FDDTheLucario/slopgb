@@ -164,3 +164,39 @@ fn oam_bug_outside_window_is_a_no_op() {
         assert_eq!(p.oam, before, "dot {dot}");
     }
 }
+
+/// A DMG write that lands while the scan still sits on row 0 — the
+/// line-start dots before its first row fetch — also glitches row 0 against
+/// the written row: row 0's first word becomes `((a ^ c) & (b ^ c)) ^ c`
+/// (a = row 0, b = the written row, c = the written word) and the rest of
+/// row 0 copies the written row (SameBoy memory.c `write_high_memory`,
+/// `accessed_oam_row == 0`; age oam-write-dmgC).
+#[test]
+fn oam_write_on_scan_row_0_glitches_row_0() {
+    let mut p = oam_bug_ppu(1, 0);
+    let before = p.oam;
+    p.write(0xFE0C, 0x81);
+    let mut expect = before;
+    expect[0x0C] = 0x81;
+    for i in 0..2 {
+        let (a, b, c) = (before[i], expect[0x08 + i], expect[0x0C + i]);
+        expect[i] = ((a ^ c) & (b ^ c)) ^ c;
+    }
+    for i in 2..8 {
+        expect[i] = expect[0x08 + i];
+    }
+    assert_eq!(p.oam, expect);
+
+    // Not on the CGB (no OAM bug), and not on the LCD-enable line (no scan).
+    let mut c = Ppu::new(Model::Cgb);
+    c.write(0xFF40, 0x81);
+    run_to(&mut c, 2, 0);
+    c.oam = before;
+    c.write(0xFE0C, 0x81);
+    assert_eq!(c.oam[..8], before[..8], "CGB row 0 untouched");
+    let mut g = dmg();
+    g.write(0xFF40, 0x81);
+    g.oam = before;
+    g.write(0xFE0C, 0x81);
+    assert_eq!(g.oam[..8], before[..8], "LCD-enable line row 0 untouched");
+}

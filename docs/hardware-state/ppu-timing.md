@@ -458,8 +458,11 @@ The `oam-write` rows miss on line 0 the same way, from the write side
   SameBoy; our LCD-enable write lock held to `line_render_done` instead of
   lifting at the shared render-end release.
 
-Both fixed; that lifted `oam-write-ncmBCE` [Cgb]. `oam-write-dmgC` is the DMG
-line-start write glitch below, and the `[Cgb]`-mode `oam-read`/`vram-read`/
+Both fixed; that lifted `oam-write-ncmBCE` [Cgb]. `oam-write-dmgC` [Dmg] was
+not a timing miss at all: every write landed or dropped where SameBoy's did,
+but SameBoy's line-start write ALSO copied the written row into row 0 (the
+scan's row-0 glitch, see `ppu-render.md` § DMG OAM corruption bug), and the
+ladder reads the whole OAM block back. The `[Cgb]`-mode `oam-read`/`vram-read`/
 `oam-write` legs still miss double-speed rungs on the LCD-enable line.
 
 ## Frame-0 m2 pulse count — one edge where hardware has 144
