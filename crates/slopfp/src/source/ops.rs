@@ -328,41 +328,27 @@ fn copy_file(src: &Path, dest: &Path, md: &fs::Metadata) -> io::Result<()> {
     done
 }
 
-/// Move `src` to the new path `dest`: a no-replace rename, or — across
-/// filesystems — a synced copy and then deleting the source, only after the
-/// whole copy succeeded and only if the source is still what was copied
-/// (`finish_cross_device`). Off unix only the copied files are synced, not the
-/// new folders' entries (std can't open a folder to flush it there), so a
-/// crash right after a cross-device folder move could lose names the copy
-/// made.
+/// Move `src` to the new path `dest` with a no-replace rename. Across
+/// filesystems that fails with `CrossesDevices`, untouched: the caller asks
+/// before [`move_across`] copies and deletes.
 pub fn move_to(src: &Path, dest: &Path) -> io::Result<()> {
     refuse_nesting(src, dest)?;
-    match rename_no_replace(src, dest) {
-        Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            let id = super::identity(src);
-            finish_cross_device(src, dest, id)
-        }
-        r => r,
-    }
+    rename_no_replace(src, dest)
 }
 
-/// The cross-device half of [`move_to`]: copy `src` to `dest` (synced), then
-/// delete `src` only if it is still the entry `id` was taken from before the
-/// copy. A long copy leaves time for `src` to be swapped; then, or with no
-/// identity to check (off unix), the source is kept beside the copy and an
-/// error says so. A delete that fails is reported as such (a folder's may
-/// have removed part of it). Changes made *inside* a source folder during
-/// its copy are not seen (a folder's identity is its device + inode): files
-/// created there meanwhile are not copied and are deleted with it.
-fn finish_cross_device(src: &Path, dest: &Path, id: Option<super::FileId>) -> io::Result<()> {
+/// Move `src` to the new path `dest` on another filesystem: a synced copy,
+/// then deleting `src` only after the whole copy succeeded and only if it is
+/// still the entry `id` was taken from. A long copy leaves time for `src` to
+/// be swapped; then the source is kept beside the copy and an error says
+/// so. A delete that fails is reported as such (a folder's may have removed
+/// part of it). Changes made *inside* a source folder during its copy are
+/// not seen (a folder's identity is its device + inode): files created there
+/// meanwhile are not copied and are deleted with it.
+pub fn move_across(src: &Path, dest: &Path, id: &super::FileId) -> io::Result<()> {
+    refuse_nesting(src, dest)?;
     copy_tree(src, dest)?;
     sync_parent(dest)?;
-    let Some(id) = id else {
-        return Err(io::Error::other(
-            "copied, but the original was kept: it cannot be verified unchanged here",
-        ));
-    };
-    if super::identity(src).as_ref() != Some(&id) {
+    if super::identity(src).as_ref() != Some(id) {
         return Err(io::Error::other(
             "copied, but the original was kept: it changed during the copy",
         ));

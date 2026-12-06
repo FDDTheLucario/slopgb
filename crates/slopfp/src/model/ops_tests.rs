@@ -297,6 +297,55 @@ fn a_cut_entry_replaced_before_paste_is_not_moved() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// Cut `a.gb` and paste into `sub/` as if `sub/` were on another
+/// filesystem (`move_to`'s answer there: `CrossesDevices`).
+#[cfg(unix)]
+fn paste_across(tag: &str) -> (PathBuf, Picker) {
+    let (d, mut p) = picker_over(tag, "a.gb", b"rom", no_trash);
+    std::fs::create_dir(d.join("sub")).unwrap();
+    assert_eq!(p.on_key(Key::Cut), Outcome::None);
+    p.go_to(d.join("sub"));
+    let clip = p.clipboard.clone().unwrap();
+    let crossed = io::Error::from(io::ErrorKind::CrossesDevices);
+    p.moved(clip, d.join("sub/a.gb"), Err(crossed));
+    (d, p)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cut_paste_across_filesystems_asks_before_deleting_the_source() {
+    let (d, mut p) = paste_across("ops-xdev-ask");
+    let prompt = p.view(5).prompt.expect("asks first");
+    assert!(
+        prompt.message.contains("another filesystem"),
+        "{}",
+        prompt.message
+    );
+    assert_eq!(prompt.input, None);
+    assert!(d.join("a.gb").exists() && !d.join("sub/a.gb").exists());
+    assert_eq!(p.on_key(Key::Cancel), Outcome::None);
+    assert!(d.join("a.gb").exists() && !d.join("sub/a.gb").exists());
+    assert!(p.view(5).can_paste, "No keeps the clip");
+    let _ = std::fs::remove_dir_all(&d);
+
+    let (d, mut p) = paste_across("ops-xdev-yes");
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert!(!p.error, "{}", p.status);
+    assert_eq!(std::fs::read(d.join("sub/a.gb")).unwrap(), b"rom");
+    assert!(!d.join("a.gb").exists());
+    assert!(!p.view(5).can_paste, "a move empties the clipboard");
+    assert_eq!(p.selected().map(|e| e.name.as_str()), Some("a.gb"));
+    let _ = std::fs::remove_dir_all(&d);
+
+    let (d, mut p) = paste_across("ops-xdev-swap");
+    replace(&d.join("a.gb"), b"new");
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert!(p.error);
+    assert_eq!(std::fs::read(d.join("a.gb")).unwrap(), b"new", "left alone");
+    assert!(!d.join("sub/a.gb").exists(), "nothing copied");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 /// `<tmp>` holding a non-UTF-8 name and the real file its lossy spelling
 /// names; the picker highlights the non-UTF-8 one.
 #[cfg(unix)]

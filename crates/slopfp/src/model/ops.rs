@@ -2,11 +2,14 @@
 // Copyright (C) 2026 Richard Moch
 
 //! File operations driven from the listing: new folder, rename, delete, and
-//! copy / cut / paste. Nothing changes on disk until the user answers a
-//! prompt: a name for new folder / rename, a yes for delete. Delete moves to
-//! the trash; only when the trash cannot take the entry does a second prompt
-//! offer a permanent delete, answered only by a typed `y` (Enter there means
-//! no, so a double Enter never deletes permanently).
+//! copy / cut / paste. Nothing is deleted or replaced without a prompt
+//! answer: a name for new folder / rename, a yes for delete, and a yes
+//! before a cut entry on another filesystem is copied and its original
+//! deleted. Otherwise paste acts at once: a copy, or a move within one
+//! filesystem (a rename). Delete moves to the trash; only when the trash
+//! cannot take the entry does a second prompt offer a permanent delete,
+//! answered only by a typed `y` (Enter there means no, so a double Enter
+//! never deletes permanently).
 //!
 //! Prompts and the clipboard hold the entry's exact on-disk path (never its
 //! lossy display name) plus its [`source::FileId`]; a confirmed delete or a
@@ -46,6 +49,13 @@ pub(crate) enum Prompt {
         id: Option<FileId>,
         why: String,
     },
+    /// The cut entry at `from` is on another filesystem: copy it to `to`,
+    /// then delete it?
+    MoveAcross {
+        from: PathBuf,
+        to: PathBuf,
+        id: Option<FileId>,
+    },
 }
 
 impl Prompt {
@@ -53,7 +63,7 @@ impl Prompt {
         match self {
             Prompt::NewFolder { name, .. } => Some(name),
             Prompt::Rename { to, .. } => Some(to),
-            Prompt::Trash { .. } | Prompt::Delete { .. } => None,
+            Prompt::Trash { .. } | Prompt::Delete { .. } | Prompt::MoveAcross { .. } => None,
         }
     }
 
@@ -73,6 +83,14 @@ impl Prompt {
                 ),
                 None,
                 true,
+            ),
+            Prompt::MoveAcross { from, .. } => (
+                format!(
+                    "'{}' is on another filesystem: copy it here, then delete the original?",
+                    label_of(from)
+                ),
+                None,
+                false,
             ),
         };
         PromptView {
@@ -168,7 +186,8 @@ impl Picker {
     }
 
     /// Copy / move the clipboard entry into `cwd`, under its exact name. A
-    /// cut entry replaced since the cut is not moved (the clip is dropped).
+    /// cut entry replaced since the cut is not moved (the clip is dropped);
+    /// one on another filesystem asks first (see [`Self::moved`]).
     pub(crate) fn paste(&mut self) {
         let Some(clip) = self.clipboard.clone() else {
             return;
@@ -195,8 +214,22 @@ impl Picker {
         } else {
             source::copy(&clip.path, &dest)
         };
-        let shown = dest_name.to_string_lossy().into_owned();
+        self.moved(clip, dest, result);
+    }
+
+    /// Report pasting `clip` as `dest`; a finished move empties the
+    /// clipboard. A cut entry on another filesystem can only be copied and
+    /// then deleted, so that asks first.
+    pub(crate) fn moved(&mut self, clip: Clip, dest: PathBuf, result: io::Result<()>) {
+        let shown = label_of(&dest);
         match result {
+            Err(e) if clip.cut && e.kind() == io::ErrorKind::CrossesDevices => {
+                self.prompt = Some(Prompt::MoveAcross {
+                    from: clip.path,
+                    to: dest,
+                    id: clip.id,
+                });
+            }
             Ok(()) => {
                 if clip.cut {
                     self.clipboard = None;
@@ -208,7 +241,7 @@ impl Picker {
                 // A failed move may still have left a copy here (the
                 // original kept beside it): show what is now on disk.
                 self.reload(None);
-                self.fail(format!("cannot paste '{name}': {e}"));
+                self.fail(format!("cannot paste '{}': {e}", label_of(&clip.path)));
             }
         }
     }
@@ -309,6 +342,21 @@ impl Picker {
                     let r = source::remove_if_unchanged(&path, &id);
                     let msg = format!("deleted '{}'", label_of(&path));
                     self.finish(r, parent_of(&path), None, msg);
+                }
+            }
+            Prompt::MoveAcross { from, to, id } => {
+                if self.replaced_since(&from, &id, "it was cut") {
+                    self.clipboard = None;
+                    return;
+                }
+                if let Some(ref fid) = id {
+                    let r = source::move_across(&from, &to, fid);
+                    let clip = Clip {
+                        path: from,
+                        cut: true,
+                        id,
+                    };
+                    self.moved(clip, to, r);
                 }
             }
         }

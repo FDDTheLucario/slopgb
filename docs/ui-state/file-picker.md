@@ -135,13 +135,16 @@ path completion never offers one).
   failure moving the entry itself (permission denied) is just reported.
 - **Copy / Cut / Paste**: one entry on the picker's own clipboard. A copy into
   a folder already holding the name becomes `name (copy).ext`,
-  `name (copy 2).ext`, ... A move onto an existing name is refused; a move to
-  another filesystem copies then deletes the source only after the copy
-  succeeded, and only if the source is still the entry that was copied (it
-  may have been swapped during a long copy); otherwise both are kept and
-  the status line says so. A delete of the source that then fails is
-  reported as such, not as a kept original: a folder's may stop part-way
-  (a read-only subfolder), leaving part of it. Files created inside a source folder during its
+  `name (copy 2).ext`, ... A move onto an existing name is refused. A move
+  to another filesystem can only be a copy and a delete, so it asks first:
+  `'x' is on another filesystem: copy it here, then delete the original?`
+  (Yes / No; No keeps the clipboard). Yes re-checks the cut entry, copies,
+  then deletes the source only after the copy succeeded, and only if the
+  source is still the entry that was copied (it may have been swapped
+  during a long copy); otherwise both are kept and the status line says
+  so. A delete of the source that then fails is reported as such, not as
+  a kept original: a folder's may stop part-way (a read-only subfolder),
+  leaving part of it. Files created inside a source folder during its
   copy are not seen and are deleted with it. Folders copy recursively; symlinks are recreated, not followed;
   devices, FIFOs and sockets are refused. A folder can't be pasted into
   itself, also through a symlinked spelling of its own subtree (canonical
@@ -149,8 +152,9 @@ path completion never offers one).
 
 Each prompt holds the full paths it was opened for, and navigating closes it.
 A delete prompt and a cut also record the entry's identity (device + inode,
-plus size + mtime for files — unix only); confirming the delete or pasting
-the cut entry first re-checks it and does nothing if the path now names a
+plus size + mtime for files — unix only); confirming the delete, pasting
+the cut entry, or answering Yes to its cross-filesystem move first
+re-checks it and does nothing if the path now names a
 replacement. An entry whose identity can't be read is refused at once,
 before any prompt ("cannot be checked"). The permanent delete re-checks once more right before deleting;
 std cannot delete "this inode", so an entry swapped in during that last

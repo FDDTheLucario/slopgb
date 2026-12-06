@@ -19,7 +19,7 @@ mod ops;
 mod places;
 mod trash;
 
-pub use ops::{copy, move_to, remove, remove_if_unchanged, rename};
+pub use ops::{copy, move_across, move_to, remove, remove_if_unchanged, rename};
 pub use places::places;
 pub use trash::trash;
 

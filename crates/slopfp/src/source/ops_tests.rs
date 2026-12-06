@@ -460,7 +460,7 @@ fn a_copy_move_deletes_the_source_only_if_it_is_what_was_copied() {
     fs::create_dir_all(d.join("src/inner")).unwrap();
     fs::write(d.join("src/inner/f"), b"x").unwrap();
     let id = crate::source::identity(&d.join("src"));
-    finish_cross_device(&d.join("src"), &d.join("dst"), id).unwrap();
+    move_across(&d.join("src"), &d.join("dst"), &id.unwrap()).unwrap();
     assert!(!d.join("src").exists());
     assert_eq!(fs::read(d.join("dst/inner/f")).unwrap(), b"x");
 
@@ -471,7 +471,7 @@ fn a_copy_move_deletes_the_source_only_if_it_is_what_was_copied() {
     fs::rename(d.join("a"), d.join("a.old")).unwrap();
     fs::create_dir(d.join("a")).unwrap();
     fs::write(d.join("a/new"), b"y").unwrap();
-    assert!(finish_cross_device(&d.join("a"), &d.join("b"), id).is_err());
+    assert!(move_across(&d.join("a"), &d.join("b"), &id.unwrap()).is_err());
     assert_eq!(fs::read(d.join("a/new")).unwrap(), b"y", "source kept");
     assert!(d.join("b/new").exists(), "the copy is kept too");
     let _ = fs::remove_dir_all(&d);
@@ -487,7 +487,7 @@ fn a_copy_move_whose_delete_stops_part_way_says_so() {
     fs::set_permissions(d.join("src/ro"), fs::Permissions::from_mode(0o555)).unwrap();
     let is_root = fs::File::create_new(d.join("src/ro/probe")).is_ok();
     let id = crate::source::identity(&d.join("src"));
-    let r = finish_cross_device(&d.join("src"), &d.join("dst"), id);
+    let r = move_across(&d.join("src"), &d.join("dst"), &id.unwrap());
     fs::set_permissions(d.join("src/ro"), fs::Permissions::from_mode(0o755)).unwrap();
     if !is_root {
         let err = r.unwrap_err().to_string();
@@ -498,15 +498,6 @@ fn a_copy_move_whose_delete_stops_part_way_says_so() {
         );
         assert_eq!(fs::read(d.join("dst/ro/f")).unwrap(), b"x", "the copy");
     }
-    let _ = fs::remove_dir_all(&d);
-}
-
-#[test]
-fn a_copy_move_without_an_identity_keeps_the_source() {
-    let d = unique_temp_dir("ops-xdev-noid");
-    fs::write(d.join("c"), b"z").unwrap();
-    assert!(finish_cross_device(&d.join("c"), &d.join("c2"), None).is_err());
-    assert!(d.join("c").exists() && d.join("c2").exists());
     let _ = fs::remove_dir_all(&d);
 }
 
