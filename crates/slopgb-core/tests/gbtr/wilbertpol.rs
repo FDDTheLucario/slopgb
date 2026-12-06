@@ -139,6 +139,15 @@ fn suffix_models(sfx: &str) -> Option<Vec<Model>> {
 /// Combined 2016 group letters, e.g. `GS` = dmg+mgb+sgb+sgb2. Groups whose
 /// AGS member is dropped (`C`, `A`) overlap on AGB, so accumulation
 /// deduplicates.
+///
+/// `C` runs on [`Model::CgbE`], not [`Model::Cgb`] (CPU CGB C): the fork's
+/// `-C` LY/LYC expectations are the later revisions' — SameBoy fails
+/// `ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C`, `ly_lyc_0-C`, `ly_new_frame-C`
+/// and `ly_lyc_153_write-C` at CGB C and passes all six at CGB E and on the
+/// AGB, while the gambatte `cgb04c` and age `cgbBC` captures pin the
+/// opposite values on CPU CGB C (the previous line's LYC flag is already
+/// clear at the line's first M-aligned read: `ly0/lycint152_lyc0flag_4`).
+/// Same split as the same-suite routing by revision.
 fn group_letter_models(sfx: &str) -> Option<Vec<Model>> {
     if sfx.is_empty() || !sfx.chars().all(|c| matches!(c, 'G' | 'S' | 'C' | 'A')) {
         return None;
@@ -148,7 +157,7 @@ fn group_letter_models(sfx: &str) -> Option<Vec<Model>> {
         let group: &[Model] = match c {
             'G' => &[Model::Dmg, Model::Mgb],
             'S' => &[Model::Sgb, Model::Sgb2],
-            'C' => &[Model::Cgb, Model::Agb],
+            'C' => &[Model::CgbE, Model::Agb],
             'A' => &[Model::Agb],
             _ => unreachable!(),
         };
@@ -213,7 +222,7 @@ fn eager_ly_lyc_153_write_delivery() {
         ("ly_lyc_153_write-GS", Model::Mgb),
         ("ly_lyc_153_write-GS", Model::Sgb),
         ("ly_lyc_153_write-GS", Model::Sgb2),
-        ("ly_lyc_153_write-C", Model::Cgb),
+        ("ly_lyc_153_write-C", Model::CgbE),
         ("ly_lyc_153_write-C", Model::Agb),
     ];
     let mut fails = Vec::new();
@@ -537,7 +546,7 @@ mod tests {
         // C = cgb+agb+ags in this fork; AGS drops out.
         assert_eq!(
             models("acceptance/gpu/hblank_ly_scx_timing-C.gb"),
-            [Model::Cgb, Model::Agb]
+            [Model::CgbE, Model::Agb]
         );
         assert_eq!(models("misc/boot_regs-A.gb"), [Model::Agb]);
         assert_eq!(
@@ -547,7 +556,7 @@ mod tests {
         assert_eq!(models("misc/boot_hwio-S.gb"), [Model::Sgb, Model::Sgb2]);
         // Combined letters accumulate without duplicates (C and A overlap
         // on Agb).
-        assert_eq!(suffix_models("CA"), Some(vec![Model::Cgb, Model::Agb]));
+        assert_eq!(suffix_models("CA"), Some(vec![Model::CgbE, Model::Agb]));
     }
 
     #[test]
