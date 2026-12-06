@@ -117,14 +117,19 @@ fn save_bookmarks_to(path: &Path, bookmarks: &[PathBuf]) -> io::Result<()> {
     crate::session::write_atomic(path, doc.serialize().as_bytes())
 }
 
-/// The native doc at `path` to update: empty when the file does not exist
-/// yet. Any other read failure (unreadable, not UTF-8) is an error, so a
-/// writer never replaces a settings file it could not read.
+/// The native doc at `path` to update (see [`read_existing`]).
 fn read_doc(path: &Path) -> io::Result<native::Doc> {
+    read_existing(path).map(|text| native::Doc::parse(&text))
+}
+
+/// The text of a settings file a writer is about to merge into: empty when
+/// the file does not exist yet. Any other read failure (unreadable, not
+/// UTF-8 — a bgb.ini with Latin-1 paths) is an error, so a writer never
+/// replaces a file it could not read.
+fn read_existing(path: &Path) -> io::Result<String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => Ok(native::Doc::parse(&text)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(native::Doc::parse("")),
-        Err(e) => Err(e),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        r => r,
     }
 }
 
@@ -197,10 +202,10 @@ fn save_native(path: &Path, settings: &Settings, recent: &[PathBuf]) -> io::Resu
 
 /// Export the current `settings` + `recent` to a bgb-format ini at `path`
 /// (merging over any existing bgb.ini so its unknown keys survive). For the
-/// "Export bgb.ini" menu action.
-pub fn export_bgb(path: &Path, settings: &Settings, recent: &[PathBuf]) {
-    let mut ini =
-        std::fs::read_to_string(path).map_or_else(|_| ini::Ini::parse(""), |t| ini::Ini::parse(&t));
+/// "Export bgb.ini" menu action, which shows an error: an existing file
+/// that can't be read (see [`read_existing`]) is left as it is.
+pub fn export_bgb(path: &Path, settings: &Settings, recent: &[PathBuf]) -> io::Result<()> {
+    let mut ini = ini::Ini::parse(&read_existing(path)?);
     bgb::to_ini(settings, &mut ini);
     for i in 0..RECENT_MAX {
         let val = recent
@@ -209,7 +214,7 @@ pub fn export_bgb(path: &Path, settings: &Settings, recent: &[PathBuf]) {
             .unwrap_or_default();
         ini.set(&format!("Recent{i}"), &val);
     }
-    write_atomic(path, &ini.serialize());
+    crate::session::write_atomic(path, ini.serialize().as_bytes())
 }
 
 /// Import a bgb-format ini at `path`. For the "Import bgb.ini" menu action.
@@ -244,14 +249,6 @@ fn load_bgb(path: &Path) -> Loaded {
         settings: bgb::from_ini(&ini),
         recent,
         bookmarks: Vec::new(),
-    }
-}
-
-/// Write `text` to `path` durably (temp file + fsync + rename, creating the
-/// parent dir). Errors are logged, not fatal.
-fn write_atomic(path: &Path, text: &str) {
-    if let Err(e) = crate::session::write_atomic(path, text.as_bytes()) {
-        eprintln!("slopgb: settings write failed: {e}");
     }
 }
 

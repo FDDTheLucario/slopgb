@@ -150,7 +150,10 @@ keys survive verbatim); `bgb.rs` maps ~19 keys (`DisasmSyntax`, `DebugHexLower`,
 `Z:\`↔POSIX). slopgb-only fields go under a `Slopgb` prefix bgb ignores.
 **Precedence:** native wins; else a bgb.ini is migrated into the native store
 once; else defaults. Game menu → Other → **Import/Export bgb.ini...** for
-explicit interop. `model` maps to bgb `SystemMode` (System-tab radio index:
+explicit interop. Export merges into an existing bgb.ini; one it can't
+read (unreadable, or not UTF-8 — Latin-1 paths written on Windows) is left
+as it is and an `Export bgb.ini failed` error box says why (only a missing
+file starts empty). `model` maps to bgb `SystemMode` (System-tab radio index:
 Auto↔3, Dmg↔0, Cgb↔1); an explicit CLI `--model` still wins the session.
 **Recent ROMs** persist via `Recent0..9` (wine `Z:\`↔POSIX path translation),
 saved on ROM load + Quit. bgb's window-geometry / open-on-start keys have no

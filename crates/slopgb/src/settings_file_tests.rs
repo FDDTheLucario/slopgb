@@ -191,10 +191,21 @@ fn export_then_import_bgb_round_trips() {
         ..Settings::default()
     };
     let recent = vec![PathBuf::from("/x/a.gb")];
-    export_bgb(&path, &s, &recent);
+    export_bgb(&path, &s, &recent).unwrap();
     let back = import_bgb(&path);
     assert_eq!(back.settings, s);
     assert_eq!(back.recent, recent);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn an_unreadable_bgb_ini_is_not_replaced_by_an_export() {
+    let path = tmp("latin1.ini");
+    // A bgb.ini written on Windows holds Latin-1 paths: not UTF-8.
+    let original = b"[bgb]\r\nRecent0=C:\\jeux\\caf\xe9.gb\r\nSoundMono=1\r\n".to_vec();
+    std::fs::write(&path, &original).unwrap();
+    assert!(export_bgb(&path, &Settings::default(), &[]).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), original, "left as it was");
     let _ = std::fs::remove_file(&path);
 }
 

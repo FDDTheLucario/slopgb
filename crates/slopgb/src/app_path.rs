@@ -300,8 +300,10 @@ impl App {
                 Err(e) => self.show_error("Load CDL failed", e.to_string()),
             },
             PathPurpose::SettingsExportBgb => {
-                crate::settings_file::export_bgb(path, &self.settings, &self.recent);
-                println!("slopgb: exported settings to {}", path.display());
+                match crate::settings_file::export_bgb(path, &self.settings, &self.recent) {
+                    Ok(()) => println!("slopgb: exported settings to {}", path.display()),
+                    Err(e) => self.show_error("Export bgb.ini failed", e.to_string()),
+                }
             }
             PathPurpose::SettingsImportBgb => {
                 let loaded = crate::settings_file::import_bgb(path);
