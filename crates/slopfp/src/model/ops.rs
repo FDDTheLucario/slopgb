@@ -204,7 +204,12 @@ impl Picker {
                 self.reload(Some(&shown));
                 self.note(format!("pasted '{shown}'"));
             }
-            Err(e) => self.fail(format!("cannot paste '{name}': {e}")),
+            Err(e) => {
+                // A failed move may still have left a copy here (the
+                // original kept beside it): show what is now on disk.
+                self.reload(None);
+                self.fail(format!("cannot paste '{name}': {e}"));
+            }
         }
     }
 

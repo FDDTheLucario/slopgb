@@ -343,3 +343,43 @@ fn remove_if_unchanged_refuses_a_replaced_entry() {
     assert!(!f.exists());
     let _ = fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_copy_move_deletes_the_source_only_if_it_is_what_was_copied() {
+    let d = unique_temp_dir("ops-xdev");
+    fs::create_dir_all(d.join("src/inner")).unwrap();
+    fs::write(d.join("src/inner/f"), b"x").unwrap();
+    let id = crate::source::identity(&d.join("src"));
+    finish_cross_device(&d.join("src"), &d.join("dst"), id).unwrap();
+    assert!(!d.join("src").exists());
+    assert_eq!(fs::read(d.join("dst/inner/f")).unwrap(), b"x");
+
+    // Captured before the copy, then the source is swapped for another
+    // folder while the (long) copy runs: both copies must be kept.
+    fs::create_dir(d.join("a")).unwrap();
+    let id = crate::source::identity(&d.join("a"));
+    fs::rename(d.join("a"), d.join("a.old")).unwrap();
+    fs::create_dir(d.join("a")).unwrap();
+    fs::write(d.join("a/new"), b"y").unwrap();
+    assert!(finish_cross_device(&d.join("a"), &d.join("b"), id).is_err());
+    assert_eq!(fs::read(d.join("a/new")).unwrap(), b"y", "source kept");
+    assert!(d.join("b/new").exists(), "the copy is kept too");
+
+    // No identity to check against: keep the source and say so.
+    fs::write(d.join("c"), b"z").unwrap();
+    assert!(finish_cross_device(&d.join("c"), &d.join("c2"), None).is_err());
+    assert!(d.join("c").exists() && d.join("c2").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn finishing_a_move_whose_source_vanished_keeps_the_only_copy() {
+    let d = unique_temp_dir("ops-vanished");
+    fs::write(d.join("src"), b"x").unwrap();
+    fs::hard_link(d.join("src"), d.join("dest")).unwrap();
+    // Unlinked by someone else between our link and our unlink.
+    fs::remove_file(d.join("src")).unwrap();
+    assert!(finish_move(&d.join("src"), &d.join("dest")).is_ok());
+    assert_eq!(fs::read(d.join("dest")).unwrap(), b"x", "the only copy");
+    let _ = fs::remove_dir_all(&d);
+}

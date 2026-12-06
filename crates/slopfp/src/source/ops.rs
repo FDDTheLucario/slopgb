@@ -106,9 +106,11 @@ fn is_case_only(src: &Path, dest: &Path) -> bool {
 fn case_only_rename(src: &Path, dest: &Path) -> io::Result<()> {
     fs::rename(src, dest)?;
     let dir = src.parent().filter(|p| !p.as_os_str().is_empty());
-    let names: Vec<std::ffi::OsString> = fs::read_dir(dir.unwrap_or(Path::new(".")))?
-        .filter_map(|e| e.ok().map(|e| e.file_name()))
-        .collect();
+    // Every entry must be read: a skipped one could be `src`'s, making a
+    // rename that changed nothing look done.
+    let names = fs::read_dir(dir.unwrap_or(Path::new(".")))?
+        .map(|e| e.map(|e| e.file_name()))
+        .collect::<io::Result<Vec<_>>>()?;
     let has = |p: &Path| p.file_name().is_some_and(|n| names.iter().any(|m| m == n));
     if has(dest) && !has(src) {
         Ok(())
@@ -121,13 +123,22 @@ fn case_only_rename(src: &Path, dest: &Path) -> io::Result<()> {
 
 /// Complete a move whose new name `dest` exists (a hard link, a recreated
 /// link, or a synced copy): flush that name to disk, then remove `src`. If
-/// either step fails, `dest` — ours — is removed again and `src` kept.
+/// either step fails while `src` still exists, `dest` — ours — is removed
+/// again and `src` kept. If `src` is already gone (unlinked by someone else
+/// meanwhile), `dest` is now the only copy: it stays, and the move counts as
+/// done.
 fn finish_move(src: &Path, dest: &Path) -> io::Result<()> {
-    sync_parent(dest)
-        .and_then(|()| fs::remove_file(src))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(dest);
-        })
+    let done = sync_parent(dest).and_then(|()| fs::remove_file(src));
+    match done {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => {
+            if src.symlink_metadata().is_ok() {
+                let _ = fs::remove_file(dest);
+            }
+            Err(e)
+        }
+        ok => ok,
+    }
 }
 
 /// A folder rename. Unix: claim `dest` with an empty `create_dir` that the
@@ -261,7 +272,8 @@ fn copy_file(src: &Path, dest: &Path, md: &fs::Metadata) -> io::Result<()> {
 
 /// Move `src` to the new path `dest`: a no-replace rename, or — across
 /// filesystems — a synced copy and then deleting the source, only after the
-/// whole copy succeeded. Off unix only the copied files are synced, not the
+/// whole copy succeeded and only if the source is still what was copied
+/// (`finish_cross_device`). Off unix only the copied files are synced, not the
 /// new folders' entries (std can't open a folder to flush it there), so a
 /// crash right after a cross-device folder move could lose names the copy
 /// made.
@@ -269,12 +281,31 @@ pub fn move_to(src: &Path, dest: &Path) -> io::Result<()> {
     refuse_nesting(src, dest)?;
     match rename_no_replace(src, dest) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {
-            copy_tree(src, dest)?;
-            sync_parent(dest)?;
-            remove(src)
+            let id = super::identity(src);
+            finish_cross_device(src, dest, id)
         }
         r => r,
     }
+}
+
+/// The cross-device half of [`move_to`]: copy `src` to `dest` (synced), then
+/// delete `src` only if it is still the entry `id` was taken from before the
+/// copy. A long copy leaves time for `src` to be swapped; then, or with no
+/// identity to check (off unix), the source is kept beside the copy and an
+/// error says so. Changes made *inside* a source folder during its copy are
+/// not seen (a folder's identity is its device + inode): files created there
+/// meanwhile are not copied and are deleted with it.
+fn finish_cross_device(src: &Path, dest: &Path, id: Option<super::FileId>) -> io::Result<()> {
+    copy_tree(src, dest)?;
+    sync_parent(dest)?;
+    let Some(id) = id else {
+        return Err(io::Error::other(
+            "copied, but the original was kept: it cannot be verified unchanged here",
+        ));
+    };
+    remove_if_unchanged(src, &id).map_err(|_| {
+        io::Error::other("copied, but the original was kept: it changed during the copy")
+    })
 }
 
 /// [`remove`] `path` only if it is still the entry `id` was taken from;

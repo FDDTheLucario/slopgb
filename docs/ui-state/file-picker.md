@@ -127,7 +127,10 @@ path completion never offers one).
   a folder already holding the name becomes `name (copy).ext`,
   `name (copy 2).ext`, ... A move onto an existing name is refused; a move to
   another filesystem copies then deletes the source only after the copy
-  succeeded. Folders copy recursively; symlinks are recreated, not followed;
+  succeeded, and only if the source is still the entry that was copied (it
+  may have been swapped during a long copy); otherwise both are kept and
+  the status line says so. Files created inside a source folder during its
+  copy are not seen and are deleted with it. Folders copy recursively; symlinks are recreated, not followed;
   devices, FIFOs and sockets are refused. A folder can't be pasted into
   itself, also through a symlinked spelling of its own subtree (canonical
   paths are compared).
