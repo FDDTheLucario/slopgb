@@ -60,7 +60,6 @@ const SUITE_DIR: &str = "age-test-roms";
 const BASELINE: &[&str] = &[
     "age-test-roms/lcd-align-ly/lcd-align-ly-cgbBC.gb [Cgb]",
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
-    "age-test-roms/oam/oam-read-dmgC-cgbBC.gb [Cgb]",
     "age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb]",
     "age-test-roms/speed-switch/spsw-mode0-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-interrupt/stat-int-dmgC-cgbBCE.gb [Cgb]",

@@ -297,6 +297,21 @@ fn lcd_enable_line_oam_lock_in_the_read_frame() {
     }
 }
 
+/// Line 0 of a frame opens the CGB line-start OAM read window like every
+/// other visible line: SameBoy's line loop raises `oam_read_blocked` only
+/// after `GB_SLEEP(35, 2)` + `(6, 1)` on line 0 too (age oam-read-dmgC-cgbBC
+/// [Cgb] reads OAM at the double-speed line-0 dot 0).
+#[test]
+fn cgb_line_0_start_keeps_oam_readable() {
+    let mut p = cgb();
+    p.set_double_speed(true);
+    p.write(0xFF40, 0x81);
+    run_to(&mut p, 1, 0);
+    run_to(&mut p, 0, 0);
+    assert!(!p.glitch_line, "a normal frame's line 0");
+    assert!(!p.oam_read_blocked(), "double-speed line 0 dot 0 open");
+}
+
 /// CGB VRAM read blocking starts 3 dots later than DMG — a read at
 /// state(80) still returns data (gambatte vramReadable `lineCycles <
 /// 76 + 3*cgb`; SameBoy oam_search_index-37 `vram_read_blocked =

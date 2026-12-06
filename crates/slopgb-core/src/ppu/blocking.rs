@@ -121,8 +121,9 @@ impl Ppu {
             // read, slopgb `ly2 dot2` vs SameBoy `ly2 cfl0 blk0`) then sees OAM
             // accessible; slopgb locks from dot 0. Release dots `0..K` on CGB
             // (the DS window is narrower — the read grid shifts earlier; see
-            // `cgb_linestart_oam_open`). Line 0 excluded (post-enable FSM has its
-            // own window).
+            // `cgb_linestart_oam_open`). Line 0 takes it too — SameBoy's line
+            // loop is the same there; only the LCD-enable line (its own lock
+            // above) does not.
             && !self.cgb_linestart_oam_open()
             // CGB double-speed line-END OAM-read release (the render mode-3
             // LENGTH port). SameBoy releases oam/vram reads at the mode-0
@@ -186,7 +187,7 @@ impl Ppu {
         } else {
             (1..CGB_LINESTART_OAM_OPEN).contains(&ld)
         };
-        self.model.is_cgb() && self.line != 0 && in_window
+        self.model.is_cgb() && !self.glitch_line && in_window
     }
 
     pub(crate) fn oam_write_blocked(&self) -> bool {

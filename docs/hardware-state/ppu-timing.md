@@ -475,13 +475,18 @@ and retired the DS half of the CGB `254 + SCX&7` VRAM closed form.
 
 Still open:
 
-* `oam-read-dmgC-cgbBC` [Cgb] misses two double-speed accesses per SCX, both
-  where our OAM lock starts early: the LCD-enable line's mode-3-edge read (our
-  dot 78; SameBoy `cfl=78`, still inside `GB_SLEEP(34, 2)` with
-  `oam_read_blocked = false`) and the next frame's line-0 line-start read (our
-  dot 0; SameBoy's line loop only raises `oam_read_blocked` after
-  `GB_SLEEP(35, 2)` + `(6, 1)`, which `cgb_linestart_oam_open` models for
-  lines 1..143 but not line 0).
+* `oam-read-dmgC-cgbBC` [Cgb] missed two double-speed accesses per SCX, both
+  where our OAM lock started early. The LCD-enable line's mode-3-edge read
+  (our dot 78; SameBoy `cfl=78`, still inside `GB_SLEEP(34, 2)` with
+  `oam_read_blocked = false`): SameBoy raises the lock at one PPU instant at
+  both speeds, and a double-speed cc+0 read samples 2 dots later than a
+  single-speed one, so the lock now compares `read_pos_hd` against
+  `2 * GLITCH_MODE3_START + 8` — dot 78 single speed, 80 double (this also
+  lifted gambatte `enable_display_ly0_oambusy_read_ds_1` [Cgb]). And the next
+  frame's line-0 line-start read (our dot 0): SameBoy's line loop raises
+  `oam_read_blocked` only after `GB_SLEEP(35, 2)` + `(6, 1)` on every line,
+  line 0 included, which `cgb_linestart_oam_open` modelled for lines 1..143
+  only.
 * `stat-mode-dmgC-cgbBC` [Dmg] fails three FF41 rungs on the LCD-enable line
   (SCX 1 +1, SCX 5 +2, SCX 9 +1): SameBoy's STAT mode bits drop to 0 at the
   same render end as the access release above, but arm 8 of `vis_exit_hd`
