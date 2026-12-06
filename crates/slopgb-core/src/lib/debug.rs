@@ -265,8 +265,9 @@ impl GameBoy {
 
 impl GameBoy {
     /// Select the line-start timeline (see [`crate::debug::LineClock`]).
-    /// `Legacy` is the default and what every golden/test path runs unless a
-    /// harness opts in; set it before the first [`Self::step`].
+    /// `Derived` is the default; `Legacy` is kept for A/B measurement (the
+    /// test harnesses select it with `SLOPGB_LINE_CLOCK=legacy`). Set it
+    /// before the first [`Self::step`].
     pub fn set_line_clock(&mut self, clock: crate::debug::LineClock) {
         self.bus.ppu_mut().set_line_clock(clock);
     }

@@ -2,7 +2,7 @@
 
 State date: 2026-12-06. The derivation, the plan, and — in
 [Implementation status](#implementation-status-2026-12-06) — the part of it
-that runs behind the default-off `LineClock::Derived`. Every number below comes from hardware-captured test
+that runs as the default `LineClock::Derived`. Every number below comes from hardware-captured test
 ROMs (gambatte `cgb04c` / `dmg08` captures, gbmicrotest HRAM verdicts); no
 emulator source was used to obtain a number. SameBoy appears only in the
 cross-check column of the summary table.
@@ -607,12 +607,13 @@ Three legacy terms these rows show to be compensations:
 
 **Flag.** `slopgb_core::debug::LineClock::{Legacy, Derived}`, a runtime `Ppu`
 field (`ppu/line_clock.rs`) set through `GameBoy::set_line_clock` before the
-first step; `Legacy` is the default. It is not a cargo feature, so one binary
-scores both, and it is not serialized (a state loads into whichever clock the
-machine was built with). The gbtr and mooneye harnesses select it from
-`SLOPGB_LINE_CLOCK=derived` (`tests/common::new_machine`); the golden
-fingerprint always runs `Legacy`. `Legacy` must stay byte-identical through
-every stage.
+first step; `Derived` is the default (flipped 2026-12-06; this section's
+stages were scored with `Legacy` as the default). It is not a cargo feature,
+so one binary scores both, and it is not serialized (a state loads into
+whichever clock the machine was built with). The gbtr and mooneye harnesses
+and the probe examples select the legacy clock with `SLOPGB_LINE_CLOCK=legacy`
+(`tests/common::new_machine`); the golden fingerprint always runs the
+default.
 
 **Scoring.** For each stage: `SLOPGB_GBTR_CENSUS=<file>` once per flag value,
 then diff. Three populations, reported separately:
@@ -650,16 +651,22 @@ deltas in this file → `/rust-diff-review`.
 
 **Flip criterion.** With the flag on: every case that passes with the flag off
 passes (all suites, all models, baselines only shrink), mooneye 439/439, and the
-flag-on census is a strict superset. Then the default flips, the golden is
-re-captured, and the "deletes when flipped" column is removed in the same
-change so no legacy arm survives behind a dead flag.
+flag-on census is a strict superset. Then the default flips and the golden is
+re-captured. Met and flipped 2026-12-06 (census 235 failing rows on `Legacy`,
+87 on `Derived`, +148 / -0). The "deletes when flipped" column is a separate,
+later change: the legacy arms are all still in the tree.
 
 ## Implementation status (2026-12-06)
 
 Stage 0, the single-speed half of stages 1+2, stage 5 (the CPU grid across
-`stop`) and stage 4 (double speed) are in, behind `LineClock::Derived`.
-`Legacy` is byte-identical (the gbtr baselines and `golden_fingerprint` hold
-with the flag off).
+`stop`) and stage 4 (double speed) are in, and `LineClock::Derived` is the
+default: the gbtr baselines and `golden_fingerprint` are the derived clock's.
+`Legacy` is intact and still runs in three places: on CGB E and the AGB
+(`Ppu::derived_grid`), on the LCD-on line and with the LCD off, where
+`Ppu::derived` is false, and wherever `SLOPGB_LINE_CLOCK=legacy` or
+`GameBoy::set_line_clock` selects it for A/B measurement. A legacy census still
+reproduces the pre-flip 235 failing rows. The stage records below predate the
+flip: "flag on" is `Derived`, "flag off" is `Legacy`.
 
 What `Derived` changes, single speed, LCD on, past the LCD-on line, on DMG-family
 models and CPU CGB C (CGB E and the AGB stay on the legacy clock — the timeline

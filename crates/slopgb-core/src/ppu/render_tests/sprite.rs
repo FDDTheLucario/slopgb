@@ -136,6 +136,9 @@ fn obj_enable_window_straddles_the_sprite_fetch_trigger() {
     // fetcher's view on dot `s + 5`.
     fn flip(start: u8, write: Option<(u16, u8)>) -> u16 {
         let mut p = cgb_on(start);
+        // The legacy clock; the derived one fetches with LCDC.1 clear
+        // (`cgb_fetches_objects_with_lcdc1_clear`).
+        p.set_line_clock(crate::debug::LineClock::Legacy);
         sprite(&mut p, 0, 19, 24, 0, 0);
         if let Some((s, value)) = write {
             run_to(&mut p, 3, s);

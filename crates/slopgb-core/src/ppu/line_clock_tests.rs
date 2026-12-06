@@ -37,10 +37,10 @@ fn cmp_at(line: u8, p: i16) -> Option<u8> {
 }
 
 #[test]
-fn default_clock_is_legacy() {
-    assert_eq!(LineClock::default(), LineClock::Legacy);
-    assert_eq!(Ppu::new(Model::Cgb).line_clock(), LineClock::Legacy);
-    assert_eq!(Ppu::new(Model::Dmg).line_clock(), LineClock::Legacy);
+fn default_clock_is_derived() {
+    assert_eq!(LineClock::default(), LineClock::Derived);
+    assert_eq!(Ppu::new(Model::Cgb).line_clock(), LineClock::Derived);
+    assert_eq!(Ppu::new(Model::Dmg).line_clock(), LineClock::Derived);
 }
 
 #[test]

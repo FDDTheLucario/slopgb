@@ -153,7 +153,11 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   re-evaluates the level on the odd half-dot so a coincident FF41
   write-commit / LYC re-latch / mode-0 rise resolves at its true sub-dot
   phase (idempotent on the aligned grid). The mode-1/mode-2 pulses are
-  direct pokes on top of that level (`stat_update_vblank_oam_pulses`):
+  direct pokes on top of that level (`stat_update_vblank_oam_pulses`).
+  The dot numbers that follow are the legacy line clock's (CGB E, AGB, the
+  LCD-on line, `SLOPGB_LINE_CLOCK=legacy`); the default `LineClock::Derived`
+  places the line-start events per `docs/hardware-state/line-start-timeline.md`
+  (`ppu/line_clock.rs`). Legacy:
   OAM at line-start dot 0 on lines 1-143, at dot 4 on line 0, at 144:0
   on both families, and on DMG again at dot 12 of every later vblank
   line; mode 1 and the VBlank IF bit at 144:4. The *readable* FF41

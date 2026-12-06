@@ -44,29 +44,19 @@ const SUITE_DIR: &str = "age-test-roms";
 /// age ROMs are multi-rung ladders — dozens of dot-exact assertions per
 /// ROM, so one sub-cycle rung fails the whole rom×model case:
 ///
-/// * the two `*-ds` rows are class A (CGB double-speed sub-cycle phase;
-///   the whole-dot contract cannot place second-half commits inside the
-///   2-dot ds cell);
-/// * the two `spsw-*` rows are class B (speed-switch sub-M-cycle seam;
-///   their gambatte `speedchange/` siblings document the A/B trades);
-/// * the remaining stat-int/stat-mode*/lcd-align ladders are class H: their
-///   failing rungs are one-dot STAT-event / access-edge / halt-wake-sampler
-///   cells whose opposite side is pinned
-///   by gambatte and gbmicrotest rows that now pass — re-probe after
-///   sub-dot IF-flop modeling, don't shift whole-dot anchors for a
-///   single ladder;
+/// * `spsw-interrupts` is class B (speed-switch sub-M-cycle seam; its
+///   gambatte `speedchange/` siblings document the A/B trades);
+/// * the stat-mode/lcd-align ladders are class H: their failing rungs are
+///   one-dot STAT-event / access-edge / halt-wake-sampler cells whose
+///   opposite side is pinned by gambatte and gbmicrotest rows that pass —
+///   don't shift whole-dot anchors for a single ladder;
 /// * the m3-bg-bgp [Dmg] screenshot leg is the class-H fetch-grid residue
 ///   (same families as baselines/mealybug.txt).
 const BASELINE: &[&str] = &[
     "age-test-roms/lcd-align-ly/lcd-align-ly-cgbBC.gb [Cgb]",
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
     "age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb]",
-    "age-test-roms/speed-switch/spsw-mode0-cgbBCE.gb [Cgb]",
-    "age-test-roms/stat-interrupt/stat-int-dmgC-cgbBCE.gb [Cgb]",
-    "age-test-roms/stat-mode-sprites/stat-mode-sprites-ds-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]",
-    "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Dmg]",
-    "age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]",
 ];
 

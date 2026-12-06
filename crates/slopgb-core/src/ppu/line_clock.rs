@@ -22,19 +22,20 @@
 
 use super::*;
 
-/// Which line-start timeline the machine runs. Set with
+/// Which line-start timeline the machine runs. Change it with
 /// `GameBoy::set_line_clock` before the first step; not part of a save
 /// state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineClock {
     /// The calibrated model: line-start interrupt rises on M-cycle
     /// boundaries, FF41 read at the M-cycle's leading edge through the
-    /// read-law tables.
-    #[default]
+    /// read-law tables. CGB E and the AGB run it under either setting
+    /// (`Ppu::derived_grid`); selectable elsewhere for A/B measurement.
     Legacy,
     /// The timeline derived from hardware captures: one sample instant for
     /// every register read and the dispatch check, events at their derived
-    /// dots.
+    /// dots. The default.
+    #[default]
     Derived,
 }
 

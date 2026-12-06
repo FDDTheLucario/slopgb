@@ -272,13 +272,14 @@ pub fn check_fib(b: u8, c: u8, d: u8, e: u8, h: u8, l: u8) -> Result<(), String>
 }
 
 /// Build a machine for a suite ROM on the line clock the run selects:
-/// `SLOPGB_LINE_CLOCK=derived` opts the whole harness into
-/// [`LineClock::Derived`] (to score it against the default with
-/// `SLOPGB_GBTR_CENSUS`); anything else runs the default `Legacy`.
+/// `SLOPGB_LINE_CLOCK=legacy` puts the whole harness on
+/// `LineClock::Legacy` (to score it against the default with
+/// `SLOPGB_GBTR_CENSUS`); anything else, `derived` included, runs the
+/// default `Derived`.
 pub fn new_machine(model: Model, rom: Vec<u8>) -> Result<GameBoy, slopgb_core::CartridgeError> {
     let mut gb = GameBoy::new(model, rom)?;
-    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "derived") {
-        gb.set_line_clock(slopgb_core::debug::LineClock::Derived);
+    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "legacy") {
+        gb.set_line_clock(slopgb_core::debug::LineClock::Legacy);
     }
     Ok(gb)
 }

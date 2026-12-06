@@ -119,7 +119,7 @@ fn cgb_ly153_lyc_compare_windows() {
 /// speed; only the early load satisfies all three).
 #[test]
 fn cgb_ly153_loads_two_dots_early() {
-    let mut p = cgb();
+    let mut p = legacy(Model::Cgb);
     p.write(0xFF40, 0x81);
     run_to(&mut p, 152, 453);
     assert_eq!(p.read(0xFF44), 152);
@@ -130,7 +130,7 @@ fn cgb_ly153_loads_two_dots_early() {
     p.tick();
     assert_eq!(p.read(0xFF44), 0, "LY=0 from (153,4)");
 
-    let mut d = dmg();
+    let mut d = legacy(Model::Dmg);
     d.write(0xFF40, 0x81);
     run_to(&mut d, 152, 454);
     assert_eq!(d.read(0xFF44), 152, "DMG keeps LY=152 to the line end");

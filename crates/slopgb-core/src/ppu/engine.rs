@@ -7,7 +7,7 @@ impl Ppu {
     pub fn new(model: Model) -> Self {
         Self {
             model,
-            line_clock: LineClock::Legacy,
+            line_clock: LineClock::default(),
             frame_count: 0,
             lcd_regs_written: false,
             lcdc: 0,

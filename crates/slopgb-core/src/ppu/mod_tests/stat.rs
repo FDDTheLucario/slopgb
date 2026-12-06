@@ -130,7 +130,7 @@ fn mode_for_interrupt_swings_two_dots_against_the_visible_mode() {
 /// (`m1/m2m1irq_ifw_2`). It is decoupled from the visible FF41 mode (still 0).
 #[test]
 fn mode_for_interrupt_has_no_mode2_lead_on_line_0() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF40, 0x91); // LCD + BG on
     run_to(&mut p, 1, 0); // past the LCD-on glitch line 0
     run_to(&mut p, 0, 3); // a steady (frame 2) line 0, at the lead dot
@@ -210,7 +210,7 @@ fn mode_for_interrupt_holds_oam_source_across_line_start() {
 /// transitions, so they are not modelled in this field.
 #[test]
 fn mode_for_interrupt_vblank_timeline() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF40, 0x91);
     for dot in 0..4u16 {
         run_to(&mut p, 144, dot);
@@ -651,7 +651,7 @@ fn scheduled_wy_check_reads_the_settled_wy() {
 #[test]
 fn window_activation_samples_wy_at_the_fine_scroll_shifted_instant() {
     fn acts(scx: u8, write_dot: u16) -> bool {
-        let mut p = Ppu::new(Model::Cgb);
+        let mut p = legacy(Model::Cgb);
         p.enabled = true;
         p.lcdc = LCDC_ENABLE | LCDC_WIN_ENABLE;
         p.line = 2;

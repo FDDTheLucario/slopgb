@@ -167,3 +167,4 @@ change; older states are rejected, there is no migration.
 - v23 adds the CGB fetch step's address latches (map select, SCX, SCY).
 - v24 adds the double-speed `tile_sel` glitch's last-data-byte latch.
 - v25 adds the pending window end (an LCDC.5 clear after a window fetch's first dot).
+- v26 changes no layout: the derived line clock became the default, and the clock is not serialized. A v25 state was recorded on the legacy clock, whose line-start events (VBlank IF, the LYC and OAM rises, the LY change) sit 2-4 dots from the derived ones, so one resumed inside that gap would lose or repeat the event; it is rejected instead.

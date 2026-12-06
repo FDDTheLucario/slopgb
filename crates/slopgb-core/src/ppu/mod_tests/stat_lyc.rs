@@ -232,7 +232,7 @@ fn ly153_lyc153_compare_window() {
 
 #[test]
 fn ly153_lyc0_compare_from_dot_12() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF45, 0);
     p.write(0xFF41, 0x40);
     p.write(0xFF40, 0x81);

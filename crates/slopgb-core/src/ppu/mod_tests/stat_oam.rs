@@ -49,7 +49,7 @@ fn m1_event_blocked_by_oam_enable() {
     // gambatte mstat_irq.h doM1Event: the vblank STAT event at 144:4
     // is suppressed when the (delayed) m2 enable is set — the 144:0
     // OAM pulse is the only STAT IF of the vblank entry.
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF45, 200);
     p.write(0xFF41, 0x30); // OAM + VBLANK sources
     p.write(0xFF40, 0x81);
@@ -67,7 +67,7 @@ fn m1_event_blocked_by_oam_enable() {
 
 #[test]
 fn vblank_if_at_144_dot4_and_frame_count_at_dot0() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF40, 0x81);
     assert_eq!(p.frame_count(), 0);
     let ifs = run_to(&mut p, 144, 0);
@@ -174,7 +174,7 @@ fn oam_pulse_at_vblank_entry_dmg() {
     // (line_144_oam_int_b reads E0 and must dispatch before its DI; _d
     // must dispatch before its read — SameBoy samples IF after flushing
     // the instruction's last M-cycle).
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF41, 0x20);
     p.write(0xFF40, 0x81);
     run_to(&mut p, 143, 455);
@@ -187,7 +187,7 @@ fn oam_pulse_at_vblank_entry_dmg() {
 
 #[test]
 fn oam_pulse_at_vblank_entry_cgb_not_halt_late() {
-    let mut p = cgb();
+    let mut p = legacy(Model::Cgb);
     p.write(0xFF41, 0x20);
     p.write(0xFF40, 0x81);
     // Run past line 143's render (the OAM level falls at the visible
@@ -237,7 +237,7 @@ fn vblank_line_oam_pulses_dot12_dmg_only() {
 /// (see `Ppu::stat_update_vblank_oam_pulses`).
 #[test]
 fn vblank_oam_pulse_144_entry_dmg_flag_on() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF41, 0x20);
     p.write(0xFF40, 0x81);
     run_to(&mut p, 143, 455);
@@ -276,7 +276,7 @@ fn vblank_line_oam_pulses_dot12_deferred_flag_on() {
 
 #[test]
 fn vblank_source_continuous_through_vblank() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF41, 0x10);
     p.write(0xFF40, 0x81);
     run_to(&mut p, 144, 3);

@@ -89,6 +89,8 @@ fn m0_rise_second_half_commit_is_halt_late() {
 fn lyc_rise_second_half_commit_is_halt_late_cgb() {
     for (lyc, late) in [(1u8, true), (144, true), (153, false)] {
         let mut b = ic(Model::Cgb);
+        // Pins the legacy clock; the derived rules are in `line_clock_tests.rs`.
+        b.ppu.set_line_clock(crate::debug::LineClock::Legacy);
         b.ie = 0x02;
         b.write(0xFF45, lyc);
         b.write(0xFF41, 0x40); // LYC STAT source
@@ -312,6 +314,8 @@ fn serial_transfer_requests_if_bit3() {
 fn cgb_line0_acknowledge_takes_no_line_start_widening() {
     let widen = |model: Model, line: u8| {
         let mut b = ic(model);
+        // Pins the legacy clock; the derived rules are in `line_clock_tests.rs`.
+        b.ppu.set_line_clock(crate::debug::LineClock::Legacy);
         b.write_no_tick(0xFF40, 0x91);
         while b.ppu.line_dot() != (line, 0) {
             b.tick();

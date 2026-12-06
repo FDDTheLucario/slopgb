@@ -21,26 +21,31 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 238 baselined floor cases (per-suite below), all 222 suite tests green.
+- 85 baselined floor cases (per-suite below), all 222 suite tests green.
+- The counts are the default `LineClock::Derived` line clock's
+  ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
+  runs the harness on the legacy clock for A/B scoring: its census fails 233
+  cases, the 85 below plus 148 the derived clock recovered, so that run trips
+  the stale-entry ratchet by design.
 
 ### Per-suite breakdown (cases/baselined)
 
-Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-05): one
-row is one rom×model case; 7061 cases, 238 baselined. Re-count after any lift
+Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
+row is one rom×model case; 7061 cases, 85 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
 |---|---|---|
 | acid | 4 | 0 |
-| age | 49 | 10 |
+| age | 49 | 5 |
 | blargg | 82 | 1 |
-| gambatte | 5272 | 210 |
+| gambatte | 5272 | 64 |
 | gbmicrotest | 483 | 3 |
 | mealybug | 55 | 10 |
 | mooneye2022 | 439 | 0 |
 | same-suite | 92 | 0 |
 | smallsuites | 24 | 0 |
-| wilbertpol | 561 | 4 |
+| wilbertpol | 561 | 2 |
 
 - Floor classes A–C and E–H with lift conditions are indexed in
   `tests/gbtr/baselines/gambatte.txt`; class D (dot-serial OAM scan) was lifted.
@@ -54,7 +59,7 @@ row is one rom×model case; 7061 cases, 238 baselined. Re-count after any lift
 
 ## Unit tests & ROM availability
 
-- All subsystems implemented; 890 core unit tests (`cargo test -p slopgb-core --lib`).
+- All subsystems implemented; 979 core unit tests (`cargo test -p slopgb-core --lib`).
 - Missing test ROMs skip silently unless `SLOPGB_REQUIRE_ROMS=1` (set in CI) — run `test-roms/download.sh` first.
 
 ## The age ladders — decoded
@@ -66,8 +71,12 @@ its `cp b` both values are live — so `docs/sameboy-port/tools/age_decode.py`
 dumps the whole ladder and names the failing rungs. The checker is library code
 at `$136F` (`$1382` in the `ncm` builds); the tool finds it by pattern.
 
-State of the chaseable age rows (SameBoy passes all of them), 2026-12-05;
-rows that pass are lifted from the baseline. `age_decode.py` now runs 600
+All five rows below pass on the default derived line clock (2026-12-06) and
+have left the baseline; the ladders and the notes under them are the legacy
+clock's (`SLOPGB_LINE_CLOCK=legacy`), kept as the record of what it misses.
+
+State of the chaseable age rows on the legacy clock (SameBoy passes all of
+them), 2026-12-05. `age_decode.py` now runs 600
 frames: at its old 100 the CGB ladders, whose double-speed half runs after
 the single-speed one, never reached the checker and read "0 rungs".
 

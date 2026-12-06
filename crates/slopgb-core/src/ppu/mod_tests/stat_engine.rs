@@ -124,7 +124,7 @@ fn lcdon_vram_write_table() {
 
 #[test]
 fn steady_line_boundaries() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF40, 0x81);
     tick_n(&mut p, 451);
     assert_eq!(p.read(0xFF44), 0); // glitch line 0 is 452 dots
