@@ -446,9 +446,21 @@ into it at `mode_3_start`, so the release now covers both. That lifted
 `vram-read-dmgC` [Dmg], `vram-read-ncmBCE` [Cgb], `oam-read-dmgC-cgbBC` [Dmg]
 and `oam-read-ncmBC` [Cgb].
 
-The `oam-write` rows are a different mechanism (see the DMG line-start write
-below), and the `[Cgb]`-mode `oam-read`/`vram-read` legs still miss their
-double-speed rungs.
+The `oam-write` rows miss on line 0 the same way, from the write side
+(SameBoy `write_high_memory` trace vs ours, write by write, on
+`oam-write-cgbBCE`):
+
+* the next frame's line-0 write at the line start (our dot 0) is dropped by
+  SameBoy — its line loop raises `oam_write_blocked` at every CGB line start,
+  line 0 included — where a gambatte-derived exception
+  (`oamWritable`'s `ly >= 143` arm) let it land here;
+* the LCD-enable line's mode-0-edge write (SCX 1, our dot 252) lands in
+  SameBoy; our LCD-enable write lock held to `line_render_done` instead of
+  lifting at the shared render-end release.
+
+Both fixed; that lifted `oam-write-ncmBCE` [Cgb]. `oam-write-dmgC` is the DMG
+line-start write glitch below, and the `[Cgb]`-mode `oam-read`/`vram-read`/
+`oam-write` legs still miss double-speed rungs on the LCD-enable line.
 
 ## Frame-0 m2 pulse count — one edge where hardware has 144
 

@@ -227,8 +227,26 @@ fn access_release_covers_line_0_and_the_lcd_enable_line() {
             assert!(p.glitch_line, "LCD-enable line");
             assert_eq!(!p.vram_read_blocked(), open, "{model:?} SCX {scx}: VRAM");
             assert_eq!(!p.oam_read_blocked(), open, "{model:?} SCX {scx}: OAM");
+            assert_eq!(
+                !p.oam_write_blocked(),
+                open,
+                "{model:?} SCX {scx}: OAM write"
+            );
         }
     }
+}
+
+/// Line 0 is not special for CGB OAM writes: SameBoy's line loop raises
+/// `oam_write_blocked` at every line start, line 0 of a frame included, so a
+/// write in its first dots is dropped (age oam-write-ncmBCE).
+#[test]
+fn cgb_line_0_start_blocks_oam_writes() {
+    let mut p = cgb();
+    p.write(0xFF40, 0x81);
+    run_to(&mut p, 1, 0);
+    run_to(&mut p, 0, 0);
+    assert!(!p.glitch_line, "a normal frame's line 0");
+    assert!(p.oam_write_blocked(), "line 0 dot 0 write dropped");
 }
 
 /// CGB VRAM read blocking starts 3 dots later than DMG — a read at
@@ -252,12 +270,10 @@ fn cgb_vram_read_open_through_dot_82() {
     assert_eq!(d.read(0x9000), 0xFF, "DMG state(80) blocked");
 }
 
-/// CGB OAM write blocking: line-start dots 0-3 block writes on lines
-/// whose predecessor was a visible line, and the DMG dots-80-83
-/// writable gap does not exist (gambatte oamWritable: blocked from
-/// `lineCycles + 3 + cgb >= 456` with the `lineCycles == 76` escape
-/// DMG-only; SameBoy sets oam_write_blocked = GB_is_cgb at line
-/// start; age oam-write-cgbBCE).
+/// CGB OAM write blocking: line-start dots 0-3 block writes, and the DMG
+/// dots-80-83 writable gap does not exist (gambatte oamWritable's
+/// `lineCycles == 76` escape is DMG-only; SameBoy sets oam_write_blocked =
+/// GB_is_cgb at line start; age oam-write-cgbBCE).
 #[test]
 fn cgb_oam_write_blocked_at_line_start_and_scan_end() {
     let mut p = cgb();
@@ -268,11 +284,6 @@ fn cgb_oam_write_blocked_at_line_start_and_scan_end() {
     run_to(&mut p, 2, 80);
     p.write(0xFE00, 0x34);
     assert_eq!(p.oam[0], 0, "CGB (2,80) write blocked");
-    // Line 0's dots 0-3 follow a vblank line: writable (gambatte
-    // oamWritable's `ly >= 143` arm — lyCounter still reads 153).
-    run_to(&mut p, 0, 0);
-    p.write(0xFE00, 0x56);
-    assert_eq!(p.oam[0], 0x56, "CGB (0,0) write lands");
 
     let mut d = dmg();
     d.write(0xFF40, 0x81);

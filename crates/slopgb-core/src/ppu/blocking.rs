@@ -188,18 +188,20 @@ impl Ppu {
             return false;
         }
         if self.glitch_line {
-            return self.dot >= GLITCH_MODE3_START && !self.line_render_done;
+            // The LCD-enable line renders through the same mode-3 end as every
+            // other line, so its write lock lifts at the same release.
+            return self.dot >= GLITCH_MODE3_START
+                && !self.line_render_done
+                && !self.write_unblocked_early();
         }
         if self.model.is_cgb() {
-            // CGB: line-start dots 0-3 block writes too, unless the
-            // previous line was a vblank line (line 0 here — gambatte
-            // oamWritable's `lineCycles + 3 + cgb >= 456` arm falls back
-            // to `ly >= 143`, and lyCounter still reads 153 there), and
-            // the DMG dots-80-83 writable gap does not exist (the
-            // `lineCycles == 76 && !cgb` escape; SameBoy raises
-            // oam_write_blocked at CGB line starts; age oam-write-cgbBCE).
+            // CGB: line-start dots 0-3 block writes too, line 0 included —
+            // SameBoy's line loop raises `oam_write_blocked` at every CGB line
+            // start (age oam-write-ncmBCE wants the line-0 write dropped) —
+            // and the DMG dots-80-83 writable gap does not exist (the
+            // `lineCycles == 76 && !cgb` escape; age oam-write-cgbBCE).
             return if self.dot < 4 {
-                self.line != 0
+                true
             } else {
                 // The mode3→0 write-unblock coincides with the visible mode→0
                 // flip (`vis_early`), one dot before `line_render_done` — the
@@ -219,9 +221,7 @@ impl Ppu {
 
     /// The mode3→0 write-unblock coincides with the visible mode→0 flip
     /// (`vis_early`), one dot before the render-done dispatch (`line_render_done`)
-    /// — the same coupling as [`Self::oam_read_blocked`], for writes. Glitch
-    /// lines excluded so `lcdon_write_timing-GS` (the line-start dots 80-83 gap)
-    /// is untouched.
+    /// — the same coupling as [`Self::oam_read_blocked`], for writes.
     fn write_unblocked_early(&self) -> bool {
         self.eager_access_released()
     }
@@ -343,8 +343,9 @@ impl Ppu {
             // grace as the read lock: no ROM separates the two there
             // (`ly0_late_vramw_{1,2,3}` bracket both to dots 76..=80 open /
             // 84 blocked on CGB and 76 open / 80 blocked on DMG), unlike the
-            // normal line where the write lock trails at 84.
-            self.dot >= GLITCH_MODE3_START + self.vram_lock_grace()
+            // normal line where the write lock trails at 84. It lifts at the
+            // shared mode-3 end release, as on every other line.
+            self.dot >= GLITCH_MODE3_START + self.vram_lock_grace() && !self.write_unblocked_early()
         } else {
             // DS: the write's true DS sample sits later on the dot grid, so the
             // mode-3 write lock covers it from dot 82 (`prewrite_ds_2` wants its
