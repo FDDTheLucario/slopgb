@@ -75,6 +75,15 @@ def provenance(rel, model, detail):
     if 'gbmicrotest/' in rel:
         if 'dma_basic' in rel:
             return 'defect:self-overwriting-result'
+        # Reads DIV 63 M-cycles after resetting it and wants $55: only 00 or
+        # 01 is reachable there.
+        if 'halt_op_dupe_delay' in rel:
+            return 'defect:unreachable-expectation'
+        # Wants VBlank's IF bit clear a frame after its only FF0F write, with
+        # IE 0 and DI; `vblank2_int_if_b` and its own sibling `_c` (the same
+        # write after an FF0F clear) both read the bit set.
+        if 'stat_write_glitch_l154_d' in rel:
+            return 'defect:contradicts-vblank2_int_if_b'
         return 'hw-verdict:gbmicrotest-hram'
     if 'oam_bug' in rel and '7-timing' in rel:
         return 'defect:single-build'

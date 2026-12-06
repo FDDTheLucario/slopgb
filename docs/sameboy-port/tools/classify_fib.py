@@ -25,8 +25,9 @@ SBDIR = os.environ.get('SBBUILD', os.path.expanduser('~/.cache/sbbuild'))
 CWD = os.path.join(SBDIR, 'SameBoy-1.0.2')
 
 # `Model::Cgb` is CPU CGB C, so its rows run at `--cgbc`; mooneyerun's `--cgb`
-# is CGB E (the revision split that README.md warns about).
-FLAG = {'Dmg': '--dmg', 'Mgb': '--mgb', 'Cgb': '--cgbc',
+# is CGB E (the revision split that README.md warns about), which is what
+# `Model::CgbE` rows run at.
+FLAG = {'Dmg': '--dmg', 'Mgb': '--mgb', 'Cgb': '--cgbc', 'CgbE': '--cgb',
         'Agb': '--agb', 'Sgb': '--sgb', 'Sgb2': '--sgb2'}
 
 
