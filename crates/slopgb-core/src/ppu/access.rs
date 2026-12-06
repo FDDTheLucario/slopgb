@@ -183,7 +183,7 @@ impl Ppu {
     /// positions keep the conservative false. Identity when unshifted; the
     /// per-dot machine edge detector keeps the real [`Self::hdma_period`].
     pub(crate) fn hdma_period_law(&self) -> bool {
-        if self.lcd_shift_dots == 0 {
+        if self.law_shift() == 0 {
             return self.hdma_period();
         }
         let len = self.line_len();
@@ -201,6 +201,13 @@ impl Ppu {
     /// `_ds_2` arms at the wrap and `_ds_lcdoffset1_2` at raw dot 455, and
     /// neither does.
     pub(crate) fn hdma_arm_window(&self) -> bool {
+        // Derived clock: the arming write's sample has to fall before
+        // `p (-2, -1]` — `dma/hdma_late_enable_{1,2}` arm at `p = -2` (block)
+        // and 2 (none), `hdma_late_enable_lcdoffset3_{1,2}` at -5 (block)
+        // and -1 (none).
+        if self.derived() {
+            return self.hdma_period();
+        }
         self.hdma_trigger_level() && self.dot + 1 < self.line_len()
     }
 
@@ -226,6 +233,14 @@ impl Ppu {
     /// `hdma_late_m3halt_m0unhalt_scx2_2` — three rows SameBoy fails and the
     /// two-dot window gets right.
     pub(crate) fn hdma_period_halt(&self) -> bool {
+        // Derived clock: the halt sees the hblank for as long as STAT reads
+        // mode 0, to `p (2, 3]` of the next line. `hdma_late_m0halt_{1,2}`
+        // halt at `p` = 2 (deferred) and 6 (taken), `_lcdoffset3_{1,2}` at
+        // -1 and 3.
+        if self.derived() {
+            return self.hdma_trigger_level()
+                || (self.dot < line_clock::MODE2_DOT && (1..=144).contains(&self.line));
+        }
         self.hdma_period_law()
             // Line 0 follows the vblank, so there is no hblank to carry over.
             || (self.enabled && self.dot < 2 && (1..=144).contains(&self.line))
@@ -243,11 +258,12 @@ impl Ppu {
         (self.line, self.dot)
     }
 
-    /// Whether the LCD-enable sub-dot offset is active (`lcd_shift_dots != 0`):
+    /// Whether the LCD-enable sub-dot offset is active (`law_shift() != 0`):
     /// the CPU/PPU whole-dot grid is shifted, so a whole-dot write-commit
-    /// borrow does not map cleanly. Pure accessor.
+    /// borrow does not map cleanly. Never under the derived clock in single
+    /// speed, whose grid is the real one. Pure accessor.
     pub(crate) fn lcd_shift_active(&self) -> bool {
-        self.lcd_shift_dots != 0
+        self.law_shift() != 0
     }
 
     /// Whether the PPU is on the LCD-enable glitch line (452 dots, dot-82

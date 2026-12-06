@@ -187,7 +187,10 @@ impl Ppu {
         } else {
             (1..CGB_LINESTART_OAM_OPEN).contains(&ld)
         };
-        self.model.is_cgb() && !self.glitch_line && in_window
+        // Derived clock: no window. The lock engages inside `p (1, 2]`
+        // (`oam_access/preread_{1,2}` open at `p = -2`, blocked at 2;
+        // `preread_lcdoffset1_{1,2}` open at 1, blocked at 5).
+        self.model.is_cgb() && !self.glitch_line && in_window && !self.derived()
     }
 
     pub(crate) fn oam_write_blocked(&self) -> bool {
@@ -320,7 +323,7 @@ impl Ppu {
                 // poll quantum), so their law frame under-corrects by 1: the
                 // boundary moves to 83 (`preread_ds_lcdoffset1_1` law-dot82
                 // wants OPEN where the unshifted `_2` real-dot82 wants BLOCKED).
-                return d >= 82 + u16::from(self.lcd_shift_dots > 0);
+                return d >= 82 + u16::from(self.law_shift() > 0);
             }
         }
         if self.glitch_line {
@@ -351,13 +354,22 @@ impl Ppu {
                 // write release twin was built + REVERTED: it fixed nothing
                 // and broke a vramw_m3end want-dropped write, measured.)
                 let (_, wd) = self.law_pos();
-                return wd >= 82 + u16::from(self.lcd_shift_dots > 0)
-                    && !self.write_unblocked_early();
+                return wd >= 82 + u16::from(self.law_shift() > 0) && !self.write_unblocked_early();
             }
             // Write locking begins 4 dots after read locking
             // (`lcdon_write_timing-GS`: a write at line dot 80 still lands), and
             // ends on the visible mode→0 flip (`write_unblocked_early`).
-            self.dot >= 84 && !self.write_unblocked_early()
+            //
+            // Derived clock, CGB: the write lock engages with the read lock,
+            // inside `p (84, 85]` — `vram_m3/prewrite_lcdoffset2_{1,2}` land
+            // at `p = 84` and drop at 88, `prewrite_lcdoffset1_{1,2}` land at
+            // 81 and drop at 85.
+            let lock = if self.derived() && self.model.is_cgb() {
+                80 + self.vram_lock_grace()
+            } else {
+                84
+            };
+            self.dot >= lock && !self.write_unblocked_early()
         }
     }
 
@@ -406,7 +418,7 @@ impl Ppu {
             // its law frame under-corrects and the boundary sits at 87 there).
             // This also subsumes the first-frame (`frame_skip`)
             // arm — 84 is now the base for every unshifted frame.
-            if self.lcd_shift_dots > 0 {
+            if self.law_shift() > 0 {
                 84 + PAL_M3START_OPEN
             } else {
                 84

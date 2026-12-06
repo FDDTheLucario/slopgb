@@ -344,6 +344,8 @@ impl Interconnect {
             // rows), dsa7∈{0,6} need +2 (offset1/offset2-leave2/speedchange).
             let k = if entering_ds {
                 0
+            } else if let Some(k) = self.ppu.derived_leave_hd() {
+                k
             } else if self.ppu.sb_dsa() & 7 == 4 {
                 6
             } else {

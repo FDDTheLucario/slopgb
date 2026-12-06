@@ -169,3 +169,115 @@ fn cgb_skips_line_0s_first_wy_compare() {
     assert!(!wy_compare_dot(true, 0, 2));
     assert!(wy_compare_dot(true, 0, 6));
 }
+
+fn derived_cgb() -> Ppu {
+    let mut ppu = Ppu::new(Model::Cgb);
+    ppu.set_line_clock(LineClock::Derived);
+    ppu.enabled = true;
+    ppu.glitch_line = false;
+    ppu
+}
+
+#[test]
+fn lyc_compare_holds_from_the_dot_after_the_ly_change() {
+    // late_ff45_enable_lcdoffset1_1: a CGB write sampled at p = -3 is first
+    // seen on the LY-change dot and still meets the ending line.
+    let (_, seen) = at(7, -3 + i16::from(CGB_LYC_LAG_DOTS));
+    assert_eq!(seen, LY_CHANGE_DOT);
+    assert!(!lyc_compare_held(seen));
+    // late_ff45_enable_2 [Cgb]: sampled at p = -2, first seen a dot later.
+    let (_, seen) = at(7, -2 + i16::from(CGB_LYC_LAG_DOTS));
+    assert!(lyc_compare_held(seen));
+    assert!(!lyc_compare_held(LY_CHANGE_DOT - 1));
+}
+
+#[test]
+fn a_late_mode_0_enable_meets_the_ending_hblank_up_to_p_4() {
+    let mut ppu = derived_cgb();
+    // m0enable/late_enable_lcdoffset1_1: sampled at p = 1, the write lands
+    // ahead of dot 2's events.
+    (ppu.line, ppu.dot) = (130, 2);
+    assert!(ppu.m0_source_tail(STAT_SRC_HBLANK));
+    assert!(!ppu.m0_source_tail(STAT_SRC_OAM));
+    // m0enable/late_enable_2 [Cgb]: sampled at p = 2, it lands after them.
+    ppu.dot = 3;
+    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
+    // Line 0 follows the vertical blank.
+    (ppu.line, ppu.dot) = (0, 2);
+    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
+}
+
+#[test]
+fn leaving_double_speed_advances_by_the_legacy_frames_offset() {
+    let mut ppu = derived_cgb();
+    // offset1/offset3: double speed entered by `stop`, LCD running.
+    assert_eq!(ppu.derived_leave_hd(), Some(2));
+    // speedchange2_lcdoff_*: LCD enabled in double speed.
+    ppu.lcd_enable_in_ds = true;
+    assert_eq!(ppu.derived_leave_hd(), Some(6));
+    // After that leave, double speed can only be re-entered by `stop`.
+    ppu.stop_leave_lcd_on = true;
+    assert_eq!(ppu.derived_leave_hd(), Some(2));
+    // LCD off, the legacy clock and the models without captures: legacy.
+    ppu.enabled = false;
+    assert_eq!(ppu.derived_leave_hd(), None);
+    ppu.enabled = true;
+    ppu.set_line_clock(LineClock::Legacy);
+    assert_eq!(ppu.derived_leave_hd(), None);
+    let mut agb = Ppu::new(Model::Agb);
+    agb.set_line_clock(LineClock::Derived);
+    agb.enabled = true;
+    assert_eq!(agb.derived_leave_hd(), None);
+}
+
+#[test]
+fn the_post_switch_law_frame_is_the_real_one_in_single_speed() {
+    let mut ppu = derived_cgb();
+    ppu.lcd_shift_dots = 3;
+    (ppu.line, ppu.dot) = (5, 1);
+    assert_eq!(ppu.law_shift(), 0);
+    assert_eq!(ppu.law_pos(), (5, 1));
+    // Double speed keeps the legacy frame.
+    ppu.ds = true;
+    assert_eq!(ppu.law_shift(), 3);
+    assert_eq!(ppu.law_pos(), (4, LINE_DOTS - 2));
+    ppu.ds = false;
+    ppu.set_line_clock(LineClock::Legacy);
+    assert_eq!(ppu.law_shift(), 3);
+}
+
+#[test]
+fn cgb_locks_under_the_derived_clock() {
+    let mut ppu = derived_cgb();
+    // oam_access/preread_lcdoffset1_{1,2}: open at p = 1, blocked at 5;
+    // preread_2: blocked at p = 2.
+    for (p, blocked) in [(1, false), (2, true), (5, true)] {
+        let (l, d) = at(2, p);
+        (ppu.line, ppu.dot) = (l, d);
+        ppu.line_render_done = l == 1;
+        assert_eq!(ppu.oam_read_blocked(), blocked, "p = {p}");
+    }
+    // vram_m3/prewrite_lcdoffset2_{1,2}: lands at p = 84, dropped at 88;
+    // prewrite_lcdoffset1_2: dropped at p = 85.
+    ppu.line_render_done = false;
+    for (p, blocked) in [(84, false), (85, true), (88, true)] {
+        (ppu.line, ppu.dot) = at(1, p);
+        assert_eq!(ppu.vram_write_blocked(), blocked, "p = {p}");
+    }
+    // hdma_late_m0halt_lcdoffset3_{1,2}: a halt at p = -1 sees the hblank,
+    // one at p = 3 does not; hdma_late_m0halt_1 at p = 2 still does.
+    for (p, hblank) in [(-1, true), (2, true), (3, false)] {
+        let (l, d) = at(2, p);
+        (ppu.line, ppu.dot) = (l, d);
+        ppu.render_finished = l == 1;
+        assert_eq!(ppu.hdma_period_halt(), hblank, "p = {p}");
+    }
+    // hdma_late_enable_{1,2}: an arm sampled at p = -2 gets its block, at
+    // 2 none; hdma_late_enable_lcdoffset3_{1,2}: -5 does, -1 does not.
+    for (p, block) in [(-5, true), (-2, true), (-1, false), (2, false)] {
+        let (l, d) = at(2, p);
+        (ppu.line, ppu.dot) = (l, d);
+        ppu.render_finished = l == 1;
+        assert_eq!(ppu.hdma_arm_window(), block, "p = {p}");
+    }
+}

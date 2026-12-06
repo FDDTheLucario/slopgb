@@ -62,7 +62,7 @@ impl Ppu {
         // must stay clear).
         if self.ds
             && self.stat_rise_oam
-            && self.lcd_shift_dots == 0
+            && self.law_shift() == 0
             && self.eng_stat & STAT_SRC_HBLANK != 0
             && self.line <= 143
             && !self.line_render_done
@@ -199,7 +199,7 @@ impl Ppu {
             && self.line == 0
             && self.dot == 4
             && self.lyc == 153)
-            || (self.m0sh_age > 0 && self.dot == self.m0sh_dot && self.lcd_shift_dots != 0)
+            || (self.m0sh_age > 0 && self.dot == self.m0sh_dot && self.law_shift() != 0)
         {
             IF_STAT
         } else {

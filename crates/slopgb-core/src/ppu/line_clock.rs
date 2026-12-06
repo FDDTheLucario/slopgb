@@ -12,8 +12,9 @@
 //! single dot `b - 2`: the state changes on that dot's tick and a register
 //! read or interrupt check after the tick sees it.
 //!
-//! Single speed only. Double speed, the LCD-on line and the STAT/LYC write
-//! rules keep the legacy model under either clock.
+//! Single speed only: double speed and the LCD-on line keep the legacy
+//! model under either clock, and so do the write rules not listed in that
+//! document's implementation status.
 
 use super::*;
 
@@ -89,6 +90,18 @@ pub(crate) fn lyc_compare(line: u8, dot: u16) -> Option<u8> {
         _ if dot < LINE_IRQ_DOT => None,
         _ => Some(line),
     }
+}
+
+/// The LYC comparator holds its result from the dot after the LY change
+/// to the line's own compare: a new LYC seen on the change dot (`p = 0`)
+/// still meets the ending line, one seen later meets nothing until
+/// `p (3, 4]`. A CGB write is first seen three dots after its sample
+/// ([`CGB_LYC_LAG_DOTS`]): `lycEnable/late_ff45_enable_lcdoffset1_{1,2}`
+/// (samples `p = -3` / `1`: interrupt / none) and `late_ff45_enable_{1,2}`
+/// [Cgb] (`p = -6` / `-2`: interrupt / none) put the hold's start inside
+/// `p (0, 1]`.
+pub(crate) fn lyc_compare_held(dot: u16) -> bool {
+    dot > LY_CHANGE_DOT
 }
 
 /// Whether the window-Y compare (WY against the line) runs on `dot`.
@@ -179,6 +192,63 @@ impl Ppu {
             && !self.ds
             && !self.glitch_line
             && !matches!(self.model, Model::CgbE | Model::Agb)
+    }
+
+    /// Half-dots the PPU is advanced by when the CPU leaves double speed,
+    /// asked once the PPU is back in single speed; `None` on the legacy
+    /// clock (and with the LCD off, where an enable re-anchors the frame).
+    ///
+    /// The single-speed grid the CPU lands on samples where the `stop`'s own
+    /// double-speed M-cycle did. Double speed still runs the legacy frame,
+    /// which sits one dot off the hardware one in a direction that depends on
+    /// how it was set up, so the leave makes the difference good:
+    ///
+    /// - entered by `stop` with the LCD running, the legacy frame trails by
+    ///   one dot (`speedchange_ly44_m3_stat_{1,2}` read mode 0 / 2 across
+    ///   the double-speed mode-2 start at `p (1, 2]` from legacy dots 454
+    ///   and 0, where a single-speed sample at `p` sees dot `p - 2`): +1.
+    ///   `lcd_offset/offset1_*`, `offset2_*` and `offset3_*` then sample at
+    ///   `p = 1, 0, 3 mod 4` (the `m0stat_count` SCX ladders and the
+    ///   `ly_count` rows).
+    /// - LCD enabled in double speed (line 1's `p = 0` is 451 dots after the
+    ///   enabling M-cycle starts, 450 in single speed), it leads by one dot:
+    ///   -1, taken as +3. `speedchange2_lcdoff_m2int_m3stat_scx{2_2,3_1}`
+    ///   (`stop` 12 dots after the enable) read mode 0 / 3 on one sample,
+    ///   `p = 257`; `..._lcdoff_nop_..._scx1_1` / `scx4_2` (14 dots) read
+    ///   mode 3 at SCX 1 and, four dots on, mode 0 at SCX 4: `p = 255, 259`.
+    pub(crate) fn derived_leave_hd(&self) -> Option<u64> {
+        // An earlier leave since the enable means double speed was re-entered
+        // by `stop`.
+        let enabled_in_ds = self.lcd_enable_in_ds && !self.stop_leave_lcd_on;
+        self.derived().then_some(if enabled_in_ds { 6 } else { 2 })
+    }
+
+    /// The dots a post-switch access is mapped back by before the
+    /// frame-anchored laws classify it (see [`Self::law_pos`]). The derived
+    /// clock keeps the CPU grid's real phase across a switch, so there the
+    /// laws read the access where it is.
+    pub(in crate::ppu) fn law_shift(&self) -> u16 {
+        if self.derived() {
+            0
+        } else {
+            self.lcd_shift_dots
+        }
+    }
+
+    /// A STAT write enabling the mode-0 source lands while the ending
+    /// line's HBlank still drives it: the source lasts to `p (3, 4]` of
+    /// lines 1-143, past the OAM rise at `(1, 2]`. Called on the dot whose
+    /// events follow the write.
+    ///
+    /// `m0enable/late_enable_lcdoffset1_{1,2}` [Cgb]: a write sampled at
+    /// `p = 1` (landing before dot 2's events) fires, one at `p = 5` does
+    /// not; `m0enable/late_enable_{1,2,3}`: the aligned CGB write at
+    /// `p = 2` (landing after dot 2's events) does not, the DMG one,
+    /// effective on its sample, does, and neither at `p = 6`. Line 144's
+    /// HBlank source ends on the same dot, where mode 1 begins
+    /// (`m1/ly143_late_m0enable{,_lcdoffset1}_{1,2}`).
+    pub(in crate::ppu) fn m0_source_tail(&self, stat: u8) -> bool {
+        stat & STAT_SRC_HBLANK != 0 && (1..=143).contains(&self.line) && self.dot <= LINE_IRQ_DOT
     }
 
     /// FF44 under the derived clock.

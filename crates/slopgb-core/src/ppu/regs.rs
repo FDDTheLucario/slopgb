@@ -208,7 +208,7 @@ impl Ppu {
                     // tick commit+2 (= SameBoy T0), the final value at
                     // commit+4, externals in between edging against the
                     // armed phase-1.
-                    if self.model.is_cgb() && !self.ds && self.lcd_shift_dots == 0 {
+                    if self.model.is_cgb() && !self.ds && self.law_shift() == 0 {
                         // Single speed: the two-phase engine view (see the
                         // `eng_stat_pending` field doc for the schedule).
                         // phase-1 = mode bits NEW, LYC enable (bit 6) OLD —
@@ -223,7 +223,14 @@ impl Ppu {
                         // display-step-first collision semantics the
                         // `lyc0_m1disable_ds` / `lyc153_m1disable_ds` pairs
                         // pin (together with the DS line-153 lyfc table).
-                        let phase1 = (old & STAT_SRC_LYC) | (data & !STAT_SRC_LYC);
+                        // Derived clock: bit 6 takes effect with the
+                        // rest (`lycEnable/late_ff41_enable_lcdoffset1_1`:
+                        // an LYC enable sampled at `p = 1` is in by 3).
+                        let phase1 = if self.derived() {
+                            data
+                        } else {
+                            (old & STAT_SRC_LYC) | (data & !STAT_SRC_LYC)
+                        };
                         self.eng_stat_pending = Some(EngStatPending {
                             phase1,
                             fin: data,

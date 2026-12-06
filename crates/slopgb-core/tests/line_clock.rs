@@ -34,7 +34,6 @@ use Status::{Met, Open};
 type Rung = (&'static str, u64, u16, u8, u8, Status);
 
 const DOUBLE_SPEED: Status = Open("double speed runs the legacy model");
-const STOP_GRID: Status = Open("offset3 shares offset1's CPU grid after STOP");
 
 #[rustfmt::skip]
 const RUNGS: &[Rung] = &[
@@ -50,7 +49,7 @@ const RUNGS: &[Rung] = &[
     ("lcd_offset/offset1_lyc98int_ly_count_1_cgb04c_out99.gbc", 436, 0xFF44, 0xFF, 0x99, Met),
     ("lcd_offset/offset2_lyc98int_ly_count_1_cgb04c_out99.gbc", 436, 0xFF44, 0xFF, 0x99, Met),
     ("lcd_offset/offset3_lyc98int_ly_count_1_cgb04c_out99.gbc", 432, 0xFF44, 0xFF, 0x99, Met),
-    ("lcd_offset/offset3_lyc98int_ly_count_2_cgb04c_out9A.gbc", 436, 0xFF44, 0xFF, 0x00, STOP_GRID),
+    ("lcd_offset/offset3_lyc98int_ly_count_2_cgb04c_out9A.gbc", 436, 0xFF44, 0xFF, 0x00, Met),
     // The previous line's LYC flag clears in p (1, 2]; the new one sets by 6.
     ("lycint_lycflag/lycint_lycflag_1_dmg08_cgb04c_out0.gbc", 432, 0xFF41, 0x07, 0x00, Met),
     ("lycint_lycflag/lycint_lycflag_2_dmg08_cgb04c_out6.gbc", 436, 0xFF41, 0x07, 0x06, Met),
@@ -59,7 +58,7 @@ const RUNGS: &[Rung] = &[
     ("ly0/lycint152_lyc0flag_3_dmg08_cgb04c_outC4.gbc", 1340, 0xFF41, 0xFF, 0xC4, Met),
     ("ly0/lycint152_lyc0flag_4_dmg08_cgb04c_outC0.gbc", 1344, 0xFF41, 0xFF, 0xC0, Met),
     ("lcd_offset/offset1_lyc8fint_m1stat_1_cgb04c_outC4.gbc", 432, 0xFF41, 0xFF, 0xC4, Met),
-    ("lcd_offset/offset3_lyc8fint_m1stat_1_cgb04c_outC0.gbc", 432, 0xFF41, 0xFF, 0xC0, STOP_GRID),
+    ("lcd_offset/offset3_lyc8fint_m1stat_1_cgb04c_outC0.gbc", 432, 0xFF41, 0xFF, 0xC0, Met),
     // Line 153: LYC=153 then LYC=0.
     ("ly0/lycint152_lyc153flag_1_dmg08_cgb04c_outC1.gbc", 432, 0xFF41, 0xFF, 0xC1, Met),
     ("ly0/lycint152_lyc153flag_2_dmg08_cgb04c_outC5.gbc", 436, 0xFF41, 0xFF, 0xC5, Met),
@@ -97,6 +96,31 @@ const RUNGS: &[Rung] = &[
     ("lcd_offset/offset2_lyc8fint_m1stat_2_cgb04c_outC1.gbc", 436, 0xFF41, 0xFF, 0xC1, Met),
     ("ly0/lycint152_ly0stat_1_dmg08_cgb04c_outC1.gbc", 884, 0xFF41, 0xFF, 0xC1, Met),
     ("ly0/lycint152_ly0stat_3_dmg08_cgb04c_outC2.gbc", 892, 0xFF41, 0xFF, 0xC2, Met),
+    // The CPU grid after a speed switch. `offset3` samples two dots from
+    // `offset1`: its mode-0 ladder reads SCX 0 flipped and SCX 1 not at p = 255.
+    ("lcd_offset/offset3_lyc99int_m0stat_count_scx0_2_cgb04c_out90.gbc", 684, 0xFF41, 0x03, 0x00, Met),
+    ("lcd_offset/offset3_lyc99int_m0stat_count_scx1_1_cgb04c_out90.gbc", 684, 0xFF41, 0x03, 0x03, Met),
+    ("lcd_offset/offset1_lyc99int_m0stat_count_scx2_2_cgb04c_out90.gbc", 688, 0xFF41, 0x03, 0x00, Met),
+    ("lcd_offset/offset1_lyc99int_m0stat_count_scx3_1_cgb04c_out90.gbc", 688, 0xFF41, 0x03, 0x03, Met),
+    ("lcd_offset/offset2_lyc99int_m0stat_count_scx1_2_cgb04c_out90.gbc", 688, 0xFF41, 0x03, 0x00, Met),
+    ("lcd_offset/offset2_lyc99int_m0stat_count_scx2_1_cgb04c_out90.gbc", 688, 0xFF41, 0x03, 0x03, Met),
+    // LCD enabled in double speed, then left: p = 257 (one sample reads SCX 2
+    // flipped, SCX 3 not); one double-speed NOP later p = 255 / 259.
+    ("speedchange/speedchange2_lcdoff_m2int_m3stat_scx2_2_cgb04c_out0.gbc", 232, 0xFF41, 0x03, 0x00, Met),
+    ("speedchange/speedchange2_lcdoff_m2int_m3stat_scx3_1_cgb04c_out3.gbc", 232, 0xFF41, 0x03, 0x03, Met),
+    ("speedchange/speedchange2_lcdoff_nop_m2int_m3stat_scx1_1_cgb04c_out3.gbc", 232, 0xFF41, 0x03, 0x03, Met),
+    ("speedchange/speedchange2_lcdoff_nop_m2int_m3stat_scx4_2_cgb04c_out0.gbc", 236, 0xFF41, 0x03, 0x00, Met),
+    // CGB writes on the shifted grids: every STAT bit and LYC two dots after
+    // the sample; the mode-0 source to p (3, 4], the OAM one to (5, 6], the
+    // ending line's LYC match not re-evaluated after p = 0.
+    ("lycEnable/late_ff41_enable_lcdoffset1_1_cgb04c_out2.gbc", 444, 0xFF0F, 0x02, 0x02, Met),
+    ("lycEnable/late_ff41_enable_lcdoffset1_2_cgb04c_out0.gbc", 448, 0xFF0F, 0x02, 0x00, Met),
+    ("lycEnable/late_ff45_enable_lcdoffset1_1_cgb04c_out2.gbc", 440, 0xFF0F, 0x02, 0x02, Met),
+    ("lycEnable/late_ff45_enable_lcdoffset1_2_cgb04c_out0.gbc", 444, 0xFF0F, 0x02, 0x00, Met),
+    ("m0enable/late_enable_lcdoffset1_1_cgb04c_out2.gbc", 444, 0xFF0F, 0x02, 0x02, Met),
+    ("m0enable/late_enable_lcdoffset1_2_cgb04c_out0.gbc", 448, 0xFF0F, 0x02, 0x00, Met),
+    ("m2enable/late_enable_lcdoffset3_1_cgb04c_out2.gbc", 444, 0xFF0F, 0x02, 0x02, Met),
+    ("m2enable/late_enable_lcdoffset2_2_cgb04c_out0.gbc", 448, 0xFF0F, 0x02, 0x00, Met),
     // Line 0's dot before mode 2: the capture reads mode 0; on CGB mooneye
     // `ppu/stat_irq_blocking` needs it non-zero (see `line_start_mode`).
     ("ly0/lycint152_ly0stat_2_dmg08_cgb04c_outC0.gbc", 888, 0xFF41, 0xFF, 0xC0, Open("contested: mooneye stat_irq_blocking [Cgb]")),

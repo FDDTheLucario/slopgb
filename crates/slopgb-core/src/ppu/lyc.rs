@@ -317,7 +317,7 @@ impl Ppu {
         // the NEW match as a spurious rising edge. Re-latch silently at the
         // commit so the OLD-match → NEW-match transition has no intermediate
         // drop. Identity for unshifted ROMs (lcd_shift_dots == 0).
-        if self.lcd_shift_dots > 0 && ld < 4 && self.dot >= 4 {
+        if self.law_shift() > 0 && ld < 4 && self.dot >= 4 {
             let lyfc = self.ly_for_comparison();
             if lyfc != -1 {
                 self.lyc_interrupt_line = lyfc == i16::from(value);

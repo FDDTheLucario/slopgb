@@ -81,20 +81,32 @@ impl Ppu {
                     && matches!(self.line, 0 | 144);
                 if k == 2 || early {
                     self.eng_stat = phase1;
+                    let derived = self.derived();
+                    // Derived clock: the write lands between the previous
+                    // dot's events and this one's, so it meets the previous
+                    // dot's sources.
+                    let mfi_now = if derived && !early {
+                        self.eng_mfi_prev
+                    } else {
+                        mfi_now
+                    };
                     let lvl = crate::stat_update::StatUpdate::level(
                         mfi_now,
                         self.eng_stat,
                         self.lyc_interrupt_line,
-                    );
+                    ) || (derived && self.m0_source_tail(phase1));
                     // A rise at T0 is a mode-source enable reaching its
                     // effective instant (bit6 is OLD in phase-1, it cannot
-                    // rise here) — fire immediately. A fall is silent.
+                    // rise here; under the derived clock it is new and an
+                    // LYC enable rises here too) — fire immediately. A fall
+                    // is silent.
                     if lvl && !self.stat_update.line() {
                         self.pending_if |= IF_STAT;
                         self.stat_update_halt_masks(mfi_now);
                     }
                     self.stat_update.force_level(lvl);
-                    self.eng_stat_pending = Some(EngStatPending {
+                    // Derived clock: every bit took effect here.
+                    self.eng_stat_pending = (!derived).then_some(EngStatPending {
                         phase1,
                         fin,
                         pre_high,
@@ -167,8 +179,8 @@ impl Ppu {
         // names a real line; hold across the `-1` gaps (`display.c:534`).
         // Derived clock: the previous match holds through the gap and the
         // line's own compare starts at `p (3, 4]` (line 153: LYC=153, then
-        // LYC=0). The only hold left is the CGB one over the line's last four
-        // dots (`dot >= 452`), below.
+        // LYC=0). The only hold left is the one after the LY change
+        // (`line_clock::lyc_compare_held`), below.
         let derived = self.derived();
         let ly = if derived {
             line_clock::lyc_compare(self.line, self.dot).map_or(-1, i16::from)
@@ -200,7 +212,7 @@ impl Ppu {
         // that the ungated CGB hold broke at ly6/ly7) drops nothing SameBoy
         // delivers. CGB line 1 only.
         let line_start_carryover = if derived {
-            self.model.is_cgb() && self.dot >= 452
+            line_clock::lyc_compare_held(self.dot)
         } else if self.model.is_cgb() {
             // The CGB last-M-cycle LYC-write hold (the
             // line-END half of the line-START carryover hold). slopgb's
@@ -243,7 +255,7 @@ impl Ppu {
             // lcdoffset1_1` SameBoy-passes need their carryover re-latch
             // (measured drop without the gate, now confined to the shifted
             // frame). Line 1 keeps the unconditional wrap hold.
-            ((1..=143).contains(&self.line) && self.dot <= 2 && self.lcd_shift_dots == 0)
+            ((1..=143).contains(&self.line) && self.dot <= 2 && self.law_shift() == 0)
                 || (self.line == 1 && self.dot <= 2)
                 || (self.dot >= 452 && !self.ds)
         } else {
@@ -267,7 +279,7 @@ impl Ppu {
             // `*_ff45_disable_ds_1` legs, measured) and shifted frames
             // mis-map the window (`ff45_enable_weirdpoint_lcdoffset1_1`).
             self.lyc_interrupt_line = ly == i16::from(self.lyc)
-                || (!self.ds && self.lcd_shift_dots == 0 && ly == i16::from(self.lyc_event));
+                || (!self.ds && self.law_shift() == 0 && ly == i16::from(self.lyc_event));
             // Line-153 fresh-ENABLE suppression (`ly_lyc_153_write` C017):
             // a fresh LYC=153 write that COMMITTED at/after dot 6 — inside the
             // dots-6-7 coincidence window — raises no fresh trigger on hardware
@@ -595,7 +607,7 @@ impl Ppu {
             self.m0_rise = true;
             // Tag the SHIFTED-frame rise for
             // the co-instant FF0F read-view mask (`m0sh_age` field doc).
-            if self.lcd_shift_dots != 0 {
+            if self.law_shift() != 0 {
                 self.m0sh_age = 2;
                 self.m0sh_dot = self.dot;
             }

@@ -110,7 +110,7 @@ impl Ppu {
         // whole-dot sample). Without this the bare arm-8 exit (2·256 = 512) drops
         // the raw mode 3 → 0. Exact (mirrors the `dot == flip_dot` arm above, and
         // the DMG coincident mask); shifted + not-yet-flipped render scoped.
-        if self.lcd_shift_dots != 0
+        if self.law_shift() != 0
             && self.model.is_cgb()
             && self.line < 144
             && !self.read_carried
@@ -121,7 +121,7 @@ impl Ppu {
         {
             return 3;
         }
-        if self.lcd_shift_dots != 0
+        if self.law_shift() != 0
             && self.model.is_cgb()
             && self.line < 144
             && m == 0

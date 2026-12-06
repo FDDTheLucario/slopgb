@@ -582,7 +582,7 @@ impl Ppu {
     /// wrapping across the line boundary. Identity when no advance was applied
     /// (never-switched ROMs).
     pub(super) fn law_pos(&self) -> (u8, u16) {
-        let s = self.lcd_shift_dots;
+        let s = self.law_shift();
         if s == 0 {
             return (self.line, self.dot);
         }

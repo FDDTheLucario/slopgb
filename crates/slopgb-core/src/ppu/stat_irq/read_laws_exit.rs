@@ -423,7 +423,7 @@ impl Ppu {
                     // compensate (`lcd_offset/offset{1,2}_lyc99int_m0stat_count_
                     // scx{1,2}_1`). Carried reads are untouched — `- carry`
                     // owns their frame.
-                    let over = if self.read_carried || self.lcd_shift_dots != 0 {
+                    let over = if self.read_carried || self.law_shift() != 0 {
                         2
                     } else {
                         -2

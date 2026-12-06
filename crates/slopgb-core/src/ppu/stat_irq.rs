@@ -473,7 +473,7 @@ impl Ppu {
         // bit6), replacing the write-instant lyc arms below. The shifted
         // (lcd-offset) frames keep the calibrated arms — their write law
         // positions are one poll quantum ambiguous.
-        let eng_lyc = !self.ds && self.lcd_shift_dots == 0;
+        let eng_lyc = !self.ds && self.law_shift() == 0;
         // The engine owns the LINE-BOUNDARY region (where the staged view +
         // the lyfc schedule decide); a MID-LINE enable keeps gambatte's
         // write-instant fire — the `lyc_ff41_trigger_delay` pair collapses to
@@ -524,7 +524,7 @@ impl Ppu {
         // law-lands inside the dots-6..11 latch window arrives after the real
         // latch dropped, so re-derive the latch at the law position (LYC=153
         // matched at the dot-6 step, drops at the dot-12 LY=0 step).
-        let latch_at_law = if self.lcd_shift_dots == 0 {
+        let latch_at_law = if self.law_shift() == 0 {
             self.lyc_interrupt_line
         } else {
             self.lyc_interrupt_line || (self.lyc == 153 && (6..12).contains(&ld))
@@ -585,7 +585,7 @@ impl Ppu {
             // At a shifted position the vis check evaluates on the law frame
             // (ld < 4 at line start is always the mode-0 hold on non-glitch
             // lines); un-shifted keeps the live view.
-            let vis0 = if self.lcd_shift_dots == 0 {
+            let vis0 = if self.law_shift() == 0 {
                 self.vis_mode() == 0
             } else {
                 true
