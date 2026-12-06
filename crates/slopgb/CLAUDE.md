@@ -14,7 +14,9 @@ Per-area state lives in `docs/ui-state/<area>.md` — read the matching file fir
   pumps (the `if frames > 0` block is the per-rendered-frame hook).
 - Pacing: `app_pacing.rs` — three pacers (turbo / audio / timer), each calling
   `run_one_frame`. Menus `app_menu.rs`; discrete actions `app_run.rs`;
-  file/path dialogs `app_path.rs`; CLI parse `cli.rs`; startup resource
+  file/path dialogs `app_path.rs` (the in-app file manager it opens is
+  `file_picker.rs` + `file_picker/{layout,chrome,panes}.rs` over the `slopfp`
+  model, see `docs/ui-state/file-picker.md`); CLI parse `cli.rs`; startup resource
   resolvers (boot ROM / SGB BIOS bytes, the tier-1 plugin host, and the
   `PluginRegistry` whose manifests supply the plugin-contributed CLI flags)
   `app_boot.rs`; palette + redraw `app_draw.rs`; keyboard input + the

@@ -1,0 +1,136 @@
+# File picker (in-app file manager)
+
+The picker every file purpose opens: Load ROM, save/load state, symbols, boot
+ROM paths, CDL, cheats, settings import/export, and the plugins dir
+(`Mode::Directory`). It draws over the game window; the typed modal
+(`ui::dialog::InputDialog`) is only for the non-file prompts (link `host:port`,
+MCP port).
+
+- Model: `crates/slopfp` — std-only, no rendering. `Picker` holds the listing,
+  places, tree, history, clipboard and prompts; the host feeds `Key`s / clicks
+  and draws a `View` each frame. Disk access only in `slopfp::source`.
+- Frontend: `crates/slopgb/src/file_picker.rs` (struct, click routing, winit
+  key map, per-purpose filters) + `file_picker/{layout,chrome,panes}.rs`.
+  Opened from `app_path.rs::open_file_picker`; keys arrive via
+  `app_keys.rs`, clicks via `app_menu.rs::on_game_click`, drawn from
+  `app_draw.rs`.
+
+## Layout
+
+The panel fills the game window minus an 8 px margin, capped at 1100x820.
+Top to bottom:
+
+| Band | Contents |
+|---|---|
+| title | the purpose's title |
+| nav | `<` back, `>` forward, `^` up, `Reload`; then breadcrumbs (click a segment to go there; a long path drops leading segments behind `..`). While the path bar has focus this is the editable path with a `_` cursor. Clicking the crumb area's blank part focuses it. |
+| toolbar | New folder, Rename, Delete, Copy, Cut, Paste, Bookmark, then toggles Tree, Hidden, All files (only when the purpose has a filter). A lit button is a toggle that is on (Bookmark lit = cwd is bookmarked). Greyed = nothing to act on. |
+| body | places, tree, listing side by side. The listing has Name / Size / Modified headers: click to sort, click again to reverse (`^` / `v` marks the sort column). Folders end in `/`. |
+| field | Save: `Save as:` name box (red `Overwrite? Enter again:` on the second-stage confirm). Open: the active filter (`Files: *.gb ...`). Then the accept button (Open / Save / Select this folder) and Cancel. With a prompt open: the name box (rename / new folder) and OK / Cancel, or Yes / No. |
+| status | item count, highlighted entry + size, clipboard; or the last action's message (red on error); or the open prompt's question (red when irreversible). |
+| hints | the keys for the focused pane / prompt. |
+
+Narrow windows: the listing keeps at least 36 columns; the tree drops out
+first (below ~570 px of panel width), then places (below ~390 px). The
+listing drops its Modified column, then Size, before its name column gets
+narrower than 16 characters. The focused pane gets the accent frame and paints
+its highlight in `selection_bg/fg`; unfocused panes show a `border`-coloured
+bar. All colours come from `Theme` (Light / Dark / Classic, and custom); a
+theme swap only recolours (pinned by
+`every_theme_and_size_renders_and_only_recolours`).
+
+## Panes
+
+- **Places**: `Places` (Home + Desktop / Documents / Downloads / Music /
+  Pictures / Videos that exist; Linux reads `$XDG_CONFIG_HOME/user-dirs.dirs`
+  and falls back to the conventional names; macOS uses `Movies`), `Devices`
+  (`/` always, plus real filesystems mounted under `/media`, `/mnt`,
+  `/run/media/$USER/` or below home, parsed from `/proc/self/mounts` (falls
+  back to `/proc/mounts`), labelled by last path component; Windows: drive
+  letters; macOS: `/Volumes/*`), `Recent` (the folders of the recent ROMs),
+  `Bookmarks`. Empty sections are omitted. Off the panel, the highlight marks
+  the place equal to cwd.
+- **Tree**: from the filesystem roots, collapsed by default, folders listed
+  lazily on first expand (hidden folders only with Hidden on). Navigating
+  anywhere reveals and selects cwd's node (a hidden or new folder on the way
+  is added). Selecting a node navigates there; a folder that cannot be read
+  leaves the selection on it with the error shown, so the arrows can move
+  past it. `+` / `-` is the disclosure marker (click it to toggle).
+- **Listing**: dirs first, then the sort key; type-ahead search (not in Save
+  mode, where typing starts the file name).
+
+## Keys
+
+| Key | Action |
+|---|---|
+| Tab / Shift+Tab | focus places → tree → listing → path bar (Save: name field), skipping hidden panes. In the path bar Tab completes first when it can. |
+| Up / Down / PgUp / PgDn / Home / End | move in the focused pane (the tree navigates as it moves) |
+| Left / Right | tree: collapse or go to parent / expand or go to first child |
+| Enter | listing: open folder / pick file; places: go; tree: toggle; path bar: go; name field: save; prompt: yes |
+| Esc | close a prompt / leave a text field, else close the picker |
+| Alt+Left / Alt+Right | history back / forward |
+| Alt+Up, Backspace | up one level (highlights the folder left) |
+| Ctrl+L | toggle the editable path bar (`~` = home, relative = from cwd) |
+| F5 | reload (listing + tree, keeping open folders) |
+| Ctrl+H | show hidden |
+| Ctrl+A | the purpose's extension filter vs all files |
+| Ctrl+K / Ctrl+R | cycle sort key / reverse |
+| Ctrl+T | show / hide the tree |
+| Ctrl+D | bookmark cwd (again: remove) |
+| Del | listing: delete (prompted); places: remove the highlighted bookmark |
+| F2 | rename (prompted) |
+| Ctrl+Shift+N | new folder (prompted) |
+| Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste |
+
+Toolbar buttons do the same as their key with the listing focused, whatever
+had focus. While a prompt is open it takes every key, and only its buttons
+are clickable.
+
+## File operations
+
+All go through `slopfp::source` and never replace an existing entry.
+
+- **New folder / Rename**: a name prompt; empty, `.`, `..`, or a name with a
+  separator is refused and the prompt stays open. Renaming onto an existing
+  name fails with the error shown.
+- **Delete**: `Move 'x' to the trash?` (Yes / No). Linux/BSD: the
+  freedesktop.org home trash (`$XDG_DATA_HOME/Trash`, default
+  `~/.local/share/Trash`) — the entry moves to `files/` with a `.trashinfo`
+  (percent-encoded `Path=`, `DeletionDate=`), so the desktop's trash can
+  restore it. When the trash can't take it (another filesystem, a trash
+  folder that can't be created or written, or Windows / macOS) a second
+  prompt in red asks `Delete 'x' PERMANENTLY?`; only that second yes deletes.
+  A failure moving the entry itself (permission denied) is just reported.
+- **Copy / Cut / Paste**: one entry on the picker's own clipboard. A copy into
+  a folder already holding the name becomes `name (copy).ext`,
+  `name (copy 2).ext`, ... A move onto an existing name is refused; a move to
+  another filesystem copies then deletes the source only after the copy
+  succeeded. Folders copy recursively; symlinks are recreated, not followed.
+  A folder can't be pasted into itself.
+
+Each prompt holds the full paths it was opened for, and navigating closes it,
+so a confirmation can only act on what it asked about.
+
+## Persistence
+
+- Bookmarks: the native `slopgb.conf` `[bookmarks]` section (`0 = /path`, ...),
+  written on every change (`settings_file::save_bookmarks`, read into
+  `App::bookmarks`). Not exported to `bgb.ini` (bgb has no equivalent).
+- Recent places: derived from the persisted recent-ROMs list.
+- Sort, hidden, tree toggle, history and clipboard are per picker session.
+
+## Limitations
+
+- No mouse-wheel scrolling and no scrollbars: the panes scroll with the
+  keyboard selection (and clicks).
+- Single selection: operations act on one entry.
+- File operations run synchronously; a huge copy blocks the UI until done,
+  and a failure part-way leaves what was copied.
+- Trash: home trash only — no per-volume `$topdir/.Trash-$uid` (std has no
+  uid), so files on other filesystems go to the permanent-delete prompt.
+  `DeletionDate` is UTC (std has no time zones).
+- Windows: a permanent delete of a directory symlink fails (it is removed as
+  a file); copying any symlink is refused there.
+- Text fields are append-only (no cursor movement); the font is ASCII, so
+  non-ASCII names draw `?` glyphs.
+- The case-sensitive overwrite check in Save mode (see `slopfp` keys.rs).
