@@ -61,7 +61,6 @@ const BASELINE: &[&str] = &[
     "age-test-roms/lcd-align-ly/lcd-align-ly-cgbBC.gb [Cgb]",
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
     "age-test-roms/oam/oam-read-dmgC-cgbBC.gb [Cgb]",
-    "age-test-roms/oam/oam-write-cgbBCE.gb [Cgb]",
     "age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb]",
     "age-test-roms/speed-switch/spsw-mode0-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-interrupt/stat-int-dmgC-cgbBCE.gb [Cgb]",
@@ -76,7 +75,6 @@ const BASELINE: &[&str] = &[
     "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Dmg]",
     "age-test-roms/stat-mode/stat-mode-ds-cgbBCE.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]",
-    "age-test-roms/vram/vram-read-cgbBCE.gb [Cgb]",
 ];
 
 /// One device segment of an age file stem (age-test-roms/README.md "Test

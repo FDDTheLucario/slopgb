@@ -462,8 +462,41 @@ Both fixed; that lifted `oam-write-ncmBCE` [Cgb]. `oam-write-dmgC` [Dmg] was
 not a timing miss at all: every write landed or dropped where SameBoy's did,
 but SameBoy's line-start write ALSO copied the written row into row 0 (the
 scan's row-0 glitch, see `ppu-render.md` § DMG OAM corruption bug), and the
-ladder reads the whole OAM block back. The `[Cgb]`-mode `oam-read`/`vram-read`/
-`oam-write` legs still miss double-speed rungs on the LCD-enable line.
+ladder reads the whole OAM block back.
+
+Double speed repeated the line-0 story on its own release,
+`ds_lineend_open`: a closed form (`dot >= 254 + SCX&7`) scoped to lines
+1..143. Re-expressed against the render's flip (`read_pos_hd >=
+2 * projected_flip_dot() + 2` — identical on a steady bare line, whose DS flip
+is `255 + SCX&7`) it covers line 0 and the LCD-enable line, whose DS release
+sits at dot `252 + SCX&7` in our frame (SameBoy `cfl` 261 with the line's `+8`
+augment). That lifted `vram-read-cgbBCE` [Cgb] and `oam-write-cgbBCE` [Cgb],
+and retired the DS half of the CGB `254 + SCX&7` VRAM closed form.
+
+Still open:
+
+* `oam-read-dmgC-cgbBC` [Cgb] misses two double-speed accesses per SCX, both
+  where our OAM lock starts early: the LCD-enable line's mode-3-edge read (our
+  dot 78; SameBoy `cfl=78`, still inside `GB_SLEEP(34, 2)` with
+  `oam_read_blocked = false`) and the next frame's line-0 line-start read (our
+  dot 0; SameBoy's line loop only raises `oam_read_blocked` after
+  `GB_SLEEP(35, 2)` + `(6, 1)`, which `cgb_linestart_oam_open` models for
+  lines 1..143 but not line 0).
+* `stat-mode-dmgC-cgbBC` [Dmg] fails three FF41 rungs on the LCD-enable line
+  (SCX 1 +1, SCX 5 +2, SCX 9 +1): SameBoy's STAT mode bits drop to 0 at the
+  same render end as the access release above, but arm 8 of `vis_exit_hd`
+  (`bare_sprite_free`) excludes the LCD-enable line, so the read falls back to
+  the native mode. Letting arm 8 cover that line passes the row but trades
+  `gambatte/enable_display/ly0_late_scx7_m3stat_scx1_2` [Dmg]+[Cgb] (fixed)
+  against `..._scx1_1` [Cgb] (broken): on the CGB LCD-enable line our render
+  does not catch a mid-line SCX=7 write that SameBoy catches (SameBoy CGB
+  catches the write at `cfl=92`, misses it at 96; DMG catches 91, misses 94 —
+  ours catches neither on CGB, the SS CGB SCX commit carries an 8 hd render
+  debt where DMG's LCD-enable line carries 0). The write-commit debt that
+  separates all seven `ly0_late_scx7_*` rows on both models is not derivable
+  from SameBoy's conflict class (`GB_CONFLICT_READ_OLD` CGB vs
+  `SCX_DMG_AND_CGB_DOUBLE` DMG, plus DMG's 1-dot LCD-enable sleep, gives 6 hd,
+  which breaks `scx1_1` [Cgb]), so it is parked rather than swept.
 
 ## Frame-0 m2 pulse count — one edge where hardware has 144
 

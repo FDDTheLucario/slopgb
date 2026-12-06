@@ -129,28 +129,28 @@ impl Ppu {
             && !self.ds_lineend_open()
     }
 
-    /// CGB double-speed line-END OAM unblock window — see
-    /// [`Self::oam_read_blocked`] + [`Self::oam_write_blocked`]. SameBoy's DS
-    /// mode-3 lock releases one cycle after the SS release (it skips the
-    /// `if (!cgb_double_speed)` early unblock at `display.c:2104-2111` and
-    /// drops through to `:2118`), so the cc+0 access observes OAM accessible
-    /// from slopgb dot `254 + SCX&7`. slopgb's plain block ran to
-    /// `line_render_done` (~2 dots later), so the `oam_access/postread_ds_2`
-    /// read (`ly135 dot254`, SameBoy accessible) stayed blocked while its `_1`
-    /// sibling (dot252, blocked) passed. Extends the SAME boundary to OAM WRITES
-    /// (`postwrite_ds_2` write@254 lands / `_1` @252 dropped; `postwrite_scx1_ds`
-    /// 256/254 — the write release rides the identical `254 + SCX&7` law). Bare
-    /// non-sprite non-window non-glitch lines only (a sprite/window mode-3
-    /// extension pushes the real release later — those keep `line_render_done`).
+    /// CGB double-speed line-END OAM/VRAM unblock — see
+    /// [`Self::oam_read_blocked`], [`Self::oam_write_blocked`] and
+    /// [`Self::vram_read_blocked`]. SameBoy's DS mode-3 lock releases one cycle
+    /// after the SS release (it skips the `if (!cgb_double_speed)` early unblock
+    /// after `skip_slow_mode_3` and drops through to the final one), so the cc+0
+    /// access observes it one dot before the render's own flip: `read_pos_hd`
+    /// (+4 hd DS read debt) against `2 * projected_flip_dot() + 2`, which on a
+    /// steady bare line (flip `255 + SCX&7`) is dot `254 + SCX&7`
+    /// (`oam_access/postread_ds_2` open at dot 254, `_1` blocked at 252;
+    /// `postwrite_ds_2`/`_1`, `postwrite_scx1_ds`). Anchored to the render, it
+    /// covers line 0 and the LCD-enable line like every other line (age
+    /// `vram-read-cgbBCE`, `oam-write-cgbBCE`). Sprite-free non-window lines
+    /// only (a sprite/window mode-3 extension pushes the real release later —
+    /// those keep `line_render_done`).
     fn ds_lineend_open(&self) -> bool {
         self.model.is_cgb()
             && self.ds
-            && self.line >= 1
             && self.line <= 143
-            && !self.glitch_line
+            && self.render.active
             && self.render.n_sprites == 0
             && !self.render.win_active
-            && self.dot >= 254 + u16::from(self.scx & 7)
+            && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 2
     }
 
     /// CGB line-start OAM-read window — see [`Self::oam_read_blocked`]. SameBoy
@@ -192,7 +192,8 @@ impl Ppu {
             // other line, so its write lock lifts at the same release.
             return self.dot >= GLITCH_MODE3_START
                 && !self.line_render_done
-                && !self.write_unblocked_early();
+                && !self.write_unblocked_early()
+                && !self.ds_lineend_open();
         }
         if self.model.is_cgb() {
             // CGB: line-start dots 0-3 block writes too, line 0 included —
@@ -250,15 +251,10 @@ impl Ppu {
             || self.eager_access_released()
             // Off-screen-window (WX=166) stalled release.
             || self.eager_offscreen_win_access()
-        // NOTE: the DS line-END read release is NOT applied to VRAM.
-        // `vram_m3/postread_ds_2` (want accessible @dot254) is CO-TEMPORAL with
-        // `vramw_m3end/vramw_m3end_ds_2` (want the readback BLOCKED @dot254): the
-        // vramw write costs a CPU M-cycle that shifts SameBoy's readback cfl vs
-        // the sprite-free postread, but slopgb's frame collapses both to the
-        // same dot254 read — so a VRAM release is an A/B swap (+1 postread / −1
-        // vramw). OAM has no write-end readback at that dot, so its release
-        // ([`Self::ds_lineend_open`], wired only into `oam_read_blocked`) is
-        // clean. The VRAM DS line-END release stays parked.
+            // Double-speed line-END release, except a readback within 8 dots of
+            // a same-line VRAM write (`vram_wr_recent`): `vramw_m3end_ds_2`
+            // wants that readback blocked where `postread_ds_2` opens.
+            || (self.ds_lineend_open() && !self.vram_wr_recent())
         {
             return false;
         }
@@ -281,22 +277,21 @@ impl Ppu {
         // `vramw_m3end_ds_2` stays blocked where the write-free
         // `prewrite_ds`/`postread_ds` readbacks are open).
         if self.model.is_cgb() && !self.glitch_line {
-            // Line-END VRAM read release at the bare exit, BOTH speeds: the
+            // Line-END VRAM read release at the bare exit, single speed (double
+            // speed releases at [`Self::ds_lineend_open`]): the
             // SS refusal ("co-temporal with vramw_m3end") is resolved
             // by the wr_recent discriminator — the vramw readback follows
             // its own VRAM write within 2 M-cycles (the write's M-cycle
             // cost SameBoy spreads across the readback) and stays blocked,
             // while the write-free postread/prewrite readbacks open
             // (`postread_scx5_ds_2` measures in SINGLE speed at dot260).
-            let wr_recent = self.vram_wr_line == self.line
-                && self.dot >= self.vram_wr_dot
-                && self.dot - self.vram_wr_dot < 8;
-            if self.line >= 1
+            if !self.ds
+                && self.line >= 1
                 && self.line <= 143
                 && self.render.n_sprites == 0
                 && !self.render.win_active
                 && d >= 254 + u16::from(self.scx & 7)
-                && !wr_recent
+                && !self.vram_wr_recent()
             {
                 return false;
             }

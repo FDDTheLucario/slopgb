@@ -249,6 +249,36 @@ fn cgb_line_0_start_blocks_oam_writes() {
     assert!(p.oam_write_blocked(), "line 0 dot 0 write dropped");
 }
 
+/// The double-speed render-end release is anchored to the render's own flip,
+/// one dot before it, on every rendered line: line 0 and the LCD-enable line
+/// release like line 1 (age vram-read-cgbBCE / oam-write-cgbBCE, SCX 0: the
+/// LCD-enable line opens at dot 252, a normal line at 254).
+#[test]
+fn ds_access_release_covers_line_0_and_the_lcd_enable_line() {
+    let mut p = cgb();
+    p.set_double_speed(true);
+    p.write(0xFF40, 0x81);
+    for (line, open) in [(0u8, 252u16), (1, 254)] {
+        run_to(&mut p, line, open - 2);
+        assert!(
+            p.vram_read_blocked(),
+            "line {line} dot {}: blocked",
+            open - 2
+        );
+        run_to(&mut p, line, open);
+        assert!(!p.vram_read_blocked(), "line {line} dot {open}: VRAM open");
+        assert!(!p.oam_read_blocked(), "line {line} dot {open}: OAM open");
+        assert!(
+            !p.oam_write_blocked(),
+            "line {line} dot {open}: OAM write open"
+        );
+    }
+    run_to(&mut p, 0, 252);
+    assert!(p.vram_read_blocked(), "next frame's line 0 dot 252 blocked");
+    run_to(&mut p, 0, 254);
+    assert!(!p.vram_read_blocked(), "next frame's line 0 dot 254 open");
+}
+
 /// CGB VRAM read blocking starts 3 dots later than DMG — a read at
 /// state(80) still returns data (gambatte vramReadable `lineCycles <
 /// 76 + 3*cgb`; SameBoy oam_search_index-37 `vram_read_blocked =
