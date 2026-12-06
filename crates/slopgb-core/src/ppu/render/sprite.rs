@@ -6,6 +6,38 @@
 use super::*;
 
 impl Ppu {
+    /// Whether the object fetcher may start a fetch on this dot.
+    ///
+    /// DMG family: LCDC.1 as the fetcher reads it on the trigger dot (SameBoy
+    /// display.c:1986, `LCDC & OBJ_EN` at the position match) — the deferred
+    /// `render_lcdc` view the mixer also reads. A clear arriving after the
+    /// fetch started aborts it instead (`Ppu::dmg_lcdc_write_conflict`). Pinned
+    /// by the gambatte `sprite_late_{enable,disable}_spx*` and
+    /// `sprite_late_late_disable_spx*` ladders.
+    ///
+    /// CGB on the legacy clock: LCDC.1 must have been set for the whole window
+    /// of [`OBJ_ENABLE_LAG`] dots ending here, on the live `eff` view.
+    ///
+    /// CGB on the derived clock: always. LCDC.1 hides object pixels at the
+    /// mixer (`output_pixel`) and leaves the fetch, and so mode 3's length,
+    /// alone. gambatte [cgb04c], all with LCDC.1 clear:
+    /// `sprites/late_disable_ds_1` (clear since VBlank, mode 3 still read at
+    /// `p = 355` of a ten-object line), `sprites/enable/late_disable_ds_{3,4}`
+    /// (cleared a line earlier: mode 3 at 361, mode 0 at 363, the same
+    /// bracket `_ds_{1,2}` give with it set), and the `oamdma/late_sp*_ds_*`,
+    /// `oamdma/late_sp39x_4` rows, which never set it and read an
+    /// object-length mode 3.
+    pub(in crate::ppu) fn obj_fetch_enabled(&self) -> bool {
+        if !self.model.is_cgb() {
+            return self.eff.render_lcdc & LCDC_OBJ_ENABLE != 0;
+        }
+        if self.derived() {
+            return true;
+        }
+        let window = (1u8 << (OBJ_ENABLE_LAG + 1)) - 1;
+        self.obj_en_lag & window == window
+    }
+
     /// One dot of the serial OAM scan: latch + evaluate the entry whose
     /// slot this dot is, if any. Called for every dot below mode-3 start
     /// (84) of a visible non-glitch line.
@@ -86,9 +118,19 @@ impl Ppu {
         // late_sizechange_{sp01,sp39}_2 shrink and late_sizechange2_{sp01,sp39}_1
         // grow at the same write and latch dots (the ROMs differ only in their
         // two swapped LCDC constants) and all four select the sprite.
+        //
+        // Derived clock, double speed: the live bit alone. Entry `n` takes a
+        // shrink sampled at `p = 3 + 2n` and misses one at `5 + 2n`
+        // (late_sizechange{,_sp00,_sp01,_sp39}_ds_{1,2} [cgb04c]) — the
+        // single-speed cut-off, `(3, 4] + 2n` — and that write's M-cycle ends
+        // on the dot before the latch, a dot nearer it than in single speed.
+        // ponytail: a grow's cut-off is a dot later (`(4, 5] + 2n`); the live
+        // bit puts it with the shrink's, which only an even-`p` double-speed
+        // grid could tell apart and no capture has one. Keep the OR on a
+        // half-dot-early commit if such a row appears.
         let live = self.eff.lcdc & LCDC_OBJ_SIZE != 0;
         let tall = if self.model.is_cgb() {
-            live || self.scan_obj_size
+            live || (self.scan_obj_size && !(self.ds && self.derived()))
         } else {
             self.scan_obj_size
         };

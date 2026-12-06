@@ -501,6 +501,9 @@ gambatte `cgb04c` captures (image rows compared pixel for pixel, `out0` /
 |---|---|---|---|
 | SCY → tile `n`'s map read (row select) | `scy/scy_during_m3_{2,3}`: 86 reaches tile 0, 90 does not; `_{4,5}`: 94 / 98 for tile 1; tail write of `_{2,3}`: 238 reaches tile 19, 242 does not | `scy_during_m3_ds_{2,3}`: 87 / 89 for tile 0; `_ds_{6,7}`: 95 / 97 for tile 1; tail of `_ds_{4,5}`: 239 / 241 for tile 19 | `θ = (87, 88] + 8n` |
 | SCY → tile `n`'s low / high data reads | tail of `_{2,3}`: 242 misses the low read and reaches the high one | tail of `_ds_{3,4}`: 241 reaches both, 243 only the high read; `_ds_2`: 245 neither | low `θ + 2`, high `θ + 4` |
+| LCDC.5 set again (window re-enable) → the WX = 7 window start, fine scroll `s` | `window/late_reenable_{1,2}`: 94 draws, 98 does not; `_scx2_{1,2}`, `_scx3_{1,2}` the same; `_scx5_{1,2}`: 98 / 102; `_wx0f_{1,2}` (WX = 15): 102 / 106 | `late_reenable_ds_{1,2}`: 93 / 95; `late_reenable_scx5_ds_{1,2}`: 99 / 101 | `θ = (94, 95] + s`, the WX row's |
+| LCDC.2 → OAM entry `n`'s height compare, 16 → 8 | `sprites/late_sizechange_sp00_{1,2}`: 2 / 6; `_sp01_{1,2}`: 2 / 6; `_sp02_{1,2}`: 6 / 10; `_sp39_{1,2}`: 78 / 82; `late_sizechange_{1,2}` (entry 9): 18 / 22 | `_sp00_ds_{1,2}`: 3 / 5; `_sp01_ds_{1,2}`: 5 / 7; `_sp39_ds_{1,2}`: 81 / 83; `late_sizechange_ds_{1,2}`: 21 / 23 | `θ = (3, 4] + 2n` |
+| LCDC.2 → the same, 8 → 16 | `late_sizechange2_sp00_{1,2}`: 2 / 6; `_sp01_{1,2}`, `_sp02_{1,2}`: 6 / 10; `_sp39_{1,2}`: 82 / 86 | `late_sizechange2_sp00_ds_{1,2}`: 3 / 5; `_sp01_ds_{1,2}`: 5 / 7; `_sp39_ds_{1,2}`: 81 / 83 | `θ = (4, 5] + 2n` |
 | WX → the WX = 7 window start, fine scroll `s` | `window/late_wx_{1,2}`: 94 stops it, 98 does not; `late_wx_scx2_{1,2}`, `late_wx_scx3_{1,2}` the same; `late_wx_scx5_{1,2}`: 98 / 102 | `late_wx_ds_{1,2}`: 93 / 95; `late_wx_scx5_ds_{1,2}`: 99 / 101; `window/on_screen/late_wx_ds_{1,2}` (images) | `θ = (94, 95] + s` |
 
 Tiles are eight dots apart from the first one on, and the three reads of a
@@ -508,13 +511,51 @@ tile two dots apart. Each cut-off is the same `p` at both speeds: the
 double-speed write lands one dot after its sample where the single-speed one
 lands two, and the fetch it races is one dot earlier in `p` (as mode 3 is).
 
+The height compare sees a growing object one dot longer than a shrinking
+one: for that dot the bit reads as the OR of its old and new value.
+
+**LCDC.1 does not gate the CGB object fetch.** Every `cgb04c` row that reads
+mode 3 on an object line with LCDC.1 clear reads the object-length mode 3:
+`sprites/late_disable_ds_1` (clear since VBlank; mode 3 at `p = 355` of a
+ten-object line), `sprites/enable/late_disable_ds_{3,4}` (cleared at `p = 29`
+of the line before: mode 3 at 361, mode 0 at 363, the bracket
+`late_disable_ds_{1,2}` give with it set), and the `cgb04c`-only OAM-DMA rows,
+which run on the post-boot LCDC `$91` and never set it
+(`oamdma/late_sp{00,01,39}{x,y}_ds_{1,2}`, `oamdma/late_sp39x_{3,4}`,
+`oamdma/oamdma_late_speedchange_stat_{1,2}`). The bit hides the pixels only.
+The DMG does gate the fetch (`sprites/sprite_late_{enable,disable}_spx*`
+[dmg08]).
+
+**Line 0 is an ordinary line.** Its handler starts two dots late (the OAM
+rise at `(2, 3]`), so each of its writes is sampled two dots later than on
+the other lines; nothing else differs. Where a rung moves one write later,
+line 0's row is the next rung's: all eight
+`scx_during_m3/scx_0060c0/scx_during_m3_ds_*`, `scy/scy_during_m3_ds_{2,3}`,
+`window/on_screen/late_wx_ds_{1,2}`, and the head of the row in
+`scx_0360c0/scx_during_m3_ds_{2,3}`. `old/offset_3/scx_during_m3_ds_{1,2}`,
+whose two writes move apart, match with that timing and no line-0 term.
+
 In code: the map read of the line's first tile takes SCY from two fetcher
 steps back at both speeds (`map_scy_formed`). A double-speed WX write is held
 as many dots past its M-cycle as a single-speed one (`Ppu::stage_write`),
 which is one dot more in `p`: our WX ≤ 7 comparator sits on one fixed dot,
 a dot after the SCX 0 cut-off above, and only the double-speed rungs resolve
 that dot. The fine-scroll term is still the legacy `window_wx_uncatch` /
-`window_trigger_step` phase bound. Unit tests: `ppu/render_tests/ds_writes.rs`.
+`window_trigger_step` phase bound, which is why `late_reenable_scx5_ds_1`
+stays open: a re-enable sampled at `p = 99` is in time for a start at
+`(94, 95] + 5`, but our comparator has fired and gone by then, and a start
+taken late from it comes out six dots short. The double-speed OAM scan reads
+LCDC.2 live (`oam_scan_entry`); a CGB on the derived clock always fetches a
+line's objects (`Ppu::obj_fetch_enabled`); the line-0 exception to the held
+map column is gone (`render_step`). Unit tests: `ppu/render_tests/ds_writes.rs`.
+
+Three legacy terms these rows show to be compensations:
+
+| legacy term | what the captures say | kind |
+|---|---|---|
+| `OBJ_ENABLE_LAG`: a CGB object fetch needs LCDC.1 set for five dots | the fetch does not read LCDC.1 at all; ten rows above, no row against | model error (ours) |
+| double speed, line 0, fine scroll 0: the map column is not held back when the first tile shifts out whole | line 0 holds it like every line; the exception stood in for the legacy clock's line-0 handler running four dots late instead of two | model error (ours) |
+| the double-speed first tile reads SCY live; WX lands a dot earlier than in single speed | the cut-offs are the single-speed ones in `p` | model error (ours) |
 
 ## Not derived in this pass
 
@@ -622,9 +663,9 @@ either clock):
 
 | population | rows | failing, off | failing, on | gained / lost |
 |---|---|---|---|---|
-| A | 5653 | 93 | 78 | +15 / 0 |
-| B | 873 | 77 | 28 | +49 / 0 |
-| C | 537 | 65 | 21 | +44 / 0 |
+| A | 5653 | 93 | 77 | +16 / 0 |
+| B | 873 | 77 | 14 | +63 / 0 |
+| C | 537 | 65 | 20 | +45 / 0 |
 
 No row that passes with the flag off fails with it on.
 
@@ -692,26 +733,27 @@ The write instants those rungs resolve are in
 [Render-register writes](#render-register-writes).
 
 Still failing with the flag on (every row fails on both clocks).
-Population B, 28:
+Population B, 14:
 
 | rows | count | needs |
 |---|---|---|
-| `scx_during_m3/*_ds*` (5), `bgtiledata/bgtiledata_spx08_ds_*` (1), `window/late_reenable_scx5_ds_1`, `sprites/space/10spritesPrLine_late_scx4_ds_2` | 8 | the double-speed write-to-fetch instants of the render registers (SCX, SCY, WX, LCDC), not line timing |
-| `sprites/late_disable_ds_1`, `sprites/enable/late_disable_ds_3`, `sprites/late_sizechange{,_sp00,_sp01,_sp39}_ds_1` | 6 | the object enable / size write instants in double speed |
-| `oamdma/late_sp{00,01,39}{x,y}_ds_*` | 6 | OAM DMA against the object scan |
+| `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | the last tile boundary ahead of the tail SCX write: the capture changes map column at x = 141, ours at 144, on every line but the first |
+| `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | pixel 0 of an object line's first tile after an SCX write during the object fetch |
+| `bgtiledata/bgtiledata_spx08_ds_4` | 1 | an LCDC.4 write around an object fetch (two tiles a line differ) |
+| `sprites/space/10spritesPrLine_late_scx4_ds_2` | 1 | the fine-scroll compare against an SCX write on a ten-object line (sampled at `p` = 87: short line, 89: long) |
+| `window/late_reenable_scx5_ds_1` | 1 | the WX <= 7 window start at its fine-scroll instant: see [Render-register writes](#render-register-writes) |
 | `m1/m1irq_m2disable_lycdisable_ds_2`, `m1/m1irq_m2enable_lyc_ds_1`, `m1/m2m1irq_ifw_ds_2`, `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1` | 4 | the write rules around line 144 / line 0's mode-1 source (stage 6) |
 | `sprites/space/1pos8_8pos9_wx08_m3stat_ds_1` | 1 | the mode-3 exit of a window line with objects (stage 7) |
 | `sound/ch1_duty0_pos6_to_pos7_timing_ds_6`, `sound/ch2_late_reset_nr52_ds_2b` | 2 | the APU |
 | age `stat-mode/stat-mode-ds-cgbBCE` | 1 | not decoded |
 
-Population C, 21 (17 of the 18 double-speed rows listed before this stage
+Population C, 20 (17 of the 18 double-speed rows listed before this stage
 now pass):
 
 | rows | count | needs |
 |---|---|---|
 | `speedchange/speedchange*_ch1_*duty0_pos6_to_pos7_timing*` | 11 | the APU across the switch |
 | `dma/hdma_*speedchange*` | 8 | HBlank-DMA state across the pause, not line timing |
-| `oamdma/oamdma_late_speedchange_stat_2` | 1 | OAM DMA across the pause (the line it reads is longer by the objects the transfer lands) |
 | age `speed-switch/caution/spsw-interrupts-cgbBC` | 1 | the switch with an interrupt pending (no pause), not decoded |
 
 **CGB writes (pulled forward from stage 6).** A CGB write takes effect two

@@ -525,25 +525,6 @@ impl Ppu {
         }
     }
 
-    /// Whether the object fetcher may start a fetch on this dot.
-    ///
-    /// DMG family: LCDC.1 as the fetcher reads it on the trigger dot (SameBoy
-    /// display.c:1986, `LCDC & OBJ_EN` at the position match) — the deferred
-    /// `render_lcdc` view the mixer also reads. A clear arriving after the
-    /// fetch started aborts it instead (`Ppu::dmg_lcdc_write_conflict`). Pinned
-    /// by the gambatte `sprite_late_{enable,disable}_spx*` and
-    /// `sprite_late_late_disable_spx*` ladders.
-    ///
-    /// CGB: LCDC.1 must have been set for the whole window of
-    /// [`OBJ_ENABLE_LAG`] dots ending here, on the live `eff` view.
-    pub(in crate::ppu) fn obj_fetch_enabled(&self) -> bool {
-        if !self.model.is_cgb() {
-            return self.eff.render_lcdc & LCDC_OBJ_ENABLE != 0;
-        }
-        let window = (1u8 << (OBJ_ENABLE_LAG + 1)) - 1;
-        self.obj_en_lag & window == window
-    }
-
     /// Commit the sprite the fetch loop just picked at slot `i`: charge the
     /// object-fetch base + per-sprite X penalty onto `stall`, mark it fetched
     /// and run the fetch. The identical tail of both the prefill and mid-line
@@ -616,7 +597,7 @@ impl Ppu {
             self.render.prefill_pos += 1;
             if self.render.prefill_pos == 8
                 && !self.render.hunt_done
-                && (!self.ds || self.ly >= 1 || self.eff.scx & 7 != 0)
+                && (!self.ds || self.derived() || self.ly >= 1 || self.eff.scx & 7 != 0)
             {
                 // The prefill ran out with no comparator match: an SCX write
                 // moved `SCX & 7` behind the counter, so the whole first tile
@@ -652,6 +633,12 @@ impl Ppu {
                 // exemption); the rows that break need writes landing closer
                 // still to stay visible. Constraint tables in
                 // docs/hardware-state/ppu-render.md.
+                //
+                // Derived clock: no carve-out. Line 0's handler runs two dots
+                // after the other lines' there, and with its writes on those
+                // dots line 0 holds the column like every line:
+                // `scx_0360c0/scx_during_m3_ds_2` (line 0 shows what `_ds_3`
+                // shows on the others), `old/offset_3/scx_during_m3_ds_{1,2}`.
                 self.render.fetch_x = self.render.fetch_x.wrapping_sub(1);
             }
             if self.obj_fetch_enabled() {
