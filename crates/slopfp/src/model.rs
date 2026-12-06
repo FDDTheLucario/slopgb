@@ -227,9 +227,12 @@ impl Picker {
         }
         let start = final_component_start(&self.path_edit);
         let prefix = &self.path_edit[start..];
+        // A lossy (non-UTF-8) name is never offered: typed back, it would
+        // name a different file.
         let candidates: Vec<&str> = self
             .visible()
             .iter()
+            .filter(|e| e.raw.is_none())
             .map(|e| e.name.as_str())
             .filter(|name| name.starts_with(prefix))
             .collect();

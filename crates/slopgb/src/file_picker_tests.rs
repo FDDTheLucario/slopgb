@@ -284,17 +284,28 @@ fn no_trash(_: &std::path::Path) -> std::io::Result<()> {
     ))
 }
 
-fn picker_trashing_with(trash: fn(&std::path::Path) -> std::io::Result<()>) -> FilePicker {
-    let picker =
-        Picker::with_entries(Mode::Open, "/x", vec![file("a.gb"), file("b.gb")]).with_trash(trash);
+/// A picker over a fresh temp dir holding real `a.gb` + `b.gb` (a delete
+/// only proceeds for an entry whose identity can be read), with `trash`.
+fn picker_trashing_with(
+    trash: fn(&std::path::Path) -> std::io::Result<()>,
+) -> (PathBuf, FilePicker) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("slopgb-fp-test-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["a.gb", "b.gb"] {
+        std::fs::write(dir.join(name), b"x").unwrap();
+    }
+    let picker = Picker::new(Mode::Open, &dir, &[]).with_trash(trash);
     let mut fp = FilePicker::new(PathPurpose::LoadRom, picker);
     assert_eq!(fp.feed_key(Key::ToggleTree), Outcome::None);
-    fp
+    (dir, fp)
 }
 
 #[test]
 fn a_click_after_a_key_changed_the_screen_waits_for_the_redraw() {
-    let mut fp = picker_trashing_with(pretend_trash);
+    let (dir, mut fp) = picker_trashing_with(pretend_trash);
     render(&mut fp, W, H, &Theme::LIGHT);
     let open = rect_of(&fp, &Hit::Accept);
     assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
@@ -303,11 +314,12 @@ fn a_click_after_a_key_changed_the_screen_waits_for_the_redraw() {
         fp.picker.prompt_open(),
         "the stale Open button must not answer the new prompt"
     );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn key_repeat_never_answers_a_prompt() {
-    let mut fp = picker_trashing_with(no_trash);
+    let (dir, mut fp) = picker_trashing_with(no_trash);
     assert_eq!(fp.feed_key_event(Key::Down, true), Outcome::None);
     render(&mut fp, W, H, &Theme::LIGHT);
     assert!(fp.hits.iter().any(|(_, h)| *h == Hit::Row(1)));
@@ -315,11 +327,12 @@ fn key_repeat_never_answers_a_prompt() {
     assert_eq!(fp.feed_key_event(Key::Enter, true), Outcome::None);
     let prompt = fp.picker.view(5).prompt.expect("still open");
     assert!(!prompt.danger, "still the first (trash) prompt, unanswered");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
-    let mut fp = picker_trashing_with(no_trash);
+    let (dir, mut fp) = picker_trashing_with(no_trash);
     assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
     render(&mut fp, W, H, &Theme::DARK);
     let yes = rect_of(&fp, &Hit::Prompt(Key::Enter));
@@ -341,6 +354,7 @@ fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
         Outcome::None
     );
     assert!(!fp.picker.prompt_open());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

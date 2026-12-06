@@ -161,6 +161,31 @@ fn a_trash_failure_other_than_unsupported_is_reported_not_escalated() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+fn must_not_trash(p: &Path) -> std::io::Result<()> {
+    panic!("the trash was asked to take {}", p.display());
+}
+
+#[test]
+fn an_entry_that_cannot_be_identified_is_never_deleted_or_moved() {
+    // Listed, but its metadata can't be read now (here: it is not on disk),
+    // so its identity is unknown both when chosen and when confirmed.
+    let d = unique_temp_dir("ops-no-id");
+    std::fs::create_dir(d.join("sub")).unwrap();
+    let mut p =
+        Picker::with_entries(Mode::Open, &d, vec![file("ghost")]).with_trash(must_not_trash);
+    p.on_click(0);
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert!(p.error, "refused: {}", p.status);
+
+    assert_eq!(p.on_key(Key::Cut), Outcome::None);
+    p.go_to(d.join("sub"));
+    assert_eq!(p.on_key(Key::Paste), Outcome::None);
+    assert!(p.error);
+    assert!(!p.view(5).can_paste, "the unverifiable clip is dropped");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 #[test]
 fn a_trash_confirm_after_the_file_was_replaced_trashes_nothing() {
     let (d, mut p) = picker_over("ops-swap-trash", "a.sav", b"old", fake_trash);

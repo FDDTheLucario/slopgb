@@ -130,14 +130,15 @@ impl Picker {
         }
     }
 
-    /// `path` no longer names the entry it did when the user chose it: say so
-    /// and report true, so the caller does nothing.
+    /// `path` no longer names the entry it did when the user chose it — or
+    /// that cannot be told, because its identity was or is unreadable (fails
+    /// closed): say so and report true, so the caller does nothing.
     fn replaced_since(&mut self, path: &Path, id: &Option<FileId>, when: &str) -> bool {
-        if source::identity(path) == *id {
+        if id.is_some() && source::identity(path) == *id {
             return false;
         }
         self.fail(format!(
-            "'{}' changed since {when}; nothing done",
+            "'{}' changed since {when}, or cannot be checked; nothing done",
             label_of(path)
         ));
         true
@@ -253,9 +254,15 @@ impl Picker {
                 }
             }
             Prompt::Delete { path, id, .. } => {
-                if !self.replaced_since(&path, &id, "you chose to delete it") {
+                if self.replaced_since(&path, &id, "you chose to delete it") {
+                    return;
+                }
+                if let Some(id) = id {
+                    // Re-checked once more right before the delete; see
+                    // `remove_if_unchanged` for the window std leaves.
+                    let r = source::remove_if_unchanged(&path, &id);
                     let msg = format!("deleted '{}'", label_of(&path));
-                    self.finish(source::remove(&path), parent_of(&path), None, msg);
+                    self.finish(r, parent_of(&path), None, msg);
                 }
             }
         }

@@ -327,6 +327,29 @@ fn path_completion_trailing_slash_equal_to_cwd_completes() {
     assert_eq!(p.path_completion(), Some("doc".to_string()));
 }
 
+#[cfg(unix)]
+#[test]
+fn path_completion_never_offers_a_lossy_name() {
+    use std::os::unix::ffi::OsStrExt;
+    let lossy = Entry {
+        raw: Some(std::ffi::OsStr::from_bytes(b"ba\xffd").to_os_string()),
+        ..file("ba\u{FFFD}d", 1, 1)
+    };
+    let mut p = Picker::with_entries(Mode::Open, "/x", vec![lossy.clone(), file("bar", 1, 1)]);
+    p.focus = Focus::PathBar;
+    p.path_edit = "/x/ba".to_string();
+    assert_eq!(p.path_completion(), Some("bar".to_string()));
+
+    let mut p = Picker::with_entries(Mode::Open, "/x", vec![lossy]);
+    p.focus = Focus::PathBar;
+    p.path_edit = "/x/b".to_string();
+    assert_eq!(
+        p.path_completion(),
+        None,
+        "typing it back would name another file"
+    );
+}
+
 #[test]
 fn path_completion_root_cwd() {
     let mut p = Picker::with_entries(Mode::Open, "/", vec![dir("bin"), dir("boot")]);
