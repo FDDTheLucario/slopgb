@@ -123,7 +123,7 @@ impl Interconnect {
             let lyc_rise = self.ppu.take_lyc_rise();
             let m0_rise = self.ppu.take_m0_rise();
             let second_half = obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0));
-            if self.ppu.derived() && self.model.is_cgb() {
+            if self.ppu.derived_cpu() && self.model.is_cgb() {
                 // Derived clock: a halted CGB wakes on a flag set a whole
                 // M-cycle before the dispatch sample, so no PPU rise inside
                 // this cycle wakes it, whatever its source and at either

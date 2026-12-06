@@ -279,6 +279,12 @@ Note also that the family pulls BOTH ways, so no single window can serve it:
 
 ### FF41 writes — DMG vs CGB
 
+The tables of this section and the next two are the legacy line clock's
+(`ppu/regs/legacy_stat.rs`, `SLOPGB_LINE_CLOCK=legacy`). The default
+`LineClock::Derived` has no write-instant trigger table: see
+[`line-start-timeline.md`](line-start-timeline.md), "The CPU side" D3-D5
+and "LCD off" (`ppu/stat_write.rs`).
+
 | Model | FF41-write behavior |
 |---|---|
 | DMG | the STAT-write glitch branch table (`stat_write_trigger_dmg`: hblank/vblank levels + held compare, old-enable suppression) **+** a dots-0/4 pulse re-decide (`m2_pulse_fires` retro; gbmicrotest `oam_int_if_level_d` is AGS-verified and reads the opposite way from the DMG-verified gambatte cell; it is no longer baselined — both sides pass) |

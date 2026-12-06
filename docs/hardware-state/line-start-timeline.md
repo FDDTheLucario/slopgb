@@ -88,6 +88,8 @@ All relative to the read sample `p_s` of an M-cycle.
 | HALT wake check | `p_s - 2` | `p_s - 4` | `p_s - 2` | D2 |
 | write effective for STAT-IRQ evaluation / IF clear | `[0, 1)` after `p_s` | `(1, 2]` after `p_s` (STAT `(1,3)`, IF `(0,2)`) | `(0, 1]` after `p_s`: strictly between the events at `p_s + 1` and `p_s + 2` | D3 |
 | a rise coincident with a write commit | the rise wins | the rise wins | not reached (the commit falls between two events) | D3 |
+| FF41 write | every source enabled for an instant, then the value | the value | the value | D4 |
+| FF45 write seen by the comparator | the dot after the sample | from 3 dots after the sample, on the comparator's next dot (every fourth) | 2 dots after the sample | D5 |
 
 **D1 — dispatch sample = read sample.** The mode-0 flag moves one dot per SCX
 step, so an SCX ladder scans both samplers across the M-cycle.
@@ -162,10 +164,39 @@ the IF clear is over before the rise. The write lands between the event at
 speed has two — half an M-cycle at either speed.
 
 The DMG `m2enable/disable_1` / `m0enable/late_enable_2` / `lycEnable` `_2`
-`dmg08`-vs-`cgb04c` splits are this 2-dot difference plus the DMG STAT-write
-glitch (gbmicrotest `stat_write_glitch_l{0,1,143,154}_*`: a write in mode 0 or
-mode 1 raises IF, a write whose sample is at `p = 6` of a visible line or in
-mode 3 does not).
+`dmg08`-vs-`cgb04c` splits are this 2-dot difference plus D4.
+
+**D4 — one STAT line; the DMG write glitch.** IF bit 1 is set when the OR of
+the enabled sources that are up rises, and a write does nothing but change
+the enables at its commit. On DMG the write has every source enabled for an
+instant before its value lands (Pan Docs, "STAT bug"), so it raises the flag
+whenever some source is up and the old enables did not already hold the line.
+
+| ROM set (sources read: gbmicrotest `tests/*.s`, gambatte `hwtests/*/*.asm`) | write | captured |
+|---|---|---|
+| gbmicrotest `stat_write_glitch_l0_{a,b,c}` [Dmg] (LYC at its post-boot 0, the LCD-on line and line 1) | 0 / 109 / 110 `nop`s after the enable: LCD-on line, `p = 2` and `p = 6` of line 1 | `E2` / `E2` / `E0`: the LY 0 match, the ending sources, nothing |
+| gbmicrotest `stat_write_glitch_l1_{a,b,c,d}`, `l143_{a,b,c}` [Dmg] | 58 / 59 / 109 / 110 `nop`s into the line | `E0` (mode 3) / `E2` (mode 0) / `E2` (`p = 2`) / `E0` (`p = 6`) |
+| `lycEnable/lcdoff_lycirqen_4` | STAT=`00` over `00`, LCD off, a match held | `E2` on `dmg08`, `E0` on `cgb04c` |
+| `m0enable/lycdisable_ff41_scx3_{1,2,3}` [dmg08] | STAT `48` to `08` under a held match, sampled at `p` = 254 / 258 / 262; the SCX 3 mode-0 rise is at `(258, 259]` | flag / flag / none: the write at 258 commits ahead of the rise and leaves a gap |
+| `miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_{1,2,3,4}` | STAT `08` to `40` on the matching line, sampled at `p` = 446 / 450 / 454 and at 2 of the next line | `E0` four times: the mode-0 source, then (to `p (3, 4]`) its tail, holds the line the match takes over |
+| `miscmstatirq/lycstatwirq_trigger_ly00_10_50_{1,2}` [dmg08] | STAT `10` to `50`, LYC 0, sampled at `p` = 2 / 6 of line 0 | `E0` (the mode-1 source is still up) / `E2` |
+
+**D5 — LYC writes.** A DMG write is seen by the compare of the dot after its
+sample, after that dot's mode events; a single-speed CGB write is seen from
+three dots after its sample and taken on the comparator's next dot, every
+fourth from the line's own compare at `p (3, 4]` (the window-Y compare's
+cadence).
+
+| ROM set | write | captured |
+|---|---|---|
+| `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1..4}` [dmg08], LYC=`FF` under a held match, STAT=`48` | sampled at `p` = 250 / 254 / 258 | SCX 0 (rise `(255, 256]`): gap at 254, none at 258. SCX 3 (rise `(258, 259]`): gap at 254, none at 258 — the match ends on the rise's own dot, under it |
+| the same rows [cgb04c] | sampled at `p` = 246 / 250 / 254 | gap at SCX 0 only from 246 (falls at 252); from 250 (falls at 256) at SCX 1, 2, 3; from 254 (falls at 260) at none |
+| `lycEnable/lyc_ff45_trigger_delay_{1,2,3}` (a matching LYC written at `p = 78`, the handler timed by an FF41 read at the next line's start) | — | `dmg08` reads mode 0, 0, 2 and `cgb04c` 0, 2, 2: the CGB dispatch is one M-cycle later. Seen from `p = 81`, the CGB match starts at 84, past the dispatch sample at 82 |
+| `lycEnable/late_ff45_enable_{1,2}` [cgb04c], `late_ff45_enable_lcdoffset1_{1,2}` | sampled at `p` = -6 / -2 and -3 / 1 | interrupt / none: seen by the compare at `p = 0` or not; the next compare is the new line's |
+
+The cadence makes the "compare hold" after the LY change the gap between two
+compares: the one at `p = 0` still holds the ending line and the next is the
+line's own.
 
 ## The timeline
 
@@ -392,14 +423,26 @@ line's start, locks around the mode-3 start: to reads on the dot mode 3
 starts reading and to writes a dot before, the order the two have at the
 start of a double-speed line.
 
-**LCD off.** FF44 reads 0 and FF41 mode 0. The comparator does not run: the
-LYC flag keeps the value it had when the LCD went off, except that an FF45
-write is compared against LY 0 at once. The enabling write compares again,
-and raises the STAT line in its own M-cycle if that is a rise
-(`enable_display/lcdcenable_lyc0irq_1`: LYC 0 written on line 144, LCD off,
-FF0F cleared, LCD on — FF0F reads `E2` three M-cycles later;
-`lcdcenable_lyc0irq_2`: LYC 0 written with the LCD off, then FF0F cleared —
-`E0`; mooneye `stat_lyc_onoff` rounds 1-4; `disable_display_regs_{1,2,3}`).
+**LCD off.** FF44 reads 0 and FF41 mode 0. The comparator is stopped: its
+result at the moment the LCD went off stays in FF41 bit 2 and on the STAT
+line, and an FF45 write does not reach it. The enabling write compares LYC
+against LY 0 in its own M-cycle, and that is a rise only if the stopped
+result was "no match".
+
+| ROM (source read) | sequence | captured |
+|---|---|---|
+| `lycEnable/lcdoff_lycirqen_1` | LYC 146 matched under STAT=`40`; LCD off; LYC=`FF`; STAT=`00`; FF0F=`00`; STAT=`40` | `E2`: the match is still held, the LYC write did not compare |
+| `lcdoff_lycirqen_2` | LYC=`FF`, STAT=`00`; LCD off on line 145; FF0F=`00`; LYC=`00`; STAT=`40` | `E0`: no compare against LY 0 on the LYC write |
+| `lcdoff_lycirqen_3` | as `_1`, STAT=`40` written over `40` | `E0`: the line never fell |
+| `lcdoff_lycirqen_4` | as `_1`, STAT=`00` written over `00` | `E2` on `dmg08` (D4), `E0` on `cgb04c` |
+| `enable_display/lcdcenable_lyc0irq_1` | STAT=`40`, LYC 0; LCD off on line 145; FF0F=`00`; LCD on | `E2` three M-cycles later |
+| `lcdcenable_lyc0irq_2` | STAT=`40`, LYC 145 matched; LCD off; LYC=`00`; FF0F=`00`; LCD on | `E0`: match before, match after |
+| mooneye `ppu/stat_lyc_onoff` | rounds 1-2: FF41 keeps `C4` across the LCD off and an LYC write; the enable reads `C0` with LYC 1 and `C4`, no interrupt, with LYC 0. Rounds 3-4: `C0` kept; the enable with LYC 0 dispatches before the next instruction | pass on every model |
+| `enable_display/disable_display_regs_{1,2,3}` | FF41 read with the LCD off | `E4` / `E0` / `E0` |
+
+The stopped result is taken to be the FF41 flag as it read when the LCD went
+off; every row above switches it off mid-line, where the flag and the
+interrupt-side match agree.
 
 ## Grid phases after a speed switch
 
@@ -705,15 +748,12 @@ line").
 
 - The LYC-flag *set* instant below `(2,6]` SS / `(1,3]` DS, and the line-153
   LYC brackets below 4 dots (no shifted-grid row reads them).
-- The write commits beyond STAT disables / enables and IF clears (both
-  speeds), and the FF45 one beyond the LYC ladders quoted.
-- The write-side rule set (`miscmstatirq`, `lycEnable`, `m2enable`, `m0enable`
-  beyond the ladders quoted): when a late enable still fires. The ladders show
-  it is not level-triggered at line start on either model — a CGB STAT=`40`
-  whose M-cycle samples at `p = 2`, and a DMG one at `p = 6`, do not fire
-  although the LYC flag is or becomes set — and that a late LYC write must
-  land by `p` in `(-2, 0]` to produce the line's interrupt
-  (`lycEnable/late_ff45_enable_{1,2,3}`).
+- The double-speed comparator's cadence, if it has one: the double-speed
+  LYC rows are met by a write seen two dots after its sample and the compare
+  hold from the dot after the LY change, and none separates that from a
+  cadence.
+- Which of the two LYC results the LCD-off freeze takes when they differ (the
+  first dots of a line): no row switches the LCD off there.
 - DMG OAM pulses on lines 145..153 and the end of the OAM-source window
   (`m2enable/late_enable_{1,2}`: a STAT=`20` sampled at `p = 2` fires, at 6
   does not).
@@ -793,7 +833,8 @@ later change: the legacy arms are all still in the tree.
 ## Implementation status (2026-12-06)
 
 Stage 0, the single-speed half of stages 1+2, stage 5 (the CPU grid across
-`stop`) and stage 4 (double speed) are in, and `LineClock::Derived` is the
+`stop`), stage 4 (double speed), stage 6 (the write rules) and the LCD-off
+comparator are in, and `LineClock::Derived` is the
 default: the gbtr baselines and `golden_fingerprint` are the derived clock's.
 `Legacy` is intact and runs wherever `SLOPGB_LINE_CLOCK=legacy` or
 `GameBoy::set_line_clock` selects it for A/B measurement. `Ppu::derived` is
@@ -871,7 +912,7 @@ does not.
 | LYC, VBlank, line 0's OAM and the mode-1 source on the single-speed dots; the legacy clock has them two dots (one double-speed M-cycle) later, which made every LYC-anchored double-speed stream read the PPU two dots further on than an OAM-anchored one | `lycint_ly/lycint_ly_ds_1`, `ly0/lycint152_ly153_ds_{1,4}` (failing on the legacy clock), and the rows below | the `derived()` branches of `reclock.rs` / `engine.rs`, at both speeds |
 | the mode-0 interrupt rises with the mode-0 reading at `p (254, 255] + SCX`, a dot before the render's flip; VRAM opens to reads and writes there | `m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`, `m0int_m0stat/m0int_m0stat_scx5_ds_2`; `vram_m3/postread{,_scx5}_ds_{1,2}`, `vramw_m3end/vramw_m3end{,_scx5}_ds_{1..6}` | `m0_flip_events`, `Ppu::m3_over` |
 | FF41 reads mode 0 from two dots before the pixel pipe ends, on bare lines and lines with objects | `m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds_{1,2}`; `sprites/*_m3stat_ds_{1,2}` (all LYC-anchored) | `Ppu::derived_stat` |
-| CGB writes take effect one dot after the sample (two in single speed): STAT through the staged write, IF through a borrowed dot, LYC, WY and LCDC.5 through their lags | the double-speed D3 table; `lycEnable/late_ff41_enable_ds_{1,2}`, `m1/m1irq_late_enable_ds_{1,2}`, `m2enable/late_enable_ds_{1,2}` and their `_ds_lcdoffset1` twins; `lycEnable/lyc153_late_ff45_enable_ds_{1..6}`; the `window/*late_wy*_ds*` ladders, which the single-speed compare cadence (dots `2 mod 4`) meets with this lag | `line_clock::{cgb_write_lag_hd, cgb_lyc_lag_dots}`, `Ppu::write`, `Bus::write`, `stat_write_trigger_cgb` |
+| CGB writes take effect one dot after the sample (two in single speed): STAT through the staged write, IF through a borrowed dot, LYC, WY and LCDC.5 through their lags | the double-speed D3 table; `lycEnable/late_ff41_enable_ds_{1,2}`, `m1/m1irq_late_enable_ds_{1,2}`, `m2enable/late_enable_ds_{1,2}` and their `_ds_lcdoffset1` twins; `lycEnable/lyc153_late_ff45_enable_ds_{1..6}`; the `window/*late_wy*_ds*` ladders, which the single-speed compare cadence (dots `2 mod 4`) meets with this lag | `line_clock::{cgb_write_lag_hd, cgb_lyc_lag_dots}`, `Ppu::write`, `Bus::write`, `Ppu::derived_stat_write` |
 | a late enable still meets: the mode-0 source to `p (1, 2]`, line 144's OAM pulse to `(2, 3]`, line 0's mode-1 source to `(2, 3]` | `m0enable/late_enable_ds{,_lcdoffset1}_{1,2}`; `m1/ly143_late_m2enable_ds{,_lcdoffset1}_{1,2}`; `m1/m1irq_late_enable_ds{,_lcdoffset1}_{1,2}`, `miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_{1,2}` | `Ppu::m0_source_tail`, `Ppu::line_144_oam_tail`, `stat_update_tick` |
 | the LYC compare holds from dot 455 at both speeds; the LYC=153 comparator ends on its single-speed dot although FF41 shows the flag two dots longer | `lycEnable/late_ff45_enable_ds{,_lcdoffset1}_{1,2}`, `ff45_enable_weirdpoint_ds{,_lcdoffset1}_{1..4}`; `lyc153_late_ff45_enable_ds_{5,6}` against `ly0/lycint152_lyc153flag_ds_{3,4}` | `line_clock::{lyc_compare_held, lyc_flag, LYC153_FLAG_END_DOT_DS}` |
 | a halted CGB wakes on a flag set a whole M-cycle (two dots) before the dispatch sample: no rise inside the cycle wakes it | `halt/m0int_m0stat_scx{2,3}_ds_{1,2}`, `halt/m0irq_m0stat_scx{2,3}_ds_{1,2}`; the halted LYC waits of `dma/gdma_cycles_*_ds_{1,2}`, `hdma_cycles*_ds_{1,2}`, `hdma_start*_ds_{1,2}` | `Interconnect::fold_ppu_events` |
@@ -937,11 +978,12 @@ the dot comes from.
 
 **Two review points on the derived code, checked.**
 
-- `stat_write_trigger_cgb`, double speed: the arm comparing the previous
-  line on dot 0 covers line 153 too, so its dot 0 compares 152 and dots 1-7
-  compare 153. That is the timeline (dot 0 is `p = 1`; the previous line's
-  flag clears at `p (1, 2]`). No captured row writes STAT there: forcing 153
-  on that dot changes no double-speed row.
+- A CGB STAT write whose landing dot is line 144's `p (3, 4]` is ordered
+  against that dot's compare by how far it has come: one landing ahead of
+  the dot's events (stored step 1) goes first, one landing among them goes
+  after the compare and before the mode-1 rise (`stat_update_tick`,
+  `Ppu::line_144_compare`). `m1/lyc143_late_m0enable_lycdisable_ds_1` and
+  `m1irq_m0disable_2` [cgb04c] are the two orders.
 - `Interconnect::halt_exit_gate` is set when HALT executes, which is after
   the tick of HALT's own fetch; the next tick is the prefetch (gate 2, open)
   and the one after it reads 1 (closed). The count matches its comments and
@@ -1009,12 +1051,12 @@ census is unchanged.
 | DMG: the M-cycle after HALT's prefetch wakes only on a flag that stood when the prefetch ended | the HALT-entry table of the [Consistency report](#consistency-report) | `Interconnect::halt_entry_if`, `halt_wake_mid_impl` |
 | CGB, either speed: no PPU rise inside an M-cycle wakes a halt in it (D2) — OAM, LYC, VBlank, mode 1 and mode 0 alike. The legacy per-source terms (the mode-0 half-cycle mask, the sub-M-cycle wake peek, the woken handler's FF41 re-fetch override) are not consulted | `halt/m1int_ly_{1,2,3}` (the handler reads the next LY at `k = 428`, one read before `dmg08`); `halt/m0int_m0stat_scx{2,3,4,5}_{1,2,3}`, `m0irq_m0stat_scx*` (wake samples `p` = 262 / 266 / 266 / 266 against the running 258 / 262 / 262 / 262); wilbertpol `hblank_ly_scx_timing-C` [CgbE, Agb] (the handler's LY read moves one M-cycle at SCX 3 and at SCX 7: wake samples 262 / 266 / 270 for SCX 0-2 / 3-6 / 7, the rise at `p (255, 256] + SCX`) | `Interconnect::fold_ppu_events`, `halt_wake_mid_impl` |
 | line 144: the OAM source holds the STAT line from its rise to the mode-1 start, so with both enabled mode 1 is not an edge; a write that takes the OAM source away on the mode-1 dot does not open a gap | `m1/m2m1irq_ifw_{1,2,3}`, `m1irq_m2disable_lycdisable_{1,2,3}`, `m1irq_m2enable_lyc_{1,2,3}` on both models (the `_2` rungs differ between `dmg08` and `cgb04c` by the write lag) and their `_ds_{1,2}` rungs; with STAT=`50` (`m1irq_m2enable_lyc_3`) mode 1 does raise the flag, so the ending line's LYC match is down before it | `Ppu::line_144_oam_bridge`, `stat_update_tick` |
-| line 0's mode-1 source is over for a CGB enable landing on the line's OAM dot | `m1/m1irq_late_enable_{1,2,3}` (sampled at `p = -2` fires; 2 and 6 do not; DMG fires at 2), `m1irq_late_enable_lcdoffset1_{1,2}` (1 fires, 5 not) | `stat_write_trigger_cgb` (the staged write decides at either speed) |
-| double speed: the ending line's LYC match holds the STAT line for a write sampled at `p = 1`, not for one at 3 | `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}` | `stat_write_trigger_cgb` |
+| line 0's mode-1 source is over for a CGB enable landing on the line's OAM dot | `m1/m1irq_late_enable_{1,2,3}` (sampled at `p = -2` fires; 2 and 6 do not; DMG fires at 2), `m1irq_late_enable_lcdoffset1_{1,2}` (1 fires, 5 not) | `stat_update_tick` (the staged write decides at either speed) |
+| double speed: the ending line's LYC match holds the STAT line for a write sampled at `p = 1`, not for one at 3 | `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}` | `stat_update_tick`: the match is held to the line's own compare |
 | the LCD-on line: FF41 reads mode 0 from `k = 251 + SCX` dots after the enabling M-cycle starts (single speed) and `252 + SCX` (double speed); the mode-0 interrupt is at `252 + SCX` at both speeds | age `stat-mode-dmgC-cgbBC` (first mode-0 read at `k` = 252 for SCX 0-1, 256 for SCX 2-5), `stat-mode-ds-cgbBCE` (252, 254, 254, 256, 256, 258, 258 for SCX 0-6); `enable_display/ly0_m0irq_scx{0,1}{,_ds}_{1,2}`; gbmicrotest `lcdon_to_stat0_{a,b}` | `Ppu::derived_lcd_on_stat` |
 | an HBlank-DMA request in the M-cycle after a HALT or STOP opcode: the byte read there runs once more than it would have (STOP's operand once, HALT's prefetched byte twice, or once ahead of a dispatch); a block starts only after an opcode fetch; the first M-cycle after a switch's pause takes no request | the tables of [`dma.md`](dma.md), "An HBlank request in the M-cycle after HALT or STOP": `dma/hdma_late_m3{halt_m2unhalt,speedchange}_inc_*_{1,2,3}`, the `hdma_transition_*` rows, mealybug `dma/hdma_timing-C` | `Bus::halt_prefetch_held`, `Bus::stop_operand_kept`, `Bus::run_dma`, `Interconnect::halt_exit_gate` |
 | a HALT that does not hold (IME clear, IE & IF set) still gates the HBlank-DMA trigger off for the M-cycle after its prefetch | `dma/hdma_late_if_and_ie_halt_{1,2}`: HALT around the mode-0 start (SCX 1, `p (255, 256]`), then `ld a,(nn)` run with its opcode read twice, reading the block's eleventh byte. Prefetch sampling at 258: copied (`02`); at 254, the HBlank starting one M-cycle after it: not (`00`) | `Interconnect::halt_exit_gate`, `fold_ppu_events` |
-| single-speed CGB: a match a LYC write ends keeps the STAT line up until the comparator's next dot, every fourth from the line's own compare (`p = 0 mod 4`, the window-Y compare's cadence); the write is seen from three dots after its sample | `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1,2,3}` [Cgb], LYC=`FF` under a held match before the mode-0 rise at `p (255, 256] + SCX`: sampled at 246 the rise finds a gap at SCX 0; at 250 not at SCX 0 (the fall at 256 is the rise's dot) and at SCX 1, 2, 3 it does; at 254 at none. `dmg08` needs only (1, 2] dots (SCX 3: 254 gap, 258 none); `lycdisable_ff45{,_scx1}_ds_{1,2}` fit the same PPU dots (`p = 3 mod 4`) and pass unchanged | `Ppu::lyc_fall_waits`, `stat_update_tick` |
+| single-speed CGB: the comparator takes a new LYC on its next dot, every fourth from the line's own compare (`p = 0 mod 4`, the window-Y compare's cadence), for a match ending and for one starting (D5: `lycEnable/lyc_ff45_trigger_delay_{1,2,3}`); the write is seen from three dots after its sample | `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1,2,3}` [Cgb], LYC=`FF` under a held match before the mode-0 rise at `p (255, 256] + SCX`: sampled at 246 the rise finds a gap at SCX 0; at 250 not at SCX 0 (the fall at 256 is the rise's dot) and at SCX 1, 2, 3 it does; at 254 at none. `dmg08` needs only (1, 2] dots (SCX 3: 254 gap, 258 none); `lycdisable_ff45{,_scx1}_ds_{1,2}` fit the same PPU dots (`p = 3 mod 4`) and pass unchanged | `Ppu::lyc_compare_waits`, `stat_update_tick` |
 | the LCD-on line: a CGB SCX write reaches the fine-scroll compare one dot after a DMG one | `enable_display/ly0_late_scx7_m3stat_scx{0,1,3}_*`: SCX=7 written 80 / 84 / 88 dots after the enable extends the line from SCX 0 at 84 on `dmg08` and only at 80 on `cgb04c`, from SCX 1 and 3 at 84 and not at 88 on both. With the compare `c + SCX` dots in, a DMG write effective `d` dots after its M-cycle starts and a CGB one `g` later: `84 + d < c <= 85 + d` from the SCX 0 and SCX 3 rows and `g = 1` from the SCX 0 and SCX 1 rows | `Ppu::stage_write` |
 
 Rows these recovered: `halt/late_m0int_halt_m0stat_scx3_2b`,
@@ -1035,8 +1077,6 @@ Interrupt-side rows still failing with the flag on (all fail on both clocks):
 | rows | needs |
 |---|---|
 | `ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1`, age `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` [Cgb] | line 0's dot before mode 2 on CPU CGB C (see "Contradictions found while implementing") |
-| `m0enable/lycdisable_ff41_scx3_2`, `miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4`, `lycEnable/lcdoff_lycirqen_4` [Dmg] | DMG STAT writes around a mode-0 rise and with the LCD off (the write glitch); not decoded |
-| `lycEnable/lyc_ff45_trigger_delay_2` [Cgb] | a mid-line LYC write that starts a match; the comparator cadence above is applied to a match ending only |
 | age `speed-switch/caution/spsw-interrupts-cgbBC` | the switch with an interrupt pending |
 | gbmicrotest `halt_op_dupe_delay`, `stat_write_glitch_l154_d`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | asset defects, not timing: `halt_op_dupe_delay` reads DIV 63 M-cycles after resetting it and expects `55` (DIV can only be 0 or 1 there; ours is 1); `stat_write_glitch_l154_d` expects FF0F = `E0` a frame after its only FF0F write, with IE 0 and no handler, so VBlank's bit is set on any machine that passes `vblank2_int_if_b` (its sibling `_c`, the same write on the same dot after an FF0F clear, expects and gets `E0`) |
 
@@ -1055,6 +1095,34 @@ late for it:
 | the LYC=153 match ends inside `p (6, 9]` | `lyc153_late_ff45_enable_{3,4}` [Cgb] | `line_clock::LYC153_END_DOT` |
 | line 0's OAM source stays up to dot 4 | `m2enable/late_enable_ly0_{1,2}` | `update_mode_for_interrupt` |
 
+**STAT, LYC and LCD on/off writes (stage 6).** The rules are D3-D5 of
+[The CPU side](#the-cpu-side) and the LCD-off table of
+[its section](#line-144-line-1530-the-lcd-on-line): one STAT line, and a
+write that only changes what is on it at the instant it takes effect. The
+legacy write-instant trigger tables are not consulted; every row of
+`miscmstatirq`, `lycEnable`, `m0enable`, `m1` and `m2enable` that passed with
+them passes without.
+
+| piece | evidence | code |
+|---|---|---|
+| DMG FF41: on its sample, after that dot's events; every source enabled for an instant first; no flag if the old enables held the line | D4 | `Ppu::stat_write_lands` |
+| CGB FF41: the staged write alone, landing between two dots' events (single speed: ahead of line 0's OAM rise and line 144's mode-1 rise on their dot). A source the old enables still held up past its mode kept the line high | D3; `m0enable/late_enable_lcdoffset1_{1,2}` for the tail | `Ppu::derived_stat_write`, `stat_update_tick`, `Ppu::stat_source_tails` |
+| DMG FF45: the next dot's compare | D5 | `Ppu::derived_lyc_write` |
+| CGB FF45, single speed: seen from three dots after the sample, taken every fourth dot, starting a match as well as ending one | D5 | `Ppu::lyc_compare_waits` |
+| line 144, `p (3, 4]`: the compare that ends line 143's match, then a CGB write landing on the dot, then the mode-1 rise; a write landing ahead of the dot's events precedes all three | `m1/m1irq_m2enable_lyc_{1,2,3}` (STAT `50` to `70` under a held LYC 143 sampled at `p` = -2 / 2 / 6: no STAT flag, no flag on `dmg08` and a flag on `cgb04c`, a flag); `m1irq_m0disable_{1,2,3}` (STAT `18` to `10` one M-cycle apart: flag, flag on `dmg08` only, none); `m1/lyc143_late_m0enable_lycdisable_ds_{1,2}` (STAT `40` to `08` sampled at `p` = 1 / 3: none either time) | `Ppu::line_144_compare`, `stat_update_tick` |
+| line 144's OAM pulse is a rise of the STAT line: line 143's mode-0 source or held match blocks it | `m1/m2m1irq_ifw_*`, `m1/ly143_late_m2enable*`, `m1/lyc143_late_m2enable_lycdisable*` unchanged with the delayed-copy predicate removed | `stat_update_vblank_oam_pulses`, `Ppu::line_144_oam_tail` |
+| LCD off: the comparator stops on the FF41 flag's value and the STAT line keeps seeing it; FF45 does not reach it; FF41 writes act on the line at once | the LCD-off table | `Ppu::derived_lcd_off`, `derived_lyc_write`, `derived_stat_write` |
+| LCD on: the enabling write compares LYC against LY 0 and the LCD-on line keeps comparing LY 0 | the LCD-off table; gbmicrotest `stat_write_glitch_l0_a` (the DMG write glitch finds the LY 0 match on the LCD-on line) | `Ppu::derived_lcd_on`, `derived_lyc_compare` |
+| an LCDC.5 clear arms the window re-enable deadline when STAT reads mode 2 or 3 | the timeline's mode-2 and mode-3 rows | `Ppu::scanning_or_drawing` |
+
+Rows these recovered: `lycEnable/lcdoff_lycirqen_4`,
+`m0enable/lycdisable_ff41_scx3_2`,
+`miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4` [Dmg];
+`lycEnable/lyc_ff45_trigger_delay_2` [Cgb]. None was lost, on either clock.
+The golden fingerprint moved on those four and on gbmicrotest
+`lyc1_write_timing_b` [Cgb], an unscored DMG capture whose LYC write the CGB
+comparator now takes a compare later.
+
 ### Legacy code still reached under `Derived`
 
 Measured by marking each legacy function and running the gbtr corpus on the
@@ -1068,7 +1136,7 @@ of the five `*_blocked` predicates) and with them the read-debt use of
 `Ppu::read_pos_hd` for accesses; the `m0_access_edge` half-cycle stamp
 (never set) and the `vram_wr_recent` readback hold behind it;
 `ff0f_cgb_ds_glitch_m0_mask`; the legacy LCD-on arm of
-`update_mode_for_interrupt`; `write_lyc_cgb`; `law_pos` / `law_shift` with a
+`update_mode_for_interrupt`; `law_pos` / `law_shift` with a
 non-zero shift (`lcd_shift_dots` is not applied); the CGB HALT terms — the
 LYC mask of `fold_ppu_events` (its OAM and mode-0 half-cycle masks still
 serve DMG), the sub-M-cycle wake
@@ -1076,17 +1144,39 @@ peek of `halt_wake_mid_impl`, `Ppu::halt_refetch_read_override` and
 `halt_refetch_crossed` (never armed); the data-read HBlank-DMA seam of
 `Bus::read` with `read_precedes_hdma_trigger`.
 
+Since stage 6, also legacy clock only:
+
+- the write-instant rules: `Ppu::legacy_stat_write` and `legacy_lyc_write`
+  (`ppu/regs/legacy_stat.rs`) with `stat_write_trigger_dmg`,
+  `stat_write_trigger_cgb`, `write_lyc_dmg`, `write_lyc_cgb`, `lyc_period`,
+  `lyc_cmp_held`, the two retroactive OAM-pulse reaches, the two-phase CGB
+  STAT view (`EngStatPending::{fin, pre_high, mfi_t0}`, the mode-0 flip
+  fast-forward), `eng_stat_half` (never armed, so `stat_update_half` returns at once), `ff41_ds_drop`,
+  `lyc_if_delay`, `l153_lyc_write_dot` and the three line-153 delivery
+  blocks of `stat_update_tick`;
+- the level engine beside `StatUpdate`: `refresh_cmp`, `stat_line_level`,
+  `compare_ly_irq`, `legacy_level_edge` and the fields `cmp`, `cmp_irq`,
+  `stat_line` (not updated under `Derived`);
+- `ly_for_comparison{,_at}` and the line-144 latch drop on dot 0;
+- the delayed enable copies: `stage_stat_copies`, `stat_ev`, `stat_lyc_ev`
+  and their staged twins, `lyc_event`, `m2_pulse_fires`
+  (`flush_stat_copies` still resets them at an LCD on / off; nothing reads
+  them). `lyc_ev_m` / `lyc_ev_m_staged` are the derived CGB LYC write's
+  stage;
+- the LCD-off arms: the FF4A / LCDC.5 compare scheduling of `Ppu::write`,
+  the FF45 dot borrow of `Bus::write`, the acknowledge and HALT windows of
+  `interconnect/{speed,tick}.rs` are keyed on the clock, not on the LCD.
+
 Still reached:
 
-| legacy code | reached from | why it is still there |
+| legacy code | reached from | what retires it |
 |---|---|---|
-| `Ppu::read(0xFF41)`: `vis_mode_read`, `vis_exit_hd`, `vis_mode`, `read_cmp`, `read_pos_hd`, `isr_read_carry_hd` | `Interconnect::leading_edge_sample`, on every FF41 read; its value is used in one case only | a DMG line whose drawing window LCDC.5 switched off (`derived_stat` returns `None`: `window/late_disable_scx5_2` [dmg08] reads mode 3 a dot past our pipe's exit) |
-| the level engine beside `StatUpdate`: `refresh_cmp` (every dot), `stat_line_level`, `compare_ly`, `compare_ly_irq`, the fields `cmp`, `cmp_irq`, `stat_line` | `stat_update_tick`, FF41 / FF45 / LCDC writes | `legacy_level_edge` raises the LCD-off and LCD-enable edges from it (the comparator that only an FF45 write or the enable evaluates); `cmp` is the LCD-off LYC flag FF41 shows. A derived LCD-off comparator with its own latch replaces all of it |
-| `stat_write_trigger_dmg`, `stat_write_trigger_cgb`, `lyc_period`, `lyc_cmp_held`, `write_lyc_dmg`, `ly_for_comparison{,_at}` on the FF45 write paths | FF41 and FF45 writes on every line, the LCD-on line included | the write-side rules (stage 6): which enable copy each rise evaluates is derived only for the ladders listed under "CGB writes" |
-| `vis_mode` in `stat_line_level`, in the LCDC.5 clear of `commit_eff` and in `stat_write_trigger_*` | those writes | the same |
-| `!derived()` arms that now run only with the LCD off: the FF4A / LCDC.5 compare scheduling of `Ppu::write`, the FF45 dot borrow of `Bus::write`, the acknowledge and HALT windows of `interconnect/{speed,tick}.rs` | LCD off | no PPU event exists there, so they decide nothing; they go with the legacy clock |
-| `Ppu::derived_leave_class`, `stop_leave_k`, `stop_anchor_*`, `sb_dsa8` bookkeeping | every `stop` | feeds `vis_exit_hd`'s post-switch table, which only the FF41 case above can still read |
-| `pal_access_flip` / `pal_access_edge` | set at the pipe's end on bare lines | never read on either clock |
+| `Ppu::read(0xFF41)`: `vis_mode_read`, `vis_exit_hd`, `vis_mode`, `read_cmp` (`compare_ly` on the LCD-on line), `read_pos_hd`, `isr_read_carry_hd` | `Interconnect::leading_edge_sample`, on every FF41 read; its value is used in one case only: a DMG line whose drawing window LCDC.5 switched off (`derived_stat` returns `None`) | evidence: a rung that brackets `window/late_disable_scx5_2` [dmg08] (mode 3 a dot past our pipe's exit) from the other side, or a mealybug DMG photo that places the pipe's end after the clear. With the pipe's length right `derived_stat` answers every line and the leading-edge FF41 sample is deleted with the read laws |
+| `vis_mode` through `Ppu::mode_bits` | the debugger's LCD-off-outside-VBlank exception (`Interconnect::check_exc_lcd`, default off) | mechanism: read `derived_stat`'s mode there; no evidence needed |
+| `Ppu::derived_leave_class`, `stop_leave_k`, `stop_anchor_*`, `sb_dsa8` bookkeeping | every `stop` | feeds `vis_exit_hd`'s post-switch table, which only the FF41 case above can still read: it goes with that case |
+| `pal_access_flip` / `pal_access_edge` | set at the pipe's end on bare lines | never read on either clock: deletable at any time, with a `STATE_VERSION` bump (both are serialized) |
+| the DMG halves of `stat_update_halt_masks` (`stat_halt_late`, `m0_rise`) and `fold_ppu_events`' second-half test | a DMG rise inside a halted M-cycle | mechanism: D2's DMG rule (wake iff the flag stood two dots before the dispatch sample) written the way the CGB one is; the gbmicrotest `int_*_halt` and `halt/` ladders already bracket it |
+| `SLOPGB_LINE_CLOCK=legacy` / `GameBoy::set_line_clock` | the A/B opt-out | deleting `LineClock::Legacy` once the rows above are gone |
 
 **Contradictions found while implementing.**
 

@@ -65,8 +65,6 @@ impl Ppu {
     /// FF41 written on the derived clock.
     pub(super) fn derived_stat_write(&mut self, data: u8) {
         self.stat_en = data;
-        // The delayed copies `m2_pulse_fires` reads for line 144's OAM pulse.
-        self.stage_stat_copies();
         if !self.enabled {
             self.eng_stat_pending = None;
             self.stat_write_lands(MODE_FOR_INTERRUPT_NONE, data);
@@ -101,9 +99,6 @@ impl Ppu {
     /// at SCX 3.
     pub(super) fn derived_lyc_write(&mut self, value: u8) {
         self.lyc = value;
-        self.lyc_event = value;
-        self.lyc_ev_m = value;
-        self.lyc_ev_m_staged = None;
     }
 
     /// The LY value the comparator compares on this dot, `None` while it

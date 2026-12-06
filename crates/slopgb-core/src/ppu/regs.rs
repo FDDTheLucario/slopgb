@@ -137,10 +137,10 @@ impl Ppu {
                 // schedules the window-Y compare (`Ppu::wy_check`) for the next
                 // 4-dot boundary, which is how a mid-line WY write can still
                 // trigger — or un-trigger — this line's window.
-                if !self.derived() {
+                if !self.derived_grid() {
                     self.wy = value;
                     self.schedule_wy_check();
-                } else if self.model.is_cgb() {
+                } else if self.model.is_cgb() && self.enabled {
                     // Derived clock, CGB: effective two dots on (FF4A reads
                     // the old value until then — no read can land inside).
                     self.wy_check_in = engine::WY_LAG | line_clock::cgb_write_lag_hd(self.ds);
@@ -218,9 +218,9 @@ impl Ppu {
         // compare falls on the NEXT line (miss, window never draws) while the
         // same write reaches slopgb at `ly0 dot452`, whose compare would still
         // see line 0 and latch.
-        if !self.derived() {
+        if !self.derived_grid() {
             self.schedule_wy_check_at(2);
-        } else if self.model.is_cgb() && win_on {
+        } else if self.model.is_cgb() && win_on && was_on {
             // Derived clock, CGB: the window-Y compare sees LCDC.5 two dots
             // on, like a WY write (`late_enable_afterVblank_{1,2,3}`: an
             // enable at the line's dot 448 arms it, at 452 only on DMG).

@@ -25,10 +25,12 @@ impl Ppu {
     /// STAT mode bits, not the IRQ line (which reads `mode_for_interrupt`), so
     /// it does not affect this rising edge; the visible-mode side is handled by
     /// the interconnect's OAM-DMA freeze. The LCD-off guard is the tick's
-    /// `!enabled` early-return, which holds the line low.
+    /// `!enabled` early-return: on the legacy clock it holds the line low, on
+    /// the derived one the line keeps the stopped comparator's result
+    /// ([`Self::derived_lcd_off`]).
     ///
-    /// Still uses [`Self::refresh_cmp`] for the *readable* FF41 mode/LYC bits;
-    /// only the IRQ event source differs. The per-source emission masks
+    /// The legacy clock also refreshes its *readable* FF41 LYC flag and level
+    /// engine here ([`Self::refresh_cmp`]). The per-source emission masks
     /// (`stat_late` / `stat_halt_late` / `m0_rise`) for the halt-wake interaction
     /// have no `GB_STAT_update` equivalent and are set by
     /// [`Self::stat_update_halt_masks`] instead.
@@ -333,7 +335,8 @@ impl Ppu {
             // normally. Also cancel the pending deferred `lyc_if_delay` delivery
             // the fresh write scheduled (Agb's dots-4-11 window re-delivers at dot
             // 9 via that path). CGB only.
-            if self.model.is_cgb()
+            if !derived
+                && self.model.is_cgb()
                 && self.line == 153
                 && self.lyc == 153
                 && self.dot >= 6
@@ -468,7 +471,8 @@ impl Ppu {
         // edge). CGB only; the DMG twin rides the `write_lyc_dmg`
         // `lyc_event` hold + the natural dot-6 delivery (its write commits later,
         // so dot 6 already precedes the count read).
-        if self.model.is_cgb()
+        if !derived
+            && self.model.is_cgb()
             && self.line == 153
             && self.dot == 3
             && self.enabled
@@ -495,7 +499,8 @@ impl Ppu {
         // two-latch split the C015 disable direction uses above. `force_level`
         // suppresses the dots-6-7 natural re-edge; `!stat_update.line()` keeps a
         // pre-armed mode-1 source's STAT-blocking intact. DMG-family only.
-        if !self.model.is_cgb()
+        if !derived
+            && !self.model.is_cgb()
             && self.line == 153
             && self.dot == 4
             && self.enabled
@@ -586,11 +591,14 @@ impl Ppu {
         // + `m2_pulse_fires` guards as the rising-edge line-start pulse (the
         // previous line's held LYC compare blocks it; a glitched LCD-enable
         // line runs no OAM scan, no pulse).
-        if !self.glitch_line
-            && self.line == 144
-            && self.dot == 0
-            && self.m2_pulse_fires(self.eng_stat)
-        {
+        let fires = if self.derived() {
+            // Derived clock: the pulse is a rise of the one STAT line, so
+            // line 143's mode-0 source or its held LYC match blocks it.
+            self.eng_stat & STAT_SRC_OAM != 0 && !self.stat_update.line()
+        } else {
+            self.m2_pulse_fires(self.eng_stat)
+        };
+        if !self.glitch_line && self.line == 144 && self.dot == 0 && fires {
             self.pending_if |= IF_STAT;
             if !self.model.is_cgb() {
                 self.stat_halt_late = true;

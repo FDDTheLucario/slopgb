@@ -170,7 +170,11 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   (`Ppu::take_stat_late` → `if_stat_late`) miss them for one M-cycle —
   the CGB 144:0 pulse is exempt. Those emission masks have no
   `GB_STAT_update` equivalent and are set by
-  `Ppu::stat_update_halt_masks`. Register writes raise IF only through
+  `Ppu::stat_update_halt_masks`. On the default clock a register write
+  only changes what is on the STAT line at the instant it takes effect
+  (`ppu/stat_write.rs`; rules and evidence in `line-start-timeline.md`,
+  "The CPU side" D3-D5), and the rest of this item is the legacy clock's
+  (`ppu/regs/legacy_stat.rs`). There, register writes raise IF only through
   the ported trigger predicates: the DMG STAT-write glitch branch table
   (`stat_write_trigger_dmg`) plus a dots-0/4 line-start pulse
   re-decide, the CGB newly-enabled-bits table

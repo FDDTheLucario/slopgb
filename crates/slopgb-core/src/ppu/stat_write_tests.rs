@@ -253,3 +253,17 @@ fn a_window_disable_counts_from_the_mode_2_reading() {
     run_to(&mut p, 5, 400);
     assert!(!p.scanning_or_drawing());
 }
+
+#[test]
+fn line_144s_oam_pulse_is_a_rise_of_the_stat_line() {
+    // gbmicrotest line_144_oam_int_*: the pulse exists with the OAM source
+    // alone. Line 143's mode-0 source, still up, or its held LYC match
+    // blocks it (m1/m2m1irq_ifw_*, lyc143_late_m2enable_lycdisable_*).
+    for (stat, lyc, want) in [(0x20, 0xFF, IF_STAT), (0x28, 0xFF, 0), (0x60, 143, 0)] {
+        let mut p = on(Model::Dmg);
+        p.write(0xFF45, lyc);
+        p.write(0xFF41, stat);
+        run_to(&mut p, 143, 455);
+        assert_eq!(p.tick() & IF_STAT, want, "STAT={stat:02X} LYC={lyc}");
+    }
+}

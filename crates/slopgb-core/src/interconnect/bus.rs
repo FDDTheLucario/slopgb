@@ -110,7 +110,7 @@ impl Bus for Interconnect {
         let borrow_addr = if self.model.is_cgb() {
             // Derived clock: an FF45 write carries its own two-dot lag
             // (`Ppu::write`), not the one-dot borrow.
-            matches!(addr, 0xFF0F | 0xFF41) || (addr == 0xFF45 && !self.ppu.derived())
+            matches!(addr, 0xFF0F | 0xFF41) || (addr == 0xFF45 && !self.ppu.derived_cpu())
         } else {
             addr == 0xFF0F
         };

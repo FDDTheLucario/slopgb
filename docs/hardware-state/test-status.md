@@ -21,17 +21,17 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 63 baselined floor cases (per-suite below), all 223 suite tests green.
+- 59 baselined floor cases (per-suite below), all 223 suite tests green.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
-  runs the harness on the legacy clock for A/B scoring: its census fails 245
-  cases, the 63 below plus 182 the derived clock recovered, so that run trips
+  runs the harness on the legacy clock for A/B scoring: its census fails 247
+  cases, the 59 below plus 188 the derived clock recovered, so that run trips
   the stale-entry ratchet by design.
 
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7216 cases, 63 baselined. Re-count after any lift
+row is one rom×model case; 7216 cases, 59 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
@@ -39,7 +39,7 @@ row is one rom×model case; 7216 cases, 63 baselined. Re-count after any lift
 | acid | 4 | 0 |
 | age | 84 | 3 |
 | blargg | 82 | 1 |
-| gambatte | 5272 | 47 |
+| gambatte | 5272 | 43 |
 | gbmicrotest | 483 | 3 |
 | mealybug | 55 | 9 |
 | mooneye2022 | 559 | 0 |

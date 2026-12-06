@@ -426,7 +426,7 @@ impl Ppu {
     /// `p = 1` fires and one at 3 does not; `..._ds_lcdoffset1_{1,2}`: 0 and
     /// 2. Called like [`Self::m0_source_tail`].
     pub(in crate::ppu) fn line_144_oam_tail(&self, stat: u8) -> bool {
-        self.ds && self.line == 144 && self.dot <= LINE_IRQ_DOT && self.m2_pulse_fires(stat)
+        self.ds && self.line == 144 && self.dot <= LINE_IRQ_DOT && stat & STAT_SRC_OAM != 0
     }
 
     /// Line 144's OAM source holds the STAT line from its rise (`p (1, 2]`,

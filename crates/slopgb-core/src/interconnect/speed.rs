@@ -36,7 +36,7 @@ impl Interconnect {
         // and the resumed stream + FF41 read separate by the SCX delta. The
         // resumed IME=1 dispatch's first FF41 read then rides the re-fetch
         // boundary override (`Ppu::halt_refetch`), armed below.
-        let eager_cgb_halt = self.model.is_cgb() && !self.double_speed && !self.ppu.derived();
+        let eager_cgb_halt = self.model.is_cgb() && !self.double_speed && !self.ppu.derived_cpu();
         if eager_cgb_halt
             && self.cpu_halted
             && w & IF_STAT_BIT == 0
@@ -113,12 +113,12 @@ impl Interconnect {
                 // the enabled STAT source (`stat_src_hblank`) only there.
                 self.ack_squash_dots = if self.double_speed {
                     // (The derived clock raises it on its own dot.)
-                    if self.ppu.stat_src_hblank() && !self.ppu.derived() {
+                    if self.ppu.stat_src_hblank() && !self.ppu.derived_cpu() {
                         2
                     } else {
                         1
                     }
-                } else if !self.ppu.derived()
+                } else if !self.ppu.derived_cpu()
                     && (matches!(self.ppu.line_dot().0, 0 | 153) || self.ppu.line_dot().1 == 0)
                     && (!self.model.is_cgb() || self.ppu.line_dot().0 != 0)
                 {
