@@ -6,7 +6,9 @@
 use super::*;
 use crate::source::tests::unique_temp_dir;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 #[test]
 fn rename_moves_and_refuses_to_overwrite() {
@@ -328,6 +330,7 @@ fn moving_or_renaming_a_symlink_keeps_it_a_symlink() {
     let _ = fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn remove_if_unchanged_refuses_a_replaced_entry() {
     let d = unique_temp_dir("ops-remove-checked");
@@ -344,6 +347,7 @@ fn remove_if_unchanged_refuses_a_replaced_entry() {
     let _ = fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_copy_move_deletes_the_source_only_if_it_is_what_was_copied() {
     let d = unique_temp_dir("ops-xdev");
@@ -364,8 +368,12 @@ fn a_copy_move_deletes_the_source_only_if_it_is_what_was_copied() {
     assert!(finish_cross_device(&d.join("a"), &d.join("b"), id).is_err());
     assert_eq!(fs::read(d.join("a/new")).unwrap(), b"y", "source kept");
     assert!(d.join("b/new").exists(), "the copy is kept too");
+    let _ = fs::remove_dir_all(&d);
+}
 
-    // No identity to check against: keep the source and say so.
+#[test]
+fn a_copy_move_without_an_identity_keeps_the_source() {
+    let d = unique_temp_dir("ops-xdev-noid");
     fs::write(d.join("c"), b"z").unwrap();
     assert!(finish_cross_device(&d.join("c"), &d.join("c2"), None).is_err());
     assert!(d.join("c").exists() && d.join("c2").exists());

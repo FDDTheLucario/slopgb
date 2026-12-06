@@ -274,6 +274,7 @@ fn header_click_sorts_and_cancel_closes() {
 }
 
 /// Trash stand-ins: these tests must never reach the real trash.
+#[cfg(unix)]
 fn pretend_trash(_: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
@@ -286,7 +287,9 @@ fn no_trash(_: &std::path::Path) -> std::io::Result<()> {
 }
 
 /// A picker over a fresh temp dir holding real `a.gb` + `b.gb` (a delete
-/// only proceeds for an entry whose identity can be read), with `trash`.
+/// only proceeds for an entry whose identity can be read: unix), with
+/// `trash`.
+#[cfg(unix)]
 fn picker_trashing_with(
     trash: fn(&std::path::Path) -> std::io::Result<()>,
 ) -> (PathBuf, FilePicker) {
@@ -304,6 +307,7 @@ fn picker_trashing_with(
     (dir, fp)
 }
 
+#[cfg(unix)]
 #[test]
 fn a_click_after_a_key_changed_the_screen_waits_for_the_redraw() {
     let (dir, mut fp) = picker_trashing_with(pretend_trash);
@@ -318,6 +322,7 @@ fn a_click_after_a_key_changed_the_screen_waits_for_the_redraw() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn key_repeat_never_answers_a_prompt() {
     let (dir, mut fp) = picker_trashing_with(no_trash);
@@ -331,6 +336,7 @@ fn key_repeat_never_answers_a_prompt() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
     let (dir, mut fp) = picker_trashing_with(no_trash);
@@ -358,6 +364,7 @@ fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_second_click_before_the_redraw_hits_nothing() {
     let (dir, mut fp) = picker_trashing_with(no_trash);
@@ -375,6 +382,7 @@ fn a_second_click_before_the_redraw_hits_nothing() {
 }
 
 /// No two prompt buttons may overlap (the first hit wins a click).
+#[cfg(unix)]
 fn prompt_hits_disjoint(fp: &FilePicker) -> bool {
     let rects: Vec<Rect> = fp.hits.iter().map(|(r, _)| *r).collect();
     rects.iter().enumerate().all(|(i, a)| {
@@ -385,6 +393,7 @@ fn prompt_hits_disjoint(fp: &FilePicker) -> bool {
     })
 }
 
+#[cfg(unix)]
 #[test]
 fn a_narrow_permanent_delete_prompt_drops_the_delete_button_not_cancel() {
     for (w, both) in [(W, true), (200, false)] {
@@ -406,6 +415,7 @@ fn a_narrow_permanent_delete_prompt_drops_the_delete_button_not_cancel() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn an_open_prompt_leaves_only_its_buttons_clickable() {
     let (dir, mut fp) = picker_trashing_with(no_trash);

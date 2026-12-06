@@ -29,6 +29,7 @@ const STANDARD_DIRS: [(&str, &str); 6] = [
 
 /// Filesystem types that are kernel/runtime plumbing, never a place a user
 /// keeps files.
+#[cfg(any(test, all(not(windows), not(target_os = "macos"))))]
 const PSEUDO_FS: &[&str] = &[
     "proc",
     "sysfs",
@@ -195,6 +196,7 @@ fn devices(home: Option<&Path>) -> Vec<Place> {
 /// `/boot/*`) are left out: their contents are already reachable from `/`.
 /// Each is labelled with its last path component; a repeated mount point is
 /// listed once.
+#[cfg(any(test, all(not(windows), not(target_os = "macos"))))]
 pub(crate) fn parse_mounts(text: &str, user: &str, home: Option<&Path>) -> Vec<Place> {
     let mut out = vec![Place::at("/", Section::Devices)];
     let run_media = Path::new("/run/media").join(user);
@@ -223,6 +225,7 @@ pub(crate) fn parse_mounts(text: &str, user: &str, home: Option<&Path>) -> Vec<P
 
 /// A filesystem type that never holds user files: the [`PSEUDO_FS`] table,
 /// any cgroup hierarchy, and the per-session FUSE helpers.
+#[cfg(any(test, all(not(windows), not(target_os = "macos"))))]
 pub(crate) fn is_pseudo_fs(fstype: &str) -> bool {
     PSEUDO_FS.contains(&fstype)
         || fstype.starts_with("cgroup")
@@ -232,6 +235,7 @@ pub(crate) fn is_pseudo_fs(fstype: &str) -> bool {
 /// Decode the kernel's octal escapes in a mounts field (`\040` space, `\011`
 /// tab, `\012` newline, `\134` backslash). A backslash not followed by three
 /// octal digits is kept as-is.
+#[cfg(any(test, all(not(windows), not(target_os = "macos"))))]
 pub(crate) fn unescape_mount(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());

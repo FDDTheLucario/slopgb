@@ -35,6 +35,7 @@ fn validate_name_rejects_empty_dots_and_separators() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn delete_asks_first_and_cancel_leaves_everything() {
     let (d, mut p) = picker_over("ops-ask", "a.gb", b"x", must_not_trash);
@@ -70,6 +71,7 @@ fn delete_on_an_empty_listing_or_outside_the_list_does_nothing() {
 }
 
 /// A trash that takes nothing: the platform-without-a-trash case.
+#[cfg(unix)]
 fn no_trash(_: &Path) -> std::io::Result<()> {
     Err(std::io::Error::new(
         std::io::ErrorKind::Unsupported,
@@ -79,6 +81,7 @@ fn no_trash(_: &Path) -> std::io::Result<()> {
 
 /// A stand-in trash that moves the entry to `<name>.trashed` beside it, so
 /// a test can see exactly what was trashed without touching the real one.
+#[cfg(unix)]
 fn fake_trash(p: &Path) -> std::io::Result<()> {
     let mut to = p.as_os_str().to_owned();
     to.push(".trashed");
@@ -86,6 +89,7 @@ fn fake_trash(p: &Path) -> std::io::Result<()> {
 }
 
 /// `<tmp>/<name>` holding `body`, and a picker over that dir with `trash`.
+#[cfg(unix)]
 fn picker_over(tag: &str, name: &str, body: &[u8], trash: TrashFn) -> (PathBuf, Picker) {
     let d = unique_temp_dir(tag);
     std::fs::write(d.join(name), body).unwrap();
@@ -97,6 +101,7 @@ fn picker_over(tag: &str, name: &str, body: &[u8], trash: TrashFn) -> (PathBuf, 
 
 /// Swap the file at `path` for a different one, keeping the old one alive
 /// (as `.old`) so the new file cannot reuse its inode.
+#[cfg(unix)]
 fn replace(path: &Path, body: &[u8]) {
     std::fs::rename(path, path.with_extension("old")).unwrap();
     std::fs::write(path, body).unwrap();
@@ -109,6 +114,7 @@ fn unit_tests_never_get_the_real_trash() {
     assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_permanent_delete_needs_a_typed_y_and_enter_keeps_the_file() {
     let (d, mut p) = picker_over("ops-perm", "v.sav", b"x", no_trash);
@@ -146,6 +152,7 @@ fn a_permanent_delete_needs_a_typed_y_and_enter_keeps_the_file() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_trash_failure_other_than_unsupported_is_reported_not_escalated() {
     fn denied(_: &Path) -> std::io::Result<()> {
@@ -180,20 +187,38 @@ fn an_entry_that_cannot_be_identified_is_refused_up_front() {
         p.prompt.is_none(),
         "no prompt for something that can't be checked"
     );
-    assert!(
-        p.error && p.status.contains("cannot be checked"),
-        "{}",
-        p.status
-    );
+    assert!(p.error);
+    let why = |what| unverifiable("ghost", what, crate::source::VERIFIES_IDENTITY);
+    assert_eq!(p.status, why("delete"));
     assert_eq!(p.on_key(Key::Cut), Outcome::None);
     assert!(p.clipboard.is_none());
-    assert!(
-        p.error && p.status.contains("cannot be checked"),
-        "{}",
-        p.status
-    );
+    assert!(p.error);
+    assert_eq!(p.status, why("cut"));
     assert_eq!(p.on_key(Key::Copy), Outcome::None, "a copy needs no check");
     assert!(p.clipboard.is_some());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Off unix nothing has an identity: even a real file is refused delete and
+/// cut up front, naming the platform; copy and paste still work.
+#[cfg(not(unix))]
+#[test]
+fn without_identities_delete_and_cut_are_refused_but_copy_works() {
+    let d = unique_temp_dir("ops-no-identity");
+    std::fs::create_dir(d.join("sub")).unwrap();
+    std::fs::write(d.join("a.gb"), b"rom").unwrap();
+    let mut p = Picker::new(Mode::Open, &d, &[]).with_trash(must_not_trash);
+    p.select_name("a.gb");
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    assert!(p.prompt.is_none());
+    assert!(p.error && p.status.contains("not supported on this platform"));
+    assert_eq!(p.on_key(Key::Cut), Outcome::None);
+    assert!(p.clipboard.is_none());
+    assert_eq!(p.on_key(Key::Copy), Outcome::None);
+    p.go_to(d.join("sub"));
+    assert_eq!(p.on_key(Key::Paste), Outcome::None);
+    assert_eq!(std::fs::read(d.join("sub/a.gb")).unwrap(), b"rom");
+    assert!(d.join("a.gb").exists());
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -208,6 +233,7 @@ fn without_identities_the_platform_is_named_as_the_reason() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_rename_after_the_entry_was_replaced_renames_nothing() {
     let (d, mut p) = picker_over("ops-swap-rename", "a.gb", b"old", no_trash);
@@ -225,6 +251,7 @@ fn a_rename_after_the_entry_was_replaced_renames_nothing() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_trash_confirm_after_the_file_was_replaced_trashes_nothing() {
     let (d, mut p) = picker_over("ops-swap-trash", "a.sav", b"old", fake_trash);
@@ -240,6 +267,7 @@ fn a_trash_confirm_after_the_file_was_replaced_trashes_nothing() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_permanent_delete_after_the_file_was_replaced_deletes_nothing() {
     let (d, mut p) = picker_over("ops-swap-delete", "a.sav", b"old", no_trash);
@@ -253,6 +281,7 @@ fn a_permanent_delete_after_the_file_was_replaced_deletes_nothing() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_cut_entry_replaced_before_paste_is_not_moved() {
     let (d, mut p) = picker_over("ops-swap-cut", "a.gb", b"old", no_trash);
@@ -375,6 +404,7 @@ fn new_folder_and_rename_prompt_for_a_name_then_act_on_disk() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn copy_paste_makes_a_copy_and_cut_paste_moves() {
     let d = unique_temp_dir("ops-paste");

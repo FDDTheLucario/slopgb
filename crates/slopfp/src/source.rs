@@ -125,14 +125,14 @@ pub fn identity(path: &Path) -> Option<FileId> {
     file_id(md.is_dir(), dev_ino, len_mtime)
 }
 
-/// A [`FileId`] from its parts; `None` without a device + inode (non-unix):
-/// size + mtime alone can't tell two entries apart (two files can share
-/// them; a folder's change with its contents).
 /// Whether [`identity`] can tell entries apart on this platform (it needs a
 /// device + inode, which std exposes on unix only). Where it can't, every
 /// step that re-checks an identity (delete, cut-and-paste) is refused.
 pub const VERIFIES_IDENTITY: bool = cfg!(unix);
 
+/// A [`FileId`] from its parts; `None` without a device + inode (non-unix):
+/// size + mtime alone can't tell two entries apart (two files can share
+/// them; a folder's change with its contents).
 pub(crate) fn file_id(
     is_dir: bool,
     dev_ino: Option<(u64, u64)>,

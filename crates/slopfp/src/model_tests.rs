@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Richard Moch
 
 //! Pure model tests — no filesystem access anywhere in this file. Every
-//! `Picker` here is built with `with_entries`; `navigate_to`'s real-disk path
+//! `Picker` here is built with `with_entries`; `load_dir`'s real-disk read
 //! (via `crate::source::read_dir`) is exercised separately by the `nav.rs`
 //! integration test against a temp dir, not here.
 use super::*;
@@ -252,7 +252,7 @@ fn resolve_enter_file_in_save_mode_is_none() {
 
 #[test]
 fn on_key_enter_picks_file_in_open_mode() {
-    // Only exercises the Pick branch — never selects a dir, so navigate_to
+    // Only exercises the Pick branch — never selects a dir, so `go_to`
     // (and the disk-touching source::read_dir it calls) is never invoked here.
     let mut p = Picker::with_entries(
         Mode::Open,

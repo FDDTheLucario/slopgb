@@ -159,6 +159,7 @@ fn nothing_without_a_device_and_inode_has_an_identity() {
     assert_eq!(VERIFIES_IDENTITY, cfg!(unix));
 }
 
+#[cfg(unix)]
 #[test]
 fn identity_tells_a_replacement_apart() {
     let d = unique_temp_dir("identity");
@@ -171,5 +172,15 @@ fn identity_tells_a_replacement_apart() {
     std::fs::write(&f, b"x").unwrap();
     assert_ne!(identity(&f), before);
     assert_eq!(identity(&d.join("missing")), None);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(not(unix))]
+#[test]
+fn off_unix_nothing_has_an_identity() {
+    let d = unique_temp_dir("identity");
+    std::fs::write(d.join("f"), b"x").unwrap();
+    assert_eq!(identity(&d.join("f")), None);
+    assert_eq!(identity(&d), None);
     let _ = std::fs::remove_dir_all(&d);
 }

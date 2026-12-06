@@ -4,7 +4,7 @@
 //! Integration test: drive the `Picker` through the **public** API only,
 //! against a real temp-dir tree on disk. Unit tests exercise `model.rs`
 //! logic in isolation (`with_entries`, no fs); this test is the one place
-//! `Picker::new` + `navigate_to`'s real disk read (via `on_key`/`on_activate`)
+//! `Picker::new` + `go_to`'s real disk read (via `on_key`/`on_activate`)
 //! gets exercised end to end.
 
 use slopfp::{Key, Mode, Outcome, Picker};
