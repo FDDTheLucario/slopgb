@@ -186,10 +186,11 @@ pub(super) struct Render {
     t_lcdc: u8,
     t_scx: u8,
     t_scy: u8,
-    /// The last tile-data byte the PPU read (BG high plane, object high plane,
-    /// or a glitched low-plane read's real byte): what a double-speed
-    /// `tile_sel` glitch read returns for an $8800-area step (SameBoy
-    /// `data_for_sel_glitch`).
+    /// The last tile-data byte read in the $8000 addressing mode: an object
+    /// plane, or a BG/window plane read while LCDC.4 was set. It is what a
+    /// read caught in an LCDC.4 set returns (`Ppu::tile_data_read`,
+    /// `Ppu::latch_tile_data`). The legacy clock keeps the last high-plane
+    /// byte instead.
     sel_glitch_data: u8,
 
     // Sprites (selected during OAM scan). `pub(super)` for the
@@ -542,10 +543,13 @@ impl Ppu {
         let wait = self.sprite_penalty(s.x);
         // The fetch ends when the stall already charged at this position
         // plus its own cost has run out; its planes are read 3 and 1 dots
-        // before that (`Ppu::sprite_plane_reads`).
+        // before that (`Ppu::sprite_plane_reads`). A CGB forms each plane's
+        // address the dot before its read, and that dot is the one kept
+        // (VRAM cannot change in between).
         let end = self.render.mode3_dot + self.render.stall + base + wait;
-        self.render.obj_lo_at[i] = end - 3;
-        self.render.obj_hi_at[i] = end - 1;
+        let lead = u16::from(self.derived() && self.model.is_cgb());
+        self.render.obj_lo_at[i] = end - 3 - lead;
+        self.render.obj_hi_at[i] = end - 1 - lead;
         if self.render.stall == 0 {
             // SameBoy's `during_object_fetch`: raised once per position and
             // dropped before each fetch's final dot (display.c:1984, :2033), so

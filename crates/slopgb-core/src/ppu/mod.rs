@@ -249,15 +249,13 @@ pub(crate) struct EngStatPending {
 #[derive(Clone)]
 struct PipeRegs {
     lcdc: u8,
-    /// The BG fetcher's LCDC addressing view (map/data select). Tracks
-    /// `lcdc` in lockstep outside a render, but a mid-mode-3 LCDC bit3/bit4
-    /// write (bgtilemap/bgtiledata) defers its commit to this view by the
-    /// render frame (`RENDER_LCDC_DELAY` dots, see `render_lcdc_pending`), so
-    /// the fetch grid picks it up at the SameBoy dot instead of the write's
-    /// leading edge. LIVE — forcing the defer off changes `golden_fingerprint`
-    /// (the gambatte bgtilemap rows). The window bit5 (abort/reenable/enable)
-    /// side-effects + the FF41 read laws keep reading the cc+0 `lcdc` above —
-    /// only the BG-fetch addressing view lags.
+    /// LCDC as the pixel pipeline sees it: the fetcher's map and tile-data
+    /// selects, the object size at the plane reads, the BG and object
+    /// enables at the mixer. Tracks `lcdc` in lockstep outside a render; a
+    /// mid-mode-3 write lands in it on one dot
+    /// ([`line_clock::lcdc_pipe_lag`], through `render_lcdc_pending`), and
+    /// each consumer takes it at its own step. The window enable test and
+    /// the legacy FF41 read laws read `lcdc` above.
     render_lcdc: u8,
     scy: u8,
     scx: u8,
@@ -874,18 +872,18 @@ pub struct Ppu {
     /// Rendering-register write in flight on the bus (see
     /// [`Self::stage_write`]).
     staged: Option<StagedWrite>,
-    /// A mid-mode-3 LCDC write's deferred render-view commit
-    /// `(value, dots_left)`: lags the BG fetcher's `eff.render_lcdc` behind
-    /// the write's cc+0 `eff.lcdc` commit by the render frame
-    /// (`RENDER_LCDC_DELAY` dots). `None` outside a pending defer; LIVE —
-    /// scheduled by every mid-mode-3, non-glitch-line LCDC write
-    /// (`commit_eff`, `regs/stage.rs`), confirmed by probe (forcing it off
-    /// changes `golden_fingerprint`, the gambatte bgtilemap rows).
+    /// A mid-mode-3 LCDC write on its way to `eff.render_lcdc`:
+    /// `(value, dots_left)`, counted from the architectural write
+    /// ([`line_clock::lcdc_pipe_lag`]). `None` outside it. Scheduled by
+    /// every mid-mode-3 LCDC write off the LCD-on line (`commit_eff`,
+    /// `regs/stage.rs`). With one dot left the DMG family's first pixel and
+    /// object planes already take the value (`Ppu::mixer_lcdc`,
+    /// `Ppu::dmg_lcdc_write_conflict`).
     render_lcdc_pending: Option<(u8, u8)>,
     /// Dots until the CGB `tile_sel` glitch read (see
-    /// `Ppu::tile_data_read`): set to 1 on the dot the single-speed render
-    /// view takes an LCDC.4 1→0 write — the CPU write's own T-cycle — so that
-    /// dot's tile-data read returns the tile number. 0 = no glitch pending.
+    /// `Ppu::tile_data_read`): set to 1 on the dot the pipeline takes an
+    /// LCDC.4 change, so that dot's tile-data read is the one caught in it.
+    /// 0 = no glitch pending.
     tile_sel_glitch: u8,
     /// LCDC.1 history, one bit per PPU dot, bit 0 = this dot: the CGB object
     /// fetcher needs the whole [`OBJ_ENABLE_LAG`]-dot run set rather than the
@@ -918,19 +916,6 @@ pub struct Ppu {
     /// byte-identical to the pre-SGB core (see `docs/hardware-state/sgb.md`).
     sgb: Option<SgbView>,
 }
-
-/// The BG-fetcher LCDC render-view defer, in PPU dots: `eff.lcdc` commits
-/// at the write's leading edge (cc+0), the render fetch grid is calibrated
-/// +4 late, so the addressing view re-commits this many `Ppu::tick`s later.
-const RENDER_LCDC_DELAY: u8 = 3;
-
-/// The same deferral on CGB single speed: there the render view lands on
-/// SameBoy's write instant, the end of the write M-cycle
-/// (`GB_CONFLICT_LCDC_CGB`, sm83_cpu.c), which is three dots after the
-/// architectural `eff.lcdc` commit (traced: gambatte `bgtiledata_spx08_1`
-/// [Cgb] line 0, SameBoy's fetcher sees the write from cfl 120, our view from
-/// dot 120).
-const RENDER_LCDC_DELAY_CGB: u8 = 4;
 
 /// CGB: how far before a sprite's fetch trigger dot the OBJ-enable bit still
 /// decides that fetch, in PPU dots: LCDC.1 must be set for the whole run of

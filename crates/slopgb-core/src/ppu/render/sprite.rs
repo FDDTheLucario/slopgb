@@ -273,13 +273,24 @@ impl Ppu {
     /// plane 3 dots and the high plane 1 dot before the pipeline resumes, and
     /// the row joins the sprite FIFO with the high read (SameBoy display.c:
     /// 2019-2047 — the address, object size included, is formed afresh for
-    /// each plane).
+    /// each plane). Derived clock, CGB: a dot earlier each, where the address
+    /// forms (`Ppu::fetch_picked_sprite`).
+    ///
+    /// LCDC.2 against those dots, with `e` the dot the pipeline resumes on
+    /// and `p` the write's sample: a CGB low plane takes a write sampled by
+    /// `p = e - 6` and the high plane one by `e - 4`; the DMG planes by
+    /// `e - 3` and `e - 1` (mealybug `m3_lcdc_obj_size_change{,_scx}`
+    /// photos; unit tests `cgb_object_plane_addresses_form_a_dot_before_the_
+    /// reads`, `dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does`).
     pub(super) fn sprite_plane_reads(&mut self) {
         let now = self.render.mode3_dot;
         for i in 0..usize::from(self.render.n_sprites).min(10) {
             if self.render.obj_lo_at[i] == now {
                 self.render.obj_lo_at[i] = 0;
                 self.render.obj_lo[i] = self.vram[self.sprite_row_addr(i)];
+                if self.derived() {
+                    self.render.sel_glitch_data = self.render.obj_lo[i];
+                }
             }
             if self.render.obj_hi_at[i] == now {
                 self.render.obj_hi_at[i] = 0;
@@ -365,6 +376,23 @@ impl Ppu {
         }
     }
 
+    /// LCDC as the mixer sees it for the pixel popping now: the pipeline
+    /// view. Derived clock, DMG family: the first pixel sees LCDC.0 a dot
+    /// ahead, as it does a BGP write (`output_pixel`). Mealybug
+    /// `m3_lcdc_bg_en_change_dmg_blob.png`, BG off sampled at `p` = 106:
+    /// with an X 2 object (lines 16-23) pixel 0 pops on dot 106, the dot
+    /// before the write lands, and is blank; with an X 3 object (lines
+    /// 24-31) pixel 1 pops there and shows the tile.
+    fn mixer_lcdc(&self) -> u8 {
+        match self.render_lcdc_pending {
+            Some((value, 1)) if self.render.lx == 0 && self.derived() && !self.model.is_cgb() => {
+                let mix = LCDC_BG_ENABLE;
+                (self.eff.render_lcdc & !mix) | (value & mix)
+            }
+            _ => self.eff.render_lcdc,
+        }
+    }
+
     pub(super) fn output_pixel(&mut self, bg_c: u8, bg_attr: u8) {
         // Shift the sprite FIFO in step with shipped pixels.
         let mut sp = self.render.sp_fifo[0];
@@ -381,7 +409,7 @@ impl Ppu {
         // as the pixel pops (SameBoy `render_pixel_if_possible`,
         // display.c:706); on DMG this view also carries the early bits of
         // `Ppu::dmg_lcdc_write_conflict`.
-        let render_lcdc = self.eff.render_lcdc;
+        let render_lcdc = self.mixer_lcdc();
         if render_lcdc & LCDC_OBJ_ENABLE == 0 {
             sp = EMPTY_SPRITE_PIXEL;
         }

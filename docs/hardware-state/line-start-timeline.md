@@ -593,13 +593,51 @@ gambatte `cgb04c` captures (image rows compared pixel for pixel, `out0` /
 | LCDC.5 set again (window re-enable) → the WX = 7 window start, fine scroll `s` | `window/late_reenable_{1,2}`: 94 draws, 98 does not; `_scx2_{1,2}`, `_scx3_{1,2}` the same; `_scx5_{1,2}`: 98 / 102; `_wx0f_{1,2}` (WX = 15): 102 / 106 | `late_reenable_ds_{1,2}`: 93 / 95; `late_reenable_scx5_ds_{1,2}`: 99 / 101 | `θ = (94, 95] + s`, the WX row's |
 | LCDC.2 → OAM entry `n`'s height compare, 16 → 8 | `sprites/late_sizechange_sp00_{1,2}`: 2 / 6; `_sp01_{1,2}`: 2 / 6; `_sp02_{1,2}`: 6 / 10; `_sp39_{1,2}`: 78 / 82; `late_sizechange_{1,2}` (entry 9): 18 / 22 | `_sp00_ds_{1,2}`: 3 / 5; `_sp01_ds_{1,2}`: 5 / 7; `_sp39_ds_{1,2}`: 81 / 83; `late_sizechange_ds_{1,2}`: 21 / 23 | `θ = (3, 4] + 2n` |
 | LCDC.2 → the same, 8 → 16 | `late_sizechange2_sp00_{1,2}`: 2 / 6; `_sp01_{1,2}`, `_sp02_{1,2}`: 6 / 10; `_sp39_{1,2}`: 82 / 86 | `late_sizechange2_sp00_ds_{1,2}`: 3 / 5; `_sp01_ds_{1,2}`: 5 / 7; `_sp39_ds_{1,2}`: 81 / 83 | `θ = (4, 5] + 2n` |
-| LCDC.5 cleared → the window start at WX = `w`, fine scroll `s` | `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`: with `s` = 3 a clear sampled at 104 stops a WX 15 window and one at 108 does not stop WX 16, 17 or 18 | `late_disable_early_scx00_wx{0f,10,11,12}_ds_{1,2}`: the cut-off falls between the two rungs for each WX, one dot apart across the four | `θ = (86, 87] + w + s` in single speed: one dot ahead of the re-enable row's |
+| LCDC.5 cleared → the window start at WX = `w`, fine scroll `s` | `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`: with `s` = 3 a clear sampled at 106 leaves a bare line for WX 15 to 18 and one at 110 does for none | `late_disable_early_scx00_wx{0f,10}_ds_{1,2}`: 103 / 105 for WX 15 and 16; `..._wx{11,12}_ds_{1,2}`: 105 / 107 for WX 17 and 18 | `θ = (88, 89] + w + s` |
+| LCDC.5 cleared → the decided start is called off (the line runs one to three dots over bare; from the cut-off on the window draws) | `late_disable_late_scx03_wx{0f,10,11}_{2,3}` and `..._wx12_{1,2}` with the `early` rows: sampled at 110 the line reads mode 3 on the bare exit and mode 0 four dots on, for WX 15 to 18; at 114 mode 3 four dots on | `late_disable_late_scx00_wx0f_ds_{1,2}`: 107 called off, 109 drawn; `..._wx10_ds_{1,2}`: the same | four dots after the row above: `θ = (92, 93] + w + s` |
 | WX → the WX = 7 window start, fine scroll `s` | `window/late_wx_{1,2}`: 94 stops it, 98 does not; `late_wx_scx2_{1,2}`, `late_wx_scx3_{1,2}` the same; `late_wx_scx5_{1,2}`: 98 / 102 | `late_wx_ds_{1,2}`: 93 / 95; `late_wx_scx5_ds_{1,2}`: 99 / 101; `window/on_screen/late_wx_ds_{1,2}` (images) | `θ = (94, 95] + s` |
 
 Tiles are eight dots apart from the first one on, and the three reads of a
 tile two dots apart. Each cut-off is the same `p` at both speeds: the
 double-speed write lands one dot after its sample where the single-speed one
 lands two, and the fetch it races is one dot earlier in `p` (as mode 3 is).
+
+**Every LCDC bit, and object lines.** The mealybug photos scan one write
+across the fetch steps a dot at a time: the handler's writes sit at fixed `p`
+(sources: `src/ppu/*.asm`; the OAM interrupt anchor of
+[Method and conventions](#method-and-conventions)) and each 8- or 16-line
+band carries an object one X further right, which puts `P` dots of object
+fetch ahead of the tiles behind it (Pan Docs, "OBJ penalty algorithm": 11,
+10, 9, 8, 7, 6, 6, 6 for an object at X 0 to 7). `n` counts tiles from the
+one at x 0-7; `e` is the dot the pipeline pops again on after an object's
+fetch (`p - 2`); a pixel "pops on dot `d`" (pixel `x` of a bare line on
+`97 + x`).
+
+| bit → what it reaches | CGB (CPU CGB C) | DMG (blob) |
+|---|---|---|
+| LCDC.3 → tile `n`'s map read | `m3_lcdc_bg_map_change_cgb_c.png` (set at `p` = 106, clear at 114): the tile at x 8-15 takes the other map on lines 0-7 only (`P` = 11) and the one at x 16-23 on lines 8-63 (`P` = 10 to 6); with an X 8 object (lines 64-71, 11 dots ahead of x 16-23 only) no tile does. `θ = (87, 88] + 8n + P`, SCY's | `..._dmg_blob.png`: x 8-15 on lines 0-23 (`P` = 11, 10, 9), x 16-23 on lines 24-63 (`P` = 8 to 6); none on lines 64-87 (X 8, 9, 10). `θ = (89, 90] + 8n + P` |
+| LCDC.4 → tile `n`'s low / high read | `m3_lcdc_tile_sel_change_cgb_c.png` (set 106, clear 114; tile at x 8-15): both planes new on lines 0-23 (`P` = 11, 10, 9), low old / high new on lines 32-39 (`P` = 7). Low `θ = (89, 90] + 8n + P`, high two later | `..._dmg_blob.png`: both new on lines 0-39 (`P` = 11 to 7), low old / high new on lines 40-63 (`P` = 6). Low `θ = (91, 92] + 8n + P`, high two later |
+| LCDC.4, a write sampled on the dot after the cut-off | caught in the read. A clear returns the tile number, a set the last byte read in the $8000 addressing mode (an object plane, or a BG plane read with LCDC.4 set, a read caught in a clear included). `m3_lcdc_tile_sel_change2_cgb_c.png` (set / clear at 122 / 130, 146 / 154, 170 / 178; `P` = 19 to 12 by band): lines 24-31 on the low reads, lines 40-47 on the high reads — the first set shows the object's high plane, the later ones the plane of the tile the previous clear caught, each clear the tile number. `m3_lcdc_tile_sel_change_cgb_c.png` lines 24-31, 40-63 and 128-143. Age `m3-bg-lcdc` [Cgb] line 64: clear at 130 (x 40, `$55`), set at 146 (x 56, `$00`). Double speed: gambatte `bgtiledata/bgtiledata_spx08_ds_4` [cgb04c] | none: the read takes the old area (`..._dmg_blob.png` lines 40-63, the clear on the low read of x 16-23) |
+| LCDC.2 → an object's low / high plane | a write sampled by `p = e - 6` / `e - 4`. `m3_lcdc_obj_size_change_scx_cgb_c.png` (8x16 → 8x8 at 138; X 32 object, `e` = 143 on lines 64-79 and 142 on lines 80-127): low 8x16 and high 8x8 on both. `m3_lcdc_obj_size_change_cgb_c.png` (8x8 → 8x16 at 150; X 32 / 33 object, `e` = 154 on lines 0-15, 152 on lines 16-31): low 8x8 / high 8x16, then both 8x8 | by `p = e - 3` / `e - 1`. `m3_lcdc_obj_size_change_dmg_blob.png` (8x8 → 8x16 at 126; `e` = 127 for the X 16 object of lines 0-15, 126 for the X 17 one of lines 16-31): low 8x8 / high 8x16, then both 8x8. `..._scx_dmg_blob.png` (8x16 → 8x8 at 138; X 32 object, `e` = 139 on lines 0-15, 138 on lines 16-31): low 8x16 / high 8x8, then both 8x16 |
+| LCDC.0 → the pixel popping on dot `d` | a write sampled by `p = d - 2` (`m3_lcdc_bg_en_change{,2}_cgb_c.png`, exact with the fetch rows' landing dot) | by `p = d - 1`, either direction, and pixel 0 by `p = d`. `m3_lcdc_bg_en_change_dmg_blob.png` (off at 106 and 126, on at 118 and 134): lines 0-7, where pixel `x` pops on dot `108 + x`, are blank on x 0-10 and 19-26; with an X 2 object (lines 16-23) pixel 0 pops on dot 106 and is blank, with an X 3 one (lines 24-31) pixel 1 pops there and is drawn |
+| LCDC.5 cleared → the tile a drawing window ends before | — (the rows above) | sampled with LCDC.6, on the tile-number read's cut-off. `m3_lcdc_win_en_change_multiple_wx_dmg_blob.png` (WX = LY; clear at 98 and 126): line 1 keeps a second window tile and line 2 does not; lines 17-21 show three window tiles and line 22 two; lines 23-29 two and line 30 one |
+
+Read together: a CGB write reaches the pixel pipeline two dots after its
+sample (`p + 2` as a line dot) and a DMG one a dot after; a CGB fetch step,
+BG or object, forms its address on the dot before its read, the DMG on the
+read dot, and the DMG's object planes and first pixel see a write a dot
+before its other consumers do. One landing dot per model
+(`line_clock::lcdc_pipe_lag`) and each consumer's own step replace the
+per-speed delays the legacy clock staged LCDC by.
+
+**Objects on the last pixel position.** Ten objects at X 167 leave the
+mode-0 interrupt on the bare line's dot and hold only the mode:
+`sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08, cgb04c] read FF0F
+clear at `p` = 254 and set at 258, where `10spritesPrLine_10xposA7_m3stat_
+{1,2}` read mode 3 at 306 and mode 0 at 310. At X 166 the interrupt waits
+with the mode (`10xposA6_m0irq_{1,2}`: clear at 306, set at 310). The
+interrupt is the pixel position reaching the line's end; an object matched
+on that position is fetched after it (`Ppu::m0_flip_events`).
 
 The height compare sees a growing object one dot longer than a shrinking
 one: for that dot the bit reads as the OR of its old and new value.
@@ -625,6 +663,24 @@ line 0's row is the next rung's: all eight
 `scx_0360c0/scx_during_m3_ds_{2,3}`. `old/offset_3/scx_during_m3_ds_{1,2}`,
 whose two writes move apart, match with that timing and no line-0 term.
 
+**Two captures of one kernel.** `old/offset_3/scx_during_m3_ds_3` and
+`scx_0360c0/scx_during_m3_ds_3` assemble the same handler (SCX 3 at `$1000`,
+`$60` at `$1020`, `$C0` at `$1068`) behind the same LCD-on write; their
+sources differ in the tile, map and palette set-up only. The `_cgb04c`
+capture of the second draws lines 1-143 on the 8-pixel grid from x 0 (the
+`$60` write beat the fine-scroll latch: no pixel dropped) and changes map
+column at x 144; it passes. The older, untagged capture of the first changes
+column at x 141 on the same lines, the grid of three dropped pixels, and
+its white from x 141 on is `#FFFFFF`, a colour gambatte's CGB conversion
+cannot produce (it tops out at `#F8F8F8`, the white of every other capture
+and of this one's two right-most pixels on line 0): that stretch was drawn
+in, not captured. One write instant cannot give both pictures, so the older
+row stays baselined as a conflict; its siblings `_ds_{1,2,4,5,6,7}` and all
+eight `scx_0360c0` rungs pass on one set of instants. (Upstream's
+`testrunner.cpp` compares frames under the mask `$F8F8F8`; ours compares
+exactly, so 2294 of this row's 2723 differing pixels are that white and 429,
+three a line, are the column.)
+
 In code: the map read of the line's first tile takes SCY from two fetcher
 steps back at both speeds (`map_scy_formed`). A double-speed WX write is held
 as many dots past its M-cycle as a single-speed one (`Ppu::stage_write`),
@@ -632,16 +688,19 @@ which is one dot more in `p`: our WX ≤ 7 comparator sits on one fixed dot,
 a dot after the SCX 0 cut-off above, and only the double-speed rungs resolve
 that dot. For a WX write the fine-scroll term is still the legacy
 `window_wx_uncatch` / `window_trigger_step` phase bound. For LCDC.5 it is
-the row above: a CGB re-enable is in time if sampled by `p = 94 + s`
+the rows above: a CGB re-enable is in time if sampled by `p = 94 + s`
 measured from the comparator's first match, which stays live until then
-(`window_trigger_step`), and a clear sampled a dot earlier than that is the
-last one to stop the start (`window_abort_flags`). The bit reads high for
-the dot its old and new values overlap, like LCDC.2. A clear that comes
-after the start was decided and before the window fetch begins costs the
-line one to three dots over a bare line (`late_disable_early_*_2` read mode
-3 on the bare exit; `late_disable_wx0f_1`, `late_scx_late_disable_1`
-[cgb04c] read mode 0 three dots past it); two are charged
-(`DECIDED_START_COST`). The double-speed OAM scan reads
+(`window_trigger_step`); a clear ahead of a WX 15 to 18 window leaves a bare
+line if sampled by `p = m - 2`, `m` our comparator's match dot
+(`window_abort_flags`), and calls the decided start off for the next four
+dots: landing ahead of the match it withholds the start, and on the bus
+when the comparator matches it is met there
+(`Ppu::window_start_called_off`). The called-off start costs the line one
+to three dots over a bare line (`late_disable_early_*_2` read mode 3 on the
+bare exit; `late_disable_wx0f_1`, `late_scx_late_disable_1` [cgb04c] read
+mode 0 three dots past it); two are charged (`DECIDED_START_COST`), and no
+row resolves it further: every rung that reads such a line is one of those
+two samples. The double-speed OAM scan reads
 LCDC.2 live (`oam_scan_entry`); a CGB on the derived clock always fetches a
 line's objects (`Ppu::obj_fetch_enabled`); the line-0 exception to the held
 map column is gone (`render_step`). Unit tests: `ppu/render_tests/ds_writes.rs`.
@@ -795,6 +854,34 @@ line").
   [`ppu-timing.md`](ppu-timing.md#post-boot-lcd-phase) derives: DIV for a
   Nintendo licensee code (the palette-table search), and the DIV phase the
   CPU leaves reset with.
+- The DMG window start against LCDC.5 and WX writes below one dot. Mealybug
+  `m3_lcdc_win_en_change_multiple_wx_dmg_blob.png` (WX = LY written at
+  `p` = 86; LCDC.5 cleared at 98 and 126, set at 106 and 134; a WX `w`
+  window starts on pixel `w - 7`, a dot later per line) still differs on ten
+  lines, 175 px:
+  - a clear racing the start: lines 7 and 35 (`w - 7` = 0 and 28) draw one
+    window tile where ours draws none, and lines 8 and 36 draw none. The
+    start survives a clear one dot later than ours lets it.
+  - a set racing the start: lines 16 and 44 (`w - 7` = 9 and 37) start the
+    window one pixel late, on pixel 10 and 38, the pixel lines 17 and 45
+    start on in time; ours draws no window on 16 and 44. Both races fit a
+    write landing inside the match dot, after the start's first look at
+    LCDC.5 and before a second one a pixel later, but one photo cannot tell
+    that from two separate one-dot terms: a second DMG capture with the
+    writes one dot over (a `_scx` or NOP-shifted build of this ROM) would.
+  - a blank pixel: lines 15 and 39 show one colour-0 pixel on `w - 7` = 8
+    and 32, the two lines of each LCDC.5-clear stretch (lines 8-15, 36-43)
+    whose window would start on a BG tile boundary; nothing else on those
+    lines moves. Whether the pixel is inserted (a longer mode 3) or replaces
+    the BG pixel is not visible on a uniform background; an FF41 mode-3
+    length rung on such a line would settle it.
+  - a WX write against a WX ≤ 7 start: lines 0 and 1 show WX + 9 window
+    pixels (a second window tile) and lines 2-7 WX + 1; ours shows 13 and 14
+    on lines 0 and 1 and a whole tile on lines 5 and 6. The write (sampled at
+    86) lands as the first tile is fetched, and no other DMG row moves a WX
+    write across that fetch.
+- The post-boot grid of `display_startstate/*` (which line/`p` the boot ROM
+  hands over on).
 
 ## Implementation plan
 
@@ -954,9 +1041,9 @@ Population B, 6:
 
 | rows | count | needs |
 |---|---|---|
-| `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | the last tile boundary ahead of the tail SCX write: the capture changes map column at x = 141, ours at 144, on every line but the first |
-| `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | pixel 0 of an object line's first tile after an SCX write during the object fetch |
-| `bgtiledata/bgtiledata_spx08_ds_4` | 1 | an LCDC.4 write around an object fetch (two tiles a line differ) |
+| `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | an evidence conflict with `scx_0360c0/scx_during_m3_ds_3` (see [Render-register writes](#render-register-writes), "Two captures of one kernel") |
+| `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | not timing: pixel 0 is an object pixel in OBJ palette 0 colour 2, which the ROM never writes (`ppu-render.md`, "two pixel rows decide on an unwritten palette entry") |
+| `bgtiledata/bgtiledata_spx08_ds_4` | 1 | lifted: the LCDC.4 write lands on a tile-data read ([Render-register writes](#render-register-writes)) |
 | `sound/ch1_duty0_pos6_to_pos7_timing_ds_6`, `sound/ch2_late_reset_nr52_ds_2b` | 2 | the APU |
 
 Population C, 11 (the eight `dma/hdma_*speedchange*` rows listed here before

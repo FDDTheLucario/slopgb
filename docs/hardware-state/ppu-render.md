@@ -358,7 +358,7 @@ What this deleted: the `6 + 2*parity` palette debt, the DMG-compat OBJ
 palette's even-dot anchor and the SCY `2 + parity` stage on CGB single speed
 (now a flat 12 / 14 half-dots, `Ppu::stage_write`),
 the split LCDC view (`RENDER_LCDC_MAP_DELAY` / `RENDER_LCDC_DATA_STAGE`, one
-`RENDER_LCDC_DELAY_CGB` now), the sprite-line and bare-line CGB leads in
+landing dot now, `line_clock::lcdc_pipe_lag`), the sprite-line and bare-line CGB leads in
 `map_scx_formed` (0 / 2) and `map_scy_formed` (1 / 2), and the CGB object-fetch
 abort (`abort_obj_fetch`).
 
@@ -569,15 +569,21 @@ Status of the `m3_*` ppu_state tests:
 
 | Status | Tests |
 |---|---|
-| Pixel-perfect (both legs) | m3_bgp_change, m3_bgp_change_sprites, m3_scx_low_3_bits, m3_scy_change, m3_window_timing, m3_window_timing_wx_0, m3_lcdc_win_en_change_multiple, m3_lcdc_obj_en_change_variant, m3_wx_4_change_sprites |
-| Pixel-perfect, [Dmg]-only | m3_wx_4_change, m3_wx_5_change, m3_wx_6_change |
-| Pixel-perfect [Dmg] legs | m3_lcdc_tile_sel_change, m3_lcdc_tile_sel_win_change, m3_lcdc_bg_map_change, m3_lcdc_win_map_change, m3_scx_high_5_bits, m3_bgp_change_sprites, m3_obp0_change, m3_lcdc_obj_en_change, m3_lcdc_obj_en_change_variant |
+| Pixel-perfect | every leg with a photo (`_dmg_blob` for [Dmg], `_cgb_c` for [Cgb]) but one |
+| Not pixel-perfect | m3_lcdc_win_en_change_multiple_wx [Dmg]: 175 px on ten lines |
 
-Remaining (not yet pixel-perfect) legs are mostly:
-- [Cgb] `tile_sel` residue: `m3_lcdc_tile_sel_change` / `_win_change` (372 / 652 px) and their `change2` siblings (95 / 106 px); SameBoy misses all four too (8 / 8 / 186 / 179 px).
-- m3_lcdc_bg_en_change [Dmg]: renders SameBoy's frame exactly; SameBoy misses the photo too.
-- The obj_size pair.
-- Sub-dot LCDC-write races: m3_lcdc_win_en_change_multiple_wx [Dmg] (m2_win_en_toggle now passes on both legs).
+On the derived line clock the mid-mode-3 LCDC legs follow one rule: the write
+reaches the pixel pipeline on one dot per model (`line_clock::lcdc_pipe_lag`)
+and each consumer reads it at its own step. A CGB fetch step, BG or object,
+forms its address a dot before its read; an LCDC.4 change landing on a read
+dot is caught in the read (the tile number for a clear, the last
+`$8000`-mode byte for a set); the DMG's object planes and first pixel see a
+write a dot before the rest. The photos behind each cut-off are tabulated in
+[`line-start-timeline.md`](line-start-timeline.md), "Render-register
+writes"; that section replaces the per-speed delays and the SameBoy-shaped
+notes on LCDC.0, LCDC.2 and the single-speed `tile_sel` glitch further up
+this file, which describe the legacy clock. What `multiple_wx` [Dmg] still
+needs is under "Not derived in this pass" there.
 
 ## DMG OAM corruption bug
 
@@ -1424,6 +1430,17 @@ baselined.
 `scx_attrib_during_m3_spx2_ds` and `scx_during_m3_spx2_ds` dropped from 1096 px
 to 16 px each (8 px on the single-speed row) with the 2026-07-31 double-speed
 landing: all three spx2 rows are now this one divergence and nothing else.
+
+**The residue is known (2026-12-06).** `$4261` is bytes 4-5 (`$61 $C2`, bit 15
+unused) of `cgbObjpDump`, the 64-byte OBJ palette RAM image gambatte starts a
+CGB from (libgambatte `src/initstate.cpp`, `setInitState`) — the power-on
+contents of the console the `cgb04c` captures come from. With
+`Ppu::obj_pal_ram` started from that dump instead of the `$FF` fill, all three
+rows match their captures pixel for pixel and `spx0` / `spx1` still do
+(measured on a scratch build). It is not applied: it is a power-on-state
+choice for one unit's undefined RAM, it changes the frame of every
+CGB-flagged ROM that draws an object before writing an OBJ palette, and it
+moves the legacy clock's census as well as the default one.
 
 #### Measured dead end: the CGB LCDC render-view delay (2026-07-31)
 

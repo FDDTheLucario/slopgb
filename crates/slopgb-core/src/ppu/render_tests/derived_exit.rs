@@ -235,3 +235,105 @@ fn cgb_window_disable_inside_the_decided_start_lengthens_the_line() {
             .all(|&e| e == bare_end + 2)
     );
 }
+
+/// The mode-0 interrupt does not wait for objects at X 167: they are matched
+/// on the last pixel position, where the line has ended for the interrupt,
+/// and only the mode-0 reading waits out their fetches. Gambatte
+/// `sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08, cgb04c] (FF0F
+/// clear at `p = 254`, set at 258: the bare line's bracket) against
+/// `10spritesPrLine_10xposA7_m3stat_{1,2}` (mode 3 at 306, mode 0 at 310);
+/// ten objects at X 166 hold the interrupt with the mode
+/// (`10spritesPrLine_10xposA6_m0irq_{1,2}`: clear at 306, set at 310).
+#[test]
+fn objects_on_the_last_pixel_position_do_not_hold_the_mode0_interrupt() {
+    /// The dots the interrupt-side latch and the mode-0 reading rise on.
+    fn rises(model: Model, xs: &[u8]) -> (u16, u16) {
+        let mut p = on(model, 0x93, LineClock::Derived, false);
+        objects(&mut p, xs);
+        run_to(&mut p, LINE, 84);
+        let mut irq = None;
+        loop {
+            p.tick();
+            if irq.is_none() && p.irq_done {
+                irq = Some(p.dot);
+            }
+            if p.line_render_done {
+                return (irq.expect("interrupt latch"), p.dot);
+            }
+        }
+    }
+    for model in [Model::Dmg, Model::Cgb] {
+        let (bare_irq, bare_flip) = rises(model, &[]);
+        assert_eq!(bare_irq, bare_flip, "{model:?} bare line: one dot");
+        let (irq, flip) = rises(model, &[167; 10]);
+        assert_eq!(irq, bare_irq, "{model:?} X 167: the bare line's dot");
+        assert!(flip > irq + 50, "{model:?} X 167: the mode waits ({flip})");
+        let (irq, flip) = rises(model, &[166; 10]);
+        assert_eq!(irq, flip, "{model:?} X 166: the interrupt waits too");
+        assert!(flip > bare_flip + 50, "{model:?} X 166");
+    }
+}
+
+/// One single-speed write M-cycle sampled at `p` of `LINE`.
+fn ss_write(ppu: &mut Ppu, p: u16, addr: u16, value: u8) {
+    run_to(ppu, LINE, p - 6);
+    let dots = ppu.stage_write_dots(addr, false);
+    ppu.stage_write(addr, value, dots);
+    for _ in 0..8 {
+        ppu.tick_half();
+    }
+    ppu.write(addr, value);
+}
+
+/// A CGB window start is called off by an LCDC.5 clear sampled up to four
+/// dots past the last one that leaves the line bare, at a cost of two dots;
+/// after that the window draws. `m` is the WX comparator's match dot: 108
+/// for WX 15 under SCX 3, one more per WX step.
+///
+/// Gambatte `window/late_disable_{early,late}_scx03_wx{0f,10,11,12}_*`
+/// [cgb04c]: the clear sampled at `p` = 106 reads mode 0 on the bare exit
+/// for all four; at 110 mode 3 there and mode 0 four dots on for all four;
+/// at 114 mode 3 four dots on. `late_disable_{early,late}_scx00_wx{0f,10}_
+/// ds_{1,2}`: bare at 103, called off at 105 and 107, drawn at 109 (WX 16).
+#[test]
+fn cgb_window_start_is_called_off_for_four_dots_past_the_stop_cut_off() {
+    let line = |ds: bool, scx: u8, wx: u8, clear: Option<u16>| {
+        let mut p = on(Model::Cgb, 0xB1, LineClock::Derived, ds);
+        p.write(0xFF43, scx);
+        window(&mut p, wx);
+        match clear {
+            Some(at) if ds => ds_write(&mut p, at, 0xFF40, 0x91),
+            Some(at) => ss_write(&mut p, at, 0xFF40, 0x91),
+            None => {}
+        }
+        pipe_end(&mut p)
+    };
+    for (ds, scx) in [(false, 3u8), (true, 0)] {
+        let mut bare = on(Model::Cgb, 0x91, LineClock::Derived, ds);
+        bare.write(0xFF43, scx);
+        let bare = pipe_end(&mut bare);
+        for wx in 15u8..=18 {
+            let m = 105 + u16::from(scx) + u16::from(wx - 15);
+            let drawn = line(ds, scx, wx, None);
+            assert_eq!(drawn, bare + 6, "ds={ds} WX {wx}: the window line");
+            // The grid's samples that reach each case: `p = 2 mod 4`, odd in
+            // double speed.
+            let ps: Vec<u16> = if ds {
+                (m - 5..=m + 6).filter(|p| p % 2 == 1).collect()
+            } else {
+                (m - 6..=m + 7).filter(|p| p % 4 == 2).collect()
+            };
+            for p in ps {
+                let end = line(ds, scx, wx, Some(p));
+                let what = format!("ds={ds} WX {wx} clear at p={p} (m={m})");
+                if p + 2 <= m {
+                    assert_eq!(end, bare, "{what}: bare");
+                } else if p <= m + 2 {
+                    assert_eq!(end, bare + 2, "{what}: called off");
+                } else {
+                    assert!(end >= bare + 5, "{what}: the window drew ({end})");
+                }
+            }
+        }
+    }
+}

@@ -513,3 +513,37 @@ fn window_clear_after_a_fetchs_first_dot_keeps_that_tile() {
     assert_eq!(px(&p, 2, tile + 7), BLACK);
     assert_eq!(px(&p, 2, tile + 8), CGB_WHITE, "the next fetch is BG");
 }
+
+/// The DMG takes LCDC.5 on a window tile-number read's own dot, as it takes
+/// the map selects: a clear landing by then ends the window before that
+/// tile, one landing a dot later after it. Window from pixel 8, its fourth
+/// tile (pixels 32-39) read on dot 128; a write from dot `s` lands on
+/// `s + 7`.
+///
+/// Mealybug `m3_lcdc_win_en_change_multiple_wx_dmg_blob.png`, WX = LY and
+/// LCDC.5 cleared at `p` = 98 and 126, each line's window one dot later than
+/// the last: line 1 keeps a second window tile and line 2 does not; lines
+/// 17-21 show three tiles and line 22 two; lines 23-29 two and line 30 one.
+#[test]
+fn dmg_window_clear_on_a_tile_number_read_dot_ends_the_window_there() {
+    fn window_end(s: u16) -> usize {
+        let mut p = dmg_on(0xF1); // win map 9C00, win on, data 8000, bg map 9800
+        p.write(0xFF4A, 0);
+        p.write(0xFF4B, 15); // window from pixel 8
+        for r in 0..8 {
+            set_tile_row(&mut p, 0, 2, r, 0xFF, 0xFF); // tile 2: solid BLACK
+        }
+        for col in 0..32 {
+            set_map(&mut p, 0x1C00, 0, col, 2); // window: BLACK everywhere
+        }
+        run_to(&mut p, 2, s);
+        mcycle_write(&mut p, 0xFF40, 0xD1);
+        finish_line(&mut p);
+        (8..160)
+            .find(|&x| px(&p, 2, x) != BLACK)
+            .expect("the window ends")
+    }
+    assert_eq!(window_end(120), 32, "lands on the step's first dot");
+    assert_eq!(window_end(121), 32, "lands on the read dot");
+    assert_eq!(window_end(122), 40, "lands after the read: that tile shows");
+}

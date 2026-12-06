@@ -63,32 +63,142 @@ fn cgb_tile_number_address_is_formed_on_the_first_dot() {
     );
 }
 
-/// The tile-data area bit is read on the data read's own dot: a 0→1 change
-/// between the low plane's two dots already switches that read, where
-/// SameBoy forms the address on the first dot and reads the old area. Pinned
-/// by the age `m3-bg-lcdc` [Cgb] photo (white where SameBoy draws colour 1).
+/// Pixels 8-15 of line 3, as BG colour numbers, when the pipeline takes an
+/// LCDC write of `lcdc` on dot `dot`, through the path a CPU write takes
+/// (`Ppu::tick` applying `render_lcdc_pending`). `latch` is what the last
+/// $8000-mode read left. Every map entry is tile $35, whose row 3 is
+/// lo $FF / hi $00 in the $8000 area and lo $00 / hi $FF in the $9000 area.
+fn tile_1_landing(start: u8, lcdc: u8, dot: u16, latch: u8) -> [u8; 8] {
+    let mut p = cgb_on(start);
+    for i in 0..0x400 {
+        p.vram[0x1800 + i] = 0x35;
+    }
+    set_tile_row(&mut p, 0, 0x35, 3, 0xFF, 0x00);
+    set_tile_row(&mut p, 0, 0x135, 3, 0x00, 0xFF);
+    run_to(&mut p, 3, dot - 1);
+    p.render.sel_glitch_data = latch;
+    p.render_lcdc_pending = Some((lcdc, 1));
+    finish_line(&mut p);
+    let colours: Vec<u32> = (0..4).map(|c| p.cgb_color(&p.bg_pal_ram, 0, c)).collect();
+    std::array::from_fn(|i| {
+        let c = px(&p, 3, 8 + i);
+        colours.iter().position(|&v| v == c).expect("a BG colour") as u8
+    })
+}
+
+/// The tile-data address is formed on the step's first dot, area bit
+/// included, and an LCDC.4 set landing on the read dot is caught in the
+/// read: it returns the last byte read in the $8000 mode. Tile 1's low step
+/// is dots 99-100, its high step 101-102.
+///
+/// Mealybug `m3_lcdc_tile_sel_change2_cgb_c.png`, whose two objects per band
+/// move the tile grid one dot a band under writes at fixed `p`: lines 16-23
+/// (the set lands a dot before C's low read) show C whole; lines 24-31 (on
+/// the read) the object's high plane as C's low plane; lines 32-39 (a dot
+/// after) the old area's low plane; lines 40-47 the same on the high read.
+/// Age `m3-bg-lcdc` [Cgb] line 64, x 56: the set lands on a low read and the
+/// tile is white, the $8000 area's byte of the last tile read from it.
 #[test]
-fn cgb_tile_data_area_is_read_on_the_read_dot() {
-    // Tile 0 row 3: $8000 area lo $FF / hi $00, $9000 area lo $00 / hi $FF.
-    let vram = |p: &mut Ppu| {
-        set_tile_row(p, 0, 0, 3, 0xFF, 0x00);
-        set_tile_row(p, 0, 0x100, 3, 0x00, 0xFF);
-    };
-    let colour = |c: u8| {
-        let p = cgb_on(0x81);
-        p.cgb_color(&p.bg_pal_ram, 0, c)
-    };
-    let new_area = 0x81 | LCDC_TILE_DATA;
+fn cgb_tile_sel_set_on_a_read_dot_returns_the_latched_byte() {
+    let set = |dot, latch| tile_1_landing(0x81, 0x81 | LCDC_TILE_DATA, dot, latch);
+    assert_eq!(set(99, 0x0F), [1; 8], "first dot of the low step: $8000");
     assert_eq!(
-        tile_1_after(0x81, new_area, 99, vram),
-        [colour(1); 8],
-        "change between the low plane's dots: both planes from $8000"
+        set(100, 0x0F),
+        [0, 0, 0, 0, 1, 1, 1, 1],
+        "the low read's dot: the latch, then high from $8000"
     );
+    assert_eq!(set(101, 0x0F), [0; 8], "after the low read: low $9000");
     assert_eq!(
-        tile_1_after(0x81, new_area, 100, vram),
-        [colour(0); 8],
-        "change after the low read: low $9000, high $8000"
+        set(102, 0x0F),
+        [0, 0, 0, 0, 2, 2, 2, 2],
+        "the high read's dot: low $9000, the latch as the high plane"
     );
+    assert_eq!(set(103, 0x0F), [2; 8], "after the high read: $9000");
+}
+
+/// An LCDC.4 clear landing on a read dot returns the tile number (Matt
+/// Currie, "The Comprehensive Game Boy PPU Documentation", TILE_SEL; the
+/// `$55` stripes of age `m3-bg-lcdc` [Cgb], the tile-number planes of
+/// mealybug `m3_lcdc_tile_sel_change2_cgb_c.png` lines 24-31 and 40-47), and
+/// the $8000-area byte it would have read is the one a later set returns
+/// (the same photo: F's low plane shows D's, I's shows G's).
+#[test]
+fn cgb_tile_sel_clear_on_a_read_dot_returns_the_tile_number() {
+    let clear = |dot| tile_1_landing(0x91, 0x81, dot, 0);
+    // Tile $35 = 0011_0101.
+    assert_eq!(
+        clear(100),
+        [2, 2, 3, 3, 2, 3, 2, 3],
+        "the low read's dot: the tile number, then high from $9000"
+    );
+    assert_eq!(clear(99), [2; 8], "first dot of the low step: $9000");
+    assert_eq!(clear(101), [3; 8], "after the low read: low $8000");
+    let mut p = cgb_on(0x91);
+    set_tile_row(&mut p, 0, 0, 3, 0x5A, 0x00);
+    run_to(&mut p, 3, 99);
+    p.render_lcdc_pending = Some((0x81, 1));
+    run_to(&mut p, 3, 100);
+    assert_eq!(p.render.t_lo, 0, "the fetcher takes the tile number");
+    assert_eq!(p.render.sel_glitch_data, 0x5A, "VRAM was read at $8000");
+}
+
+/// What a read caught in an LCDC.4 set returns is the last tile-data byte
+/// read in the $8000 addressing mode: an object's planes, or a BG plane read
+/// while LCDC.4 was set. Reads in the $8800 mode leave it alone (mealybug
+/// `m3_lcdc_tile_sel_change2_cgb_c.png` lines 24-31: two tiles are read from
+/// $9000 between D's glitched read and the set that returns D's byte).
+#[test]
+fn obj_area_latch_keeps_the_last_8000_mode_read() {
+    let line = |lcdc: u8, with_sprite: bool| {
+        let mut p = cgb_on(lcdc);
+        for row in 0..8 {
+            set_tile_row(&mut p, 0, 0, row, 0x11, 0x22); // $8000 area
+            set_tile_row(&mut p, 0, 0x100, row, 0x33, 0x44); // $9000 area
+            set_tile_row(&mut p, 0, 1, row, 0x55, 0x66); // the object's tile
+        }
+        if with_sprite {
+            sprite(&mut p, 0, 19, 24, 1, 0);
+        }
+        run_to(&mut p, 3, 84);
+        p.render.sel_glitch_data = 0xEE;
+        run_to(&mut p, 3, 130);
+        p.render.sel_glitch_data
+    };
+    assert_eq!(line(0x91, false), 0x22, "$8000 mode: the last plane read");
+    assert_eq!(line(0x81, false), 0xEE, "$8800 mode: untouched");
+    assert_eq!(line(0x83, true), 0x66, "the object's high plane");
+}
+
+/// A CGB object fetch forms each plane's address a dot before the read, as
+/// the BG steps do: four and two dots before the pipeline resumes. One
+/// object at X 24 on line 3 (the pipeline resumes on dot 124) whose row is
+/// tile 3's under 8x16 and tile 2's under 8x8.
+///
+/// Mealybug `m3_lcdc_obj_size_change_scx_cgb_c.png`, 8x16 → 8x8 sampled at
+/// `p` = 138: lines 64-79 (the X 32 object's planes one dot later than on
+/// lines 80-127) still read the low plane 8x16, as lines 80-127 do, and the
+/// high plane 8x8. `m3_lcdc_obj_size_change_cgb_c.png`, 8x8 → 8x16 at
+/// `p` = 150: lines 0-15 read low 8x8 / high 8x16, lines 16-31 (planes two
+/// dots earlier) both 8x8.
+#[test]
+fn cgb_object_plane_addresses_form_a_dot_before_the_reads() {
+    fn colour(s: u16) -> u8 {
+        let mut p = cgb_on(0x97);
+        set_tile_row(&mut p, 0, 2, 0, 0xFF, 0x00); // 8x8: colour 1
+        set_tile_row(&mut p, 0, 3, 0, 0x00, 0xFF); // 8x16: colour 2
+        sprite(&mut p, 0, 11, 24, 2, 0); // line 3 = row 8 tall, row 0 short
+        run_to(&mut p, 3, s - 1);
+        p.render_lcdc_pending = Some((0x93, 1));
+        finish_line(&mut p);
+        let c = px(&p, 3, 16);
+        (0..4)
+            .find(|&i| p.cgb_color(&p.obj_pal_ram, 0, i) == c)
+            .expect("an object colour")
+    }
+    assert_eq!(colour(120), 1, "landing on the low address dot: both 8x8");
+    assert_eq!(colour(121), 0, "after it: low 8x16 ($00), high 8x8 ($00)");
+    assert_eq!(colour(122), 0, "the high address dot still takes it");
+    assert_eq!(colour(123), 2, "after both: 8x16");
 }
 
 /// The dot from which the pipeline view shows a mid-mode-3 write to `addr`

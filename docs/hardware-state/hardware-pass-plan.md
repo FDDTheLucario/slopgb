@@ -98,6 +98,23 @@ the fixed render-write staging delays (`RENDER_LCDC_DELAY{,_CGB}` in
 LCDC.4 single-speed rows first (the double-speed cut-offs are already
 derived), then object lines, then the window-start cost.
 
+**Status (2026-12-06): 12 of 17 cases lifted, the rest classified.** The
+rules and their photo / hex evidence are in
+[`line-start-timeline.md`](line-start-timeline.md), "Render-register
+writes" ("Every LCDC bit, and object lines"); `RENDER_LCDC_DELAY{,_CGB}` are
+gone (`line_clock::lcdc_pipe_lag`, one landing dot per model, each consumer
+reading at its own step).
+
+| rows | outcome |
+|---|---|
+| mealybug `m3_lcdc_bg_en_change` [Dmg], `m3_lcdc_obj_size_change{,_scx}` [Dmg], `_scx` [Cgb], `m3_lcdc_tile_sel_change{,2}`, `m3_lcdc_tile_sel_win_change{,2}` [Cgb] | lifted (8) |
+| `bgtiledata/bgtiledata_spx08_ds_4` [Cgb] | lifted: the write lands on a tile-data read |
+| `sprites/10spritesPrLine_10xposA7_m0irq_2` [Dmg, Cgb] | lifted: objects at X 167 hold the mode, not the mode-0 interrupt |
+| `window/late_disable_late_scx03_wx0f_2` [Cgb] | lifted: a clear sampled up to four dots past the stop cut-off calls the decided start off. `DECIDED_START_COST` stays bracketed to 1-3 dots (2 charged): every rung that reads such a line is one of the two samples that bracket it |
+| mealybug `m3_lcdc_win_en_change_multiple_wx` [Dmg] | open, mechanism not derived: 199 → 175 px. Four DMG window-start cases below one dot, bracketed under "Not derived in this pass" with the capture that would settle each |
+| `scx_during_m3/scx_during_m3_spx2{,_ds}`, `scx_attrib_during_m3_spx2_ds` [Cgb] | open, not timing: pixel 0 is OBJ palette 0 colour 2, which the ROM never writes. The capture's `$4261` is bytes 4-5 of gambatte's power-on OBJ palette RAM dump (`cgbObjpDump`); seeded with it all three match. A power-on-state decision ([`ppu-render.md`](ppu-render.md), "The residue is known") |
+| `scx_during_m3/old/offset_3/scx_during_m3_ds_3` [Cgb] | evidence conflict with `scx_0360c0/scx_during_m3_ds_3` (same kernel, newer `_cgb04c` capture, passes); the contested stretch of the old PNG is drawn in `#FFFFFF` |
+
 ### D. Line 0's dot before mode 2 on CPU CGB C (4 rows) — done
 
 `ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1`, age

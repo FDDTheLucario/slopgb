@@ -718,12 +718,13 @@ fn polled_bare_mode0_edge_is_five_dots_before_the_flip_on_both_models() {
     }
 }
 
-/// A mid-mode-3 LCDC write reaches the BG fetcher's render view in one piece:
-/// three dots after the architectural commit on DMG and in double speed, four
-/// on CGB single speed, where the view lands on SameBoy's write instant
-/// (`RENDER_LCDC_DELAY_CGB`).
+/// A mid-mode-3 LCDC write reaches the pixel pipeline's view in one piece,
+/// on the dot `line_clock::lcdc_pipe_lag` gives: with `p` the write's
+/// sample, dot `p + 2` on a CGB at either speed (four dots after the
+/// architectural write in single speed, three in double speed) and `p + 1`
+/// on the DMG (three).
 #[test]
-fn cgb_single_speed_render_lcdc_lands_on_the_write_instant() {
+fn render_lcdc_lands_on_one_dot_of_the_line_clock() {
     let view_after = |model: Model, ds: bool, dots: u16| {
         let mut p = Ppu::new(model);
         p.ds = ds;
@@ -736,7 +737,8 @@ fn cgb_single_speed_render_lcdc_lands_on_the_write_instant() {
         p.eff.render_lcdc
     };
     for (model, ds) in [(Model::Cgb, false), (Model::Cgb, true), (Model::Dmg, false)] {
-        let delay = if model.is_cgb() && !ds { 4 } else { 3 };
+        let delay = u16::from(line_clock::lcdc_pipe_lag(model.is_cgb(), ds));
+        assert_eq!(delay, if model.is_cgb() && !ds { 4 } else { 3 });
         let before = view_after(model, ds, delay - 1);
         assert_eq!(
             before & (LCDC_BG_MAP | LCDC_TILE_DATA),

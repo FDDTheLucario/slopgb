@@ -743,15 +743,21 @@ fn prefill_sprite_stall_free_runs_fetcher_with_eff_sampling() {
     assert_eq!(px(&p, 2, 8), LIGHT, "steady tiles back on SCY=0");
 }
 
-/// The object fetcher forms each plane's address on its own read, at the
-/// object size LCDC.2 shows then: the low plane 3 dots and the high plane 1
-/// dot before the fetch ends (SameBoy display.c:2019-2047). One sprite at X=24
-/// on line 3 (fetch dots 113-123) whose row is tile 3's under 8x16 and tile
-/// 2's under 8x8, with an 8x16 -> 8x8 write reaching the fetcher on dot
-/// `s + 7`. Pins mealybug `m3_lcdc_obj_size_change` [Cgb] (pixel-exact) and
-/// the `_scx` / [Dmg] legs to SameBoy's frames.
+/// The DMG object fetcher forms each plane's address on its own read, the low
+/// plane 3 dots and the high plane 1 dot before the pipeline resumes, at the
+/// object size LCDC.2 shows it then: a write reaches it on dot `s + 6`, a dot
+/// before the mixer and the BG fetcher see the write. One object at X 24 on
+/// line 3 (fetch dots 113-123) whose row is tile 3's under 8x16 and tile 2's
+/// under 8x8.
+///
+/// Mealybug `m3_lcdc_obj_size_change_dmg_blob.png`, 8x8 → 8x16 sampled at
+/// `p` = 126: the X 16 object of lines 0-15, read on dots 124 and 126, has
+/// an 8x8 low plane and an 8x16 high plane, the X 17 object of lines 16-31
+/// (dots 123, 125) is 8x8 whole. `m3_lcdc_obj_size_change_scx_dmg_blob.png`,
+/// 8x16 → 8x8 at `p` = 138: the X 32 object of lines 0-15 (dots 136, 138)
+/// reads low 8x16 / high 8x8, that of lines 16-31 (dots 135, 137) 8x16 whole.
 #[test]
-fn sprite_planes_read_the_object_size_on_their_own_dots() {
+fn dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does() {
     fn shade(s: u16) -> u32 {
         let mut p = dmg_on(0x97);
         set_tile_row(&mut p, 0, 2, 0, 0xFF, 0x00); // 8x8: colour 1
@@ -762,14 +768,14 @@ fn sprite_planes_read_the_object_size_on_their_own_dots() {
         finish_line(&mut p);
         px(&p, 3, 16)
     }
-    assert_eq!(shade(114), LIGHT, "both planes read 8x8");
+    assert_eq!(shade(115), LIGHT, "reaches dot 121: both planes read 8x8");
     assert_eq!(
-        shade(115),
+        shade(116),
         WHITE,
-        "low plane 8x16 (00), high plane 8x8 (00)"
+        "dot 122: low plane 8x16 (00), high plane 8x8 (00)"
     );
-    assert_eq!(shade(116), WHITE, "high plane still reads 8x8");
-    assert_eq!(shade(117), DARK, "both planes read 8x16");
+    assert_eq!(shade(117), WHITE, "dot 123: the high plane still reads 8x8");
+    assert_eq!(shade(118), DARK, "dot 124: both planes read 8x16");
 }
 
 /// Objects at X >= 168 still take OAM-scan slots but never match a pixel

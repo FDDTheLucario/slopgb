@@ -16,10 +16,11 @@
 # passed and were removed, none was added; 64 were left, 47 since the dma
 # rows went (see the note at the dma swap block), 43 since the derived
 # STAT / LYC write rules (two lycEnable rows, one each in m0enable and
-# miscmstatirq) and 41 since line 0's dot of mode 0 on CPU CGB C (one row
-# each in enable_display and ly0): speedchange 11, sound 10,
-# dmgpalette_during_m3 8, halt 4, scx_during_m3 4, sprites 2, and one each
-# in bgtiledata and window. The dated blocks below were written against the
+# miscmstatirq) and 37 since line 0's mode-0 dot on CPU CGB C (one row each
+# in enable_display and ly0) and the render-register-write rules (two
+# sprites rows, one each in bgtiledata and window): speedchange 11, sound
+# 10, dmgpalette_during_m3 8, halt 4, scx_during_m3 4. The dated blocks
+# below were written against the
 # legacy line clock (still selectable with SLOPGB_LINE_CLOCK=legacy): their
 # row counts and "rows below" lists describe
 # the file as it stood on their date, and their sweep verdicts are
@@ -190,7 +191,6 @@
 # family passes; its remaining _ds rows are class A half-dot races and
 # strikethrough's glitch sprite is class F.)
 # ---------------------------------------------------------------------
-gambatte/bgtiledata/bgtiledata_spx08_ds_4.gbc [Cgb]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_3.gb [Dmg]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_4.gb [Dmg]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_5.gb [Dmg]
@@ -256,16 +256,24 @@ gambatte/halt/lycint_dmgpalette_during_m3_4.gb [Dmg]
 #
 # The three `spx2` rows are one divergence, and it is POST-BOOT RESIDUE, not a
 # fetch or timing row: the failing pixel is OBJ palette 0 colour 2 (proved by
-# marking every palette slot), and a byte scan of the whole ROM finds only
-# FF68/FF69 writes — it never writes an OBJ palette at all, so the reference's
-# $4261 is what that console had in OBJ palette RAM at hand-off. Ours is $1CF2
-# because the post-boot synthesis installs the DMG-compat OBJ palette even for
-# CGB-flagged carts. See docs/hardware-state/ppu-render.md.
+# marking every palette slot), and the source (`scx_during_m3_spx2.asm`)
+# writes FF68/FF69 only — it never writes an OBJ palette, so the reference's
+# $4261 is what that console had in OBJ palette RAM at hand-off: bytes 4-5 of
+# the power-on dump gambatte itself starts from (`cgbObjpDump`, libgambatte
+# `initstate.cpp`). Ours is $7FFF, the $FF fill `Ppu::new` gives RAM the boot
+# ROM leaves alone; started from that dump the three rows match pixel for
+# pixel. Seeding it is a power-on-state choice that moves both line clocks'
+# censuses, so it is left open. See docs/hardware-state/ppu-render.md.
 # `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30; `scx_0761c0/_ds_5/_6`
 # [Cgb] by SameBoy's double-speed SCX instant with the map column formed on the
-# fetch step's first dot. The line-0 DS rows here (and bgtiledata/bgtilemap
-# spx*_ds) all miss because our line-0 STAT handler runs one DS M-cycle after
-# SameBoy's (see docs/hardware-state/ppu-render.md).
+# fetch step's first dot.
+# `old/offset_3/scx_during_m3_ds_3` is an evidence conflict: its ROM writes SCX
+# on the same dots as `scx_0360c0/scx_during_m3_ds_3` (the two differ only in
+# tile and map set-up, bytes $14E-$1E2), whose `_cgb04c` capture changes map
+# column at x = 144 on lines 1-143 and passes; this older, untagged capture
+# changes it at x = 141, in a white (#FFFFFF) gambatte's CGB conversion cannot
+# output (docs/hardware-state/line-start-timeline.md, "Render-register
+# writes").
 gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc [Cgb]
 gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Cgb]
 gambatte/scx_during_m3/scx_during_m3_spx2.gbc [Cgb]
@@ -528,8 +536,6 @@ gambatte/speedchange/speedchange_ch1_duty0_pos6_to_pos7_timing_2_cgb04c_outaudio
 gambatte/speedchange/speedchange_ch1_duty0_pos6_to_pos7_timing_nop_2_cgb04c_outaudio1.gbc [Cgb]
 gambatte/speedchange/speedchange_ch1_duty0_pos6_to_pos7_timing_ds_2_cgb04c_outaudio1.gbc [Cgb]
 gambatte/speedchange/speedchange_ch1_nr4init_duty0_pos6_to_pos7_timing_2_cgb04c_outaudio1.gbc [Cgb]
-gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Dmg]
-gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Cgb]
 # late_sizechange*_ds_1: the reference has the FF40 write visible to the
 # scan from the start of its double-speed M-cycle, ours from the end — the
 # late double-speed write the oamdma late_sp* _ds block above also waits on
@@ -577,13 +583,9 @@ gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Cgb]
 # `Ppu::irq_done` feeding `mode_for_interrupt`'s `prev_done`. Recovered the four
 # m0irq rows plus m0enable/enable_wxA6_2x_spxA7_ds_{1..4}. `spxA7_m3stat_4`
 # below does NOT follow — it reads a STAT mode, not the flag.
-# `late_scx03_wx0f_2` [Cgb]. Its family's SS legs were recovered by re-anchoring
-# an abort landing before the window's first tile-number read, and the DS legs by
-# reclaiming the refetch an abort abandons mid-fetch; this one follows from
-# neither. Both of those bound their advance only from below (5 and 1 dots
-# respectively, with everything above passing), so the constants come from the
-# fetcher's own refetch cost rather than a sweep.
-gambatte/window/late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc [Cgb]
+# `late_disable_late_scx03_wx0f_2` [Cgb] lifted: a clear sampled up to four
+# dots past the stop cut-off calls a decided window start off
+# (`Ppu::window_start_called_off`).
 
 # --- mode-3 write-effect wave swaps -------------------------------------
 # These entries regressed when the mode-3 write strobe, the SCX position-
@@ -807,13 +809,10 @@ gambatte/window/late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc [Cgb]
 # widening costs lyc153int_m2irq_late_retrigger_1 [Cgb] instead. See
 # docs/hardware-state/cpu-interrupts.md "Dispatch-ack source sync-ahead".
 # --- CGB single-speed map-select fetch view (2026-08-06) ---
-# A mid-mode-3 LCDC write reaches the BG fetcher's MAP-select bits (bit3/bit6)
-# one dot after its data-select bit on CGB single speed — the map byte is read
-# a fetch step ahead of the tile data (`RENDER_LCDC_MAP_DELAY` 4 vs
-# `RENDER_LCDC_DELAY` 3). Lifted bgtilemap_spx09_{1..4} [Cgb] here plus the
-# four mealybug m3_lcdc_{bg,win}_map_change{,2} [Cgb] photos (+8/-0). A uniform
-# delay of 4 costs the bgtiledata_spx* rows (+8/-34) and an unscoped per-bit
-# split costs the DMG + _ds map rows (+8/-8); both are measured.
+# A CGB fetch step forms its address on its first dot, so a mid-mode-3 LCDC
+# write must land a dot ahead of the read to reach it (`Ppu::fetcher_step`,
+# `line_clock::lcdc_pipe_lag`). Lifted bgtilemap_spx09_{1..4} [Cgb] here plus
+# the four mealybug m3_lcdc_{bg,win}_map_change{,2} [Cgb] photos.
 # --- SS window+sprite exit arm (2026-08-06) ---
 # m2int_wxA6_spxA7_m3stat_4 [Cgb] lifted by arm 8-spr-SS, the single-speed twin
 # of the DS window+sprite exit: a WX>=$A0 window WITH sprites matched no arm at

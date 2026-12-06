@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Richard Moch
 
 //! `render_tests` — DMG-family mid-mode-3 LCDC writes as the pixel pipeline
-//! sees them (SameBoy `GB_CONFLICT_DMG_LCDC`). Every write goes through
-//! `mcycle_write`, so `s` is the dot the CPU's write M-cycle starts after: the
-//! new value reaches the pipeline on dot `s + 7`, LCDC.0 sets (and, in the
-//! cases below, LCDC.1 clears) on dot `s + 6`.
+//! sees them. Every write goes through `mcycle_write`, so `s` is the dot the
+//! CPU's write M-cycle starts after: the new value reaches the pipeline on
+//! dot `s + 7`; the first pixel, the object planes and, in the cases below,
+//! LCDC.1 clears see it on dot `s + 6`.
 
 use super::*;
 
@@ -111,14 +111,18 @@ fn dmg_obj_clear_gates_pixels_at_the_pop_and_reaches_pixel_0_a_dot_early() {
     );
 }
 
-/// An LCDC.0 set reaches the DMG and MGB mixer one dot before the rest of the
-/// write (SameBoy writes `old | (new & BG_EN)` a T-cycle early); the SGB takes
-/// it with the rest (`GB_CONFLICT_SGB_LCDC`). Bare line: pixel `x` pops on dot
-/// 97 + x, so a write from dot `s` shows the BG from pixel `s - 91` (`s - 90`
-/// on the SGB). Pins mealybug `m3_lcdc_bg_en_change` [Dmg] against SameBoy's
-/// frame (the photo itself is missed by both).
+/// LCDC.0 reaches the mixer with the rest of the write, in both directions.
+/// Bare line: pixel `x` pops on dot 97 + x, so a write from dot `s` shows the
+/// BG from pixel `s - 90`.
+///
+/// Mealybug `m3_lcdc_bg_en_change_dmg_blob.png`: BG off sampled at `p` = 106
+/// and 126, on at 118 and 134, the object of each 8-line band moving the
+/// pixels one dot. Every band's BG comes back on the pixel after the one the
+/// legacy clock's early set gave (x 10 and 26 on lines 0-7, 11 and 27 on
+/// lines 8-15, ...), and goes off where a set-and-clear landing on one dot
+/// puts it.
 #[test]
-fn dmg_bg_enable_lands_a_dot_early() {
+fn dmg_bg_enable_lands_with_the_rest_of_the_write() {
     fn first_bg_pixel(mut p: Ppu, s: u16) -> usize {
         set_tile_row(&mut p, 0, 0, 3, 0xFF, 0xFF);
         run_to(&mut p, 3, s);
@@ -128,9 +132,37 @@ fn dmg_bg_enable_lands_a_dot_early() {
         (0..160).find(|&x| px(&p, 3, x) != off).expect("BG shows")
     }
     for s in [95u16, 100] {
-        let early = usize::from(s) - 91;
-        assert_eq!(first_bg_pixel(dmg_on(0x90), s), early, "dmg s={s}");
-        assert_eq!(first_bg_pixel(mgb_on(0x90), s), early, "mgb s={s}");
-        assert_eq!(first_bg_pixel(sgb_on(0x90), s), early + 1, "sgb s={s}");
+        let x = usize::from(s) - 90;
+        assert_eq!(first_bg_pixel(dmg_on(0x90), s), x, "dmg s={s}");
+        assert_eq!(first_bg_pixel(mgb_on(0x90), s), x, "mgb s={s}");
+        assert_eq!(first_bg_pixel(sgb_on(0x90), s), x, "sgb s={s}");
     }
+}
+
+/// The first pixel sees an LCDC.0 write a dot ahead: one landing on the dot
+/// after pixel 0 pops already shows there, as a BGP write does
+/// (`dmg_bgp_blend_pixel_is_not_shown_at_x0`).
+///
+/// Mealybug `m3_lcdc_bg_en_change_dmg_blob.png`, BG off sampled at `p` = 106:
+/// with an X 2 object (lines 16-23) pixel 0 pops on the dot before the write
+/// lands and is blank (x 0, lines 19-22, where the `A` tile has ink); with
+/// an X 3 object (lines 24-31) it is pixel 1 that pops there, and it shows
+/// the tile.
+#[test]
+fn dmg_first_pixel_sees_bg_enable_a_dot_ahead() {
+    fn bg_pixels(s: u16) -> usize {
+        let mut p = dmg_on(0x91);
+        set_tile_row(&mut p, 0, 0, 3, 0xFF, 0xFF);
+        run_to(&mut p, 3, s);
+        mcycle_write(&mut p, 0xFF40, 0x90);
+        finish_line(&mut p);
+        (0..160).filter(|&x| px(&p, 3, x) == BLACK).count()
+    }
+    assert_eq!(bg_pixels(92), 2, "lands on dot 99: pixels 0 and 1 show");
+    assert_eq!(
+        bg_pixels(91),
+        0,
+        "lands on dot 98: pixel 0 is already blank"
+    );
+    assert_eq!(bg_pixels(90), 0, "lands on dot 97, with pixel 0");
 }

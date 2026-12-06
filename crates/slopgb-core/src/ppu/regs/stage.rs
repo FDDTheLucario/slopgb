@@ -138,7 +138,15 @@ impl Ppu {
             // of CGB, so DMG carries a separate per-register debt below — a uniform
             // +8hd over-shifts 5 SameBoy-PASS rows (`late_enable_afterVblank`/
             // `late_disable`/`late_scx_late_disable`).
-            let debt = if !self.model.is_cgb() {
+            let debt = if addr == 0xFF40 && self.model.is_cgb() && self.derived() {
+                // Derived clock: a CGB LCDC write reaches every consumer
+                // from the architectural write at the M-cycle's end
+                // (`Ppu::write`); the stage only marks it as on the bus, its
+                // count the half-dots to that end
+                // (`Ppu::window_start_called_off`).
+                let mcycle = if self.ds { 4 } else { 8 };
+                mcycle - i32::from(dots) * 2
+            } else if !self.model.is_cgb() {
                 // DMG: give the mid-mode-3 render registers the render-frame debt
                 // so their commit lands at the render position instead of ~4 dots
                 // (8hd SS) early. The debt shifts only the pixel-view `eff` commit;
@@ -289,19 +297,15 @@ impl Ppu {
             0xFF40 => {
                 let old = self.eff.lcdc;
                 self.eff.lcdc = value;
-                // The BG fetcher's addressing view (bit3 BG map / bit4 tile-data
-                // select) lags the control commit by the render frame, so a
-                // mid-mode-3 bgtilemap/bgtiledata toggle reaches the fetch grid at
-                // the SameBoy dot instead of the leading edge. Window bit5 (abort/
-                // reenable/enable) + the FF41 read laws keep the cc+0 `eff.lcdc` set
-                // above. Non-render / glitch lines set the view in lockstep.
+                // The pixel pipeline takes the write on one dot
+                // (`line_clock::lcdc_pipe_lag`) and each consumer reads it at
+                // its own step: the fetcher's selects, the object size, the
+                // mixer's enables. The window enable test and the legacy FF41
+                // read laws keep `eff.lcdc`, set above. Outside mode 3 and on
+                // the LCD-on line the view moves in lockstep.
                 if self.render.active && !self.glitch_line {
-                    let delay = if self.model.is_cgb() && !self.ds {
-                        RENDER_LCDC_DELAY_CGB
-                    } else {
-                        RENDER_LCDC_DELAY
-                    };
-                    self.render_lcdc_pending = Some((value, delay));
+                    let lag = line_clock::lcdc_pipe_lag(self.model.is_cgb(), self.ds);
+                    self.render_lcdc_pending = Some((value, lag));
                 } else {
                     self.eff.render_lcdc = value;
                     self.render_lcdc_pending = None;

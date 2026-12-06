@@ -46,7 +46,7 @@ row is one rom×model case; 7216 cases, 55 baselined. Re-count after any lift
 | blargg | 82 | 1 |
 | gambatte | 5272 | 41 |
 | gbmicrotest | 483 | 3 |
-| mealybug | 55 | 9 |
+| mealybug | 55 | 1 |
 | mooneye2022 | 559 | 0 |
 | same-suite | 92 | 0 |
 | smallsuites | 24 | 0 |

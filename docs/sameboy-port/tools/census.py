@@ -303,6 +303,31 @@ for _rel in _BLOCKED_VRAM:
                      'derived: the block stole the read\'s own M-cycle; the '
                      'steal is anchored to the opcode fetch — see dma.md')
 
+# Rows of the render-register-write pass that are not write timing. See
+# line-start-timeline.md, "Render-register writes" and "Not derived in this
+# pass", and ppu-render.md, "two pixel rows decide on an unwritten palette
+# entry".
+for _rel in (
+    'gambatte/scx_during_m3/scx_during_m3_spx2.gbc',
+    'gambatte/scx_during_m3/scx_during_m3_spx2_ds.gbc',
+    'gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc',
+):
+    DERIVED[_rel] = ('gambatte/obj-palette-power-on',
+                     'derived: not timing — pixel 0 is OBJ palette 0 colour 2, '
+                     'which the ROM never writes; the capture shows $4261, '
+                     'bytes 4-5 of gambatte initstate.cpp cgbObjpDump (that '
+                     "unit's power-on OBJ palette RAM), ours the $FF fill")
+DERIVED['gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc'] = (
+    'gambatte/evidence-conflict',
+    'conflict: same kernel as scx_0360c0/scx_during_m3_ds_3, whose _cgb04c '
+    'capture changes map column at x 144 and passes; this untagged one at '
+    'x 141, in #FFFFFF, which gambatte cannot output (429 px differ under '
+    "upstream's $F8F8F8 mask)")
+DERIVED['mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb'] = (
+    'mealybug/dmg-window-start',
+    'not derived: the DMG window start against LCDC.5 and WX writes below one '
+    'dot (four cases on ten lines, bracketed in line-start-timeline.md)')
+
 
 def adjudicate(rel, prov, sb):
     """(bucket, evidence) for one row.

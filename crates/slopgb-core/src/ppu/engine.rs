@@ -155,12 +155,12 @@ impl Ppu {
             let value = self.render_lcdc_pending.take().map_or(0, |(v, _)| v);
             let old = self.eff.render_lcdc;
             if self.model.is_cgb() {
-                // An LCDC.4 change glitches the tile-data read in its own
-                // T-cycle (see `Ppu::tile_data_read`): a 1→0 write in single
-                // speed, either direction in double speed.
+                // An LCDC.4 change glitches the tile-data read on the dot it
+                // lands (see `Ppu::tile_data_read`), in either direction. The
+                // legacy clock glitches a single-speed clear only.
                 let falls = old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0;
                 let flips = (old ^ value) & LCDC_TILE_DATA != 0;
-                if (!self.ds && falls) || (self.ds && flips) {
+                if flips && (falls || self.ds || self.derived()) {
                     self.tile_sel_glitch = 1;
                 }
                 self.eff.render_lcdc = value;

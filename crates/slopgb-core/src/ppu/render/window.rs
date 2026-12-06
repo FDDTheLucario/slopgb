@@ -6,7 +6,8 @@
 use super::*;
 
 /// Dots a CGB window start costs when LCDC.5 falls after the start was
-/// decided and before the window fetch begins (`Ppu::window_abort_flags`).
+/// decided and before the window fetch begins (`Ppu::window_abort_flags`,
+/// `Ppu::window_start_called_off`).
 const DECIDED_START_COST: u16 = 2;
 
 impl Ppu {
@@ -146,6 +147,9 @@ impl Ppu {
                 // window row apart on exactly this distinction.
                 self.win_line = self.win_line.wrapping_add(1);
             }
+        }
+        if win_match && wy_ok && win_en_now && edge && self.window_start_called_off() {
+            return false;
         }
         if win_match && wy_ok && win_en_now {
             // A window disabled and RE-enabled mid-mode-3 redraws from the
@@ -368,14 +372,59 @@ impl Ppu {
             // the bare exit).
             let r = &self.render;
             let wx = self.eff.wx;
-            let decided =
-                (8..=166).contains(&wx) && wx - 7 >= r.lx && wx - 7 - r.lx <= 2 - u8::from(self.ds);
+            // (A clear the comparator already met on the bus was charged at
+            // the match, `window_start_called_off`.)
+            let decided = (8..=166).contains(&wx)
+                && r.wx_match_dot == 0
+                && wx - 7 >= r.lx
+                && wx - 7 - r.lx <= 2 - u8::from(self.ds);
             if self.model.is_cgb() && self.derived() && r.active && decided {
                 self.render.add_stall(DECIDED_START_COST);
             }
         } else if !self.model.is_cgb() {
             self.render.win_aborted = true;
         }
+    }
+
+    /// Derived clock, CGB: the comparator matched while an LCDC.5 clear is on
+    /// the bus that still calls the start off. The start is decided ahead of
+    /// the match dot `m` and the window fetch begins after it: a clear sampled
+    /// by `p = m - 2` leaves a bare line, one sampled up to `m + 2` calls the
+    /// decided start off at a cost of one to three dots
+    /// ([`DECIDED_START_COST`]), and from `m + 3` the window draws.
+    ///
+    /// Gambatte `window/late_disable_{early,late}_scx03_wx{0f,10,11,12}_*`
+    /// [cgb04c], `m` = 108 to 111, FF41 read at `p` = 258 and 262 around the
+    /// bare exit `(257, 258]`: a clear sampled at 106 reads mode 0 at 258 for
+    /// all four; at 110 mode 3 at 258 and mode 0 at 262 for all four (`m + 2`
+    /// down to `m - 1`); at 114 mode 3 at 262 (`m + 3` for WX 18).
+    /// `late_disable_{early,late}_scx00_wx{0f,10}_ds_{1,2}`, `m` = 105 / 106:
+    /// bare at `p` = 103, longer at 105, mode 0 four dots past the bare exit
+    /// at 107 (`m + 2` and `m + 1`), mode 3 there at 109 (`m + 3` for WX 16).
+    /// `late_disable_spx10_wx0f_{1,2}` have an object on the window's first
+    /// pixel: sampled at `m + 1` the line still reads mode 3 where the
+    /// object's own length has run out.
+    ///
+    /// The in-flight write is the staged FF40 one, whose count is the
+    /// half-dots left to the end of its M-cycle (`Ppu::stage_write`); its
+    /// sample is two dots past that end, one in double speed.
+    fn window_start_called_off(&mut self) -> bool {
+        if !(self.model.is_cgb() && self.derived() && (8..=166).contains(&self.eff.wx)) {
+            return false;
+        }
+        let Some(s) = &self.staged else { return false };
+        if s.addr != 0xFF40 || s.value & LCDC_WIN_ENABLE != 0 {
+            return false;
+        }
+        // The clear's sample, in dots past the match dot.
+        let sample = u16::from(s.dots_left / 2) + 2 - u16::from(self.ds);
+        if sample > 2 {
+            return false;
+        }
+        self.render.win_predraw_abort = true;
+        self.render.win_predraw_abort_dot = self.dot;
+        self.render.add_stall(DECIDED_START_COST);
+        true
     }
 
     /// A WX rewrite landing within a dot of the match withdraws a window start
@@ -439,6 +488,7 @@ impl Ppu {
             // window's screen X, clear one dot past the match) against its `_1`
             // sibling, which clears before the match and genuinely aborts.
             if self.model.is_cgb()
+                && !self.derived()
                 && self.render.obj_abort != 0
                 && self.render.wx_match_dot != 0
                 && self.dot > self.render.wx_match_dot
@@ -446,11 +496,16 @@ impl Ppu {
                 self.render.add_stall(6);
                 return;
             }
-            if self.model.is_cgb() && self.derived() && self.render.wx_match_dot == 0 {
-                // Derived clock: a clear ahead of the WX match leaves the
-                // line as `window_abort_flags` decided it — bare, fine
-                // scroll included (`late_disable_early_scx03_wx*_1` read
-                // mode 0 on the bare line's exit, `p (254, 255] + 3`).
+            if self.model.is_cgb()
+                && self.derived()
+                && (self.render.wx_match_dot == 0 || self.render.win_predraw_abort)
+            {
+                // Derived clock: a clear with no window fetch running
+                // leaves the line as `window_abort_flags` and
+                // `window_start_called_off` decided it — bare, fine scroll
+                // included (`late_disable_early_scx03_wx*_1` read mode 0 on
+                // the bare line's exit, `p (254, 255] + 3`), or that plus
+                // the cost of a start called off.
             } else if self.model.is_cgb() {
                 if self.render.active && incomplete {
                     let hf = self.render.hunt_fine & 7;
@@ -505,7 +560,10 @@ impl Ppu {
                 || (cgb && tileno_pending && r.discard > 0 && r.lx == 0)
                 || (!tileno_pending && !latched && r.discard > 0)
         };
-        if self.render.phase != FetchPhase::TileNoWait && !abandons {
+        // The DMG takes LCDC.5 on the tile-number read's own dot, as it does
+        // the map selects (`Ppu::fetcher_step`); a CGB on the step's first.
+        let read_dot = !cgb && self.derived() && self.render.phase == FetchPhase::TileNo;
+        if self.render.phase != FetchPhase::TileNoWait && !read_dot && !abandons {
             self.render.win_end_pending = true;
             return;
         }

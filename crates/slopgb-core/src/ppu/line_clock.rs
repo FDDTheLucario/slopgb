@@ -210,6 +210,32 @@ pub(crate) fn cgb_lyc_lag_dots(ds: bool) -> u8 {
     if ds { 2 } else { 3 }
 }
 
+/// Dots from the end of an LCDC write M-cycle to the dot the pixel pipeline
+/// takes the write on. With `p` the write's sample that is dot `p + 2` on a
+/// CGB at either speed (the M-cycle ends on dot `p - 2`, `p - 1` in double
+/// speed) and `p + 1` on the DMG family. Every consumer then reads the
+/// register at its own step: a CGB fetch step and object plane form their
+/// address on the dot before the read, the DMG family on the read dot, the
+/// mixer as the pixel pops.
+///
+/// CGB, mealybug `m3_lcdc_tile_sel_change_cgb_c.png` (LCDC.4 set sampled at
+/// `p` = 106, cleared at 114; the object of each band moves the tile at
+/// x 8-15, whose low address forms on dot 99 of a bare line, one dot):
+/// with the address on dots 110 / 109 / 108 (lines 0-23) both planes read
+/// the new area; on 107 (lines 24-31) the write lands on the low read
+/// instead; on 106 (lines 32-39) the low plane reads the old area. The
+/// double-speed cut-offs of
+/// [`line-start-timeline.md`](../../../../docs/hardware-state/line-start-timeline.md),
+/// "Render-register writes", are the same `p`.
+///
+/// DMG, mealybug `m3_lcdc_bg_en_change_dmg_blob.png` (LCDC.0 cleared at
+/// `p` = 106 and 126, set at 118 and 134): on lines 0-7, where pixel `x`
+/// pops on dot `108 + x`, the BG is blank on x 0-10 and 19-26, the pixels
+/// popping on dots 107-118 and 127-134.
+pub(crate) fn lcdc_pipe_lag(cgb: bool, ds: bool) -> u8 {
+    if cgb { 4 - u8::from(ds) } else { 3 }
+}
+
 /// Dots from a window-Y compare to the window logic seeing its latch: the
 /// legacy model runs the compare on dots `0 mod 4` against a window
 /// activation instant the mid-line ladders fit; the compare is really two

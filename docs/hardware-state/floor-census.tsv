@@ -1,7 +1,6 @@
 key	suite	cluster	model	ours	want	sameboy	provenance	bucket	evidence
 age-test-roms/speed-switch/spsw-tima-cgbE.gb [CgbE]	age	age/speed-switch	CgbE	B=00,C=6B,D=14,E=06,H=98,L=10	fib:03/05/08/0D/15/22	FAIL	hw-age:cgbE	EXCEED	hardware-captured want that SameBoy also misses
 blargg/oam_bug/rom_singles/7-timing_effect.gb [Dmg]	blargg/oam_bug	blargg/oam_bug	Dmg	timeout	protocol-exit	unknown	defect:single-build	JUNK	defective asset (single-build)
-gambatte/bgtiledata/bgtiledata_spx08_ds_4.gbc [Cgb]	gambatte	gambatte/bgtiledata	Cgb	8px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_3.gb [Dmg]	gambatte	gambatte/dmgpalette_during_m3	Dmg	1px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_4.gb [Dmg]	gambatte	gambatte/dmgpalette_during_m3	Dmg	144px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_5.gb [Dmg]	gambatte	gambatte/dmgpalette_during_m3	Dmg	144px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
@@ -39,18 +38,7 @@ gambatte/speedchange/speedchange_ch1_duty0_pos6_to_pos7_timing_2_cgb04c_outaudio
 gambatte/speedchange/speedchange_ch1_duty0_pos6_to_pos7_timing_ds_2_cgb04c_outaudio1.gbc [Cgb]	gambatte	gambatte/speedchange	Cgb	constant-output	sound	FAIL	hw-capture:cgb04c	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/speedchange/speedchange_ch1_duty0_pos6_to_pos7_timing_nop_2_cgb04c_outaudio1.gbc [Cgb]	gambatte	gambatte/speedchange	Cgb	constant-output	sound	FAIL	hw-capture:cgb04c	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/speedchange/speedchange_ch1_nr4init_duty0_pos6_to_pos7_timing_2_cgb04c_outaudio1.gbc [Cgb]	gambatte	gambatte/speedchange	Cgb	constant-output	sound	FAIL	hw-capture:cgb04c	EXCEED	hardware-captured want that SameBoy also misses
-gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Cgb]	gambatte	gambatte/sprites	Cgb	0	2	FAIL	hw-capture:dmg08+cgb04c	EXCEED	hardware-captured want that SameBoy also misses
-gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Dmg]	gambatte	gambatte/sprites	Dmg	0	2	FAIL	hw-capture:dmg08+cgb04c	EXCEED	hardware-captured want that SameBoy also misses
-gambatte/window/late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc [Cgb]	gambatte	gambatte/window	Cgb	3	0	FAIL	hw-capture:cgb04c	EXCEED	hardware-captured want that SameBoy also misses
 gbmicrotest/dma_basic.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0xe0	0x46	unknown	defect:self-overwriting-result	JUNK	defective asset (self-overwriting-result)
 gbmicrotest/halt_op_dupe_delay.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0x01	0x55	unknown	defect:unreachable-expectation	JUNK	defective asset (unreachable-expectation)
 gbmicrotest/stat_write_glitch_l154_d.gb [Dmg]	gbmicrotest	gbmicrotest	Dmg	0xe1	0xe0	unknown	defect:contradicts-vblank2_int_if_b	JUNK	defective asset (contradicts-vblank2_int_if_b)
-mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change.gb [Dmg]	mealybug	mealybug/ppu	Dmg	232px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Dmg]	mealybug	mealybug/ppu	Dmg	15px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Cgb]	mealybug	mealybug/ppu	Cgb	15px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Dmg]	mealybug	mealybug/ppu	Dmg	30px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change.gb [Cgb]	mealybug	mealybug/ppu	Cgb	372px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2.gb [Cgb]	mealybug	mealybug/ppu	Cgb	95px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change.gb [Cgb]	mealybug	mealybug/ppu	Cgb	652px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Cgb]	mealybug	mealybug/ppu	Cgb	106px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
-mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg]	mealybug	mealybug/ppu	Dmg	199px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses
+mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg]	mealybug	mealybug/dmg-window-start	Dmg	175px-diff	reference-png	FAIL	hw-photo:mealybug-png	EXCEED	hardware-captured want that SameBoy also misses; not derived: the DMG window start against LCDC.5 and WX writes below one dot (four cases on ten lines, bracketed in line-start-timeline.md)

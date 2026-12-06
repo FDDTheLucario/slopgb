@@ -25,14 +25,21 @@ impl Ppu {
     }
 
     /// The DMG-family LCDC write as the pixel pipeline sees it (SameBoy
-    /// `GB_CONFLICT_DMG_LCDC`, sm83_cpu.c): one dot before the deferred view
-    /// takes the new value (`last`, the commit), the register already reads
-    /// `old | (new & BG_EN)`, so an LCDC.0 set lands a dot early. An LCDC.1
-    /// clear lands early too while an object fetch is running, or — DMG, not
-    /// MGB — when the next pixel out is pixel 0. Either way, a clear reaching
-    /// a running object fetch aborts it (memory.c:1561, `during_object_fetch`
-    /// LCDC write). The SGB has no early bit: it writes the new value and the
-    /// old back on that dot, which only aborts (`GB_CONFLICT_SGB_LCDC`).
+    /// `GB_CONFLICT_DMG_LCDC`, sm83_cpu.c): one dot before the pipeline view
+    /// takes the new value (`last`, the commit), an LCDC.1 clear already
+    /// lands while an object fetch is running, or — DMG, not MGB — when the
+    /// next pixel out is pixel 0. Either way, a clear reaching a running
+    /// object fetch aborts it (memory.c:1561, `during_object_fetch` LCDC
+    /// write). The SGB has no early bit: it writes the new value and the old
+    /// back on that dot, which only aborts (`GB_CONFLICT_SGB_LCDC`).
+    ///
+    /// Derived clock: LCDC.2 lands on that early dot, in both directions (the
+    /// object planes read it there, `sprite_row_addr`), and LCDC.0 does not:
+    /// mealybug `m3_lcdc_obj_size_change{,_scx}_dmg_blob.png` and
+    /// `m3_lcdc_bg_en_change_dmg_blob.png`
+    /// (`dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does`,
+    /// `dmg_bg_enable_lands_with_the_rest_of_the_write`). The legacy clock
+    /// reads `old | (new & BG_EN)` there, an LCDC.0 set a dot early.
     pub(in crate::ppu) fn dmg_lcdc_write_conflict(&mut self, value: u8, last: bool) {
         let old = self.eff.render_lcdc;
         let falls = old & LCDC_OBJ_ENABLE != 0 && value & LCDC_OBJ_ENABLE == 0;
@@ -48,7 +55,11 @@ impl Ppu {
             } else {
                 old & LCDC_OBJ_ENABLE
             };
-            self.eff.render_lcdc = (old & !LCDC_OBJ_ENABLE) | obj | (value & LCDC_BG_ENABLE);
+            self.eff.render_lcdc = if self.derived() {
+                (old & !(LCDC_OBJ_ENABLE | LCDC_OBJ_SIZE)) | obj | (value & LCDC_OBJ_SIZE)
+            } else {
+                (old & !LCDC_OBJ_ENABLE) | obj | (value & LCDC_BG_ENABLE)
+            };
         }
         if falls && fetching {
             self.dmg_abort_obj_fetch();
@@ -219,8 +230,22 @@ impl Ppu {
         // clear at `p = 253` / `259`, set at 255 / 261).
         // On the LCD-on line likewise, `252 + SCX` dots after the enabling
         // M-cycle starts (`enable_display/ly0_m0irq_scx{0,1}_ds_{1,2}`).
-        if self.ds && !self.irq_done && proj <= lead + 1 && self.derived() {
-            self.irq_done = true;
+        //
+        // At either speed the interrupt does not wait for objects at X 167:
+        // they are matched on the last pixel position, which is where the
+        // line ends for the interrupt, and only FF41 and the locks keep
+        // mode 3 through their fetches. Gambatte
+        // `sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08, cgb04c]:
+        // FF0F is clear at `p = 254` and set at 258, the bare line's
+        // bracket, on a line whose FF41 reads mode 3 at 306 and mode 0 at 310
+        // (`10spritesPrLine_10xposA7_m3stat_{1,2}`). One position earlier
+        // the interrupt waits with the mode: `10xposA6_m0irq_{1,2}` are clear
+        // at 306 and set at 310.
+        if !self.irq_done && self.derived() {
+            let (irq_proj, irq_lead) = self.projection(false);
+            if irq_proj <= irq_lead + u16::from(self.ds) {
+                self.irq_done = true;
+            }
         }
         if proj <= lead {
             self.m0_src = true;
@@ -293,6 +318,13 @@ impl Ppu {
     /// fine-scroll hunt (late_scx4 / scx_m3_extend) where a live-`scx`
     /// closed form cannot. Pure (`&self`).
     pub(in crate::ppu) fn flip_projection(&self) -> (u16, u16) {
+        self.projection(true)
+    }
+
+    /// [`Self::flip_projection`], with or without the fetches of objects
+    /// still ahead on the last pixel position (X 167), which the mode-0
+    /// interrupt does not wait for (`Ppu::m0_flip_events`).
+    fn projection(&self, last_position_objects: bool) -> (u16, u16) {
         let r = &self.render;
         let mut proj = r.stall + (160 - u16::from(r.lx));
         // Dots until the FIFO can pop again (it refills mid-fetch only
@@ -317,6 +349,9 @@ impl Ppu {
                     continue;
                 }
                 let x = r.sprites[i].x;
+                if x == 167 && !last_position_objects {
+                    continue;
+                }
                 if (8..168).contains(&x) && x - 8 >= r.lx {
                     proj += OBJ_FETCH_DOTS;
                     let v = self.penalty_pos(x);
@@ -387,14 +422,12 @@ impl Ppu {
         self.render.scx_ring_i = (self.render.scx_ring_i + 1) & 7;
         let ri = self.render.scx_ring_i as usize;
         self.render.scx_ring[ri] = self.eff.scx;
-        // The fetcher reads the DEFERRED addressing view (`render_lcdc`, bit3
-        // BG map / bit4 tile data / bit6 window map), which a mid-mode-3 write
-        // reaches on its render dot; OBJ-enable / mode-3-length reads keep the
-        // live `eff.lcdc`. Outside CGB double speed the tile-data area bit is
-        // read on the data read's own dot: a CGB 0→1 write landing between a
-        // step's two dots already switches that read (age `m3-bg-lcdc` [Cgb]
-        // photo, where SameBoy, forming the address a dot earlier, draws
-        // colour 1).
+        // The fetcher reads the pipeline view of LCDC (`render_lcdc`: bit 3 BG
+        // map, bit 4 tile data, bit 6 window map), which a mid-mode-3 write
+        // reaches on its landing dot. The DMG family reads it on each VRAM
+        // read's own dot. A CGB forms the address on the step's first dot
+        // (`Render::t_lcdc`): the legacy clock reads the single-speed
+        // tile-data bit on the read dot instead.
         if self.render.phase == FetchPhase::TileNoWait
             && std::mem::take(&mut self.render.win_end_pending)
         {
@@ -424,16 +457,15 @@ impl Ppu {
         {
             self.render.t_scy = self.render.scy_ring[(ri + 8 - first_tile) & 7];
         }
-        // Double speed forms the tile-data address on the step's first dot
-        // too, area bit included (age `m3-bg-lcdc-ds` [Cgb] is exact either
-        // way, as is SameBoy).
-        if self.model.is_cgb()
-            && self.ds
-            && matches!(self.render.phase, FetchPhase::LoWait | FetchPhase::HiWait)
-        {
+        // CGB: the tile-data address is formed on the step's first dot too,
+        // area bit included (the legacy clock: double speed only). A write
+        // landing on the read dot does not move the address; it corrupts the
+        // read (`Ppu::tile_data_read`).
+        let first_dot_area = self.model.is_cgb() && (self.ds || self.derived());
+        if first_dot_area && matches!(self.render.phase, FetchPhase::LoWait | FetchPhase::HiWait) {
             self.render.t_lcdc = lcdc;
         }
-        let data_lcdc = if self.model.is_cgb() && self.ds {
+        let data_lcdc = if first_dot_area {
             self.render.t_lcdc
         } else {
             lcdc
@@ -503,19 +535,14 @@ impl Ppu {
             FetchPhase::Lo => {
                 let addr = self.bg_tile_addr(data_lcdc, scy);
                 self.render.t_lo = self.tile_data_read(addr);
-                if self.tile_sel_glitch == 1 && data_lcdc & LCDC_TILE_DATA != 0 {
-                    self.render.sel_glitch_data = self.vram[addr];
-                }
+                self.latch_tile_data(data_lcdc, addr, false);
                 self.render.phase = FetchPhase::HiWait;
             }
             FetchPhase::HiWait => self.render.phase = FetchPhase::Hi,
             FetchPhase::Hi => {
                 let addr = self.bg_tile_addr(data_lcdc, scy) + 1;
                 self.render.t_hi = self.tile_data_read(addr);
-                // A glitched $8800-area read leaves the byte as it was.
-                if self.tile_sel_glitch != 1 || !self.ds || data_lcdc & LCDC_TILE_DATA != 0 {
-                    self.render.sel_glitch_data = self.vram[addr];
-                }
+                self.latch_tile_data(data_lcdc, addr, true);
                 if self.render.first_discard {
                     // The first tile fetch of the line is thrown away and
                     // restarted: 12 dots of mode 3 before the first pixel.
@@ -536,26 +563,65 @@ impl Ppu {
     }
 
     /// A BG/window tile-data read at `addr`, through the CGB `tile_sel`
-    /// glitch (Matt Currie, "The Comprehensive Game Boy PPU Documentation",
-    /// TILE_SEL bit 4; SameBoy `data_for_tile_sel_glitch`, display.c): a read
-    /// in the T-cycle the render view takes an LCDC.4 change
-    /// (`tile_sel_glitch`) returns the tile NUMBER when the step formed its
-    /// address in the $8000 area and that number is below $80, and the last
-    /// tile-data byte the PPU read (`sel_glitch_data`) when it formed it in the
-    /// $8800 area. Single speed only glitches a 1→0 write
-    /// (`GB_CONFLICT_LCDC_CGB`, pinned by age `m3-bg-lcdc` [Cgb]); double speed
-    /// glitches either direction (`GB_CONFLICT_LCDC_CGB_DOUBLE`).
+    /// glitch: a read on the dot the pipeline takes an LCDC.4 change
+    /// (`tile_sel_glitch`) does not return the byte at its address. Caught
+    /// in a clear it returns the tile number, when that is below $80; caught
+    /// in a set, the last byte read in the $8000 addressing mode
+    /// (`Render::sel_glitch_data`).
+    ///
+    /// Matt Currie, "The Comprehensive Game Boy PPU Documentation" (TILE_SEL):
+    /// a clear "on the same T-cycle as a bitplane data read" uses the tile
+    /// index, a set "bitplane 1 data from the most recently drawn sprite" or
+    /// from the tile drawn "when TILE_SEL was last reset". Mealybug
+    /// `m3_lcdc_tile_sel_change2_cgb_c.png` decodes to exactly that. Its
+    /// writes are sampled at `p` = 122 / 130, 146 / 154 and 170 / 178, and
+    /// each band's two objects move the tile grid one dot. Lines 24-31: the
+    /// set at 122 lands on tile C's low read, which shows the object's high
+    /// plane; the clear at 130 on D's low read (the tile number); the set at
+    /// 146 on F's low read, which shows D's low plane from the $8000 area;
+    /// the set at 170 on I's, which shows G's. Lines 40-47 are the same on
+    /// the high reads. One dot earlier (lines 16-23) C's low read takes the
+    /// new area, one dot later (lines 32-39) the old one. Age `m3-bg-lcdc`
+    /// [Cgb] line 64, writes sampled at `p` = 130 and 146 landing on low
+    /// reads: the clear gives the tile number `$55` (x 40), the set the last
+    /// byte read from the $8000 area, `$00` (x 56).
+    ///
+    /// The legacy clock glitches a single-speed clear only, and reads the
+    /// last high-plane byte for a double-speed set.
     pub(in crate::ppu) fn tile_data_read(&self, addr: usize) -> u8 {
         if self.tile_sel_glitch != 1 {
             return self.vram[addr];
         }
-        let area_8000 = !self.ds || self.render.t_lcdc & LCDC_TILE_DATA != 0;
+        // The area the step formed its address in, before the change.
+        let area_8000 = !(self.ds || self.derived()) || self.render.t_lcdc & LCDC_TILE_DATA != 0;
         if !area_8000 {
             self.render.sel_glitch_data
         } else if self.render.t_no < 0x80 {
             self.render.t_no
         } else {
             self.vram[addr]
+        }
+    }
+
+    /// Keep the byte a tile-data read at `addr` found, for a later read
+    /// caught in an LCDC.4 set (`Ppu::tile_data_read`). Derived clock: every
+    /// read made in the $8000 addressing mode, a read caught in an LCDC.4
+    /// clear included (the fetcher takes the tile number, VRAM is still read
+    /// at the address the step formed). The legacy clock keeps high-plane
+    /// bytes and a glitched low read's.
+    fn latch_tile_data(&mut self, data_lcdc: u8, addr: usize, high: bool) {
+        let glitch = self.tile_sel_glitch == 1;
+        let area_8000 = data_lcdc & LCDC_TILE_DATA != 0;
+        let keep = if self.derived() {
+            area_8000
+        } else if high {
+            // A glitched $8800-area read leaves the byte as it was.
+            !glitch || !self.ds || area_8000
+        } else {
+            glitch && area_8000
+        };
+        if keep {
+            self.render.sel_glitch_data = self.vram[addr];
         }
     }
 
