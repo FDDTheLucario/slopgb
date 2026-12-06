@@ -267,26 +267,58 @@ fn a_hard_link_under_another_name_is_refused_as_occupied() {
 
 #[cfg(unix)]
 #[test]
-fn a_move_whose_new_name_cannot_be_flushed_is_undone() {
+fn a_move_into_a_folder_that_cannot_be_opened_still_works() {
+    // A write-only (0300) folder takes new entries but can't be opened to
+    // flush them. That flush is best effort (like the settings writer):
+    // failing every move there would make the folder unusable, so only a
+    // real I/O error from the flush undoes a move.
     use std::os::unix::fs::PermissionsExt;
     let d = unique_temp_dir("ops-noflush");
-    // Writable + searchable but not readable: entries can be made in it,
-    // but it cannot be opened to flush them.
     let dir = d.join("write-only");
     fs::create_dir(&dir).unwrap();
     fs::write(d.join("f"), b"x").unwrap();
     std::os::unix::fs::symlink("/nonexistent", d.join("l")).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o300)).unwrap();
-    let is_root = fs::File::open(&dir).is_ok();
     let file = move_to(&d.join("f"), &dir.join("f"));
     let link = move_to(&d.join("l"), &dir.join("l"));
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    file.unwrap();
+    link.unwrap();
+    assert_eq!(fs::read(dir.join("f")).unwrap(), b"x");
+    assert!(fs::symlink_metadata(dir.join("l")).unwrap().is_symlink());
+    assert!(!d.join("f").exists() && fs::symlink_metadata(d.join("l")).is_err());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_a_folder_that_cannot_be_flushed_at_all_is_skipped() {
+    use io::ErrorKind as K;
+    for kind in [K::PermissionDenied, K::InvalidInput, K::Unsupported] {
+        assert!(cannot_flush(&io::Error::from(kind)), "{kind:?}");
+    }
+    for kind in [K::Other, K::StorageFull, K::QuotaExceeded] {
+        assert!(!cannot_flush(&io::Error::from(kind)), "{kind:?}");
+    }
+    assert!(!cannot_flush(&io::Error::from_raw_os_error(5)), "EIO");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_move_whose_source_cannot_be_unlinked_is_undone() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = unique_temp_dir("ops-nounlink");
+    fs::create_dir_all(d.join("ro")).unwrap();
+    fs::create_dir(d.join("to")).unwrap();
+    fs::write(d.join("ro/f"), b"x").unwrap();
+    fs::set_permissions(d.join("ro"), fs::Permissions::from_mode(0o555)).unwrap();
+    let is_root = fs::File::create_new(d.join("ro/probe")).is_ok();
+    let moved = move_to(&d.join("ro/f"), &d.join("to/f"));
+    fs::set_permissions(d.join("ro"), fs::Permissions::from_mode(0o755)).unwrap();
     if !is_root {
-        assert!(file.is_err() && link.is_err());
-        assert!(d.join("f").exists(), "the source stays");
-        assert!(fs::symlink_metadata(d.join("l")).is_ok());
-        assert!(!dir.join("f").exists(), "the unflushed new name is undone");
-        assert!(fs::symlink_metadata(dir.join("l")).is_err());
+        assert_eq!(moved.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(d.join("ro/f")).unwrap(), b"x", "the source stays");
+        assert!(!d.join("to/f").exists(), "the new name is undone");
     }
     let _ = fs::remove_dir_all(&d);
 }
@@ -368,6 +400,30 @@ fn a_copy_move_deletes_the_source_only_if_it_is_what_was_copied() {
     assert!(finish_cross_device(&d.join("a"), &d.join("b"), id).is_err());
     assert_eq!(fs::read(d.join("a/new")).unwrap(), b"y", "source kept");
     assert!(d.join("b/new").exists(), "the copy is kept too");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copy_move_whose_delete_stops_part_way_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = unique_temp_dir("ops-xdev-partial");
+    fs::create_dir_all(d.join("src/ro")).unwrap();
+    fs::write(d.join("src/ro/f"), b"x").unwrap();
+    fs::set_permissions(d.join("src/ro"), fs::Permissions::from_mode(0o555)).unwrap();
+    let is_root = fs::File::create_new(d.join("src/ro/probe")).is_ok();
+    let id = crate::source::identity(&d.join("src"));
+    let r = finish_cross_device(&d.join("src"), &d.join("dst"), id);
+    fs::set_permissions(d.join("src/ro"), fs::Permissions::from_mode(0o755)).unwrap();
+    if !is_root {
+        let err = r.unwrap_err().to_string();
+        assert!(err.contains("part-way"), "{err}");
+        assert!(
+            !err.contains("changed"),
+            "the original did not change: {err}"
+        );
+        assert_eq!(fs::read(d.join("dst/ro/f")).unwrap(), b"x", "the copy");
+    }
     let _ = fs::remove_dir_all(&d);
 }
 

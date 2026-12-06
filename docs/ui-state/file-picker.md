@@ -102,7 +102,11 @@ taken. A case-only rename (`foo` -> `Foo`) onto the same entry — a
 case-insensitive filesystem, unix only — is a plain rename, then verified
 from the folder listing (some filesystems report success without changing
 anything; that is shown as an error). The new name is flushed to disk
-before the old one is removed, and removed again if that fails. Copies are
+before the old one is removed, and removed again if that fails. The flush
+is skipped, like the settings writer's, where a folder can't be flushed at
+all (it can't be opened, e.g. write-only `0300`; or the filesystem has no
+folder sync: EINVAL on VirtualBox shared folders, ENOTSUP on some macOS
+volumes); only a real I/O error from it undoes the move. Copies are
 synced to disk, and a file copy that fails part-way is removed, before any
 source is deleted. Operations use the entry's exact
 on-disk name, also when it is not UTF-8 (the list shows a lossy rendering;
@@ -129,7 +133,9 @@ path completion never offers one).
   another filesystem copies then deletes the source only after the copy
   succeeded, and only if the source is still the entry that was copied (it
   may have been swapped during a long copy); otherwise both are kept and
-  the status line says so. Files created inside a source folder during its
+  the status line says so. A delete of the source that then fails is
+  reported as such, not as a kept original: a folder's may stop part-way
+  (a read-only subfolder), leaving part of it. Files created inside a source folder during its
   copy are not seen and are deleted with it. Folders copy recursively; symlinks are recreated, not followed;
   devices, FIFOs and sockets are refused. A folder can't be pasted into
   itself, also through a symlinked spelling of its own subtree (canonical

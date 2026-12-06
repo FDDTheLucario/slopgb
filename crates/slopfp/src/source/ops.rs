@@ -122,7 +122,8 @@ fn case_only_rename(src: &Path, dest: &Path) -> io::Result<()> {
 }
 
 /// Complete a move whose new name `dest` exists (a hard link, a recreated
-/// link, or a synced copy): flush that name to disk, then remove `src`. If
+/// link, or a synced copy): flush that name to disk ([`sync_dir`]), then
+/// remove `src`. If
 /// either step fails while `src` still exists, `dest` — ours — is removed
 /// again and `src` kept. If `src` is already gone (unlinked by someone else
 /// meanwhile), `dest` is now the only copy: it stays, and the move counts as
@@ -194,14 +195,32 @@ fn refuse_occupied(dest: &Path) -> io::Result<()> {
 }
 
 /// Flush folder `dir`'s entries to disk, so new names in it survive a crash
-/// before a source is deleted. Unix only: std cannot open a folder for
-/// syncing elsewhere.
+/// before a source is deleted. Skipped, like the settings writer's folder
+/// sync, where it can't be done at all (see [`cannot_flush`]); any other
+/// error (EIO, ...) fails. Unix only: std cannot open a folder for syncing
+/// elsewhere.
 fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    fs::File::open(dir)?.sync_all()?;
+    match fs::File::open(dir).and_then(|d| d.sync_all()) {
+        Err(e) if !cannot_flush(&e) => return Err(e),
+        _ => {}
+    }
     #[cfg(not(unix))]
     let _ = dir;
     Ok(())
+}
+
+/// `e` says this folder can't be flushed here at all, not that flushing
+/// failed: it can't be opened (a write-only folder), or its filesystem has
+/// no folder sync (EINVAL: VirtualBox shared folders; ENOTSUP: macOS
+/// `F_FULLFSYNC` on some volumes, which std leaves uncategorised).
+#[cfg(unix)]
+fn cannot_flush(e: &io::Error) -> bool {
+    const MACOS_ENOTSUP: i32 = 45;
+    matches!(
+        e.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+    ) || (cfg!(target_vendor = "apple") && e.raw_os_error() == Some(MACOS_ENOTSUP))
 }
 
 /// [`sync_dir`] the folder holding `path`.
@@ -292,9 +311,10 @@ pub fn move_to(src: &Path, dest: &Path) -> io::Result<()> {
 /// delete `src` only if it is still the entry `id` was taken from before the
 /// copy. A long copy leaves time for `src` to be swapped; then, or with no
 /// identity to check (off unix), the source is kept beside the copy and an
-/// error says so. Changes made *inside* a source folder during its copy are
-/// not seen (a folder's identity is its device + inode): files created there
-/// meanwhile are not copied and are deleted with it.
+/// error says so. A delete that fails is reported as such (a folder's may
+/// have removed part of it). Changes made *inside* a source folder during
+/// its copy are not seen (a folder's identity is its device + inode): files
+/// created there meanwhile are not copied and are deleted with it.
 fn finish_cross_device(src: &Path, dest: &Path, id: Option<super::FileId>) -> io::Result<()> {
     copy_tree(src, dest)?;
     sync_parent(dest)?;
@@ -303,8 +323,18 @@ fn finish_cross_device(src: &Path, dest: &Path, id: Option<super::FileId>) -> io
             "copied, but the original was kept: it cannot be verified unchanged here",
         ));
     };
-    remove_if_unchanged(src, &id).map_err(|_| {
-        io::Error::other("copied, but the original was kept: it changed during the copy")
+    if super::identity(src).as_ref() != Some(&id) {
+        return Err(io::Error::other(
+            "copied, but the original was kept: it changed during the copy",
+        ));
+    }
+    remove(src).map_err(|e| {
+        let what = if id.is_dir {
+            "deleting the original stopped part-way (some of it may be gone)"
+        } else {
+            "the original could not be deleted"
+        };
+        io::Error::new(e.kind(), format!("copied, but {what}: {e}"))
     })
 }
 
