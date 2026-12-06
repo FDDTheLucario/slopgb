@@ -108,11 +108,10 @@
 //!   granularity, oamdma_late_halt_stat the freeze persistence, and the
 //!   strikethrough.gb reference the per-slot vanishing (its residual
 //!   7-pixel glitch-sprite cell is undocumented DMA-driver residue —
-//!   see the baseline note in tests/gbtr/smallsuites.rs). The known
-//!   approximation left: gambatte resolves the `_ds` races at half-dot
-//!   (cc) granularity — our whole-dot lattice keeps the single-speed
-//!   calibration, leaving the ds `out3` rows on the documented-swap
-//!   list together with the frozen ds mode-0 flip lead they also race.
+//!   see the baseline note in tests/gbtr/smallsuites.rs). The `_ds`
+//!   siblings miss both edges by one whole double-speed M-cycle: the
+//!   late double-speed write that also parks sprites/late_sizechange*_ds_1
+//!   (docs/hardware-state/ppu-render.md "CGB fetches with LCDC.1 clear").
 //! * The per-entry LCDC.2 sample (8×16 selection) happens at each
 //!   entry's latch dot (gambatte OamReader lsbuf_), which the gambatte
 //!   sprites/late_sizechange* families race per slot.

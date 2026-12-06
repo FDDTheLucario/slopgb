@@ -215,6 +215,13 @@ speed unchanged, so post-STOP DS reads are evaluated 8 half-dots early against
 the DS laws — which is what the post-switch exit table, `lcd_shift_dots` and
 `lcd_phase_hd` bridge.
 
+The split reaches writes too. Two scan-side families calibrated at single
+speed sit one double-speed M-cycle late in double speed: the OAM-DMA scan
+disconnect (`oamdma/late_sp*_ds`, both edges) and the per-entry LCDC.2 sample
+(`sprites/late_sizechange*_ds_1`). Whichever side of the split moves, those
+rows (and the CGB LCDC.1 fetch rule, which needs them) move with it — see
+ppu-render.md "CGB fetches with LCDC.1 clear".
+
 Measured on the full gbtr battery, none shipped:
 
 | change | result |

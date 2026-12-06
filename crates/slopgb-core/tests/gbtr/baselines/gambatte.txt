@@ -273,16 +273,16 @@ gambatte/miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1_cgb04c_outE0.gbc 
 # CGB-C FEA0-FEFF extra RAM, FF46 mid-flight retarget), clustered by
 # mechanism:
 # * late_sp* _ds rows (+ late_sp39x_4, oamdma_late_speedchange_stat_2):
-#   the dot-serial scan + DMA disconnect (2026-06) flipped the
-#   single-speed late_sp/halt_stat family — these double-speed siblings
-#   race the same window edges at gambatte's half-dot cc granularity
-#   (its OamReader resolves 2 cc per ds dot), unrepresentable on the
-#   whole-dot lattice, AND their out3 reads sit one dot past our
-#   ds mode-0 flip (lead 1; the frozen m0 event grid) even when the
-#   selection resolves correctly — verified by tracing: the raced slot
-#   selects/drops exactly per the asm in every ds row. late_sp39x_4 and
-#   the speedchange pair read at the same flip/pause-end boundary
-#   (see the speed-switch swaps block below for stat_1).
+#   two causes, both whole-cycle (re-measured 2026-12-05). (1) These ROMs
+#   never set LCDC.1 and CGB fetches objects regardless of it (SameBoy
+#   display.c `|| GB_is_cgb`); that alone lifts the x_ds_2 rows,
+#   late_sp39x_4 and speedchange_stat_2 but drops the x_ds_1 rows.
+#   (2) The double-speed pairs need the scan disconnect one ds M-cycle
+#   earlier at both edges than the single-speed pairs do (y_ds_1 too) —
+#   the late double-speed write that also parks late_sizechange*_ds_1.
+#   Both together are +10/−0 only with a speed-keyed DMA window, so they
+#   wait on the write frame. docs/hardware-state/ppu-render.md "CGB
+#   fetches with LCDC.1 clear".
 # * (resolved 2026-06: the srcFE00_* [Dmg] rows passed once DMG-family
 #   WRAM got its power-on stripe pattern — Interconnect::
 #   install_power_on_wram, gambatte mem_dumps.h setInitialDmgWram.)
@@ -623,15 +623,17 @@ gambatte/sprites/late_disable_ds_1_cgb04c_out3.gbc [Cgb]
 gambatte/sprites/late_sizechange2_sp00_ds_1_cgb04c_out3.gbc [Cgb]
 gambatte/sprites/late_sizechange2_sp01_ds_1_cgb04c_out3.gbc [Cgb]
 gambatte/sprites/late_sizechange2_sp39_ds_1_cgb04c_out3.gbc [Cgb]
-# late_sizechange_ds_1: adjacent-cycle sibling traded for the previously
-# red late_sizechange_ds_2 by the dot-serial scan's per-entry LCDC.2
-# sample (2026-06): the ds pair brackets the slot's latch at gambatte's
-# half-dot cc granularity — the same unrepresentable half-cell as the
-# oamdma late_sp* _ds block above.
+# late_sizechange*_ds_1: the reference has the FF40 write visible to the
+# scan from the start of its double-speed M-cycle, ours from the end — the
+# late double-speed write the oamdma late_sp* _ds block above also waits on
+# (docs/hardware-state/ppu-render.md, "Parked, measured").
 gambatte/sprites/late_sizechange_ds_1_cgb04c_out0.gbc [Cgb]
 gambatte/sprites/late_sizechange_sp00_ds_1_cgb04c_out0.gbc [Cgb]
 gambatte/sprites/late_sizechange_sp01_ds_1_cgb04c_out0.gbc [Cgb]
 gambatte/sprites/late_sizechange_sp39_ds_1_cgb04c_out0.gbc [Cgb]
+# space/10spritesPrLine_late_scx4_ds_2 (fine phase taken from the live SCX,
+# not the discard) and 1pos8_8pos9_wx08_m3stat_ds_1 (a mid-line window's own
+# first tile): measured leads in docs/hardware-state/ppu-render.md.
 gambatte/sprites/space/10spritesPrLine_late_scx4_ds_2_cgb04c_out3.gbc [Cgb]
 gambatte/sprites/space/1pos8_8pos9_wx08_m3stat_ds_1_cgb04c_out3.gbc [Cgb]
 # (tima/ + div/ + serial/trigger_int8 cleared 2026-06: the late_retrigger

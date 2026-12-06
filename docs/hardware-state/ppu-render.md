@@ -32,9 +32,9 @@
   the latch needs is in our future. Fixing it means moving the DS FF40 commit a
   dot earlier, which is a global render/read-law change, not a scan-local one.
   All seven are bucketed EXCEED — SameBoy misses them too.
-- While OAM DMA owns OAM (running, or halt/stop-frozen) the scan latches `$FF` — a disabled sprite (`Ppu::oam_dma_active`, edges = gambatte startOamDma/endOamDma: the first byte's cycle still latches real OAM; the disconnect outlives the last copy by one M-cycle).
+- While OAM DMA owns OAM (running, or halt/stop-frozen) the scan latches `$FF` — a disabled sprite (`Ppu::oam_dma_active`, edges = gambatte startOamDma/endOamDma: the first byte's cycle still latches real OAM; the disconnect outlives the last copy by one M-cycle). In both speeds this is gambatte's window, two and 162 M-cycles after the FF46 write (memory.cpp: the FF46 handler sets `oamDmaStartPos_ = oamDmaPos_ + 2`, `updateOamDma` calls `startOamDma` at write cc + 8 and `endOamDma` at + 648).
 
-Parked: chasing the residual late_sp `_ds` out3 rows (half-dot, cc-granular races compounded with the frozen-ds mode-0 flip lead) or strikethrough's 7-px residue (an undocumented glitch-sprite, see `smallsuites.rs`) with **whole-dot** timing — don't chase either; whole-dot granularity can't resolve them.
+Parked: the late_sp `_ds` rows are not a half-dot race — they miss by one whole double-speed M-cycle at both edges, the late double-speed write (see "CGB fetches with LCDC.1 clear" below). strikethrough's 7-px residue is an undocumented glitch sprite (see `smallsuites.rs`) — don't chase it.
 
 ## Window machine
 
@@ -165,16 +165,44 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   window one M-cycle earlier at both edges makes it +10/−0, but the
   single-speed `late_sp*` pairs pin the third-cycle start (write at line 2 dot
   448, window from the line 3 dot 1-4 cycle), so no M-cycle count serves both
-  speeds on our frames — the same single- vs double-speed frame split as the
-  speed-switch rows (cpu-interrupts.md). Not shipped until that split is
-  resolved. Lead, from SameBoy's traced instants (entry 0 scans with the mode-2
-  set; the FF46 write at the start of its M-cycle): the cgb04c pairs bound the
-  disconnect to (8, 16] half-dots after the write at single speed
-  (`late_sp00x_{1,2}`) and (0, 4] at double speed (`late_sp00x_ds_{1,2}`). An
-  M-cycle count cannot meet both; a fixed 4–7 half-dots before the end of the
-  byte-0 copy cycle (the second after the write) does. SameBoy itself opens it
-  at the write (`dma_current_dest = 0xFF` counts as active), which is why it
-  fails every `x` `_2` row.
+  speeds on our frames. Not shipped.
+
+  Re-measured (2026-12-05), with entry 0 latching on dot 3 and the FF46 write
+  at the END of its M-cycle (tick-then-access), in half-dots after the write:
+
+  | pair | writes (`_1` / `_2`) | the cgb04c wants need the edge at | ours |
+  |---|---|---|---|
+  | `late_sp00x_{1,2}` (start) | L2:448 / L2:452 | 14..21 | 16 |
+  | `late_sp00x_ds_{1,2}` (start) | L3:0 / L3:2 | 2..5 | 8 |
+  | `late_sp00y_{1,2}` (end) | L2:264 / L2:268 | 1294..1301 | 1296 |
+  | `late_sp00y_ds_{1,2}` (end) | L2:136 / L2:138 | 642..645 | 648 |
+
+  The window length (160 M-cycles) is right at both speeds; only its anchor to
+  the write differs: two M-cycles at single speed, one in double speed. No rule
+  of the form `k M-cycles + c half-dots` after the write fits both speeds
+  except one that only touches the double-speed boundary (`3 M − 7`), and the
+  "4–7 half-dots before the end of the byte-0 copy cycle" lead measured in
+  SameBoy's frame does not survive into ours: SameBoy latches entry 0 16 / 4
+  half-dots after the `_1` write (single / double speed), we latch it 22 / 6
+  after, so against the latch our two speeds' writes sit 4 half-dots apart
+  from where SameBoy puts them (the cc+0 split in cpu-interrupts.md), and
+  any DMA-side constant would have to be speed-keyed to absorb that. Scores,
+  with the CGB fetch rule on:
+
+  | window | gbtr |
+  |---|---|
+  | as now | +7/−3 (the three `x_ds_1`) |
+  | double speed one M-cycle earlier at both edges | +10/−0 — a speed-keyed fit |
+  | the copy cycles only, both speeds (one M-cycle after the write, to one after byte 159) | +9/−16: every single-speed `late_sp{00,01,02,39}{x,y}_2` [Dmg]+[Cgb] |
+
+  Our window is already gambatte's in both speeds (startOamDma at write cc + 8,
+  endOamDma at + 648, memory.cpp), so the miss is the write, not the DMA: the
+  double-speed pairs need the FF46 write's effect one double-speed M-cycle
+  earlier, which is exactly what the parked `late_sizechange*_ds_1` rungs above
+  need from an FF40 write. Both families land with the double-speed write
+  frame (or the single-speed dispatch frame, if that is the side that moves —
+  then the copy-cycles window above becomes the uniform one). The CGB fetch rule
+  rides with them.
 - Sprites with OAM X 0-7 fetch during the pause-aware prefill walk (`prefill_pos`), freezing the SCX hunt (gambatte spx0/spx1); penalty math unchanged (mooneye tables frozen).
 - An OAM **X 0** object's alignment penalty ignores SCX&7: SameBoy's `x_for_object_match` reads 0 across the whole fine-scroll discard (positions -16..-9), so the object is matched at the first mode-3 slot, with the fetcher at the start of its tile, and the SCX&7 discard follows — the line grows by exactly SCX&7. X 1-7 objects match after the discard and keep the `X + SCX` phase. Measured on age `stat-mode-sprites-dmgC-cgbBCE` (lines 8-15 carry an X 0 object and SCX = LY: SameBoy's flip moves one dot per line, ours sat flat at the old `5 - SCX` penalty); it also lifts wilbertpol `intr_2_mode0_timing_sprites_scx1/scx4_nops` (6 models each) and moves gbmicrotest `ppu_spritex_vs_scx` from 2122 to 764 pixels off SameBoy's frame. Unit test: `x0_sprite_penalty_ignores_fine_scroll`.
 - The OBJ **alignment** penalty is measured off whichever tile grid the fetcher
@@ -189,6 +217,33 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   charges no alignment there. Whether a *later* tile of a mid-line window
   switches phase is unpinned by the corpus, so it does not. Unit test:
   `obj_alignment_follows_a_left_edge_window_grid`.
+- **Measured, not shipped (2026-12-05): a mid-line window's own first tile.**
+  `space/1pos8_8pos9_wx08_m3stat_ds_1` [Cgb] (one object at X 8, eight at X 9,
+  WX 8) wants mode 3 five dots longer than `9pos8_wx08` (SameBoy: mode 0 at
+  cfl 327 against 322; ours flips both at 320). SameBoy activates the WX 8
+  window at x 1 between the two groups (`SBWINACT` cfl 109), clears the FIFO
+  and restarts the fetcher, so the X 9 objects wait out a fresh window tile
+  (display.c:1940-1959, then the :1989 wait); ours keeps the BG grid, where
+  the X 8 object already paid for that tile. Measuring the penalty off the
+  window grid for every window line (the WX 0-7 formula) lifts it but costs
+  `window/m2int_wxA6_spxA7_m3stat_2` [Dmg] and `_5` [Cgb], which SameBoy
+  passes: on DMG a WX 166 window never restarts the fetcher there (display.c:
+  1924, `WX < 166 + GB_is_cgb`), and the CGB WX 166 case is unmeasured.
+  +1/−2 as tried.
+- **Measured, not shipped (2026-12-05): the fine-scroll phase is the
+  discard's, not the live SCX's.** `space/10spritesPrLine_late_scx4_ds_{1,2}`
+  [Cgb] write SCX 0→4 one M-cycle apart around the hunt (ours: dot 88 / 90,
+  the hunt matching on dot 89). SameBoy's discard (display.c:713-729) sees the
+  `_1` write and not the `_2` one, and since the object wait follows the live
+  fetcher (display.c:1989), the `_2` line keeps the SCX-0 tile phase — each
+  of the ten tile-aligned objects waits a whole tile — and its read at cfl 366
+  still sees mode 3 (`_1`: mode 0 from cfl 331). Ours charges `X + SCX`
+  with the live SCX and flips both at dot 324. Taking the fine phase from the
+  discard (`hunt_fine`) instead lifts `_2` and drops `_1`, because our hunt
+  reads the staged `eff.scx`, which the dot-88 write has not reached by dot 89
+  (+1/−1); reading the architectural SCX in the hunt as SameBoy does keeps
+  both but costs 37 scx_during_m3 / late_scx / mealybug m3_scx_low_3_bits
+  rows. Lands with the double-speed SCX write instant.
 - The BG fetcher free-runs through every sprite stall (prefill included), with the line's first push waiting for the pause-aware startup walk (`push_allowed`), keeping pixel 0 on its stall-shifted dot. That is SameBoy's sequencing too: its object fetch first advances the fetcher until the high-plane read with a non-empty FIFO (`while (fetcher_state < GB_FETCHER_GET_TILE_DATA_HIGH_T2 || fifo_size == 0)`, display.c:1989), then holds it parked in `PUSH` through its own 6 dots; ours steps the same states on the same dots and parks in `Push` (traced on gambatte `bgtiledata_spx08_1` [Cgb] line 0, fetcher states per dot, cfl 97-107).
 
 ### CLOSED as class F: two pixel rows decide on an unwritten palette entry
