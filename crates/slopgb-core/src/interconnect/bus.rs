@@ -295,7 +295,11 @@ impl Bus for Interconnect {
     }
 
     fn pending_halt_entry(&mut self) -> u8 {
-        self.halt_entry_impl()
+        let w = self.halt_entry_impl();
+        if w != 0 && self.model.is_cgb() && self.ppu.derived_cpu() {
+            self.halt_exit_gate = 2;
+        }
+        w
     }
 
     fn halt_entry_rewind(&mut self) -> bool {

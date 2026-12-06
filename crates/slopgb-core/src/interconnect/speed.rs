@@ -439,6 +439,6 @@ impl Interconnect {
         if self.model.is_cgb() && self.double_speed {
             return false;
         }
-        self.pending_halt_entry() != 0
+        self.halt_entry_impl() != 0
     }
 }

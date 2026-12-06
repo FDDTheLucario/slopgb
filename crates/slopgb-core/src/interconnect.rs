@@ -219,6 +219,11 @@ pub struct Interconnect {
     /// that cycle's wake check takes no flag set inside it
     /// (`halt_wake_mid_impl`). 0 otherwise.
     halt_entry_if: u8,
+    /// Derived clock, CGB: M-cycles left of the window after a HALT that did
+    /// not hold (IME clear, an interrupt already pending). 2 while HALT's
+    /// prefetch is ahead, 1 for the M-cycle after it, in which an HBlank
+    /// starts no HBlank-DMA block (`tick_machine_ppu_held`). 0 otherwise.
+    halt_exit_gate: u8,
     // Unused fields, always at their 0/false init — nothing reads them. Kept
     // only so the save-state byte layout stays stable (dropping them would
     // shift every following field). Serialized in `interconnect/state.rs`.
@@ -232,7 +237,6 @@ pub struct Interconnect {
     /// dispatch, so it is always false at an instruction boundary.
     dma_dispatch_hold: bool,
     stat_vis_from_t: u64,
-    halt_ly_phase: u8,
     /// The mode-3→mode-0 OAM accessibility unblock for the current M-cycle
     /// (`Ppu::take_m0_access_flip`): a CPU OAM read samples at the cc+2 MID
     /// phase, two dots before this M-cycle's end view, so it still reads mode 3
@@ -463,7 +467,7 @@ impl Interconnect {
             vram_dma_req_pre: false,
             dma_dispatch_hold: false,
             stat_vis_from_t: 0,
-            halt_ly_phase: 0,
+            halt_exit_gate: 0,
             m0_access_edge: None,
             pal_access_edge: None,
             stat_mode_edge: None,

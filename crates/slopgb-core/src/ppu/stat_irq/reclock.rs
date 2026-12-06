@@ -294,8 +294,11 @@ impl Ppu {
             // `lyc_event` protected window over-covers it — the OR broke the
             // `*_ff45_disable_ds_1` legs, measured) and shifted frames
             // mis-map the window (`ff45_enable_weirdpoint_lcdoffset1_1`).
-            self.lyc_interrupt_line = ly == i16::from(self.lyc)
+            let matched = ly == i16::from(self.lyc)
                 || (!self.ds && self.law_shift() == 0 && ly == i16::from(self.lyc_event));
+            if matched || !self.lyc_fall_waits() {
+                self.lyc_interrupt_line = matched;
+            }
             // Line-153 fresh-ENABLE suppression (`ly_lyc_153_write` C017):
             // a fresh LYC=153 write that COMMITTED at/after dot 6 — inside the
             // dots-6-7 coincidence window — raises no fresh trigger on hardware

@@ -146,6 +146,25 @@ const RUNGS: &[Rung] = &[
     // M-cycle after the DMG: its handler reads the next LY one read earlier.
     ("halt/m1int_ly_1_dmg08_cgb04c_out90.gbc", 424, 0xFF44, 0xFF, 0x90, Met),
     ("halt/m1int_ly_2_dmg08_out90_cgb04c_out91.gbc", 428, 0xFF44, 0xFF, 0x91, Met),
+    // A CGB LYC write that ends a match takes the STAT line down on the
+    // comparator's next dot (every fourth, with the line's own compare): the
+    // mode-0 rise at p (255, 256] + SCX finds a gap only if that dot is
+    // before it.
+    ("m0enable/lycdisable_ff45_1_dmg08_cgb04c_out2.gbc", 488, 0xFF0F, 0x02, 0x02, Met),
+    ("m0enable/lycdisable_ff45_2_dmg08_out2_cgb04c_out0.gbc", 488, 0xFF0F, 0x02, 0x00, Met),
+    ("m0enable/lycdisable_ff45_scx1_1_dmg08_cgb04c_out2.gbc", 492, 0xFF0F, 0x02, 0x02, Met),
+    ("m0enable/lycdisable_ff45_scx1_2_dmg08_out2_cgb04c_out0.gbc", 492, 0xFF0F, 0x02, 0x00, Met),
+    ("m0enable/lycdisable_ff45_scx2_1_dmg08_cgb04c_out2.gbc", 492, 0xFF0F, 0x02, 0x02, Met),
+    ("m0enable/lycdisable_ff45_scx2_2_dmg08_out2_cgb04c_out0.gbc", 492, 0xFF0F, 0x02, 0x00, Met),
+    ("m0enable/lycdisable_ff45_scx3_1_dmg08_cgb04c_out2.gbc", 492, 0xFF0F, 0x02, 0x02, Met),
+    ("m0enable/lycdisable_ff45_scx3_2_dmg08_out2_cgb04c_out0.gbc", 492, 0xFF0F, 0x02, 0x00, Met),
+    // HALT with IE & IF set and IME clear does not hold, and the `ld a,(nn)`
+    // after it runs with its opcode read twice: it reads $80FA, the eleventh
+    // byte of the HBlank-DMA block. An HBlank starting in the M-cycle after
+    // HALT's prefetch has not copied it by then; one starting in the prefetch
+    // has.
+    ("dma/hdma_late_if_and_ie_halt_1_cgb04c_out00.gbc", 240, 0x0080, 0xFF, 0x00, Met),
+    ("dma/hdma_late_if_and_ie_halt_2_cgb04c_out02.gbc", 280, 0x0080, 0xFF, 0x02, Met),
     // Double speed: the ending line's LYC match still holds the STAT line
     // for a write sampled at p = 1, not for one at 3.
     ("miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1_cgb04c_outE0.gbc", 452, 0xFF0F, 0x02, 0x00, Met),

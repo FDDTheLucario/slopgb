@@ -387,6 +387,27 @@ impl Ppu {
             && !(self.eng_stat & STAT_SRC_LYC != 0 && self.lyc_interrupt_line)
     }
 
+    /// Single-speed CGB, mid-line: a match a LYC write ended keeps the STAT
+    /// line up until the comparator's next dot — every fourth, the cadence
+    /// of the line's own compare at `p (3, 4]` ([`LINE_IRQ_DOT`]) and of the
+    /// window-Y compare ([`wy_compare_dot`]).
+    ///
+    /// `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1,2,3}` [Cgb] write
+    /// LYC=`FF` under a held match with STAT=`48` just before the mode-0
+    /// rise at `p (255, 256] + SCX`; the rise raises the flag only if the
+    /// line fell first. A write sampled at `p = 246` (seen from 249, falls
+    /// at 252) gives a gap at SCX 0; one at 250 (seen from 253, falls at
+    /// 256) does not at SCX 0 — it falls with the rise — and does at SCX
+    /// 1, 2 and 3; one at 254 (falls at 260) at none of them.
+    pub(in crate::ppu) fn lyc_fall_waits(&self) -> bool {
+        self.derived()
+            && self.model.is_cgb()
+            && !self.ds
+            && self.lyc_interrupt_line
+            && self.dot > LINE_IRQ_DOT
+            && self.dot % 4 != LINE_IRQ_DOT
+    }
+
     /// FF44 under the derived clock.
     pub(in crate::ppu) fn derived_ly(&self) -> Option<u8> {
         self.derived()

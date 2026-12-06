@@ -91,6 +91,7 @@ impl Interconnect {
                 }
             }
         }
+        self.halt_exit_gate = self.halt_exit_gate.saturating_sub(1);
         let div = self.timer.div_counter();
         self.apu.tick(div, self.double_speed);
         self.intf |= self.serial.tick(div) & IF_MASK & !tick_squash;
@@ -222,6 +223,15 @@ impl Interconnect {
                 && !self.hdma_prev_hblank
                 && self.hdma_mode == HdmaMode::ArmedLcdOn
                 && !self.cpu_halted
+                // Derived clock: a HALT that did not hold still gates the
+                // trigger off for the M-cycle after its prefetch.
+                // `dma/hdma_late_if_and_ie_halt_{1,2}` execute HALT with
+                // IE & IF set and IME clear around the mode-0 start (SCX 1,
+                // `p (255, 256]`): with the prefetch sampling at 258 the
+                // block runs before the next instruction's read (`02`), with
+                // it sampling at 254 — the HBlank starting one M-cycle
+                // after it — the read still finds `00`.
+                && self.halt_exit_gate != 1
                 && !self.vram_dma_owns_bus
             {
                 self.vram_dma_req = Some(VramDmaReq::Hblank);
