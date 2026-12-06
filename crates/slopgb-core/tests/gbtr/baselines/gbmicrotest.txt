@@ -7,8 +7,8 @@
 # hardware divergence — never fix in core); the win*_b + ppu_sprite0_*_b
 # rows are class H one-dot conflicts (lift: sub-dot IF-flop modeling —
 # their gambatte window/late_* siblings pin the opposite dot, so don't
-# chase one-sidedly); the remaining oam_int/int_oam/lcdon/line_144/
-# stat_write_glitch rows are line-0/lcd-enable/line-144 OAM-pulse chains
+# chase one-sidedly); the remaining oam_int/int_oam/lcdon/
+# stat_write_glitch rows are line-0/lcd-enable OAM-pulse chains
 # not yet derived, and halt_op_dupe_delay is halt-bug timing, untriaged
 # (both open work, not floor).
 #
@@ -36,8 +36,6 @@ gbmicrotest/dma_basic.gb [Dmg]
 # divergence carried by the Dmg-modeled run; un-baselining it needs an
 # Agb-side STAT-event table.
 gbmicrotest/halt_op_dupe_delay.gb [Dmg]
-gbmicrotest/line_144_oam_int_b.gb [Dmg]
-gbmicrotest/line_144_oam_int_d.gb [Dmg]
 gbmicrotest/stat_write_glitch_l154_d.gb [Dmg]
 
 # win0-7_b (and win0_scx3_b): the same one-dot stalled-window-lead

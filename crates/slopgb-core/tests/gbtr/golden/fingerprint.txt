@@ -7631,11 +7631,11 @@ gbmicrotest/lcdon_write_timing.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/line_144_oam_int_a.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_144_oam_int_a.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_144_oam_int_b.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6
-gbmicrotest/line_144_oam_int_b.gb [Dmg] | 9ab4e008dd5a4325 | b6b0632d997517d6
+gbmicrotest/line_144_oam_int_b.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_144_oam_int_c.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_144_oam_int_c.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_144_oam_int_d.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6
-gbmicrotest/line_144_oam_int_d.gb [Dmg] | 9ab4e008dd5a4325 | b6b0632d997517d6
+gbmicrotest/line_144_oam_int_d.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_153_ly_a.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_153_ly_a.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/line_153_ly_b.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6

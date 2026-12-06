@@ -49,6 +49,12 @@ STAT IRQs are **per-source events with predicates** (`Ppu::stat_update_tick` in 
 
 - dot-0 pulses second-half commits.
 - CGB 144:0 exempt.
+- DMG 144:0 is halt-late only, NOT dispatch-late: a running CPU dispatches it at
+  the next instruction boundary even though an FF0F read in the same M-cycle
+  still reads it clear (gbmicrotest `line_144_oam_int_b` reads `E0` then
+  dispatches before its `DI`; `_d` dispatches before its read). SameBoy pokes
+  `IF |= 2` two dots into that M-cycle and samples IF only after flushing the
+  instruction's last M-cycle (`GB_cpu_run` → `flush_pending_cycles`).
 - line-0 dispatch-late.
 - m0 half-cycle halt law.
 

@@ -497,12 +497,14 @@ impl Ppu {
     /// DMG 145-153 dot-12 pulses are deferred (see below).
     fn stat_update_vblank_oam_pulses(&mut self) {
         // 144-entry OAM pulse (`display.c:2160`), one M-cycle before the vblank
-        // IF, on both families. The DMG commit is halt- *and* dispatch-late so
-        // `vblank_stat_intr-GS` observes it together with the vblank IF; the CGB
-        // 144 entry is exempt and is visible in its own cycle
-        // (`vblank_stat_intr-C`). Same `!glitch_line` + `m2_pulse_fires` guards
-        // as the rising-edge line-start pulse (the previous line's held LYC compare
-        // blocks it; a glitched LCD-enable line runs no OAM scan, no pulse).
+        // IF, on both families. The DMG commit is halt-late so
+        // `vblank_stat_intr-GS` observes it together with the vblank IF, but a
+        // running CPU dispatches it at the next boundary (gbmicrotest
+        // `line_144_oam_int_b/d`); the CGB 144 entry is visible to the halt
+        // sampler in its own cycle (`vblank_stat_intr-C`). Same `!glitch_line`
+        // + `m2_pulse_fires` guards as the rising-edge line-start pulse (the
+        // previous line's held LYC compare blocks it; a glitched LCD-enable
+        // line runs no OAM scan, no pulse).
         if !self.glitch_line
             && self.line == 144
             && self.dot == 0
@@ -510,7 +512,6 @@ impl Ppu {
         {
             self.pending_if |= IF_STAT;
             if !self.model.is_cgb() {
-                self.stat_late = true;
                 self.stat_halt_late = true;
             }
         }

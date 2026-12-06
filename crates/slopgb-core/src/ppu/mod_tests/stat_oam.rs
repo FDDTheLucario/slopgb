@@ -180,7 +180,12 @@ fn oam_pulse_at_vblank_entry_dmg() {
     // at 144:4, on the DMG family too (wilbertpol intr_2_timing rounds
     // 5-7; gbmicrotest line_144_oam_int_b/c/d). The DMG commit is
     // halt-late, which is what lets `vblank_stat_intr-GS` observe the
-    // pulse and the vblank IF in the same halt-wake cycle.
+    // pulse and the vblank IF in the same halt-wake cycle. It is NOT
+    // dispatch-late: a running CPU takes it at the next instruction
+    // boundary, after an IF read in the same M-cycle still saw it clear
+    // (line_144_oam_int_b reads E0 and must dispatch before its DI; _d
+    // must dispatch before its read — SameBoy samples IF after flushing
+    // the instruction's last M-cycle).
     let mut p = dmg();
     p.write(0xFF41, 0x20);
     p.write(0xFF40, 0x81);
@@ -189,7 +194,7 @@ fn oam_pulse_at_vblank_entry_dmg() {
     p.take_stat_late();
     assert_eq!(p.tick(), 0x02, "OAM pulse at 144:0, before the vblank IF");
     assert!(p.take_stat_halt_late(), "DMG 144:0 pulse is halt-late");
-    assert!(p.take_stat_late(), "DMG 144:0 pulse is dispatch-late too");
+    assert!(!p.take_stat_late(), "DMG 144:0 pulse is not dispatch-late");
     tick_n(&mut p, 3);
     assert_eq!(p.tick() & 1, 1, "vblank IF at 144:4");
 }
@@ -259,7 +264,7 @@ fn vblank_oam_pulse_144_entry_dmg_flag_on() {
     p.take_stat_late();
     assert_eq!(p.tick(), 0x02, "DMG OAM pulse at 144:0");
     assert!(p.take_stat_halt_late(), "DMG 144:0 pulse is halt-late");
-    assert!(p.take_stat_late(), "DMG 144:0 pulse is dispatch-late too");
+    assert!(!p.take_stat_late(), "DMG 144:0 pulse is not dispatch-late");
     tick_n(&mut p, 3);
     assert_eq!(p.tick() & 1, 1, "vblank IF at 144:4");
 }
