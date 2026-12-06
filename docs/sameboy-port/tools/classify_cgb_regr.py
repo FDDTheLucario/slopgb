@@ -32,9 +32,9 @@ def _sbt():
     tmp = '/tmp/sbbuild/SameBoy-1.0.2/build/bin/tester/sameboy_tester'
     return cache if os.path.exists(cache) else tmp
 SBT=_sbt()
-# SB_CGB_FLAG=--cgb-c classifies at CPU CGB C, the revision Model::Cgb is
-# (the stock tester runs CGB_E; SameBoy splits behaviour on <= GB_MODEL_CGB_C).
-CGB_FLAG = os.environ.get('SB_CGB_FLAG', '--cgb')
+# Classifies at CPU CGB C, the revision Model::Cgb is (the stock tester's
+# `--cgb` is CGB_E; SameBoy splits behaviour on <= GB_MODEL_CGB_C).
+CGB_FLAG = os.environ.get('SB_CGB_FLAG', '--cgb-c')
 if not os.path.exists(SBT):
     sys.exit(f"sameboy_tester not found at {SBT} — run build_sameboy_tracers.sh or set SBT=. "
              "Classifying with a missing tester is a vacuous result, not a bar.")

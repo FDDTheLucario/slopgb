@@ -187,8 +187,13 @@ _PIXEL_SUFFIXES = (('_pass.txt', 'PASS'), ('_fail.txt', 'FAIL'),
 
 def sameboy_verdicts(rows, workdir):
     """{(rel, model): verdict} for every row a classifier can measure."""
-    cgb, dmg, pixel, fib = [], [], [], []
+    cgb, dmg, pixel, fib, audio = [], [], [], [], []
     for rel, model, detail in rows:
+        # gambatte `_outaudioN` rows judge the final frame's raw audio, which
+        # no screen reader can see (`classify_audio.py` runs them instead).
+        if 'outaudio' in rel:
+            audio.append(f"{rel} [{model}]")
+            continue
         # Mooneye-protocol rows report in REGISTERS, not on screen, so neither
         # OCR classifier can reach them (`classify_fib.py` runs them instead).
         if 'fib:' in detail or 'Fibonacci' in detail:
@@ -204,7 +209,7 @@ def sameboy_verdicts(rows, workdir):
         elif model == 'Dmg' and 'dmg08' in rel:
             dmg.append(rel)
     print(f"  SameBoy: {len(cgb)} cgb, {len(dmg)} dmg, {len(pixel)} pixel, "
-          f"{len(fib)} fib rows", file=sys.stderr)
+          f"{len(fib)} fib, {len(audio)} audio rows", file=sys.stderr)
     by_model = {
         'Cgb': _run_classifier('classify_cgb_regr.py', cgb, workdir, 'cgb',
                                _OCR_SUFFIXES),
@@ -214,11 +219,13 @@ def sameboy_verdicts(rows, workdir):
     pix = _run_classifier('classify_pixel.py', pixel, workdir, 'pixel',
                           _PIXEL_SUFFIXES)
     fibv = _run_classifier('classify_fib.py', fib, workdir, 'fib', _OCR_SUFFIXES)
+    audv = _run_classifier('classify_audio.py', audio, workdir, 'audio',
+                           _OCR_SUFFIXES)
     out = {}
     for rel, model, _ in rows:
         key = f"{rel} [{model}]"
         v = (by_model.get(model, {}).get(rel) or pix.get((rel, model))
-             or fibv.get(key))
+             or fibv.get(key) or audv.get(key))
         out[(rel, model)] = v or 'unknown'
     return out
 

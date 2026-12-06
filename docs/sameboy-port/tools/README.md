@@ -13,7 +13,21 @@ verdict, on-screen glyphs, or a pixel reference — so there is one tool per sha
 | `classify_pixel.py` | pixel-reference legs (gambatte/mealybug): palette-quantized diff of the tester's BMP against the sibling reference PNG. Needs `numpy` + `Pillow`. |
 | `mooneyerun.c` + `classify_fib.py` | the MOONEYE-protocol rows (`fib:` wants — the wilbertpol and age legs). Those ROMs report in REGISTERS at `LD B,B`, so no screen reader can reach them; the runner reports B,C,D,E,H,L and the classifier turns that into the usual verdict files. |
 | `age_decode.py` | names the failing RUNG of an age ladder (their exit registers are all the same opaque signature). Probes the suite's shared checker at its `cp b`, where the measured and expected bytes are both live; `--all` sweeps every chaseable age row in the census. Needs the `probe_statread` example built. |
+| `sbaudio.c` + `classify_audio.py` | the gambatte `_outaudio0/1` rows: runs the ROM past boot with the high-pass filter off and reports whether the final frame's raw output is constant (SILENT) or varying (SOUND). Build like `mooneyerun.c`; point `SBAUDIO=` at it. |
 | `pixel_gate.py` | splits OUR failing pixel rows into GEOMETRY misses (chaseable) and COLOUR-only ones (an unwritten palette entry — class F). Same rank metric, applied to our own frame; needs `DUMP=` pointing at the `dump_gambatte_frame` example. |
+
+**Pixel verdicts are an exact palette bijection (2026-12-05).** `classify_pixel.py`
+now asks whether ONE one-to-one colour map turns SameBoy's frame into the
+reference (`bijection_mismatch`); the old luminance-rank metric
+(`quantized_mismatch`, kept for `pixel_gate.py`) forgave any adjacent-shade
+error and called SameBoy exact on 7+ rows it misses — age `m3-bg-lcdc` [Cgb]
+(SameBoy draws colour-1 tiles the photo shows white), the three
+`scx_during_m3*_spx2*` class-F rows, `scy_during_m3_ds_3`,
+`m3_lcdc_obj_size_change_scx` [Cgb]/[Dmg] and `m3_lcdc_win_en_change_multiple_wx`
+[Dmg]. The note below describes the old metric's failure mode.
+
+**All classifiers default to CPU CGB C** for `[Cgb]` rows (`--cgb-c` /
+`--cgbc`); `classify_fib.py` used to run mooneyerun's `--cgb`, which is CGB E.
 
 **A pixel row's `sameboy` verdict is weaker than a glyph row's.** `classify_pixel.py`
 maps each SameBoy pixel to the *nearest* reference-palette entry, which is what

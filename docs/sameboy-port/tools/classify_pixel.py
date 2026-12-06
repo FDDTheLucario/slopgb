@@ -36,8 +36,8 @@ SBT = os.environ.get(
 # Our Model::Cgb is CPU CGB C and the CGB reference assets are `_cgb04c` /
 # `_cgb_c`, but the stock tester runs GB_MODEL_CGB_E. SameBoy splits real
 # behaviour on `model <= GB_MODEL_CGB_C` (apu.c, display.c fetcher/LY-compare),
-# so set SB_CGB_FLAG=--cgb-c to classify at the revision we emulate.
-CGB_FLAG = os.environ.get('SB_CGB_FLAG', '--cgb')
+# so classify at the revision we emulate (`SB_CGB_FLAG=--cgb` for CGB E).
+CGB_FLAG = os.environ.get('SB_CGB_FLAG', '--cgb-c')
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__)))))
 ROOT = os.environ.get(
@@ -117,6 +117,30 @@ def quantized_mismatch(sb, ref):
     return int((np.abs(a - b) > 0.5).sum())
 
 
+def bijection_mismatch(sb, ref):
+    """Pixels that no one-to-one colour map from SameBoy's palette onto the
+    reference's can reconcile: each SameBoy colour is mapped to the reference
+    colour it most often lands on, and every pixel off that map counts (plus
+    the whole frame when two SameBoy colours need the same reference colour).
+    Unlike `quantized_mismatch`, an adjacent-shade swap is a miss, not noise —
+    the rank metric called SameBoy exact on age `m3-bg-lcdc` while it drew a
+    colour-1 tile the photo shows as colour 0."""
+    a = sb.reshape(-1, 3)
+    b = ref.reshape(-1, 3)
+    _, ai = np.unique(a, axis=0, return_inverse=True)
+    _, bi = np.unique(b, axis=0, return_inverse=True)
+    ai = ai.reshape(-1)
+    bi = bi.reshape(-1)
+    miss, used = 0, {}
+    for c in np.unique(ai):
+        vals, cnt = np.unique(bi[ai == c], return_counts=True)
+        miss += int(cnt.sum() - cnt.max())
+        used.setdefault(int(vals[cnt.argmax()]), []).append(int(c))
+    if any(len(v) > 1 for v in used.values()):
+        return a.shape[0]
+    return miss
+
+
 def main():
     rows = [l for l in open(sys.argv[1]) if l.strip() and not l.startswith('#')]
     pref = sys.argv[2]
@@ -145,7 +169,7 @@ def main():
         try:
             sb = read_bmp(bmp)
             ref = read_png(rp)
-            mm = quantized_mismatch(sb, ref)
+            mm = bijection_mismatch(sb, ref)
         except Exception as e:
             unk.append((rel, tag, f'err:{e}', 0)); continue
         if mm <= thr:
