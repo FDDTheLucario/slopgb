@@ -54,7 +54,7 @@ use crate::harness::{self, CaseResult};
 const SUITE: &str = "mooneye-test-suite";
 
 /// Known-failure baseline (see `harness::assert_against_baseline`): the
-/// full matrix passes on the pinned v7.0 checkout, 439/439 — the same score
+/// full matrix passes on the pinned v7.0 checkout, 559/559 — the same score
 /// the 2024 mts bundle posts in `tests/mooneye.rs`.
 const BASELINE: &[&str] = &[];
 
@@ -207,11 +207,11 @@ fn mooneye2022_matrix() {
         }
     }
     // Routing pin for the v7.0 checkout: 112 claimed ROMs route to exactly
-    // 439 rom×model cases (436 breakpoint + 2 sprite_priority legs +
-    // 1 madness leg — the same 439 the 2024 mts bundle yields in
+    // 559 rom×model cases (556 breakpoint + 2 sprite_priority legs +
+    // 1 madness leg — the same 559 the 2024 mts bundle yields in
     // tests/mooneye.rs, as no test was added or removed in between); a
     // different count means the routing or the checkout changed.
-    assert_eq!(results.len(), 439, "case-matrix drift");
+    assert_eq!(results.len(), 559, "case-matrix drift");
     let passed = results.iter().filter(|c| c.result.is_ok()).count();
     println!("mooneye2022: {passed}/{} cases pass", results.len());
     harness::assert_against_baseline("mooneye2022", &results, BASELINE);
@@ -319,11 +319,13 @@ mod tests {
         assert_eq!(
             classify("acceptance/div_timing.gb"),
             Disposition::Protocol(vec![
+                Model::Dmg0,
                 Model::Dmg,
                 Model::Mgb,
                 Model::Sgb,
                 Model::Sgb2,
                 Model::Cgb,
+                Model::CgbE,
                 Model::Agb,
             ])
         );

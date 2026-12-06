@@ -2,7 +2,7 @@
 
 ## Mooneye
 
-- All mooneye tests green — 439/439 rom×model combos (mts-20240926 bundle), CI-verified on linux/windows/macos.
+- All mooneye tests green — 559/559 rom×model combos (mts-20240926 bundle), CI-verified on linux/windows/macos.
 - Pass-detection protocol per category:
 
 | Category | Pass detection |
@@ -21,7 +21,7 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 84 baselined floor cases (per-suite below), all 222 suite tests green.
+- 84 baselined floor cases (per-suite below), all 223 suite tests green.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
   runs the harness on the legacy clock for A/B scoring: its census fails 245
@@ -31,7 +31,7 @@
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7096 cases, 84 baselined. Re-count after any lift
+row is one rom×model case; 7216 cases, 84 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
@@ -42,7 +42,7 @@ row is one rom×model case; 7096 cases, 84 baselined. Re-count after any lift
 | gambatte | 5272 | 61 |
 | gbmicrotest | 483 | 3 |
 | mealybug | 55 | 10 |
-| mooneye2022 | 439 | 0 |
+| mooneye2022 | 559 | 0 |
 | same-suite | 92 | 0 |
 | smallsuites | 24 | 0 |
 | wilbertpol | 561 | 2 |

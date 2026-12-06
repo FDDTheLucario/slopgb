@@ -6,7 +6,7 @@
 
 slopgb already ships an automated, deterministic test-ROM battery:
 
-- **mooneye-gb** acceptance suite (439/439 passing), and
+- **mooneye-gb** acceptance suite (559/559 rom×model cases passing), and
 - the broader **game-boy-test-roms** collection.
 
 Those suites give a hard pass/fail oracle for documented CPU/PPU/timer/MBC edge

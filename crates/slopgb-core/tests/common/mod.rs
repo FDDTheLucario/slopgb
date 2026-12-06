@@ -22,10 +22,14 @@
 //! - hardware groups, combinable letter-per-group: `G` = dmg+mgb,
 //!   `S` = sgb+sgb2, `C` = cgb+agb+ags, `A` = agb+ags
 //!
-//! Per the architecture contract (docs/ARCHITECTURE.md, src/model.rs) the
-//! `C` group is run on [`Model::Cgb`] only and `A` on [`Model::Agb`] only:
-//! AGS is not modeled, and `-C` ROMs that depend on AGB-only deviations have
-//! dedicated `-A` variants.
+//! A verified-results header's plain family name covers every revision in
+//! the suite's test fleet (README "Hardware testing"): "DMG" includes DMG 0
+//! (the header convention drops "ABC" once DMG 0 passes), "CGB" covers CPU
+//! CGB C and E, so `G` runs on [`Model::Dmg0`] too and `C`/`-cgb`/`-cgbABCDE`
+//! on both [`Model::Cgb`] and [`Model::CgbE`]. `C` also names the AGB
+//! family (`C` = cgb+agb+ags), so it runs on [`Model::Agb`]; AGS is not
+//! modeled separately. An unsuffixed ROM runs on every model its header
+//! passes ([`UNSUFFIXED_PINS`] lists the headers narrower than all of them).
 
 use std::cell::Cell;
 use std::panic::{self, AssertUnwindSafe};
@@ -206,20 +210,37 @@ pub fn models_for(rel: &Path) -> Vec<Model> {
             return models;
         }
     }
+    let unsuffixed = rel.with_extension("");
+    if let Some((_, models)) = UNSUFFIXED_PINS
+        .iter()
+        .find(|(path, _)| unsuffixed == Path::new(path))
+    {
+        return models.to_vec();
+    }
     match top {
         // misc/ is "extra tests for CGB / AGB hardware" (suite README); all
         // current ROMs there carry suffixes, this is a conservative default.
-        "misc" => vec![Model::Cgb, Model::Agb],
+        "misc" => vec![Model::Cgb, Model::CgbE, Model::Agb],
         _ => vec![
+            Model::Dmg0,
             Model::Dmg,
             Model::Mgb,
             Model::Sgb,
             Model::Sgb2,
             Model::Cgb,
+            Model::CgbE,
             Model::Agb,
         ],
     }
 }
+
+/// Unsuffixed ROMs whose verified-results header passes fewer models than
+/// "DMG, MGB, SGB, SGB2, CGB, AGB, AGS".
+const UNSUFFIXED_PINS: &[(&str, &[Model])] = &[(
+    // "pass: DMG ABC, MGB, CGB, AGB, AGS / fail: DMG 0" — no SGB verdict.
+    "acceptance/ppu/stat_irq_blocking",
+    &[Model::Dmg, Model::Mgb, Model::Cgb, Model::CgbE, Model::Agb],
+)];
 
 /// Map one filename suffix (the part after the last `-`) to models, or
 /// `None` if it is not a recognized model suffix.
@@ -231,9 +252,9 @@ fn suffix_models(sfx: &str) -> Option<Vec<Model>> {
         "mgb" => vec![Model::Mgb],
         "sgb" => vec![Model::Sgb],
         "sgb2" => vec![Model::Sgb2],
-        "cgb" | "cgbABCDE" => vec![Model::Cgb],
+        "cgb" | "cgbABCDE" => vec![Model::Cgb, Model::CgbE],
         // CGB revision 0 is not modeled; the only -cgb0 ROM is documented to
-        // fail on the CGB ABCDE revision that Model::Cgb emulates.
+        // fail on the CGB ABCDE revisions Model::Cgb / Model::CgbE emulate.
         "cgb0" => vec![],
         "agb" => vec![Model::Agb],
         _ => return group_letter_models(sfx),
@@ -248,12 +269,17 @@ fn group_letter_models(sfx: &str) -> Option<Vec<Model>> {
     }
     let mut models = Vec::new();
     for c in sfx.chars() {
-        match c {
-            'G' => models.extend([Model::Dmg, Model::Mgb]),
-            'S' => models.extend([Model::Sgb, Model::Sgb2]),
-            'C' => models.push(Model::Cgb),
-            'A' => models.push(Model::Agb),
+        let group: &[Model] = match c {
+            'G' => &[Model::Dmg0, Model::Dmg, Model::Mgb],
+            'S' => &[Model::Sgb, Model::Sgb2],
+            'C' => &[Model::Cgb, Model::CgbE, Model::Agb],
+            'A' => &[Model::Agb],
             _ => unreachable!(),
+        };
+        for &m in group {
+            if !models.contains(&m) {
+                models.push(m);
+            }
         }
     }
     Some(models)

@@ -1012,11 +1012,17 @@ late for it:
   (`M1E`: "no mode-0 m-cycle at the end of mode-1 on CGB-E"); they fail on
   this dot alone. Measured with single-speed CGB reading mode 0 there: those
   two, `ly0/lycint152_ly0stat_2` and `enable_display/frame1_m2stat_count_1`
-  [Cgb] pass and mooneye `stat_irq_blocking` [Cgb] fails. Four CPU CGB C
-  captures against one mooneye row whose header names no revision: the
-  likely reading is a revision difference, with the mooneye row belonging on
-  `Model::CgbE` like the wilbertpol `-C` builds. Not changed here, because it
-  moves a mooneye row between models.
+  [Cgb] pass and mooneye `stat_irq_blocking` [Cgb] fails. It is not a
+  revision difference: the test was written against a fleet whose only CGB
+  was CPU CGB C (mooneye-gb README at the test's creating commit ccd2b8d,
+  2016-06-05), so CPU CGB C passes it. The open lead is the poll's phase:
+  mooneye ROMs run in non-CGB mode (`$0143 = $00`) and never re-enable the
+  LCD, so which dot the line-0 mode-0 poll samples is set by the boot
+  hand-off LCD phase of a DMG cart on a CGB. Ours is derived from the
+  CGB-cart start state, not measured, and on `Cgb` the poll lands on line 0
+  dot 0 (on `Dmg` it steps over the dot). Age `stat-mode-ncmBC` is the one
+  capture in the same non-CGB mode, and it reads mode 0 there, so a correct
+  hand-off phase would let all five rows agree.
 - *LYC=153 is dispatched where every other LYC interrupt is.* `Legacy` is one
   M-cycle late there on CGB and four separate terms compensated for it (the
   line-0 FF0F pulse mask, the 6-dot acknowledge widening, the dot-8 line-0

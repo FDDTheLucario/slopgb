@@ -34,7 +34,7 @@ the running Game Boy.
 
 Accuracy is validated against the
 [mooneye-test-suite](https://github.com/Gekkio/mooneye-test-suite)
-(439/439 rom×model cases pass) and the
+(559/559 rom×model cases pass) and the
 [game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms) v7.0
 collection (gambatte, blargg, mealybug-tearoom, SameSuite, age,
 gbmicrotest, the acid tests and more — run in full across every applicable

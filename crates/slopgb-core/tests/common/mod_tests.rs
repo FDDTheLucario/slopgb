@@ -43,8 +43,11 @@ fn suffix_mgb_sgb_sgb2() {
 
 #[test]
 fn suffix_cgb_variants() {
-    assert_eq!(models("misc/boot_regs-cgb.gb"), [Model::Cgb]);
-    assert_eq!(models("misc/boot_div-cgbABCDE.gb"), [Model::Cgb]);
+    assert_eq!(models("misc/boot_regs-cgb.gb"), [Model::Cgb, Model::CgbE]);
+    assert_eq!(
+        models("misc/boot_div-cgbABCDE.gb"),
+        [Model::Cgb, Model::CgbE]
+    );
 }
 
 #[test]
@@ -73,13 +76,16 @@ fn suffix_s_means_both_super_game_boys() {
 fn suffix_gs_means_dmg_and_sgb_families() {
     assert_eq!(
         models("acceptance/bits/unused_hwio-GS.gb"),
-        [Model::Dmg, Model::Mgb, Model::Sgb, Model::Sgb2]
+        [Model::Dmg0, Model::Dmg, Model::Mgb, Model::Sgb, Model::Sgb2]
     );
 }
 
 #[test]
 fn suffix_c_and_a() {
-    assert_eq!(models("misc/bits/unused_hwio-C.gb"), [Model::Cgb]);
+    assert_eq!(
+        models("misc/bits/unused_hwio-C.gb"),
+        [Model::Cgb, Model::CgbE, Model::Agb]
+    );
     assert_eq!(models("misc/boot_regs-A.gb"), [Model::Agb]);
     assert_eq!(models("misc/boot_div-A.gb"), [Model::Agb]);
 }
@@ -87,20 +93,32 @@ fn suffix_c_and_a() {
 // --- model matrix: defaults per directory ---
 
 #[test]
-fn no_suffix_acceptance_runs_everywhere_but_dmg0() {
+fn no_suffix_acceptance_runs_on_every_model() {
+    // Header "pass: DMG, MGB, SGB, SGB2, CGB, AGB, AGS".
     assert_eq!(
         models("acceptance/div_timing.gb"),
         [
+            Model::Dmg0,
             Model::Dmg,
             Model::Mgb,
             Model::Sgb,
             Model::Sgb2,
             Model::Cgb,
+            Model::CgbE,
             Model::Agb
         ]
     );
     // Underscores are not suffix separators.
-    assert_eq!(models("acceptance/timer/tim00_div_trigger.gb").len(), 6);
+    assert_eq!(models("acceptance/timer/tim00_div_trigger.gb").len(), 8);
+}
+
+#[test]
+fn stat_irq_blocking_runs_where_its_header_passes() {
+    // "pass: DMG ABC, MGB, CGB, AGB, AGS / fail: DMG 0": no DMG 0, no SGB.
+    assert_eq!(
+        models("acceptance/ppu/stat_irq_blocking.gb"),
+        [Model::Dmg, Model::Mgb, Model::Cgb, Model::CgbE, Model::Agb]
+    );
 }
 
 #[test]

@@ -318,7 +318,7 @@ same upgrade shape as the CGB one below.
 
 | Suite | On `Model::Cgb` run / compare against | Revision-skips (empty model list, loud note) |
 |---|---|---|
-| mooneye | `-C`/`-cgb`/`-cgbABCDE` (C ∈ every set — matrix unchanged) | `-cgb0` (pre-existing) |
+| mooneye | `-C`/`-cgb`/`-cgbABCDE` and every unsuffixed ROM whose header passes CGB; the same set also runs on CgbE (plain "CGB" covers CPU CGB C and E) | `-cgb0` (pre-existing) |
 | gambatte | ROMs with a `cgb04c` name segment; that tag's `_out<hex>`/`_outaudio`/PNG expectation | none (suite is CGB-C); `dmg08`-only → Dmg; `*_dumper.gbc` manual |
 | same-suite | `apu/channel_3/*` and top-level `apu/*.gb` (README: C passes them) + `-cgb0BC` + non-APU dirs; CgbE: every unsuffixed `apu/` ROM + `-cgbDE`. The channel 1/2/4 ROMs are also run on Cgb against SameBoy 1.0.2's CGB-C verdicts (`same_suite_cgb_c_matches_sameboy`) | `-cgb0`, `-cgb0B`, `-cgbB` (no C, no E: the extra_length_clocking hole); `-A` → Agb |
 | mealybug ppu | the 27 ROMs with `*_cgb_c.png` | `_cgb_d.png` parked (future CgbE/D); DMG-ref-only ROMs (`m3_wx_4/5/6_change`, `…multiple_wx`) → Dmg only; `win_without_bg` has no ref: never run |
@@ -390,12 +390,21 @@ The harness is `crates/slopgb-core/tests/mooneye.rs`; the model mapping itself
 lives in `tests/common/mod.rs::models_for`, which maps every ROM under
 `test-roms/` to the model(s) it applies to via its filename suffix:
 `-dmg0`, `-dmgABC`, `-dmgABCmgb`, `-mgb`, `-sgb`, `-sgb2`, `-cgb`/`-cgbABCDE`,
-`-agb`, plus the group letters `G`(=DMG+MGB) / `S`(=SGB+SGB2) / `C`(=CGB) /
-`A`(=AGB) in any combination (`-GS`, `-C`, `-A`, …). `-cgb0` maps to the empty
-model list — CGB revision 0 is not modeled, so no machine can pass it. With no
-recognized suffix a ROM runs on DMG+MGB+SGB+SGB2+CGB+AGB (**not** DMG0), except
-`misc/` (CGB+AGB — the suite README calls it CGB/AGB extras) and
-`emulator-only/` (DMG+CGB: mapper tests are model-agnostic).
+`-agb`, plus the group letters `G`(=DMG0+DMG+MGB) / `S`(=SGB+SGB2) /
+`C`(=CGB C+CGB E+AGB) / `A`(=AGB) in any combination (`-GS`, `-C`, `-A`, …);
+`-cgb`/`-cgbABCDE` run on CGB C and CGB E. `-cgb0` maps to the empty model
+list — CGB revision 0 is not modeled, so no machine can pass it. With no
+recognized suffix a ROM runs on every model (DMG0+DMG+MGB+SGB+SGB2+CGB C+CGB
+E+AGB), except `misc/` (CGB C+CGB E+AGB — the suite README calls it CGB/AGB
+extras), `emulator-only/` (DMG+CGB: mapper tests are model-agnostic) and the
+unsuffixed ROMs whose verified-results header passes fewer models
+(`UNSUFFIXED_PINS`: `stat_irq_blocking` — "pass: DMG ABC, MGB, CGB, AGB, AGS /
+fail: DMG 0", no SGB verdict). The routing follows the headers: a plain family
+name covers every revision in the suite's test fleet (README "Hardware
+testing": CPU CGB 0 and A–E since 2016; the header convention writes plain
+"DMG" once DMG 0 passes, as `ei_sequence`'s "DMG0, DMG" shows), so "CGB"
+includes CPU CGB C and E and "DMG" includes DMG 0. 556 breakpoint cases plus
+the three frame-compare legs: 559.
 `manual-only/sprite_priority` and `madness/` are verified by frame compare
 against a vendored reference image instead (`tests/expected/`); the latter halts
 forever and never executes `LD B,B`.
