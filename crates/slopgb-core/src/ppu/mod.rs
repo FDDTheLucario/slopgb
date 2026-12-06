@@ -871,6 +871,12 @@ pub struct Ppu {
     /// (`commit_eff`, `regs/stage.rs`), confirmed by probe (forcing it off
     /// changes `golden_fingerprint`, the gambatte bgtilemap rows).
     render_lcdc_pending: Option<(u8, u8)>,
+    /// Dots until the CGB `tile_sel` glitch read (see
+    /// `Ppu::tile_data_read`): set to 2 on the dot the fetch view's
+    /// data-select bit falls 1→0, so the read on the dot after it — the CPU
+    /// write's own T-cycle in SameBoy's frame — returns the tile number. 0 =
+    /// no glitch pending.
+    tile_sel_glitch: u8,
     /// LCDC.1 history, one bit per PPU dot, bit 0 = this dot: the object
     /// fetcher needs the whole [`OBJ_ENABLE_LAG`]-dot run set rather than the
     /// live level, so an OBJ enable reaches a sprite only if it landed that
@@ -917,6 +923,10 @@ const RENDER_LCDC_DELAY: u8 = 3;
 /// `bgtiledata_spx*` rows that fix the data bit at
 /// [`RENDER_LCDC_DELAY`]; DMG and double speed keep the common dot.
 const RENDER_LCDC_MAP_DELAY: u8 = 4;
+
+/// `render_lcdc_pending`'s remaining-dot count on the tick that commits the
+/// data-select bit on CGB single speed (the map bits commit at 0).
+const RENDER_LCDC_DATA_STAGE: u8 = RENDER_LCDC_MAP_DELAY - RENDER_LCDC_DELAY;
 
 /// How far each side of a sprite's fetch trigger dot the OBJ-enable bit still
 /// decides that fetch, in PPU dots: LCDC.1 must be set for the whole run of

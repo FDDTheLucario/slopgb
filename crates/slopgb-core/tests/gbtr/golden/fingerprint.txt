@@ -20,9 +20,9 @@ age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Cgb] | adf32e905acd1125 | b6b0632d997517d6
 age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg] | fef0d6703481fcc5 | b6b0632d997517d6
 age-test-roms/m3-bg-lcdc/m3-bg-lcdc-ds.gb [Cgb] | a2cf5b39aa716d25 | b6b0632d997517d6
 age-test-roms/m3-bg-lcdc/m3-bg-lcdc-ds.gb [Dmg] | ac01a0bb14acfb55 | b6b0632d997517d6
-age-test-roms/m3-bg-lcdc/m3-bg-lcdc-nocgb.gb [Cgb] | cd9f81afd19b6065 | b6b0632d997517d6
+age-test-roms/m3-bg-lcdc/m3-bg-lcdc-nocgb.gb [Cgb] | af706862ff2a2065 | b6b0632d997517d6
 age-test-roms/m3-bg-lcdc/m3-bg-lcdc-nocgb.gb [Dmg] | 49abb69100837925 | b6b0632d997517d6
-age-test-roms/m3-bg-lcdc/m3-bg-lcdc.gb [Cgb] | 523113424f757125 | b6b0632d997517d6
+age-test-roms/m3-bg-lcdc/m3-bg-lcdc.gb [Cgb] | 2ed57f0da97aa925 | b6b0632d997517d6
 age-test-roms/m3-bg-lcdc/m3-bg-lcdc.gb [Dmg] | 49abb69100837925 | b6b0632d997517d6
 age-test-roms/m3-bg-scx/m3-bg-scx-ds.gb [Cgb] | fbba21c07483cd85 | b6b0632d997517d6
 age-test-roms/m3-bg-scx/m3-bg-scx-ds.gb [Dmg] | ac01a0bb14acfb55 | b6b0632d997517d6
@@ -8326,11 +8326,11 @@ mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Cgb] | 21b1b12a042b3b
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Dmg] | 94aa9f66592cb7c5 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change.gb [Cgb] | f13f1e65a5fd4d45 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change.gb [Dmg] | c8126920174cc045 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2.gb [Cgb] | f065037934c306b9 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2.gb [Cgb] | 61d486cec547ff6c | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2.gb [Dmg] | b2cdd1a73c22c472 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change.gb [Cgb] | fb6f5fc769ce0c61 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change.gb [Dmg] | bc65e0092ca75e75 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Cgb] | 10568f1349057529 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Cgb] | d0588c100e85fc74 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Dmg] | 6850c4e30aa0c3e2 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Cgb] | 023d73f9e5c6528d | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Dmg] | dc635bce8a413ead | b6b0632d997517d6

@@ -55,13 +55,11 @@ const SUITE_DIR: &str = "age-test-roms";
 ///   by gambatte and gbmicrotest rows that now pass — re-probe after
 ///   sub-dot IF-flop modeling, don't shift whole-dot anchors for a
 ///   single ladder;
-/// * the m3-bg-* screenshot legs are the class-H fetch-grid residue
+/// * the m3-bg-bgp [Dmg] screenshot leg is the class-H fetch-grid residue
 ///   (same families as baselines/mealybug.txt).
 const BASELINE: &[&str] = &[
     "age-test-roms/lcd-align-ly/lcd-align-ly-cgbBC.gb [Cgb]",
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
-    "age-test-roms/m3-bg-lcdc/m3-bg-lcdc-nocgb.gb [Cgb]",
-    "age-test-roms/m3-bg-lcdc/m3-bg-lcdc.gb [Cgb]",
     "age-test-roms/oam/oam-read-dmgC-cgbBC.gb [Cgb]",
     "age-test-roms/oam/oam-read-dmgC-cgbBC.gb [Dmg]",
     "age-test-roms/oam/oam-read-ncmBC.gb [Cgb]",

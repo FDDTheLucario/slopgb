@@ -338,6 +338,36 @@ what makes this a law rather than a fit. Unit test
 
 Parked: the rising-late CGB LCDC fetch view — tried and rejected. See the mealybug note below: it fits most `_cgb_c` photo columns but contradicts hardware-captured gambatte bgtiledata spx0B rows. Current law samples `eff` clean at the read dot on both families instead.
 
+### The CGB `tile_sel` glitch (single speed, 2026-12-05, +2/−0)
+
+An LCDC.4 1→0 write turns the BG/window tile-data read in the very next
+T-cycle into the tile NUMBER, when that is below $80 (Matt Currie, "The
+Comprehensive Game Boy PPU Documentation", TILE_SEL bit 4; SameBoy
+`GB_CONFLICT_LCDC_CGB` + `data_for_tile_sel_glitch`). `Ppu::tile_data_read`,
+armed by `tile_sel_glitch` on the dot the fetch view's data-select bit falls.
+
+Placed by differencing a SameBoy fetcher trace (T1/T2 per state, CGB-C) of age
+`m3-bg-lcdc` line 64 against ours: the Lo-read LCDC sequences agree fetch for
+fetch, and on the glitched fetches SameBoy's LoT1 still sees `$91` on the dot
+our view commits `$81`, so its write is one dot after our commit and the glitched
+read is the one on the dot after it. That puts the glitch on the same two fetches
+(x 40, x 96 on line 64) as the hardware photo, low plane both times.
+
+**SameBoy disagrees with the photo on the 0→1 side**, which is why only the
+glitch is ported: SameBoy forms the T2 address at T1, so a 0→1 write between
+them still reads the OLD area and draws a colour-1 tile (x 56/112 on line 64)
+that the photo shows white. Our read-dot address already draws it white. (The
+rank-based `classify_pixel.py` calls SameBoy a PASS here only because colour 1
+and 0 are adjacent ranks.) Both `m3-bg-lcdc` and `m3-bg-lcdc-nocgb` [Cgb] are
+now pixel-exact; SameBoy fails the second.
+
+Double speed has no glitch read here: `m3-bg-lcdc-ds` is already exact without
+one, so SameBoy's `GB_CONFLICT_LCDC_CGB_DOUBLE` variant is not ported. The two
+mealybug `m3_lcdc_tile_sel{,_win}_change2` [Cgb] photos (baselined, SameBoy
+fails them too) now show the glitch artifacts one band early. That is the base
+CGB LCDC-view residue in the mealybug note below, not the glitch: both rows were
+already a band off.
+
 ### Measured, NOT landed: the fine-scroll hunt latches one M-cycle early on the LCD-enable line (2026-08-06)
 
 `enable_display/ly0_late_scx7_m3stat_scx1_2` (both models, SameBoy passes both)

@@ -199,6 +199,7 @@ impl Ppu {
             w.u8(a);
             w.u8(b);
         });
+        w.u8(self.tile_sel_glitch);
         w.u8(self.obj_en_lag);
         w.bool(self.scan_obj_size);
         self.render.write_state(w);
@@ -337,6 +338,7 @@ impl Ppu {
             None
         };
         self.render_lcdc_pending = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
+        self.tile_sel_glitch = r.u8()?;
         self.obj_en_lag = r.u8()?;
         self.scan_obj_size = r.bool()?;
         self.render.read_state(r)?;

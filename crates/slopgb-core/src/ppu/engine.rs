@@ -118,6 +118,7 @@ impl Ppu {
             },
             staged: None,
             render_lcdc_pending: None,
+            tile_sel_glitch: 0,
             obj_en_lag: 0,
             scan_obj_size: false,
             render: Render::new(),
@@ -142,17 +143,21 @@ impl Ppu {
         // ahead of the data bytes, so the same write reaches the two views on
         // different dots (`RENDER_LCDC_MAP_DELAY`).
         let map_late = self.model.is_cgb() && !self.ds;
+        self.tile_sel_glitch = self.tile_sel_glitch.saturating_sub(1);
         let stage = if let Some((_, dots)) = &mut self.render_lcdc_pending {
             *dots -= 1;
             Some(*dots)
         } else {
             None
         };
-        if map_late && stage == Some(RENDER_LCDC_MAP_DELAY - RENDER_LCDC_DELAY) {
+        if map_late && stage == Some(RENDER_LCDC_DATA_STAGE) {
             let value = self.render_lcdc_pending.map_or(0, |(v, _)| v);
             let old = self.eff.render_lcdc;
             let map = LCDC_BG_MAP | LCDC_WIN_MAP;
             self.eff.render_lcdc = (value & !map) | (old & map);
+            if old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0 {
+                self.tile_sel_glitch = 2;
+            }
             if old & LCDC_WIN_ENABLE != 0 && value & LCDC_WIN_ENABLE == 0 && self.render.active {
                 self.window_abort_render();
             }

@@ -230,3 +230,67 @@ fn frame_buffer_double_buffering() {
     p.tick(); // 144:0 -> swap
     assert_eq!(p.frame()[0], BLACK);
 }
+
+/// Sweep one mid-mode-3 LCDC write across eight consecutive dots of line 5
+/// and count the write positions whose line shows a tile drawn with the tile
+/// NUMBER ($55) as its low bitplane (`lo_hits`) or its high one (`hi_hits`).
+/// Map: tile `tile` everywhere; its $8000-area row 5 is lo $00 / hi $FF, its
+/// $8800-area row 5 lo $FF / hi $FF, so neither area ever produces $55.
+fn tile_sel_glitch_hits(model: Model, before: u8, after: u8, tile: u8) -> (usize, usize) {
+    let (mut lo_hits, mut hi_hits) = (0, 0);
+    for off in 0..8u16 {
+        let mut p = if model.is_cgb() {
+            cgb_on(before)
+        } else {
+            dmg_on(before)
+        };
+        for col in 0..32 {
+            set_map(&mut p, 0x1800, 0, col, tile);
+        }
+        let row = 0x10 * usize::from(tile) + 5 * 2;
+        p.vram[row] = 0x00;
+        p.vram[row + 1] = 0xFF;
+        let signed = (0x1000 + 0x10 * i32::from(tile as i8)) as usize + 5 * 2;
+        p.vram[signed] = 0xFF;
+        p.vram[signed + 1] = 0xFF;
+        run_to(&mut p, 5, 150 + off);
+        mcycle_write(&mut p, 0xFF40, after);
+        finish_line(&mut p);
+        let shade = |c: u8| {
+            if model.is_cgb() {
+                p.cgb_color(&p.bg_pal_ram, 0, c)
+            } else {
+                [WHITE, LIGHT, DARK, BLACK][usize::from(c)]
+            }
+        };
+        let tile_is = |x0: usize, lo: u8, hi: u8| {
+            (0..8).all(|b| {
+                let c = (lo >> (7 - b)) & 1 | ((hi >> (7 - b)) & 1) << 1;
+                px(&p, 5, x0 + b) == shade(c)
+            })
+        };
+        lo_hits += usize::from((0..20).any(|t| tile_is(t * 8, 0x55, 0xFF)));
+        hi_hits += usize::from((0..20).any(|t| tile_is(t * 8, 0x00, 0x55)));
+    }
+    (lo_hits, hi_hits)
+}
+
+#[test]
+fn cgb_tile_sel_clear_reads_the_tile_number() {
+    // CGB `tile_sel` glitch (Matt Currie, "The Comprehensive Game Boy PPU
+    // Documentation", TILE_SEL bit 4; SameBoy `GB_CONFLICT_LCDC_CGB` +
+    // `data_for_tile_sel_glitch`): an LCDC.4 1→0 write turns the tile-data
+    // read in the very next T-cycle into the tile number when that is below
+    // $80. Once per 8-dot fetch cycle the read is the low plane, once the
+    // high one (age m3-bg-lcdc [Cgb]).
+    assert_eq!(tile_sel_glitch_hits(Model::Cgb, 0x91, 0x81, 0x55), (1, 1));
+}
+
+#[test]
+fn tile_sel_glitch_needs_cgb_a_clear_and_a_low_tile_number() {
+    // A 0→1 write, a tile number >= $80 (SameBoy reads VRAM then) and the
+    // DMG family (no CGB LCDC write conflict) never read the tile number.
+    assert_eq!(tile_sel_glitch_hits(Model::Cgb, 0x81, 0x91, 0x55), (0, 0));
+    assert_eq!(tile_sel_glitch_hits(Model::Cgb, 0x91, 0x81, 0xD5), (0, 0));
+    assert_eq!(tile_sel_glitch_hits(Model::Dmg, 0x91, 0x81, 0x55), (0, 0));
+}

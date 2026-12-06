@@ -390,13 +390,13 @@ impl Ppu {
             FetchPhase::LoWait => self.render.phase = FetchPhase::Lo,
             FetchPhase::Lo => {
                 let addr = self.bg_tile_addr(lcdc, scy);
-                self.render.t_lo = self.vram[addr];
+                self.render.t_lo = self.tile_data_read(addr);
                 self.render.phase = FetchPhase::HiWait;
             }
             FetchPhase::HiWait => self.render.phase = FetchPhase::Hi,
             FetchPhase::Hi => {
                 let addr = self.bg_tile_addr(lcdc, scy) + 1;
-                self.render.t_hi = self.vram[addr];
+                self.render.t_hi = self.tile_data_read(addr);
                 if self.render.first_discard {
                     // The first tile fetch of the line is thrown away and
                     // restarted: 12 dots of mode 3 before the first pixel.
@@ -413,6 +413,25 @@ impl Ppu {
                     self.push_bg_row();
                 }
             }
+        }
+    }
+
+    /// A BG/window tile-data read at `addr`, through the CGB `tile_sel`
+    /// glitch (Matt Currie, "The Comprehensive Game Boy PPU Documentation",
+    /// TILE_SEL bit 4; SameBoy `GB_CONFLICT_LCDC_CGB` +
+    /// `data_for_tile_sel_glitch`, `display.c`): a read in the T-cycle right
+    /// after an LCDC.4 1→0 write returns the tile NUMBER instead of VRAM,
+    /// unless that is $80 or above (both areas then hold the same address).
+    /// SameBoy's write lands one dot after our fetch view commits the clear
+    /// (its LoT1 still sees the old LCDC on our commit dot), so the glitched
+    /// read is the one on the dot after the commit (`tile_sel_glitch`).
+    /// Double speed has no such read: age `m3-bg-lcdc-ds` matches hardware
+    /// without it. Pinned by age `m3-bg-lcdc` [Cgb].
+    fn tile_data_read(&self, addr: usize) -> u8 {
+        if self.tile_sel_glitch == 1 && self.render.t_no < 0x80 {
+            self.render.t_no
+        } else {
+            self.vram[addr]
         }
     }
 
