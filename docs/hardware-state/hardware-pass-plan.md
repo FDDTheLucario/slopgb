@@ -1,14 +1,15 @@
 # Plan: the failing cases hardware passes and SameBoy does not
 
 Every row of [`floor-census.tsv`](floor-census.tsv) whose SameBoy verdict is
-`FAIL` has a hardware-captured expectation (60 rows on 2026-12-06):
+`FAIL` has a hardware-captured expectation (51 rows on 2026-12-06, after
+workstreams D and F are lifted):
 
 | provenance | rows |
 |---|---|
-| gambatte `cgb04c` / `dmg08` hex and audio captures | 30 |
+| gambatte `cgb04c` / `dmg08` hex and audio captures | 24 |
 | gambatte reference PNGs | 17 |
 | mealybug hardware photos | 9 |
-| age device-verified ladders | 4 |
+| age device-verified ladders | 1 |
 
 So hardware passes all of them; SameBoy is no oracle here and no reference
 port exists. Each workstream derives the mechanism from the captures the way
@@ -97,21 +98,26 @@ the fixed render-write staging delays (`RENDER_LCDC_DELAY{,_CGB}` in
 LCDC.4 single-speed rows first (the double-speed cut-offs are already
 derived), then object lines, then the window-start cost.
 
-### D. Line 0's dot before mode 2 on CPU CGB C (4 rows)
+### D. Line 0's dot before mode 2 on CPU CGB C (4 rows) — done
 
 `ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1`, age
-`stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` [Cgb] read mode 0 there; mooneye
-`stat_irq_blocking` [Cgb] (verified on CPU CGB C) polls that dot and must not
-see mode 0. The lead (see the timeline's consistency section): mooneye runs a
-DMG cart in non-CGB mode and never re-enables the LCD, so the poll's dot is
-set by the boot hand-off LCD phase of a DMG cart on a CGB, which is derived
-from the CGB-cart start state, not measured. Derive that hand-off phase from
-captures that observe it without an LCD re-enable (age `*-ncm*` ROMs,
-mooneye `boot_*` in non-CGB mode, any gambatte `dmg08_cgb04c` row run from
-boot), then set line 0's dot to mode 0 on CPU CGB C. Pass condition: the four
-rows pass and `stat_irq_blocking` [Cgb] still passes. Touches the boot model
-(`model.rs`, `interconnect/boot.rs`): golden moves; recapture and explain
-every line.
+`stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` [Cgb] read mode 0 there and pass;
+mooneye `stat_irq_blocking` [Cgb] still passes. Two findings:
+
+- The end of line 0's mode 1 is an LY-class event (`p (1, 2]` at both
+  speeds), so single-speed CPU CGB C has one dot of mode 0 before mode 2
+  and double speed, CPU CGB E and the AGB have none
+  (`line_clock::line_start_mode`; [`line-start-timeline.md`](line-start-timeline.md),
+  "CGB E and the AGB").
+- The mooneye row was never in conflict. The CGB boot ROM hands a DMG cart
+  off on line 148 dot 352, four dots after the position the table had built
+  from the CGB-cart one and the DIV difference of two captures with
+  different headers; from there the row's mode-0 poll samples line 0 at
+  `p = 6`. The AGS readings in the gbmicrotest sources (a DMG cart, the LCD
+  never switched off) pin the AGB's position to the M-cycle, four dots on
+  in the same way, and the boot ROMs run from power-on reproduce them and
+  the three other captured hand-off values
+  ([`ppu-timing.md`](ppu-timing.md#post-boot-lcd-phase)).
 
 ### E. The speed switch's TIMA edge on CPU CGB E (1 row)
 
@@ -145,7 +151,7 @@ LCD-off comparator agent owns these; nothing to start until it reports.
 
 1. A (independent, largest) and C (render; reuses the derived cut-offs) in
    parallel.
-2. B after the BGP agent reports; D after or beside C (separate subsystem).
+2. B after the BGP agent reports. (D is done.)
 3. E and F fold into the in-flight agents' follow-ups.
 
 Each workstream ends with: its rows lifted from the baselines, the
@@ -209,12 +215,6 @@ replaced deleted or gated.
     <done>twelve rows pass; the 2+(dot&amp;1) term is deleted</done>
     <why>render pipeline change, depends on the in-flight BGP derivation</why>
   </task>
-  <task id="D1" model="fable" deps="none">
-    <do>derive the boot hand-off LCD phase of a DMG cart on a CGB, then read mode 0 on line 0's dot before mode 2 on CPU CGB C</do>
-    <test>ly0/lycint152_ly0stat_2, enable_display/frame1_m2stat_count_1, age stat-mode-dmgC-cgbBC, stat-mode-ncmBC pass AND mooneye stat_irq_blocking [Cgb] still passes</test>
-    <done>four rows pass; golden recaptured with every changed line explained</done>
-    <why>boot-state derivation that moves golden</why>
-  </task>
   <task id="E1" model="fable" deps="none">
     <do>derive the switch's DIV reset instant against the timer's selected-bit falling-edge detector per revision, replacing stop_div_presample's per-tap guards</do>
     <test>age spsw-tima-cgbE [CgbE] and spsw-tima-cgbBC [Cgb] pass with one reset instant + the edge detector; gambatte speedchange*tima* still pass</test>
@@ -224,6 +224,6 @@ replaced deleted or gated.
 </plan>
 ```
 
-10 tasks + 2 analyses, all on the Fable model per the user's standing
+9 tasks + 2 analyses, all on the Fable model per the user's standing
 choice for derivation work. Critical path: C0 → C1/C2 → C3, with B1 after C0
-and the in-flight BGP result; A0 → A1-A3 and D1 run beside it.
+and the in-flight BGP result; A0 → A1-A3 run beside it. D1 is done.

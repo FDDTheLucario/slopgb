@@ -1,7 +1,5 @@
 key	suite	cluster	model	ours	want	sameboy	provenance	bucket	evidence
 age-test-roms/speed-switch/spsw-tima-cgbE.gb [CgbE]	age	age/speed-switch	CgbE	B=00,C=6B,D=14,E=06,H=98,L=10	fib:03/05/08/0D/15/22	FAIL	hw-age:cgbE	EXCEED	hardware-captured want that SameBoy also misses
-age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]	age	age/stat-mode	Cgb	B=00,C=6B,D=14,E=06,H=98,L=10	fib:03/05/08/0D/15/22	FAIL	hw-age:dmgC	EXCEED	hardware-captured want that SameBoy also misses
-age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]	age	age/stat-mode	Cgb	B=00,C=6B,D=14,E=19,H=98,L=10	fib:03/05/08/0D/15/22	FAIL	hw-age:ncmBC	EXCEED	hardware-captured want that SameBoy also misses
 blargg/oam_bug/rom_singles/7-timing_effect.gb [Dmg]	blargg/oam_bug	blargg/oam_bug	Dmg	timeout	protocol-exit	unknown	defect:single-build	JUNK	defective asset (single-build)
 gambatte/bgtiledata/bgtiledata_spx08_ds_4.gbc [Cgb]	gambatte	gambatte/bgtiledata	Cgb	8px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_3.gb [Dmg]	gambatte	gambatte/dmgpalette_during_m3	Dmg	1px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
@@ -12,12 +10,10 @@ gambatte/dmgpalette_during_m3/lycint_dmgpalette_during_m3_3.gb [Dmg]	gambatte	ga
 gambatte/dmgpalette_during_m3/lycint_dmgpalette_during_m3_4.gb [Dmg]	gambatte	gambatte/dmgpalette_during_m3	Dmg	143px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/dmgpalette_during_m3/scx3/dmgpalette_during_m3_4.gb [Dmg]	gambatte	gambatte/dmgpalette_during_m3	Dmg	1px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/dmgpalette_during_m3/scx3/dmgpalette_during_m3_5.gb [Dmg]	gambatte	gambatte/dmgpalette_during_m3	Dmg	144px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
-gambatte/enable_display/frame1_m2stat_count_1_dmg08_cgb04c_out91.gbc [Cgb]	gambatte	gambatte/enable_display	Cgb	00	91	FAIL	hw-capture:dmg08+cgb04c	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/halt/lycint_dmgpalette_during_m3_1.gb [Dmg]	gambatte	gambatte/halt	Dmg	572px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/halt/lycint_dmgpalette_during_m3_2.gb [Dmg]	gambatte	gambatte/halt	Dmg	572px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/halt/lycint_dmgpalette_during_m3_3.gb [Dmg]	gambatte	gambatte/halt	Dmg	858px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/halt/lycint_dmgpalette_during_m3_4.gb [Dmg]	gambatte	gambatte/halt	Dmg	1287px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
-gambatte/ly0/lycint152_ly0stat_2_dmg08_cgb04c_outC0.gbc [Cgb]	gambatte	gambatte/ly0	Cgb	C1	C0	FAIL	hw-capture:dmg08+cgb04c	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc [Cgb]	gambatte	gambatte/scx_during_m3	Cgb	2723px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Cgb]	gambatte	gambatte/scx_during_m3	Cgb	8px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses
 gambatte/scx_during_m3/scx_during_m3_spx2.gbc [Cgb]	gambatte	gambatte/scx_during_m3	Cgb	8px-diff	reference-png	FAIL	hw-capture:png	EXCEED	hardware-captured want that SameBoy also misses

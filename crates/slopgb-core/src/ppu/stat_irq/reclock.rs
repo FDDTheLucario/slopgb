@@ -790,7 +790,7 @@ impl Ppu {
             // Derived clock: mode 1 (and its STAT source) starts at
             // `p (3, 4]` of line 144 instead of dot 4.
             if self.derived() {
-                line_clock::line_start_mode(true, self.line, self.dot).unwrap_or(1)
+                line_clock::line_start_mode(self.ly_late(), self.line, self.dot).unwrap_or(1)
             } else {
                 self.vis_mode()
             }

@@ -29,22 +29,22 @@
   rows that move.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
-  runs the harness on the legacy clock for A/B scoring: its census fails 247
-  cases, the 59 below plus 188 the derived clock recovered, so that run trips
+  runs the harness on the legacy clock for A/B scoring: its census fails 245
+  cases, the 55 below plus 190 the derived clock recovered, so that run trips
   the stale-entry ratchet by design.
 
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7216 cases, 59 baselined. Re-count after any lift
+row is one rom×model case; 7216 cases, 55 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
 |---|---|---|
 | acid | 4 | 0 |
-| age | 84 | 3 |
+| age | 84 | 1 |
 | blargg | 82 | 1 |
-| gambatte | 5272 | 43 |
+| gambatte | 5272 | 41 |
 | gbmicrotest | 483 | 3 |
 | mealybug | 55 | 9 |
 | mooneye2022 | 559 | 0 |
@@ -64,7 +64,7 @@ row is one rom×model case; 7216 cases, 59 baselined. Re-count after any lift
 
 ## Unit tests & ROM availability
 
-- All subsystems implemented; 985 core unit tests (`cargo test -p slopgb-core --lib`).
+- All subsystems implemented; 1030 core unit tests (`cargo test -p slopgb-core --lib`).
 - Missing test ROMs skip silently unless `SLOPGB_REQUIRE_ROMS=1` (set in CI) — run `test-roms/download.sh` first.
 
 ## The age ladders — decoded

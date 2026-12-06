@@ -239,8 +239,10 @@ Readings that follow directly:
   mode 1/2/3 readings are one dot earlier in double speed. Mode 3 therefore
   reads one dot longer in double speed (173 against 172 at SCX 0).
 - Line 0 shows mode 0 for less than a dot between mode 1 and mode 2 in single
-  speed (seen only by the aligned grid's sample at `p = 2`); in double speed no
-  grid in the corpus lands inside it.
+  speed (seen only by the aligned grid's sample at `p = 2`). In double speed
+  mode 1 ends in the same `(1, 2]` and mode 2 starts there too: a sample at
+  1 reads mode 1 and one at 2 mode 2, with nothing between. The end of
+  line 0's mode 1 is in the LY class (same `p` at both speeds).
 - **The same split, seen from the PPU.** A read returns the PPU's state half
   an M-cycle past `p`: our dot counter after the read's ticks is `p - 2` in
   single speed and `p - 1` in double speed (an LCD enable gives exactly that
@@ -293,6 +295,8 @@ rung, its sample `p`, the captured value, and the side of the event it lands on.
 |---|---|---|---|---|
 | `lcd_offset/offset1_lyc99int_m2stat_count_1` C | `offset1` | first / loop `k=432` | 1 | 1 on line 0; 0 on lines 1..144 |
 | `ly0/lycint152_ly0stat_2` DC | SS aligned | `k=888` | 2 | **0** on line 0 |
+| `enable_display/frame1_m2stat_count_1` DC | SS aligned | first read, 153 lines after an LCD enable | 2 | `84` on line 0: mode 0 (`_2`, 6: `86`) |
+| age `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` (CPU CGB B and C, DMG C) | SS aligned | the `M1E` rung, 154 lines after an LCD enable | 2 | `80` on line 0 (-2: `81`, 6: `82`) |
 | `m2int_m0stat/m2int_m0stat_1`, `lycint_m0stat/lycint_m0stat_1` DC | SS aligned | `k=436` / `432` | 2 | 0 |
 | `lcd_offset/offset3_lyc99int_m2stat_count_2` C | `offset3` | loop `k=432` | 3 | 2 on lines 0..143 |
 | `m2int_m0stat/m2int_m0stat_2` DC | SS aligned | `k=440` | 6 | 2 |
@@ -681,7 +685,7 @@ trips at `p = 3, 0, 1, 2 mod 4`.
 | line 153: LY reads 0 | `(5, 6]` | `(6, 7]` | age `ly-cgbE`, `ly-ncmE` (2: `99`, 6: `99`, 10: `00`; `ly-dmgC-cgbBC` 6: `00`); `lcd-align-ly-cgbE` after one round trip (3: `99`, 7: `00`) and after two (4: `99`, 8: `00`); wilbertpol `ly_new_frame-C` (2, 6: `99`; 10: `00`) |
 | the previous line's LYC flag clears | `(1, 2]` | `(2, 6]` | wilbertpol `ly_lyc-C` rounds 7, 8 (LYC=2, line 3; 2: `C4`, 6: `C2`), `ly_lyc_144-C` rounds 7, 8 (line 145; 2: `C5`, 6: `C1`), `ly_lyc_0-C` rounds 10-12 (line 1; -2: `C4`, 2: `C4`, 6: `C2`); CPU CGB C: `lycint_lycflag/lycint_lycflag_4`, `ly0/lycint152_lyc0flag_4` (2: clear) |
 | line 153: the LYC=153 flag clears | `(6, 10]` | `(10, 14]` | wilbertpol `ly_lyc_153-C` rounds 4, 7, 8 (6: `C5`, 10: `C5`, 14: `C1`); CPU CGB C: `ly0/lycint152_lyc153flag_3` (10: clear) |
-| line 0, the dot before mode 2 | reads mode 0 (see "Contradictions found while implementing") | reads mode 1 | age `stat-mode-cgbE`, `stat-mode-ncmE` (`M1E`; 2: `81`, 6: `82`); wilbertpol `ly00_mode1_2-C` (2: `81`), `ly_lyc_0-C` round 8 (2: `C5`) |
+| line 0 stops reading mode 1 | `(1, 2]`: a sample at 2 reads mode 0 | `(2, 6]`: it reads mode 1 | age `stat-mode-cgbE`, `stat-mode-ncmE` (`M1E`; 2: `81`, 6: `82`) against `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` (2: `80`); wilbertpol `ly00_mode1_2-C` (2: `81`), `ly_lyc_0-C` round 8 (2: `C5`); CPU CGB C: `ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1` |
 | OAM reads open at the end of mode 3 | with the mode-0 reading, `(254, 255] + SCX` | one dot later, `(255, 256] + SCX` | age `oam-read-cgbE`, `oam-read-ncmE` against `oam-read-dmgC-cgbBC`: the read at 258 is open up to SCX 3 on C and up to SCX 2 on E, the one at 262 up to SCX 7 / SCX 6; on the LCD-on line the third rung is open up to SCX 1 / SCX 0 |
 
 **Palette writes, single speed.** CPU CGB E shows a BGP write one pixel
@@ -725,14 +729,26 @@ speed" (`Ppu::ly_late`). That one term reproduces `ly-cgbE`, `ly-ncmE`, the
 five wilbertpol rows and all 72 rungs of `lcd-align-ly-cgbE` (four grids at
 each speed).
 
+The fifth row is the same term. Line 0's mode 1 ends on dot 0 on
+single-speed CPU CGB C and on dot 1 in double speed
+(`ly0/lycint152_ly0stat_ds_2`: mode 1 at `p = 1`, which is dot 0), and mode
+2 reads from dot 1 at both speeds. So single-speed CPU CGB C has one dot of
+mode 0 and double speed none; CPU CGB E and the AGB, with the event on the
+later dot at either speed, have none (`line_clock::line_start_mode`).
+
 The OAM rows read the same way for the line-start lock (dot 0 at either speed
 on E; C locks on dot 0 in single speed and dot 1 in double speed) and are
 kept as two cited terms (`Ppu::oam_read_unlock_lag`,
 `Ppu::ds_oam_lock_from_dot_0`).
 
-**AGB.** The wilbertpol rows are the only ones with an AGB-family verdict
-(AGS). Where only a CPU CGB E capture exists (the OAM rows, FF44's `old & new`
-dot) `Model::Agb` is given CPU CGB E's value; no AGB row tests it.
+**AGB.** The wilbertpol rows are the only scored ones with an AGB-family
+verdict (AGS). Where only a CPU CGB E capture exists (the OAM rows, FF44's
+`old & new` dot) `Model::Agb` is given CPU CGB E's value; no AGB row tests
+it. The AGS readings in the gbmicrotest sources, taken from the boot
+hand-off of a DMG cart, see line 153's LY reset, its LYC=0 flag, line 0's
+mode 2 and its OAM read lock and release one M-cycle apart each, all from
+one hand-off position
+([`ppu-timing.md`](ppu-timing.md#post-boot-lcd-phase)).
 
 **Not known for these revisions.** Everything the CPU CGB C timeline resolves
 below one M-cycle with a shifted grid, apart from FF44: the interrupt rises,
@@ -774,8 +790,10 @@ line").
   known.
 - CGB E and the AGB below one M-cycle, FF44 apart: see
   [CGB E and the AGB](#cgb-e-and-the-agb).
-- The post-boot grid of `display_startstate/*` (which line/`p` the boot ROM
-  hands over on).
+- The boot ROM's hand-off below what
+  [`ppu-timing.md`](ppu-timing.md#post-boot-lcd-phase) derives: DIV for a
+  Nintendo licensee code (the palette-table search), and the DIV phase the
+  CPU leaves reset with.
 
 ## Implementation plan
 
@@ -856,7 +874,7 @@ model (CPU CGB E and the AGB with the terms of
 | LYC compare for the interrupt at `p (3,4]` (line 153: LYC=153, then LYC=0), line 0's OAM rise, VBlank IF and the mode-1 source at `p (3,4]` | `reclock.rs` (`stat_update_tick`, `update_mode_for_interrupt`), `engine.rs` |
 | compensations switched off because the rise now sits where they pretended it did: the FF0F LYC look-ahead, the single-speed LYC IF-write squash window, the 6-dot acknowledge widening, the CGB line-0 window-Y compare at dot 8, the DMG line-153 STAT-write deferral | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `regs.rs` |
 | CGB HALT: no PPU rise inside an M-cycle wakes a halt in it — every source, both speeds (D2); the woken handler's FF41 read is the one sample instant | `Interconnect::fold_ppu_events` |
-| the evidence tables as a test, open rows marked with their stage | `tests/line_clock.rs` |
+| the evidence tables as a test; every row is met | `tests/line_clock.rs` |
 
 **Score, flag on against flag off** (full gbtr census; mooneye 439/439 with
 either clock):
@@ -1076,7 +1094,6 @@ Interrupt-side rows still failing with the flag on (all fail on both clocks):
 
 | rows | needs |
 |---|---|
-| `ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1`, age `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` [Cgb] | line 0's dot before mode 2 on CPU CGB C (see "Contradictions found while implementing") |
 | age `speed-switch/caution/spsw-interrupts-cgbBC` | the switch with an interrupt pending |
 | gbmicrotest `halt_op_dupe_delay`, `stat_write_glitch_l154_d`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | asset defects, not timing: `halt_op_dupe_delay` reads DIV 63 M-cycles after resetting it and expects `55` (DIV can only be 0 or 1 there; ours is 1); `stat_write_glitch_l154_d` expects FF0F = `E0` a frame after its only FF0F write, with IE 0 and no handler, so VBlank's bit is set on any machine that passes `vblank2_int_if_b` (its sibling `_c`, the same write on the same dot after an FF0F clear, expects and gets `E0`) |
 
@@ -1188,28 +1205,27 @@ Still reached:
   CGB D/E values (SameBoy fails them at CGB C and passes them at CGB E and on
   the AGB) and run on `Model::CgbE` + `Agb`, where the flag clears a dot
   later ([CGB E and the AGB](#cgb-e-and-the-agb)).
-- *Line 0's dot before mode 2 on CGB.* `ly0/lycint152_ly0stat_2` (shared want)
-  reads mode 0 at `p = 2`. mooneye `acceptance/ppu/stat_irq_blocking` [Cgb]
-  polls FF41 for mode 0 exactly there with every STAT source enabled and fails
-  if the poll ends; wilbertpol `ly00_mode1_2-C` wants mode 1 then 2. `Derived`
-  keeps mode 1 on CGB (the timeline table's `(1,2]` row holds for DMG only) and
-  the gambatte row stays open in `tests/line_clock.rs`.
-  Age `stat-mode-dmgC-cgbBC` and `stat-mode-ncmBC` read the same dot as mode
-  0 on CPU CGB B and C, and their source gives CPU CGB E the other value
-  (`M1E`: "no mode-0 m-cycle at the end of mode-1 on CGB-E"); they fail on
-  this dot alone. Measured with single-speed CGB reading mode 0 there: those
-  two, `ly0/lycint152_ly0stat_2` and `enable_display/frame1_m2stat_count_1`
-  [Cgb] pass and mooneye `stat_irq_blocking` [Cgb] fails. It is not a
-  revision difference: the test was written against a fleet whose only CGB
-  was CPU CGB C (mooneye-gb README at the test's creating commit ccd2b8d,
-  2016-06-05), so CPU CGB C passes it. The open lead is the poll's phase:
-  mooneye ROMs run in non-CGB mode (`$0143 = $00`) and never re-enable the
-  LCD, so which dot the line-0 mode-0 poll samples is set by the boot
-  hand-off LCD phase of a DMG cart on a CGB. Ours is derived from the
-  CGB-cart start state, not measured, and on `Cgb` the poll lands on line 0
-  dot 0 (on `Dmg` it steps over the dot). Age `stat-mode-ncmBC` is the one
-  capture in the same non-CGB mode, and it reads mode 0 there, so a correct
-  hand-off phase would let all five rows agree.
+- *Line 0's dot before mode 2 on CGB.* `ly0/lycint152_ly0stat_2`,
+  `enable_display/frame1_m2stat_count_1` (shared wants) and age
+  `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` read mode 0 at `p = 2`; mooneye
+  `acceptance/ppu/stat_irq_blocking` [Cgb] polls FF41 for mode 0 every 32
+  dots with every STAT source enabled and fails if a poll finds it there;
+  wilbertpol `ly00_mode1_2-C` wants mode 1 then 2. Resolved, in two parts.
+  The wilbertpol and age `-cgbE` / `-ncmE` rows are the later revisions',
+  where line 0's mode 1 ends a dot later
+  ([CGB E and the AGB](#cgb-e-and-the-agb)). The mooneye row is CPU CGB C's
+  (the test was written against a fleet whose only CGB was CPU CGB C:
+  mooneye-gb README at the test's creating commit ccd2b8d, 2016-06-05) and
+  is no conflict either: mooneye ROMs run in non-CGB mode (`$0143 = $00`)
+  and this one never re-enables the LCD, so where its poll lands is set by
+  the boot ROM's hand-off of a DMG cart. That position had been taken as
+  the CGB-cart one plus the DIV difference between the two captures, which
+  is four dots short: an AGS read from the hand-off shows it, and so does
+  the boot ROM run from power-on
+  ([`ppu-timing.md`](ppu-timing.md#post-boot-lcd-phase)). Of the eight
+  hand-off phases mod 32 an M-cycle grid allows, the short one is the only
+  one that puts a poll on line 0's `p = 2`; from the boot ROM's own
+  position the polls sample `p = 6` there. All five rows pass.
 - *LYC=153 is dispatched where every other LYC interrupt is.* `Legacy` is one
   M-cycle late there on CGB and four separate terms compensated for it (the
   line-0 FF0F pulse mask, the 6-dot acknowledge widening, the dot-8 line-0

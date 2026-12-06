@@ -126,13 +126,15 @@ fn line_0_leaves_mode_1_in_p_1_2() {
 }
 
 #[test]
-fn cgb_line_0_keeps_mode_1_until_mode_2() {
-    // mooneye ppu/stat_irq_blocking polls for mode 0 at p = 2 of line 0 and
-    // must keep waiting; offset3_lyc99int_m2stat_count_2 reads mode 2 at 3.
+fn line_0s_mode_1_ends_with_the_ly_class() {
+    // On the later dot (double speed: lycint152_ly0stat_ds_2 reads mode 1 at
+    // p = 1; CPU CGB E: age stat-mode-cgbE reads `81` at p = 2) mode 1 runs
+    // into mode 2 and no dot reads mode 0.
     assert_eq!(line_start_mode(true, 0, 0), Some(1));
     assert_eq!(line_start_mode(true, 0, 1), Some(2));
-    // Lines 1..143 read mode 0 there on both models.
+    // Lines 1..143 read mode 0 there either way.
     assert_eq!(line_start_mode(true, 1, 0), Some(0));
+    assert_eq!(line_start_mode(false, 1, 0), Some(0));
 }
 
 #[test]

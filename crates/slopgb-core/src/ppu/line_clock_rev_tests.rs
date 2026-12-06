@@ -121,6 +121,41 @@ fn line_153s_lyc_flag_reads_153_to_p_10() {
 }
 
 #[test]
+fn line_0_reads_mode_0_before_mode_2_on_single_speed_cgb_c_only() {
+    let mode_at = |ppu: &mut Ppu, p| {
+        seek(ppu, 0, p);
+        ppu.derived_stat().expect("line-start dot") & 3
+    };
+    // age stat-mode-dmgC-cgbBC, stat-mode-ncmBC (`80` at p = 2, `82` at 6);
+    // ly0/lycint152_ly0stat_{1,2,3} (-2: mode 1, 2: mode 0, 6: mode 2);
+    // offset1_lyc99int_m2stat_count_1 (1: mode 1), offset3_..._2 (3: mode 2).
+    for model in [Model::Dmg, Model::Cgb] {
+        let mut ppu = derived(model);
+        let read: Vec<u8> = [-2, 1, 2, 3, 6]
+            .into_iter()
+            .map(|p| mode_at(&mut ppu, p))
+            .collect();
+        assert_eq!(read, [1, 1, 0, 2, 2], "{model:?}");
+    }
+    // age stat-mode-cgbE, stat-mode-ncmE (`81` at p = 2); wilbertpol
+    // ly00_mode1_2-C.
+    for model in LATE {
+        let mut ppu = derived(model);
+        assert_eq!(mode_at(&mut ppu, 2), 1, "{model:?}");
+        assert_eq!(mode_at(&mut ppu, 3), 2, "{model:?}");
+    }
+    // Double speed (dot `p - 1`): lycint152_ly0stat_ds_{2,3} read mode 1 at
+    // p = 1 and mode 2 at 3; offset1_lyc99int_m2stat_count_ds_{1,2} mode 1
+    // at 0 and mode 2 at 2.
+    let mut ds = derived(Model::Cgb);
+    ds.ds = true;
+    for (line, dot, mode) in [(153, 455, 1), (0, 0, 1), (0, 1, 2), (0, 2, 2)] {
+        (ds.line, ds.dot) = (line, dot);
+        assert_eq!(ds.derived_stat().unwrap() & 3, mode, "{line}:{dot}");
+    }
+}
+
+#[test]
 fn double_speed_reads_are_the_same_on_every_cgb() {
     // age ly-cgbE and lcd-align-ly-cgbE share their double-speed rows with
     // the `-cgbBC` builds.

@@ -173,7 +173,7 @@ impl Ppu {
         let mode = if self.glitch_line {
             (self.dot < line_clock::LCD_ON_MODE3_DOT).then_some(0)
         } else {
-            line_clock::line_start_mode(self.model.is_cgb(), self.line, self.dot)
+            line_clock::line_start_mode(self.ly_late(), self.line, self.dot)
         };
         mode.map_or(!self.line_render_done, |m| m == 2)
     }

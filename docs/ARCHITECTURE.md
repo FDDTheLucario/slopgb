@@ -275,11 +275,14 @@ executed (`GameBoy::new`; every golden and test path);
 the exact PC=0x100 state including the internal 16-bit DIV counter (this is
 what `boot_div*` ROMs measure). Values come from gbctr/mooneye-gb and are
 verified by `boot_regs-*`/`boot_hwio-*`/`boot_div*` ROMs. On CGB/AGB the
-hand-off moment depends on the cart type: the boot ROM's DMG-compat tail
-runs 0x7D8 T-cycles longer than the CGB-cart path, so `apply_post_boot_state`
-shifts DIV and the LCD phase together for CGB-flagged carts (mooneye ROMs —
-DMG carts — pin one side, gambatte's `$143=$C0` ROMs the other; see the
-model.rs table docs). A real boot ROM can be attached opt-in
+hand-off moment depends on the cart header: the boot ROM hands a DMG cart
+off 0x7DC T-cycles later in the frame than a CGB-flagged one, and its
+licensee check moves DIV by a further M-cycle or more, so
+`apply_post_boot_state` shifts DIV and the LCD phase per header (mooneye
+ROMs — DMG carts — pin one DIV, gambatte's `$143=$C0` ROMs the other DIV and
+the LCD position; see the model.rs table docs and
+`docs/hardware-state/ppu-timing.md`, "Post-boot LCD phase"). A real boot ROM
+can be attached opt-in
 (`GameBoy::new_with_boot`, the frontend's `--boot`); it overlays 0000-7FFF until
 it writes FF50 and is inert on every other path (`interconnect/boot_rom.rs`).
 

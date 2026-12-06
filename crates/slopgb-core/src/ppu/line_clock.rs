@@ -237,17 +237,18 @@ pub(crate) fn cgb_write_lag_hd(ds: bool) -> u8 {
 /// The STAT mode bits outside the pixel transfer: `None` from the mode-3
 /// start of a visible line on, where the render decides.
 ///
-/// Line 0's last dot before mode 2 is contested on CGB: the shared
-/// `ly0/lycint152_ly0stat_2` capture reads mode 0 there, while mooneye
-/// `ppu/stat_irq_blocking` (its mode-0 poll lands on that dot and must not
-/// end) and wilbertpol `ly00_mode1_2-C` need it non-zero. DMG reads 0
-/// (gbmicrotest `lcdon_to_stat1_d`); CGB keeps mode 1, which is what CPU
-/// CGB E reads there (age `stat-mode-cgbE`).
-pub(crate) fn line_start_mode(cgb: bool, line: u8, dot: u16) -> Option<u8> {
+/// Line 0 stops reading mode 1 at `p (1, 2]` at both speeds: an LY-class
+/// event ([`ds_late`]). Single speed then has one dot of mode 0 before
+/// mode 2 (`ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1`,
+/// age `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC`: mode 0 at `p = 2`). `late`
+/// — double speed (`ly0/lycint152_ly0stat_ds_2`: mode 1 at `p = 1`), CPU CGB
+/// E and the AGB (age `stat-mode-cgbE`, wilbertpol `ly00_mode1_2-C`: mode 1
+/// at 2) — mode 1 runs into mode 2.
+pub(crate) fn line_start_mode(late: bool, line: u8, dot: u16) -> Option<u8> {
     match line {
         144 => Some(u8::from(dot >= LINE_IRQ_DOT)),
         145..=153 => Some(1),
-        0 if dot < MODE2_DOT => Some(u8::from(cgb)),
+        0 if dot < ds_late(late) => Some(1),
         _ if dot < MODE2_DOT => Some(0),
         _ if dot < MODE3_DOT => Some(2),
         _ => None,
@@ -505,7 +506,7 @@ impl Ppu {
         if !self.enabled || self.glitch_line {
             return Some(self.derived_lcd_on_stat());
         }
-        let mode = match line_start_mode(self.model.is_cgb(), self.line, self.dot) {
+        let mode = match line_start_mode(self.ly_late(), self.line, self.dot) {
             Some(m) => m,
             None => {
                 if self.render.win_aborted {

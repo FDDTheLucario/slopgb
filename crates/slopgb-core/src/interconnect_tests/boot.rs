@@ -57,26 +57,35 @@ fn post_boot_vram_boot_logo_leftovers() {
     }
 }
 
-/// The CGB boot ROM hands a CGB-flagged cart off 0x7D8 T-cycles
+/// The CGB boot ROM hands a CGB-flagged cart off 0x7DC T-cycles
 /// earlier than a DMG cart (the DMG-compat palette tail), shifting
 /// DIV and the LCD phase together: DIV $1E9C pinned by gambatte
 /// div/start_inc_1/2 (FF04 reads $1E at +96 T immediately before
 /// the increment to $1F00) and tima/tc00_start_1/2 (first TIMA
 /// increment, DIV bit-9 edge, exactly between rounds at +356), LY
-/// $90 by display_startstate ly/stat. The DMG-cart side keeps
-/// mooneye misc/boot_div-cgbABCDE's $2674 with the LCD 0x7D8 dots
-/// further on (line 148, still in the pandocs#426 LY window).
+/// $90 by display_startstate ly/stat. A DMG cart is 0x7DC dots
+/// further on (line 148 dot 352, still in the pandocs#426 LY
+/// window); with the mooneye header's licensee `$33`, whose check
+/// is 4 T-cycles shorter than licensee `$00`'s, its DIV is mooneye
+/// misc/boot_div-cgbABCDE's $2674.
 #[test]
 fn post_boot_cgb_cart_hands_off_earlier_than_dmg_cart() {
-    let mut dmg_cart = booted(Model::Cgb);
-    assert_eq!(dmg_cart.timer.div_counter(), 0x2674);
-    assert_eq!(dmg_cart.read(0xFF44), 148);
+    let header = |cgb: u8, old_licensee: u8| {
+        let mut rom = vec![0u8; 0x8000];
+        (rom[0x143], rom[0x14B]) = (cgb, old_licensee);
+        let mut ic = Interconnect::new(Model::Cgb, Cartridge::from_bytes(rom).unwrap());
+        ic.apply_post_boot_state();
+        (ic.timer.div_counter(), ic.ppu.scan_pos())
+    };
+    assert_eq!(header(0x00, 0x33), (0x2674, (148, 352)));
+    assert_eq!(header(0x00, 0x00), (0x2678, (148, 352)));
+    assert_eq!(header(0xC0, 0x33), (0x1E98, (144, 164)));
+    assert_eq!(header(0xC0, 0x00), (0x1E9C, (144, 164)));
 
     let mut cgb_cart = ic_cgb_mode();
     cgb_cart.apply_post_boot_state();
     let div = cgb_cart.timer.div_counter();
     assert_eq!(div, 0x1E9C);
-    assert_eq!(div, 0x2674 - 0x7D8);
     // div/start_inc oracle: the read 24 M-cycles in.
     assert_eq!((div + 96) >> 8, 0x1E, "round 1 high byte");
     assert!(

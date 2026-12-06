@@ -181,19 +181,22 @@ fn lcd_phase_is_inside_the_boot_hwio_window() {
     // hardware hands off inside vblank with LY in $90-$94
     // (gbdev/pandocs#426). The table holds the DMG-cart hand-off:
     // the CGB-cart point (gambatte initstate 144*456+164, AGB +4)
-    // plus the 0x7D8-dot DMG-compat boot tail (see
+    // plus the boot ROM's DMG-compat tail of 0x7DC dots (see
     // Interconnect::apply_post_boot_state).
     for m in [Model::Cgb, Model::Agb] {
         let p0 = m.post_boot_state().lcd_phase_dots;
         assert!((144 * 456..149 * 456).contains(&p0), "{m:?}: {p0}");
     }
-    assert_eq!(
-        Model::Cgb.post_boot_state().lcd_phase_dots,
-        144 * 456 + 164 + 0x7D8
-    );
+    for m in [Model::Cgb, Model::CgbE] {
+        assert_eq!(
+            m.post_boot_state().lcd_phase_dots,
+            144 * 456 + 164 + 0x7DC,
+            "{m:?}"
+        );
+    }
     assert_eq!(
         Model::Agb.post_boot_state().lcd_phase_dots,
-        144 * 456 + 164 + 4 + 0x7D8
+        144 * 456 + 164 + 4 + 0x7DC
     );
 }
 
@@ -226,7 +229,7 @@ fn post_boot_beep_frequency_and_duty_phase() {
         assert_eq!(nr14 & 0x80, 0, "{m:?}: no trigger");
     }
     assert_eq!(Model::Dmg.post_boot_state().beep_duty_advance, 860);
-    assert_eq!(Model::Cgb.post_boot_state().beep_duty_advance, 1298);
+    assert_eq!(Model::Cgb.post_boot_state().beep_duty_advance, 1300);
 }
 
 /// The DIV-APU divider has been running since the boot ROM's NR52 write, so

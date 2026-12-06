@@ -79,7 +79,7 @@ pub struct PostBootState {
     /// 2 MHz cycles of extra channel-1 duty advance at hand-off, on top of
     /// the fixed envelope-decay warmup: the boot ROM's chime plays millions
     /// of cycles before PC=$0100 and leaves the beep mid-duty-cycle. The
-    /// DMG-cart value on CGB, like `div_counter`/`lcd_phase_dots`.
+    /// DMG-cart value on CGB, like `lcd_phase_dots`.
     ///
     /// Pinned two-sided on both models by gambatte `sound/ch1_init_pos_1..8`,
     /// which retriggers the still-running beep (freezing its duty position,
@@ -223,20 +223,27 @@ impl Model {
     /// no finer oracle exists for that revision).
     /// SGB masks the LCD registers out and reuses the DMG value. CGB/AGB
     /// hands off inside vblank (LY in the $90-$94 range per the hardware
-    /// reports in gbdev/pandocs#426). The table stores the **DMG-cart**
-    /// hand-off (the boot ROM's DMG-compat path runs 0x7D8 T-cycles
-    /// longer than the CGB-cart path — see
-    /// `Interconnect::apply_post_boot_state`, which subtracts that cut
-    /// from both `div_counter` and `lcd_phase_dots` in CGB mode):
-    /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A
-    /// (mooneye ROMs are DMG carts), and the CGB-cart LCD dot by
-    /// gambatte's hardware-calibrated init state (initstate.cpp
+    /// reports in gbdev/pandocs#426). The table stores the hand-off of a
+    /// **DMG cart with the mooneye header** (the boot ROM hands a
+    /// CGB-flagged cart off 0x7DC T-cycles earlier, and its licensee check
+    /// moves DIV with the header — see
+    /// `Interconnect::apply_post_boot_state`):
+    /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A, and
+    /// the CGB-cart LCD dot by gambatte's hardware-calibrated init state
+    /// (initstate.cpp
     /// `videoCycles = cgb ? 144*456 + 164 + agb*4 : 153*456 + 396` — the
     /// DMG value equals the gbmicrotest-pinned 70164 exactly, anchoring
     /// the unit conversion), which the gambatte display_startstate
     /// cgb04c rows measure ($143=$C0 carts): line 144 ($90) dot 164, AGB
-    /// 4 dots later. DMG-cart hand-off is therefore 144*456+164+0x7D8 =
-    /// line 148 ($94) dot 348 — inside the pandocs#426 window.
+    /// 4 dots later. A DMG cart is handed off 0x7DC dots after that:
+    /// line 148 ($94) dot 352, dot 356 on the AGB — inside the
+    /// pandocs#426 window. The AGB dot is read off an AGS (the `.ifdef
+    /// AGS` notes of gbmicrotest `tests/002-vram_locked.s` and
+    /// `tests/000-oam_lock.s`); the CGB dot is where the boot ROM itself,
+    /// run from power-on, leaves a DMG cart, and mooneye
+    /// `ppu/stat_irq_blocking` fails one M-cycle earlier. Derivation:
+    /// docs/hardware-state/ppu-timing.md, "Post-boot LCD phase";
+    /// `tests/bootrom.rs` holds both.
     #[expect(
         clippy::too_many_lines,
         reason = "the per-model post-boot register table"
@@ -348,8 +355,8 @@ impl Model {
                 l: 0x7C,
                 div_counter: 0x2674,
                 hwio: HWIO_CGB,
-                lcd_phase_dots: 67836,
-                beep_duty_advance: 1298,
+                lcd_phase_dots: 67840,
+                beep_duty_advance: 1300,
                 apu_div_step: 0,
                 ..base
             },
@@ -365,8 +372,8 @@ impl Model {
                 l: 0x7C,
                 div_counter: 0x2678,
                 hwio: HWIO_CGB,
-                lcd_phase_dots: 67840,
-                beep_duty_advance: 1298,
+                lcd_phase_dots: 67844,
+                beep_duty_advance: 1300,
                 apu_div_step: 0,
                 ..base
             },

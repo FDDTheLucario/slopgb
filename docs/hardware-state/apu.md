@@ -24,8 +24,10 @@ write-only and NR14 reads back bit 6 only, so `boot_hwio` cannot see this — th
 ladder is the only oracle.
 
 **`PostBootState::beep_duty_advance`** (2 MHz cycles, applied to channel 1 alone
-after the warmup; the DMG-cart value on CGB, `cgb_cart_cut` subtracted like
-`div_counter`/`lcd_phase_dots`). DMG 860, CGB/AGB 1298.
+after the warmup; the DMG-cart value on CGB, half of `cgb_cart_cut` subtracted
+for a CGB-flagged cart, as the whole is from `lcd_phase_dots`). DMG 860,
+CGB/AGB 1300: the ladder's CGB rows are CGB-flagged carts and pin
+`1300 - 0x7DC / 2 = 294`.
 
 The ladder's kernel runs from the entry point: `NR51 = 0`, `NR10 = 0`, `NR11 =
 NR12 = $80` (duty 2, volume 8, envelope period 0), a `dec b` delay, then `NR50 =

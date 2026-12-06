@@ -14,11 +14,12 @@
 # 2026-12-06: the hardware-derived line clock (`LineClock::Derived`,
 # docs/hardware-state/line-start-timeline.md) became the default. 143 rows
 # passed and were removed, none was added; 64 were left, 47 since the dma
-# rows went (see the note at the dma swap block) and 43 since the derived
+# rows went (see the note at the dma swap block), 43 since the derived
 # STAT / LYC write rules (two lycEnable rows, one each in m0enable and
-# miscmstatirq): speedchange 11, sound 10, dmgpalette_during_m3 8, halt 4,
-# scx_during_m3 4, sprites 4, window 2, and one each in bgtiledata,
-# enable_display, ly0. The dated blocks below were written against the
+# miscmstatirq) and 41 since line 0's dot of mode 0 on CPU CGB C (one row
+# each in enable_display and ly0): speedchange 11, sound 10,
+# dmgpalette_during_m3 8, halt 4, scx_during_m3 4, sprites 2, and one each
+# in bgtiledata and window. The dated blocks below were written against the
 # legacy line clock (still selectable with SLOPGB_LINE_CLOCK=legacy): their
 # row counts and "rows below" lists describe
 # the file as it stood on their date, and their sweep verdicts are
@@ -543,8 +544,8 @@ gambatte/sprites/10spritesPrLine_10xposA7_m0irq_2_dmg08_cgb04c_out2.gbc [Cgb]
 # DMG/CGB splits are the dispatch-ack source sync-ahead — gambatte
 # Memory::ackIrq, see Interconnect::ack — and tc00_start_2/div/start_inc
 # were never a timer-tap quirk but the CGB-cart boot hand-off: the boot
-# ROM's DMG-compat tail runs 0x7D8 T longer, so $143=$C0 carts get DIV
-# $1E9C while mooneye's DMG carts keep $2674 — see
+# ROM hands a DMG cart off later, so $143=$C0 carts get DIV $1E9C while
+# mooneye's DMG carts keep $2674 — see
 # Interconnect::apply_post_boot_state.)
 # Class W (window-Y) is EMPTY — every row it held has been recovered.
 # The three SameBoy-FAIL rows went first: they were floored on SameBoy's
@@ -697,31 +698,6 @@ gambatte/window/late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc [Cgb]
 #    documented ds swaps.
 #  - window/late_* + enable_display/bgtilemap edge rows: one-dot
 #    placement of the un-flip refire and the lcd-enable line-1 grid.
-
-# --- CGB-C LY/STAT timeline documented swaps (2026-06) ---
-# The CGB line-timeline derivation (ppu/mod.rs: CGB readable-LYC holds,
-# event-clocked cmp_irq vs the delayed lyc_event copy, FF45 write-trigger
-# windows, line-0 mode-1 tail, VRAM-read +3, OAM-write gap removal,
-# LY=153 early load, boot phase 144*456+164) flipped 74 gambatte rows,
-# 16 wilbertpol rows, age ly and same-suite hdma_mode0 to PASS. The rows
-# below are the flip side of those mechanisms — each cluster needs
-# sub-M-cycle event-lattice or lcd-offset/double-speed phase modelling
-# that whole-dot timing cannot express (the *_1/lcdoffset/ds siblings of
-# now-passing *_2 rows). Re-derive only with sub-dot STAT event phases:
-# * m2enable late_enable *_1 + enable_display frame*_m2stat_count_1 +
-#   lycm2int_m2irq_1: the m2-enable write-trigger fires one sub-cycle
-#   earlier than our dot-0 commit window (statChangeTriggersM2IrqCgb).
-# * lycEnable/miscmstatirq/lycint_lycflag/ly0 ds+lcdoffset rows: FF45
-#   trigger and compare windows at shifted LCD alignments (unmodelled).
-# * oam_access prewrite_*: the CGB line-start OAM write block (gambatte
-#   oamWritable lineCycles+3+cgb >= 456; age oam-write (*) rows) lands
-#   on the dot these writes commit at in our grid; hardware commits a
-#   sub-cycle earlier.
-# * lcd_offset lyc8fint_m1stat + ly0 lycint152 flag rows: LYC readable
-#   flag probed through IRQ-handler chains lands one M-cycle off our
-#   hold windows.
-gambatte/enable_display/frame1_m2stat_count_1_dmg08_cgb04c_out91.gbc [Cgb]
-gambatte/ly0/lycint152_ly0stat_2_dmg08_cgb04c_outC0.gbc [Cgb]
 
 # --- per-source STAT predicate port: documented swaps (2026-06) ---
 # The gambatte mstat_irq.h / lyc_irq.cpp predicate port (per-source

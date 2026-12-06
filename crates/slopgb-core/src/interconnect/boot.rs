@@ -36,18 +36,19 @@ impl Interconnect {
         self.install_boot_wave_ram();
         self.install_boot_logo_vram();
 
-        // The CGB/AGB boot ROM hands a CGB-flagged cart off 0x7D8
-        // T-cycles (502 M-cycles) *earlier* than a DMG cart: the
-        // DMG-compat path does its compatibility-palette work after the
-        // logo. DIV and the LCD run uninterrupted through that tail, so
-        // both shift together by exactly the DIV difference. The
-        // CGB-cart DIV is pinned by gambatte div/start_inc_1/2 ($143=$C0
-        // carts: FF04 reads $1E at +96 T right before an increment, $1F
-        // at +100 → counter $1E9C = $2674 - $7D8) and cross-checked by
-        // tima/tc00_start_1/2 ($1E9C + 356 ≡ 0 mod $400 puts the first
-        // TIMA increment exactly between rounds); the DMG-cart values
-        // stay pinned by mooneye misc/boot_div-cgbABCDE/-A (DMG carts).
-        let cgb_cart_cut: u32 = if self.cgb_mode { 0x7D8 } else { 0 };
+        // The CGB/AGB boot ROM hands a CGB-flagged cart off 0x7DC
+        // T-cycles (503 M-cycles) *earlier* in the frame than a DMG cart:
+        // after its last frame wait the DMG-compat path loads the
+        // compatibility palettes (`$05D0` on). DIV and the LCD run through
+        // that tail together. The CGB-cart DIV is pinned by gambatte
+        // div/start_inc_1/2 ($143=$C0, licensee $00: FF04 reads $1E at
+        // +96 T right before an increment, $1F at +100 → counter $1E9C)
+        // and cross-checked by tima/tc00_start_1/2 ($1E9C + 356 ≡ 0 mod
+        // $400 puts the first TIMA increment exactly between rounds); the
+        // table's $2674 is mooneye misc/boot_div-cgbABCDE/-A (DMG carts,
+        // old licensee $33). The two differ by $7D8: the tail less the 4
+        // T-cycles of `cgb_licensee_check_extra`.
+        let cgb_cart_cut: u32 = if self.cgb_mode { 0x7DC } else { 0 };
 
         // LCD warmup: glitched enable line (452 dots) + 153 normal lines
         // brings the PPU to line 0 dot 0; then advance to the hand-off
@@ -118,8 +119,12 @@ impl Interconnect {
         let div = if matches!(self.model, Model::Sgb | Model::Sgb2) {
             s.div_counter
                 .wrapping_add((4 * sgb_header_zero_bits(&self.cart)) as u16)
+        } else if self.model.is_cgb() {
+            s.div_counter
+                .wrapping_add(cgb_licensee_check_extra(&self.cart))
+                .wrapping_sub(cgb_cart_cut as u16)
         } else {
-            s.div_counter.wrapping_sub(cgb_cart_cut as u16)
+            s.div_counter
         };
         self.timer.set_div(div);
         self.serial.tick(div);
@@ -225,5 +230,39 @@ impl Interconnect {
         for (i, b) in TRADEMARK.into_iter().enumerate() {
             self.ppu.vram_write_raw(0x8190 + 2 * i as u16, b);
         }
+    }
+}
+
+/// T-cycles the CGB / AGB boot ROM's licensee check takes beyond its
+/// shortest path, the mooneye header's (old licensee `$33`, new `ZZ`). The
+/// check runs for every cart before the LCD is switched on, so it moves
+/// DIV at hand-off and not the LCD position. `$0479-$048F` of the dumped
+/// ROM (md5 dbfce9db9deaa2567f6a84fde55f9680; the AGB ROM's is identical):
+///
+/// ```text
+/// $0479  CP $33 / JR NZ,$0488        ; A = ($014B)
+/// $047D  LD L,$44 / LD E,$30 / LDI A,(HL) / CP E / JR NZ,$04CE
+/// $0485  INC E / JR $048C
+/// $0488  LD L,$4B / LD E,$01
+/// $048C  LDI A,(HL) / CP E / JR NZ,$04CE
+/// ```
+///
+/// From the first `JR` to `$04CE`: 12 M-cycles for `$33` with a new code not
+/// starting `0`, 13 for an old code other than `$33`, 21 for `$33` with a
+/// new code `0x`. Two captures with old licensee `$00` measure the 13
+/// against mooneye's 12: gambatte `div/start_inc_{1,2}` (against
+/// `misc/boot_div-cgbABCDE`) and, on an AGS, the TIMA sum of gbmicrotest
+/// `tests/004-tima_boot_phase.s` (against `misc/boot_div-A`).
+///
+/// A Nintendo code (`$01`, or `$33` with `01`) goes on to search the boot
+/// ROM's palette table; that search is not counted (no capture runs such a
+/// header from boot).
+fn cgb_licensee_check_extra(cart: &Cartridge) -> u16 {
+    if cart.read_rom(0x014B) != 0x33 {
+        4
+    } else if cart.read_rom(0x0144) != b'0' {
+        0
+    } else {
+        36
     }
 }

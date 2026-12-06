@@ -41,16 +41,9 @@ const SUITE_DIR: &str = "age-test-roms";
 /// rom×model cases the emulator does not pass yet. Shrinking this list is
 /// progress; growing it is a regression.
 ///
-/// Floor classes (letters per the index in `baselines/gambatte.txt`).
 /// age ROMs are multi-rung ladders — dozens of dot-exact assertions per
-/// ROM, so one sub-cycle rung fails the whole rom×model case. The stat-mode
-/// ladders are class H: their failing rungs are one-dot STAT-event /
-/// access-edge / halt-wake-sampler cells whose opposite side is pinned by
-/// gambatte and gbmicrotest rows that pass — don't shift whole-dot anchors
-/// for a single ladder.
+/// ROM, so one sub-cycle rung fails the whole rom×model case.
 const BASELINE: &[&str] = &[
-    "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]",
-    "age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]",
     // CPU CGB E's 65 kHz / 16 kHz TIMA edge on the switch's DIV reset sits one
     // M-cycle later than CPU CGB B/C's while its 262 kHz and 4 kHz edges do
     // not move; no mechanism explains that split yet
