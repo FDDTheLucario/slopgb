@@ -280,7 +280,7 @@ whole extra granule of `Apu::set_double_speed_lag` (above). With both re-anchors
 disabled the whole model is byte-identical to the eager clock — that is how it
 was verified, by running the gambatte matrix with the grid pinned in step.
 
-Save state carries `lag` and the pending edge; `STATE_VERSION` is 20.
+Save state carries `lag` and the pending edge; `STATE_VERSION` is 21.
 
 ### Residual: the twelve `ch1_duty0_pos6_to_pos7_timing` rows
 

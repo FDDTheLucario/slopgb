@@ -25,6 +25,7 @@ impl Ppu {
                 self.abort_obj_fetch();
             }
         }
+        self.sprite_plane_reads();
         self.render.stall -= 1;
         if self.render.fetch_run > 0 {
             self.render.fetch_run -= 1;
@@ -45,9 +46,20 @@ impl Ppu {
             return;
         };
         self.render.fetched &= !(1 << slot);
+        self.render.obj_lo_at[slot] = 0;
+        self.render.obj_hi_at[slot] = 0;
         for p in &mut self.render.sp_fifo {
             if p.oam_idx == idx {
                 *p = EMPTY_SPRITE_PIXEL;
+            }
+        }
+        // The cut stall leaves no dots for the reads of objects queued ahead of
+        // it at this position: they complete now.
+        // ponytail: approximates their read dots; only multi-object positions hit it.
+        for i in 0..usize::from(self.render.n_sprites).min(10) {
+            if self.render.obj_hi_at[i] != 0 {
+                self.render.obj_lo_at[i] = self.render.mode3_dot;
+                self.render.obj_hi_at[i] = self.render.mode3_dot;
             }
         }
     }
@@ -85,7 +97,7 @@ impl Ppu {
 
     /// Cancel the running object fetch: the pipeline resumes on this dot
     /// (SameBoy cuts the fetch's sleep short and pops at once), and neither it
-    /// nor any later object queued at the same position pushes pixels — the
+    /// nor any later object queued at the same position reads its row — the
     /// later ones never start, LCDC.1 now being clear. The objects stay
     /// marked fetched, as SameBoy keeps an aborted object in its list (the
     /// jump to display.c:2061 skips its `n_visible_objs--`), so the line
@@ -101,13 +113,9 @@ impl Ppu {
         let r = &mut self.render;
         let n = usize::from(r.n_sprites);
         for (j, s) in r.sprites.iter().enumerate().take(n) {
-            if s.x != x || r.fetched & (1 << j) == 0 {
-                continue;
-            }
-            for p in &mut r.sp_fifo {
-                if p.oam_idx == s.idx {
-                    *p = EMPTY_SPRITE_PIXEL;
-                }
+            if s.x == x {
+                r.obj_lo_at[j] = 0;
+                r.obj_hi_at[j] = 0;
             }
         }
     }

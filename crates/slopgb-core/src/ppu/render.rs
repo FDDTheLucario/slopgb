@@ -189,6 +189,12 @@ pub(super) struct Render {
     /// (`Ppu::stall_tick` on CGB, `Ppu::dmg_lcdc_write_conflict` on the DMG
     /// family). 0 outside a cancellable fetch.
     obj_abort: u8,
+    /// Per `sprites` slot, the mode-3 dot (`mode3_dot`) of the fetch's pending
+    /// low/high-plane VRAM read, 0 = none (`Ppu::sprite_plane_reads`).
+    obj_lo_at: [u16; 10],
+    obj_hi_at: [u16; 10],
+    /// The low plane each pending fetch read.
+    obj_lo: [u8; 10],
     /// `sprites` slot the open abort window belongs to. Meaningless while
     /// `obj_abort` is 0.
     obj_abort_slot: u8,
@@ -352,6 +358,9 @@ impl Render {
             n_sprites: 0,
             fetched: 0,
             obj_abort: 0,
+            obj_lo_at: [0; 10],
+            obj_hi_at: [0; 10],
+            obj_lo: [0; 10],
             obj_abort_slot: 0,
             penalty_tiles: 0,
             sp_fifo: [EMPTY_SPRITE_PIXEL; 8],
@@ -423,6 +432,8 @@ impl Ppu {
         r.fetched = 0;
         r.obj_abort = 0;
         r.obj_abort_slot = 0;
+        r.obj_lo_at = [0; 10];
+        r.obj_hi_at = [0; 10];
         r.penalty_tiles = 0;
         r.sp_fifo = [EMPTY_SPRITE_PIXEL; 8];
         r.win_active = false;
@@ -517,7 +528,12 @@ impl Ppu {
         let base = obj_fetch_base(self.model.is_cgb(), self.render.fetched);
         self.render.fetched |= 1 << i;
         let wait = self.sprite_penalty(s.x);
-        self.fetch_sprite(i);
+        // The fetch ends when the stall already charged at this position
+        // plus its own cost has run out; its planes are read 3 and 1 dots
+        // before that (`Ppu::sprite_plane_reads`).
+        let end = self.render.mode3_dot + self.render.stall + base + wait;
+        self.render.obj_lo_at[i] = end - 3;
+        self.render.obj_hi_at[i] = end - 1;
         if self.model.is_cgb() {
             // Open this fetch's abort window (see `Ppu::stall_tick`): it stays
             // cancellable on this dot and the next `OBJ_ENABLE_LAG`.
@@ -850,6 +866,11 @@ impl Render {
         w.u16(self.fetched);
         w.u8(self.obj_abort);
         w.u8(self.obj_abort_slot);
+        for i in 0..10 {
+            w.u16(self.obj_lo_at[i]);
+            w.u16(self.obj_hi_at[i]);
+            w.u8(self.obj_lo[i]);
+        }
         w.u64(self.penalty_tiles);
         for p in &self.sp_fifo {
             p.write_state(w);
@@ -903,6 +924,11 @@ impl Render {
         self.fetched = r.u16()?;
         self.obj_abort = r.u8()?;
         self.obj_abort_slot = r.u8()?;
+        for i in 0..10 {
+            self.obj_lo_at[i] = r.u16()?;
+            self.obj_hi_at[i] = r.u16()?;
+            self.obj_lo[i] = r.u8()?;
+        }
         self.penalty_tiles = r.u64()?;
         for p in &mut self.sp_fifo {
             p.read_state(r)?;

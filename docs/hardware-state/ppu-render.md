@@ -21,7 +21,7 @@
   the sprite, which is what forces the OR rather than a second sample dot. Whole
   family green: 20/20 DMG, 20/20 CGB. Unit test:
   `oam_scan_obj_size_sample_lags_the_commit_on_dmg`.
-- The *fetch*-time LCDC.2 re-read (`fetch_sprite`) stays live on both models.
+- The *fetch*-time LCDC.2 re-read happens once per object plane, on the plane's own read dot (`sprite_plane_reads`, see "Object planes read LCDC.2 on their own dots").
 - Parked, measured: the seven `late_sizechange*_ds_1` rungs. In double speed the
   `_1` rung writes FF40 one dot after the entry's latch (latch 3, write 4; latch
   81, write 82) and the reference still latches the NEW height — in BOTH write
@@ -258,26 +258,48 @@ path is already staged (`eff.bgp` in both the sprite and BG branches of
 sprite-stalled line relative to the commit — the same mixed-fetch shape the
 `m3_scy_change` note describes.
 
-### The obj-size-change rows are NOT the fetch-time size view (2026-08-06)
+**Measured 2026-12-05: it is the CGB first object fetch.** SameBoy charges every
+object fetch 6 dots plus the BG-fetcher wait on CGB-C as on DMG (display.c:
+1989-2046; traced: `m3_lcdc_obj_en_change_variant` [Cgb] line 1, X=0 object,
+first pop at cfl 100 = 11 dots after the pipe starts, pixel 0 at 108); ours
+charges the line's first fetch 5 (`obj_fetch_base`), so every later pixel on a
+CGB object line pops one dot before SameBoy's while bare lines agree exactly
+(`m3_bgp_change` [Cgb] line 5: pixel 0 on dot 97 in both, BGP writes landing
+`s + 7` on both). Charging 6 alone lifts this row (678 → 0) and takes
+`m3_lcdc_obj_en_change_variant` [Cgb] 224 → 154 and the acid-hell
+(80,68)/(80,69) pair with it — but costs the CGB photos calibrated on the 5:
+`m3_obp0_change` 0 → 42, `m3_lcdc_bg_en_change` 0 → 399 (SameBoy misses that
+photo, 232 px), `bg_en_change2` 0 → 106, `obj_en_change` 0 → 58,
+`bg_map_change` 0 → 192, `win_map_change` 0 → 60, `scx_high_5_bits` 0 → 30,
+and `m3_scy_change` 493 → 4657. The per-register CGB commit frames (palette
+`6 + 2*parity` debt, the CGB data/map `render_lcdc` split, the sprite-line
+`map_scx_formed`/`map_scy_formed` leads) were fitted on object lines under the
+5-dot fetch, so the 6-dot port has to re-derive them against SameBoy's write
+instants (`L = s + 8`; palettes `L - 1`, LCDC/SCX/SCY `L`) in one piece. The
+mode-0 flip is not the obstacle: moving the CGB object-line lead to 3 with the
+cost keeps every flip dot.
 
-`mealybug/m3_lcdc_obj_size_change` [Cgb] (55 px) and
-`m3_lcdc_obj_size_change_scx` [Cgb]/[Dmg] (140/70 px) miss in two bands —
-y 2-7 and y 136-141 for the plain row. The ROM toggles LCDC.2 mid-line and our
-three sprites (X = 8/24/40) fetch at dots 97/123/150, where the LIVE `eff.lcdc`
-and the deferred `eff.render_lcdc` genuinely disagree (`87` vs `83` at dot 150),
-so reading the size from the deferred fetch-grid view — as the map/data bits do
-— looks like the obvious fix.
+### Object planes read LCDC.2 on their own dots (2026-12-05, +1/−0)
 
-It is not: taking `tall` from `render_lcdc`, either unconditionally or
-CGB-only, scores **0/0**. Nor is it the OAM-scan height: carrying the value
-each entry was SELECTED with (`scan_obj_size`, stored per sprite) into the
-fetch scores **0/−3** — the three `acid2` rows pin the fetch-time re-read that
-`fetch_sprite` already documents (a mid-mode-3 16 → 8 clear leaving `row >= h`).
+The object fetcher reads its row's two planes on separate dots near the end
+of the fetch — low plane 3 dots, high plane 1 dot before the pipeline resumes —
+and forms each address afresh, object size included (SameBoy display.c:
+2019-2047, `get_object_line_address` per plane). `Ppu::sprite_plane_reads`
+runs them from the stall (`obj_lo_at`/`obj_hi_at`, `STATE_VERSION` 21); the row
+joins the FIFO with the high read. LCDC.2 is read from `render_lcdc`.
 
-So both halves of the obvious "which LCDC.2 does the fetch see" question are
-eliminated, and these rows need a different angle: the misses sit in two bands
-(y 2-7 and y 136-141), which is worth explaining before another lever is
-tried.
+`m3_lcdc_obj_size_change` [Cgb] is pixel-exact; its [Dmg] leg and both
+`_scx` legs now render SameBoy's frames pixel for pixel (SameBoy misses those
+photos too: 15/30/15 px, down from 70/70/140). Traced line 136: SameBoy's
+8x16 → 8x8 write lands mid-fetch of the X=8 object, before its low-plane read,
+so both planes read 8x8 — where we used to read both at the trigger dot with
+the old size. The two earlier attempts (the deferred view at the trigger dot,
+0/0; the OAM-scan height, 0/−3) failed for the same reason: the trigger dot is
+6+ dots before the reads.
+
+An aborted fetch never reads its planes (DMG: `dmg_abort_obj_fetch`); a CGB
+abort completes the reads of objects queued ahead of it at the same position
+on the abort dot (an approximation: only multi-object positions reach it).
 
 ### DMG-compat OBJ palettes take the DMG commit anchor (2026-08-06, +1/−0)
 

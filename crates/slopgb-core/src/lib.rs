@@ -204,7 +204,7 @@ const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// snapshot; v18 adds the APU's granule-grid lag and its pending DIV-APU edge;
 /// v19 drops the PPU's dispatch-late STAT mask; v20 adds the CGB `tile_sel`
 /// glitch countdown.
-const STATE_VERSION: u16 = 20;
+const STATE_VERSION: u16 = 21;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/

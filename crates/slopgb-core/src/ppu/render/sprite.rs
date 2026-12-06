@@ -185,10 +185,32 @@ impl Ppu {
         }
     }
 
-    /// Fetch sprite `i`'s row and merge it into the sprite FIFO.
-    pub(super) fn fetch_sprite(&mut self, i: usize) {
+    /// Run the object-fetch VRAM reads due on this mode-3 dot: each plane of a
+    /// sprite's row is read on its own dot near the end of its fetch, the low
+    /// plane 3 dots and the high plane 1 dot before the pipeline resumes, and
+    /// the row joins the sprite FIFO with the high read (SameBoy display.c:
+    /// 2019-2047 — the address, object size included, is formed afresh for
+    /// each plane).
+    pub(super) fn sprite_plane_reads(&mut self) {
+        let now = self.render.mode3_dot;
+        for i in 0..usize::from(self.render.n_sprites).min(10) {
+            if self.render.obj_lo_at[i] == now {
+                self.render.obj_lo_at[i] = 0;
+                self.render.obj_lo[i] = self.vram[self.sprite_row_addr(i)];
+            }
+            if self.render.obj_hi_at[i] == now {
+                self.render.obj_hi_at[i] = 0;
+                let hi = self.vram[self.sprite_row_addr(i) + 1];
+                self.merge_sprite_row(i, self.render.obj_lo[i], hi);
+            }
+        }
+    }
+
+    /// Sprite `i`'s row address on this line at the object size LCDC.2 shows
+    /// the fetcher now (`render_lcdc`).
+    fn sprite_row_addr(&self, i: usize) -> usize {
         let s = self.render.sprites[i];
-        let tall = self.eff.lcdc & LCDC_OBJ_SIZE != 0;
+        let tall = self.eff.render_lcdc & LCDC_OBJ_SIZE != 0;
         let h: u8 = if tall { 16 } else { 8 };
         // Selection bounded the row by the height LCDC.2 held at OAM-scan
         // time (dot 80), but LCDC.2 is re-read here at fetch time: a game
@@ -211,9 +233,12 @@ impl Ppu {
         } else {
             0
         };
-        let addr = bank + usize::from(tile) * 16 + usize::from(row & 7) * 2;
-        let mut lo = self.vram[addr];
-        let mut hi = self.vram[addr + 1];
+        bank + usize::from(tile) * 16 + usize::from(row & 7) * 2
+    }
+
+    /// Merge sprite `i`'s row (`lo`/`hi` planes) into the sprite FIFO.
+    fn merge_sprite_row(&mut self, i: usize, mut lo: u8, mut hi: u8) {
+        let s = self.render.sprites[i];
         if s.flags & 0x20 != 0 {
             lo = lo.reverse_bits();
             hi = hi.reverse_bits();

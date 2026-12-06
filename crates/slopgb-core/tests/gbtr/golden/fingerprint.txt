@@ -8320,10 +8320,10 @@ mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change.gb [Cgb] | 6b00d7ce1c15d525 | b
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change.gb [Dmg] | b786f50fe27a4045 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb [Cgb] | 2f299b721e4aa085 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb [Dmg] | 22c9e35f460027c5 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Cgb] | 313def09c717a131 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Dmg] | df6a460fb7221574 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Cgb] | 21b1b12a042b3b15 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Dmg] | 94aa9f66592cb7c5 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Cgb] | 3f7a436bfcb1454a | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Dmg] | 146b98f394ae0202 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Cgb] | a3d490b7eb4f675f | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Dmg] | ac5296915ad056e5 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change.gb [Cgb] | f13f1e65a5fd4d45 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change.gb [Dmg] | c8126920174cc045 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_change2.gb [Cgb] | 61d486cec547ff6c | b6b0632d997517d6
