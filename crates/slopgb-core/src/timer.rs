@@ -146,13 +146,7 @@ impl Timer {
     /// the reload's 4 T-cycle delay belongs to the machine cycles that actually
     /// elapse, not to this phase correction (the speedchange tima00 rows sit in
     /// that window and a pipeline advance moves their overflow).
-    ///
-    /// `later_revision`: on CPU CGB E the 65 kHz and 16 kHz taps take no
-    /// presample either. Age `spsw-tima-cgbE` needs the STOP one M-cycle later than
-    /// `spsw-tima-cgbBC` for the reset's immediate TIMA increment on those two
-    /// (`DELAY 6`/`7` against `5`/`6`, and `14`/`15` against `13`/`14`), while
-    /// its 4 kHz and 262 kHz rungs are the B/C ones.
-    pub fn stop_div_presample(&mut self, n: u8, later_revision: bool) {
+    pub fn stop_div_presample(&mut self, n: u8) {
         // Not for TAC 00. Its selected bit is the slowest one, and the four
         // T-cycles can only reach a falling edge of it when the divider sits
         // right on the boundary — which is exactly where the `tima00` rows put
@@ -160,8 +154,7 @@ impl Timer {
         // without this guard those four rows break while the other fourteen
         // still recover, so the presample as modelled is slightly too eager for
         // the slow tap. Worth resolving before trusting it further.
-        let tap = self.tac & 0x03;
-        if tap == 0 || (later_revision && tap != 1) {
+        if self.tac & 0x03 == 0 {
             return;
         }
         for _ in 0..n {

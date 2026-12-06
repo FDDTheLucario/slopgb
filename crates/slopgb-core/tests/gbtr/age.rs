@@ -51,6 +51,11 @@ const SUITE_DIR: &str = "age-test-roms";
 const BASELINE: &[&str] = &[
     "age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]",
     "age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]",
+    // CPU CGB E's 65 kHz / 16 kHz TIMA edge on the switch's DIV reset sits one
+    // M-cycle later than CPU CGB B/C's while its 262 kHz and 4 kHz edges do
+    // not move; no mechanism explains that split yet
+    // (docs/hardware-state/cpu-interrupts.md).
+    "age-test-roms/speed-switch/spsw-tima-cgbE.gb [CgbE]",
 ];
 
 /// One device segment of an age file stem (age-test-roms/README.md "Test

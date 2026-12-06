@@ -113,14 +113,26 @@ rows pass and `stat_irq_blocking` [Cgb] still passes. Touches the boot model
 (`model.rs`, `interconnect/boot.rs`): golden moves; recapture and explain
 every line.
 
-### E. Speed-switch side effects (2 rows)
+### E. The speed switch's TIMA edge on CPU CGB E (1 row)
 
-age `speed-switch/spsw-tima-cgbE` [CgbE] (TIMA one M-cycle late on the
-switch's DIV reset) and `speed-switch/caution/spsw-interrupts-cgbBC` [Cgb]
-(the switch with an interrupt pending). **In flight:** the speed-switch agent
-works on `spsw-interrupts-cgbE`, which SameBoy passes; take the cgbBC row and
-the TIMA edge from its result (DIV reset instant → TIMA falling-edge
-detector, gbctr's timer circuit).
+age `speed-switch/spsw-tima-cgbE` [CgbE]. (`spsw-interrupts-cgb{BC,E}`, the
+switch with an interrupt pending, are lifted: the DIV reset lands one / two
+M-cycles after the `stop` fetch on CPU CGB E / B-C.)
+
+`spsw-tima-cgbE` needs the switching STOP one M-cycle later than
+`spsw-tima-cgbBC` for the reset's immediate TIMA increment at 65 kHz
+(`DELAY 7` against `6`) and 16 kHz (`15` against `14`), while its 262 kHz and
+4 kHz rungs match B/C. A per-tap, per-revision switch on
+`Timer::stop_div_presample` reproduces it and was **rejected as a fitted law**:
+it restates the ladder without a mechanism. The existing `TAC 00` exclusion in
+that function is the same kind of fit. Derive instead, from gbctr's timer
+circuit (the TIMA increment is a falling edge of `DIV bit & TAC enable`
+through a mux of the selected bit) and the age sources
+(`speed-switch/spsw-tima.inc`, `spsw-div`), WHEN within the switch the DIV
+reset and the selected-bit edge happen on each revision, such that all four
+taps fall out of one reset instant plus the edge detector. Pass: the row
+passes, `stop_div_presample`'s per-tap guards are gone (or each is explained),
+and the gambatte `speedchange*tima*` rows still pass.
 
 ### F. DMG STAT / LYC writes (4 rows)
 
@@ -204,10 +216,10 @@ replaced deleted or gated.
     <why>boot-state derivation that moves golden</why>
   </task>
   <task id="E1" model="fable" deps="none">
-    <do>after the speed-switch agent lands, apply the switch's DIV reset to the TIMA edge detector and the pending-interrupt switch on CPU CGB C</do>
-    <test>age spsw-tima-cgbE [CgbE], spsw-interrupts-cgbBC [Cgb] pass</test>
-    <done>two rows pass</done>
-    <why>speed-switch clocking</why>
+    <do>derive the switch's DIV reset instant against the timer's selected-bit falling-edge detector per revision, replacing stop_div_presample's per-tap guards</do>
+    <test>age spsw-tima-cgbE [CgbE] and spsw-tima-cgbBC [Cgb] pass with one reset instant + the edge detector; gambatte speedchange*tima* still pass</test>
+    <done>one row lifted; no per-tap or per-revision guard left without a mechanism</done>
+    <why>timer-circuit derivation; a per-tap switch was already rejected as a fit</why>
   </task>
 </plan>
 ```

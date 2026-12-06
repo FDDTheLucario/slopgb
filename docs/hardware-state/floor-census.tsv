@@ -1,4 +1,5 @@
 key	suite	cluster	model	ours	want	sameboy	provenance	bucket	evidence
+age-test-roms/speed-switch/spsw-tima-cgbE.gb [CgbE]	age	age/speed-switch	CgbE	B=00,C=6B,D=14,E=06,H=98,L=10	fib:03/05/08/0D/15/22	FAIL	hw-age:cgbE	EXCEED	hardware-captured want that SameBoy also misses
 age-test-roms/stat-mode/stat-mode-dmgC-cgbBC.gb [Cgb]	age	age/stat-mode	Cgb	B=00,C=6B,D=14,E=06,H=98,L=10	fib:03/05/08/0D/15/22	FAIL	hw-age:dmgC	EXCEED	hardware-captured want that SameBoy also misses
 age-test-roms/stat-mode/stat-mode-ncmBC.gb [Cgb]	age	age/stat-mode	Cgb	B=00,C=6B,D=14,E=19,H=98,L=10	fib:03/05/08/0D/15/22	FAIL	hw-age:ncmBC	EXCEED	hardware-captured want that SameBoy also misses
 blargg/oam_bug/rom_singles/7-timing_effect.gb [Dmg]	blargg/oam_bug	blargg/oam_bug	Dmg	timeout	protocol-exit	unknown	defect:single-build	JUNK	defective asset (single-build)

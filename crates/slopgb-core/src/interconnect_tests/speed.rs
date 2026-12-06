@@ -185,11 +185,11 @@ fn pending_irq_speed_switch_div_reset_lands_after_the_opcode() {
 }
 
 /// The switch's DIV reset clocks TIMA when the selected divider bit is high.
-/// Age `spsw-tima-cgbBC` finds the first STOP that does so at `DELAY 6` for
-/// the 65 kHz timer and `DELAY 14` for the 16 kHz one; `spsw-tima-cgbE` at
-/// `DELAY 7` and `15`. The 262 kHz rungs (`DELAY 4`) are shared.
+/// Age `spsw-tima-cgbBC` finds the first STOP that does so at `DELAY 4` for
+/// the 262 kHz timer, `DELAY 6` for the 65 kHz one and `DELAY 14` for the
+/// 16 kHz one.
 #[test]
-fn speed_switch_div_reset_tima_edge_per_revision() {
+fn speed_switch_div_reset_tima_edge() {
     // TIMA after the pause, the STOP fetched `delay + 16` M-cycles after a
     // DIV write (`TIMER_RESTART_CLEAN`, `DELAY`, `SWITCH_SPEED`).
     let tima = |model, tac: u8, delay: u32| {
@@ -202,14 +202,7 @@ fn speed_switch_div_reset_tima_edge_per_revision() {
         assert!(b.stop(0x0000, false));
         b.read_no_tick(0xFF05)
     };
-    for (model, tac, first) in [
-        (Model::Cgb, 2, 6),
-        (Model::CgbE, 2, 7),
-        (Model::Cgb, 3, 14),
-        (Model::CgbE, 3, 15),
-        (Model::Cgb, 1, 4),
-        (Model::CgbE, 1, 4),
-    ] {
+    for (model, tac, first) in [(Model::Cgb, 2, 6), (Model::Cgb, 3, 14), (Model::Cgb, 1, 4)] {
         let at = |d| tima(model, tac, d);
         assert_eq!(at(first - 2), at(first - 1), "{model:?} TAC {tac}");
         assert_eq!(

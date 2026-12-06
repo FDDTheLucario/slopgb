@@ -171,14 +171,17 @@ Early-exit / pending-IRQ rules:
   the `-cgbBC` one.
 - The reset's immediate TIMA increment, no interrupt pending
   (`Timer::stop_div_presample`): on CPU CGB B/C the 262 kHz, 65 kHz and 16 kHz
-  taps see the divider one M-cycle further on and the 4 kHz tap does not. On
-  CPU CGB E only the 262 kHz tap does: age `spsw-tima-cgbE` needs the STOP one
-  M-cycle later than `spsw-tima-cgbBC` for the increment at 65 kHz (`DELAY 7`
-  against `6`) and 16 kHz (`15` against `14`), and shares its 4 kHz and
-  262 kHz rungs. Both read as "CPU CGB E resets one M-cycle before CPU CGB
-  B/C", which the 262 kHz tap alone does not follow; `spsw-div-cgbBCE` (DIV
-  after the pause, one table for B, C and E) shows the pause absorbs the
-  difference. SameBoy 1.0.2 fails `spsw-tima-cgbE`.
+  taps see the divider one M-cycle further on and the 4 kHz tap does not (the
+  4 kHz exclusion is itself unexplained; see the function's comment). **Open:**
+  age `spsw-tima-cgbE` needs the STOP one M-cycle later than
+  `spsw-tima-cgbBC` for the increment at 65 kHz (`DELAY 7` against `6`) and
+  16 kHz (`15` against `14`), and shares its 4 kHz and 262 kHz rungs. That
+  reads as "CPU CGB E resets one M-cycle before CPU CGB B/C", which the
+  262 kHz tap does not follow; `spsw-div-cgbBCE` (DIV after the pause, one
+  table for B, C and E) shows the pause absorbs the difference. A per-tap,
+  per-revision switch would only restate the ladder, so the row stays
+  baselined until a mechanism for the split (the divider-bit edge detector
+  against the reset instant) is derived. SameBoy 1.0.2 fails it too.
 
 Pending HBlank block across the switch (`hdma_transition_speedchange` matrix):
 

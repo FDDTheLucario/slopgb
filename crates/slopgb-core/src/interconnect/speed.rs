@@ -233,8 +233,7 @@ impl Interconnect {
         // and with TAC selecting bit 5, whether that bit is still set decides an
         // extra TIMA edge, which is the whole speedchange tima family.
         // Bracketed to 4..7 T by those rows; 4 is the M-cycle.
-        let later = self.ppu.later_revision() && self.ppu.derived_cpu();
-        self.timer.stop_div_presample(4, later);
+        self.timer.stop_div_presample(4);
         self.timer.write(0xFF04, 0);
     }
 
