@@ -709,6 +709,10 @@ fn stop_runs_a_kept_operand_as_read_in_its_own_cycle() {
     assert_eq!(b.take_log(), [Read(PC0, 0x10), Tick]);
     assert_eq!(c.regs.a, 1, "the kept operand ran");
     assert_eq!(c.regs.pc, PC0 + 2, "and is not fetched again");
+    assert!(
+        b.execs.contains(&(PC0 + 1, 0x3C)),
+        "the kept operand reaches the exec hooks at its own address"
+    );
     step(&mut c, &mut b);
     assert_eq!(c.regs.b, 1);
 }
@@ -762,6 +766,10 @@ fn halt_wake_on_a_held_prefetch_runs_the_byte_then_dispatches() {
         let sp = usize::from(c.regs.sp);
         let ret = u16::from(b.mem[sp]) | (u16::from(b.mem[sp + 1]) << 8);
         assert_eq!(ret, PC0 + ret_off);
+        assert!(
+            b.execs.contains(&(PC0 + 1, program[1])),
+            "the held byte reaches the exec hooks before the dispatch"
+        );
         if program[1] == 0x3C {
             assert_eq!(c.regs.a, 0x42, "inc a ran before the dispatch");
         } else {

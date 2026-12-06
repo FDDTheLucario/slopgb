@@ -101,7 +101,10 @@ fn run_step(cpu: &mut Cpu, bus: &mut impl Bus) {
                 // stored (`_1`), or the HBlank block that came after the
                 // store and before the pushes (`_2`).
                 // The dispatch then aborts the fetch that follows.
-                execute(cpu, bus, prefetched.unwrap_or(opcode));
+                let byte = prefetched.unwrap_or(opcode);
+                bus.profile_pc(pc_before);
+                bus.check_exec(pc_before, byte);
+                execute(cpu, bus, byte);
                 let _ = bus.fetch(cpu.regs.pc);
                 bus.run_dma();
             }
@@ -565,6 +568,8 @@ fn op_stop(cpu: &mut Cpu, bus: &mut impl Bus) {
         // that reads nothing.
         bus.tick();
         bus.run_dma();
+        bus.profile_pc(skipped);
+        bus.check_exec(skipped, op);
         execute(cpu, bus, op);
     }
 }

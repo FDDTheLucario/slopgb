@@ -65,6 +65,9 @@ struct TestBus {
     /// M-cycle count (`cycles`) captured at each `flush_pending` call — the
     /// boundary must arrive *after* the instruction's last M-cycle.
     flush_at: Vec<usize>,
+    /// Every `(pc, opcode)` announced through [`Bus::check_exec`]: each
+    /// executed opcode reaches the debugger's exec hooks.
+    execs: Vec<(u16, u8)>,
 }
 
 impl TestBus {
@@ -84,6 +87,7 @@ impl TestBus {
             halt_calls: Vec::new(),
             flush_count: 0,
             flush_at: Vec::new(),
+            execs: Vec::new(),
         }
     }
 
@@ -183,6 +187,10 @@ impl Bus for TestBus {
 
     fn halt_prefetch_held(&mut self) -> bool {
         self.halt_held
+    }
+
+    fn check_exec(&mut self, pc: u16, opcode: u8) {
+        self.execs.push((pc, opcode));
     }
 
     fn set_halted(&mut self, halted: bool) {
