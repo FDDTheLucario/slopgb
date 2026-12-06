@@ -185,13 +185,15 @@ impl Ppu {
     /// The derived timeline governs this dot: single speed, LCD on, past
     /// the LCD-on line, on a model the captures cover.
     pub(crate) fn derived(&self) -> bool {
+        self.derived_grid() && self.enabled && !self.ds && !self.glitch_line
+    }
+
+    /// The machine runs the derived clock at all: the CPU grid keeps its
+    /// real phase across a speed switch, whatever the PPU is doing.
+    fn derived_grid(&self) -> bool {
         // The captures are CPU CGB C and the DMG family; CGB E and the AGB
         // have their own ladders (age `*-cgbE`) and stay on the legacy clock.
-        self.line_clock == LineClock::Derived
-            && self.enabled
-            && !self.ds
-            && !self.glitch_line
-            && !matches!(self.model, Model::CgbE | Model::Agb)
+        self.line_clock == LineClock::Derived && !matches!(self.model, Model::CgbE | Model::Agb)
     }
 
     /// Half-dots the PPU is advanced by when the CPU leaves double speed,
@@ -220,7 +222,9 @@ impl Ppu {
         // An earlier leave since the enable means double speed was re-entered
         // by `stop`.
         let enabled_in_ds = self.lcd_enable_in_ds && !self.stop_leave_lcd_on;
-        self.derived().then_some(if enabled_in_ds { 6 } else { 2 })
+        // Not `derived()`: the grid is the CPU's, so a pause an interrupt
+        // ends on the LCD-on line leaves by the same constant.
+        (self.derived_grid() && self.enabled).then_some(if enabled_in_ds { 6 } else { 2 })
     }
 
     /// The dots a post-switch access is mapped back by before the
@@ -228,7 +232,7 @@ impl Ppu {
     /// clock keeps the CPU grid's real phase across a switch, so there the
     /// laws read the access where it is.
     pub(in crate::ppu) fn law_shift(&self) -> u16 {
-        if self.derived() {
+        if self.derived_grid() && !self.ds {
             0
         } else {
             self.lcd_shift_dots

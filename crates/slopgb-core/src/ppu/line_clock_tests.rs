@@ -218,6 +218,12 @@ fn leaving_double_speed_advances_by_the_legacy_frames_offset() {
     // After that leave, double speed can only be re-entered by `stop`.
     ppu.stop_leave_lcd_on = true;
     assert_eq!(ppu.derived_leave_hd(), Some(2));
+    // A pause an interrupt ends on the LCD-on line: the same constants.
+    ppu.glitch_line = true;
+    assert_eq!(ppu.derived_leave_hd(), Some(2));
+    ppu.stop_leave_lcd_on = false;
+    assert_eq!(ppu.derived_leave_hd(), Some(6));
+    ppu.glitch_line = false;
     // LCD off, the legacy clock and the models without captures: legacy.
     ppu.enabled = false;
     assert_eq!(ppu.derived_leave_hd(), None);
@@ -237,6 +243,10 @@ fn the_post_switch_law_frame_is_the_real_one_in_single_speed() {
     (ppu.line, ppu.dot) = (5, 1);
     assert_eq!(ppu.law_shift(), 0);
     assert_eq!(ppu.law_pos(), (5, 1));
+    // An LCD enable does not bring the mapping back for its first line.
+    ppu.glitch_line = true;
+    assert_eq!(ppu.law_shift(), 0);
+    ppu.glitch_line = false;
     // Double speed keeps the legacy frame.
     ppu.ds = true;
     assert_eq!(ppu.law_shift(), 3);

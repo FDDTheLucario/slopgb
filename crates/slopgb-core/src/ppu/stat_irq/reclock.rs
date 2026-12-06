@@ -105,7 +105,9 @@ impl Ppu {
                         self.stat_update_halt_masks(mfi_now);
                     }
                     self.stat_update.force_level(lvl);
-                    // Derived clock: every bit took effect here.
+                    // Derived clock: every bit took effect here, so there is
+                    // no final-value step (`phase1 == fin`; the arm below is
+                    // the legacy clock's).
                     self.eng_stat_pending = (!derived).then_some(EngStatPending {
                         phase1,
                         fin,
