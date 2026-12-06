@@ -25,22 +25,9 @@
 #    CGB E and on the AGB, and the CPU-CGB-C captures (gambatte cgb04c,
 #    age ly-dmgC-cgbBC) pin the opposite values at the same M-aligned dots
 #    (the previous line's LYC flag already clear, one M-aligned 153-read).
-#    All -C rows pass on CgbE except hblank_ly_scx_timing-C below.
-#  - acceptance/gpu, hblank_ly_scx_timing: the -C variant only. The whole
-#    _variant_nops matrix passes since the polled bare-line mode-0 read
-#    edge moved to `flip - 5` — the [Cgb]/[Agb] legs when the CGB side
-#    landed, the DMG-family legs when the same constant was measured to
-#    hold on DMG too (docs/hardware-state/ppu-timing.md "The FF41 read
-#    frame"). The -C
-#    build's per-SCX halt-wake ladder decodes to the CGB mode-0 IRQ
-#    rising one dot later than DMG (255+SCX%8 bare; gambatte's
-#    m3StartLineCycle is 83+cgb) with the half-cycle halt law shifted
-#    one dot with it — that lead change lives in render.rs
-#    `m0_flip_events` (the fetcher track owns the file).
-
-# --- acceptance/gpu ---
-mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [Agb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [CgbE]
+#    All -C rows pass on CgbE and Agb, hblank_ly_scx_timing-C included: its
+#    per-SCX ladder is the halted CGB waking one whole M-cycle after the
+#    mode-0 rise (docs/hardware-state/line-start-timeline.md, D2).
 
 # --- acceptance/timer ---
 

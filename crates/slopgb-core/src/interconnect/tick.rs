@@ -116,67 +116,58 @@ impl Interconnect {
                 0
             };
             self.intf |= ppu_if & IF_MASK & !dot_squash;
-            if self.ppu.derived()
-                && (self.double_speed || (self.model.is_cgb() && !self.ppu.rise_is_mode0()))
-            {
+            // The PPU's per-rise halt tags are one-shot: drain all three
+            // whichever rule reads them.
+            let oam_late = self.ppu.take_stat_halt_late();
+            let lyc_rise = self.ppu.take_lyc_rise();
+            let m0_rise = self.ppu.take_m0_rise();
+            let second_half = obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0));
+            if self.ppu.derived() && self.model.is_cgb() {
                 // Derived clock: a halted CGB wakes on a flag set a whole
-                // M-cycle before the dispatch sample, so no rise inside
-                // this cycle wakes it. Double speed:
-                // `halt/m0int_m0stat_scx{2,3}_ds_{1,2}` wake at `p` = 259 /
-                // 261 where the running CPU dispatches at 257 / 259; the
-                // halted LYC waits of `dma/gdma_cycles_*_ds_{1,2}` and
-                // `hdma_cycles*_ds_{1,2}` read the mode-0 flip two dots
-                // later than a running dispatch would. Single speed: the
-                // mode-1 rise at `p (3, 4]` wakes at the `p = 10` sample
-                // (`halt/m1int_ly_{1,2,3}`: the handler reads the next LY
-                // one read earlier than on DMG); the mode-0 rise keeps its
-                // own masks below.
+                // M-cycle before the dispatch sample, so no PPU rise inside
+                // this cycle wakes it, whatever its source and at either
+                // speed. Mode 0, single speed: `halt/m0int_m0stat_scx{2,3,4,
+                // 5}_{1,2,3}` wake at `p` = 262 / 266 / 266 / 266 where the
+                // running CPU dispatches at 258 / 262 / 262 / 262, and
+                // wilbertpol `hblank_ly_scx_timing-C` puts the handler's LY
+                // read one M-cycle later from SCX 3 and again from SCX 7
+                // (the rise at `p (255, 256] + SCX`). Double speed:
+                // `halt/m0int_m0stat_scx{2,3}_ds_{1,2}` wake at 259 / 261
+                // against 257 / 259. LYC (`p (3, 4]`): `halt/lycirq_m2stat_
+                // {1,2,3}`, and the halted waits of `dma/gdma_cycles_*` and
+                // `hdma_cycles*`. Mode 1 and VBlank: `halt/m1int_ly_{1,2,3}`
+                // wake at the `p = 10` sample. OAM (`p (1, 2]`):
+                // `halt/noime_m2irq_m0stat_{1,2}`.
                 self.if_late |= ppu_if & (IF_STAT_BIT | IF_VBLANK_BIT);
-            }
-            if self.ppu.take_stat_halt_late() {
-                // Second-half STAT IF commit (line-start OAM pulses):
-                // readable at once, but the halt-exit sampler misses it
-                // for one cycle — the same shape as the timer's `if_late`
-                // mask (SameBoy GB_cpu_run halt path; gbmicrotest
-                // int_oam_* grids pin the law).
-                self.if_late |= IF_STAT_BIT;
-            }
-            if self.ppu.take_lyc_rise()
-                && self.model.is_cgb()
-                && !self.double_speed
-                // Derived clock: the rise sits mid-M-cycle (`p (3, 4]`) and a CGB
-                // wakes only on a flag set a whole M-cycle before the dispatch
-                // sample (`halt/lycirq_m2stat_2`), so it is late at any phase.
-                && (self.ppu.derived()
-                    || obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0)))
-            {
-                // The pure-LYC coincidence rise takes the same second-half
-                // halt law as the mode-0 rise below: readable at once, missed
-                // by the halt-exit sampler for one M-cycle. Without it the
-                // ordinary LYC anchors wake a cycle before the line-153 one
-                // and their ISR reads FF41 four dots early (gambatte
-                // dma/{g,h}dma_cycles_*; SameBoy lands all three anchors on
-                // one dot). The DMG family already emits its line-153 LYC on
-                // the dispatch frame (`stat_irq/reclock.rs`) and a
-                // double-speed M-cycle is two dots, so neither carries the
-                // half classification.
-                self.if_late |= IF_STAT_BIT;
-            }
-            if self.ppu.take_m0_rise() {
-                let second_half = obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0));
-                if second_half {
-                    // The mode-0 STAT rise carries the second-half halt law
-                    // — the same shape as the line-start OAM pulses — but
-                    // its dot moves with SCX/sprites/window, so the half is
-                    // decided here against the CPU's M-cycle: a rise in the
-                    // second half (PPU dots 3-4 within the cycle; the last
-                    // dot in double speed) is readable at once and fully
-                    // visible to the running CPU's interrupt sample, yet
-                    // missed by the halt-exit sampler for one M-cycle
-                    // (SameBoy GB_cpu_run samples the halt exit mid-cycle).
-                    // mooneye hblank_ly_scx_timing-GS and the gbmicrotest
-                    // int_hblank_halt_scx0-7 grid pin all eight SCX phases
-                    // between them.
+            } else {
+                if oam_late {
+                    // Second-half STAT IF commit (line-start OAM pulses):
+                    // readable at once, but the halt-exit sampler misses it
+                    // for one cycle — the same shape as the timer's `if_late`
+                    // mask (gbmicrotest int_oam_* grids pin the law).
+                    self.if_late |= IF_STAT_BIT;
+                }
+                if lyc_rise && self.model.is_cgb() && !self.double_speed && second_half {
+                    // Legacy clock: the pure-LYC coincidence rise takes the
+                    // same second-half halt law as the mode-0 rise below.
+                    // Without it the ordinary LYC anchors wake a cycle before
+                    // the line-153 one and their ISR reads FF41 four dots
+                    // early (gambatte dma/{g,h}dma_cycles_*). The DMG family
+                    // emits its line-153 LYC on the dispatch frame
+                    // (`stat_irq/reclock.rs`) and a double-speed M-cycle is
+                    // two dots, so neither carries the half classification.
+                    self.if_late |= IF_STAT_BIT;
+                }
+                if m0_rise && second_half {
+                    // The mode-0 STAT rise's dot moves with SCX, sprites and
+                    // the window, so its half is decided here against the
+                    // CPU's M-cycle: a rise in the second half (PPU dots 3-4
+                    // within the cycle; the last dot in double speed) is
+                    // readable at once and visible to the running CPU's
+                    // interrupt sample, yet missed by the halt-exit sampler
+                    // for one M-cycle. mooneye hblank_ly_scx_timing-GS and
+                    // the gbmicrotest int_hblank_halt_scx0-7 grid pin all
+                    // eight SCX phases between them.
                     self.if_late |= IF_STAT_BIT;
                 }
             }

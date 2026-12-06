@@ -24,7 +24,9 @@ impl Interconnect {
         if entry != 0 {
             w &= entry;
         }
-        // Sub-M-cycle WAKE peek (CGB single-speed). The PPU commits the
+        // Sub-M-cycle WAKE peek (CGB single-speed, legacy clock and the
+        // LCD-on line; the derived clock's wake is `fold_ppu_events`' one
+        // rule and its handler reads FF41 like any other). The PPU commits the
         // mode-0 STAT IF at the END of the whole M-cycle that contains the
         // flip, up to one M-cycle later than the projected flip dot; two rows
         // whose flips differ by <4 dots (an SCX&7 delta) therefore commit — and
@@ -34,7 +36,7 @@ impl Interconnect {
         // and the resumed stream + FF41 read separate by the SCX delta. The
         // resumed IME=1 dispatch's first FF41 read then rides the re-fetch
         // boundary override (`Ppu::halt_refetch`), armed below.
-        let eager_cgb_halt = self.model.is_cgb() && !self.double_speed;
+        let eager_cgb_halt = self.model.is_cgb() && !self.double_speed && !self.ppu.derived();
         if eager_cgb_halt
             && self.cpu_halted
             && w & IF_STAT_BIT == 0

@@ -263,19 +263,6 @@ impl Ppu {
         self.line_clock = clock;
     }
 
-    /// The STAT IF bit of the dot just ticked came from the mode-0 source
-    /// (not drained: `take_m0_rise` does that).
-    pub(crate) fn rise_is_mode0(&self) -> bool {
-        self.m0_rise
-    }
-
-    /// A CGB halt-woken stream's re-fetch override is armed: its first FF41
-    /// read keeps the legacy value under either clock, because the wake
-    /// itself is not one M-cycle late as on hardware.
-    pub(crate) fn halt_refetch_armed(&self) -> bool {
-        self.halt_refetch
-    }
-
     /// FF44, the previous line's LYC flag, line 153's LY reset and the end
     /// of its LYC=153 flag sit on their later dots ([`ds_late`]): in double
     /// speed on every CGB, and at either speed on CPU CGB E and the AGB.

@@ -689,8 +689,8 @@ captures on CPU CGB E (the `-cgbBCE` set) and are CPU CGB C's.
 `hblank_ly_scx_timing-C` [CgbE, Agb] is not a revision row: its ladder (the
 handler's LY read changes one M-cycle later at SCX 0-2 / 3-6 / 7) is the
 CGB-halted column of D2 at dispatch samples `p` = 262 / 266 / 270, and it
-fails because a halted single-speed CGB is still woken by a mode-0 rise inside
-the M-cycle (stage 3).
+passes with the one CGB wake rule (see "Interrupts, HALT and the LCD-on
+line").
 
 ## Not derived in this pass
 
@@ -801,7 +801,7 @@ model (CPU CGB E and the AGB with the terms of
 | FF41 read after the M-cycle's ticks, like FF44/FF0F and the dispatch check: line-start modes, mode 1, the LYC flag, and the mode-0 flip on lines the render does not extend | `Ppu::derived_stat`, `Interconnect::derived_stat_read` |
 | LYC compare for the interrupt at `p (3,4]` (line 153: LYC=153, then LYC=0), line 0's OAM rise, VBlank IF and the mode-1 source at `p (3,4]` | `reclock.rs` (`stat_update_tick`, `update_mode_for_interrupt`), `engine.rs` |
 | compensations switched off because the rise now sits where they pretended it did: the FF0F LYC look-ahead, the single-speed LYC IF-write squash window, the 6-dot acknowledge widening, the CGB line-0 window-Y compare at dot 8, the DMG line-153 STAT-write deferral | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `regs.rs` |
-| CGB HALT: an LYC rise inside the M-cycle is always wake-late (D2) | `interconnect/tick.rs` |
+| CGB HALT: no PPU rise inside an M-cycle wakes a halt in it — every source, both speeds (D2); the woken handler's FF41 read is the one sample instant | `Interconnect::fold_ppu_events` |
 | the evidence tables as a test, open rows marked with their stage | `tests/line_clock.rs` |
 
 **Score, flag on against flag off** (full gbtr census; mooneye 439/439 with
@@ -948,7 +948,7 @@ new cases, 28 register-checked and 7 screenshot legs.
 
 | CgbE / Agb cases | count | passing, `Legacy` | passing, `Derived` |
 |---|---|---|---|
-| wilbertpol (`-C` and unsuffixed rows) | 14 + 90 | 13 + 89 | 13 + 89 |
+| wilbertpol (`-C` and unsuffixed rows) | 14 + 90 | 13 + 89 | 14 + 90 |
 | same-suite | 63 + 1 | 64 | 64 |
 | mooneye (gbtr `mooneye2022`, Agb) | 55 | 55 | 55 |
 | age, CPU CGB E legs | 35 | 23 | 32 |
@@ -956,8 +956,9 @@ new cases, 28 register-checked and 7 screenshot legs.
 Gained against `Legacy`: `lcd-align-ly-cgbE`, `oam-read-cgbE`, `oam-read-ncmE`
 (the per-revision terms); `stat-mode-cgbE`, `stat-mode-ncmE`,
 `stat-mode-ds-cgbBCE`, `stat-mode-sprites-ds-cgbBCE`, `stat-int-dmgC-cgbBCE`,
-`spsw-mode0-cgbBCE` (the shared timeline). Still failing on both:
-`hblank_ly_scx_timing-C` [CgbE, Agb] (stage 3), age `m3-bg-bgp` [CgbE] (the
+`spsw-mode0-cgbBCE` (the shared timeline); wilbertpol
+`hblank_ly_scx_timing-C` [CgbE, Agb] (the CGB HALT wake). Still failing on both:
+age `m3-bg-bgp` [CgbE] (the
 CPU CGB E palette-write instant), `spsw-tima-cgbE` (TIMA on the switch's DIV
 reset), `spsw-interrupts-cgbE` (the switch with an interrupt pending).
 
@@ -993,7 +994,7 @@ census is unchanged.
 | piece | evidence | code |
 |---|---|---|
 | DMG: the M-cycle after HALT's prefetch wakes only on a flag that stood when the prefetch ended | the HALT-entry table of the [Consistency report](#consistency-report) | `Interconnect::halt_entry_if`, `halt_wake_mid_impl` |
-| single-speed CGB: no line-start rise inside an M-cycle wakes a halt in it (D2), VBlank and the mode-1 source included | `halt/m1int_ly_{1,2,3}` (the handler reads the next LY at `k = 428`, one read before `dmg08`) | `Interconnect::fold_ppu_events` |
+| CGB, either speed: no PPU rise inside an M-cycle wakes a halt in it (D2) — OAM, LYC, VBlank, mode 1 and mode 0 alike. The legacy per-source terms (the mode-0 half-cycle mask, the sub-M-cycle wake peek, the woken handler's FF41 re-fetch override) are not consulted | `halt/m1int_ly_{1,2,3}` (the handler reads the next LY at `k = 428`, one read before `dmg08`); `halt/m0int_m0stat_scx{2,3,4,5}_{1,2,3}`, `m0irq_m0stat_scx*` (wake samples `p` = 262 / 266 / 266 / 266 against the running 258 / 262 / 262 / 262); wilbertpol `hblank_ly_scx_timing-C` [CgbE, Agb] (the handler's LY read moves one M-cycle at SCX 3 and at SCX 7: wake samples 262 / 266 / 270 for SCX 0-2 / 3-6 / 7, the rise at `p (255, 256] + SCX`) | `Interconnect::fold_ppu_events`, `halt_wake_mid_impl` |
 | line 144: the OAM source holds the STAT line from its rise to the mode-1 start, so with both enabled mode 1 is not an edge; a write that takes the OAM source away on the mode-1 dot does not open a gap | `m1/m2m1irq_ifw_{1,2,3}`, `m1irq_m2disable_lycdisable_{1,2,3}`, `m1irq_m2enable_lyc_{1,2,3}` on both models (the `_2` rungs differ between `dmg08` and `cgb04c` by the write lag) and their `_ds_{1,2}` rungs; with STAT=`50` (`m1irq_m2enable_lyc_3`) mode 1 does raise the flag, so the ending line's LYC match is down before it | `Ppu::line_144_oam_bridge`, `stat_update_tick` |
 | line 0's mode-1 source is over for a CGB enable landing on the line's OAM dot | `m1/m1irq_late_enable_{1,2,3}` (sampled at `p = -2` fires; 2 and 6 do not; DMG fires at 2), `m1irq_late_enable_lcdoffset1_{1,2}` (1 fires, 5 not) | `stat_write_trigger_cgb` (the staged write decides at either speed) |
 | double speed: the ending line's LYC match holds the STAT line for a write sampled at `p = 1`, not for one at 3 | `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}` | `stat_write_trigger_cgb` |

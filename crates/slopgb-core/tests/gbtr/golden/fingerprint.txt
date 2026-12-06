@@ -7280,7 +7280,7 @@ gbmicrotest/007-lcd_on_stat.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/007-lcd_on_stat.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/400-dma.gb [Cgb] | 06885fd7a08ac325 | b6b0632d997517d6
 gbmicrotest/400-dma.gb [Dmg] | 06885fd7a08ac325 | b6b0632d997517d6
-gbmicrotest/500-scx-timing.gb [Cgb] | 37b1853fd28eeca5 | b6b0632d997517d6
+gbmicrotest/500-scx-timing.gb [Cgb] | 984c00b4b7eadb25 | b6b0632d997517d6
 gbmicrotest/500-scx-timing.gb [Dmg] | 136006a5c5efa325 | b6b0632d997517d6
 gbmicrotest/800-ppu-latch-scx.gb [Cgb] | cfaa010f0817f425 | b6b0632d997517d6
 gbmicrotest/800-ppu-latch-scx.gb [Dmg] | cfaa010f0817f425 | b6b0632d997517d6
@@ -7740,7 +7740,7 @@ gbmicrotest/mbc1_ram_banks.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/mbc1_ram_banks.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/mbc1_rom_banks.gb [Cgb] | a02df1171e8f7325 | b6b0632d997517d6
 gbmicrotest/mbc1_rom_banks.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
-gbmicrotest/minimal.gb [Cgb] | 37b1853fd28eeca5 | b6b0632d997517d6
+gbmicrotest/minimal.gb [Cgb] | 984c00b4b7eadb25 | b6b0632d997517d6
 gbmicrotest/minimal.gb [Dmg] | 136006a5c5efa325 | b6b0632d997517d6
 gbmicrotest/mode2_stat_int_to_oam_unlock.gb [Cgb] | a95f46fb19bda525 | b6b0632d997517d6
 gbmicrotest/mode2_stat_int_to_oam_unlock.gb [Dmg] | a95f46fb19bda525 | b6b0632d997517d6
@@ -8364,7 +8364,7 @@ mealybug-tearoom-tests/ppu/m3_wx_5_change.gb [Cgb] | a4a75927678a6fa3 | b6b0632d
 mealybug-tearoom-tests/ppu/m3_wx_5_change.gb [Dmg] | e1592a82dae311e2 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_wx_6_change.gb [Cgb] | b86855029ec00680 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_wx_6_change.gb [Dmg] | fa0104b588b2efac | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/win_without_bg.gb [Cgb] | d6f41533c2653acf | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/win_without_bg.gb [Cgb] | 2efc02e7535ece18 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/win_without_bg.gb [Dmg] | 1b436632bb8d1f5a | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/add_sp_e_timing.gb [Cgb] | f660101854b0c8b5 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/add_sp_e_timing.gb [Dmg] | f660101854b0c8b5 | b6b0632d997517d6
@@ -8392,9 +8392,9 @@ mooneye-test-suite-wilbertpol/acceptance/div_timing.gb [Cgb] | b222eabcbd2389d5 
 mooneye-test-suite-wilbertpol/acceptance/div_timing.gb [Dmg] | f60eb9f15bec51d5 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/ei_timing.gb [Cgb] | d90ae51c6267e1d5 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/ei_timing.gb [Dmg] | c77d9fa913ccecdc | b6b0632d997517d6
-mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [Cgb] | e3103bd35c05985c | b6b0632d997517d6
+mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [Dmg] | fe0fa44db3e8bdec | b6b0632d997517d6
-mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-GS.gb [Cgb] | 00e9c7f1d1b2b325 | dbf4ed74dc3dabca
+mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-GS.gb [Cgb] | 8a3b463b42dddbe5 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-GS.gb [Dmg] | 00e9c7f1d1b2b325 | 7b8f13d9b064e66e
 mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing_nops.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing_nops.gb [Dmg] | 00e9c7f1d1b2b325 | 7b8f13d9b064e66e
@@ -8692,7 +8692,7 @@ mooneye-test-suite/acceptance/oam_dma_timing.gb [Cgb] | 5d2f220032cc9665 | b6b06
 mooneye-test-suite/acceptance/oam_dma_timing.gb [Dmg] | 5d2f220032cc9665 | b6b0632d997517d6
 mooneye-test-suite/acceptance/pop_timing.gb [Cgb] | 96cbe7686200f6bc | b6b0632d997517d6
 mooneye-test-suite/acceptance/pop_timing.gb [Dmg] | 96cbe7686200f6bc | b6b0632d997517d6
-mooneye-test-suite/acceptance/ppu/hblank_ly_scx_timing-GS.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
+mooneye-test-suite/acceptance/ppu/hblank_ly_scx_timing-GS.gb [Cgb] | cc858c9e068a54cc | b6b0632d997517d6
 mooneye-test-suite/acceptance/ppu/hblank_ly_scx_timing-GS.gb [Dmg] | 00e9c7f1d1b2b325 | 7b8f13d9b064e66e
 mooneye-test-suite/acceptance/ppu/intr_1_2_timing-GS.gb [Cgb] | 0f3b88345c83867c | b6b0632d997517d6
 mooneye-test-suite/acceptance/ppu/intr_1_2_timing-GS.gb [Dmg] | c183c6a570c1578c | b6b0632d997517d6

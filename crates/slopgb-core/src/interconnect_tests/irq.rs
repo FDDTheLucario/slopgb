@@ -77,6 +77,39 @@ fn m0_rise_second_half_commit_is_halt_late() {
     }
 }
 
+/// A halted CGB wakes on a flag that stood a whole M-cycle before the
+/// dispatch sample, so the mode-0 rise never wakes it in the M-cycle it
+/// lands in, wherever SCX puts it in that cycle. gambatte
+/// `halt/m0int_m0stat_scx{2,3,4,5}_{1,2,3}` [cgb04c] wake on the samples
+/// `p` = 262 / 266 / 266 / 266 where the running CPU dispatches at 258 /
+/// 262 / 262 / 262; wilbertpol `hblank_ly_scx_timing-C` steps at SCX 3 and 7
+/// (`p` = 262 / 266 / 270 for SCX 0-2 / 3-6 / 7).
+#[test]
+fn cgb_halt_wake_misses_a_mode0_rise_in_its_own_cycle() {
+    for scx in 0..8u8 {
+        let mut b = ic(Model::Cgb);
+        b.ie = 0x02;
+        b.write(0xFF43, scx);
+        b.write(0xFF41, 0x08); // hblank STAT source
+        b.write(0xFF40, 0x91);
+        // Skip the LCD-on line, then run to line 1's mode-0 rise.
+        ticks(&mut b, 120);
+        b.intf = 0;
+        let mut fired = false;
+        for _ in 0..114 {
+            b.tick();
+            if b.pending() == 0x02 {
+                fired = true;
+                break;
+            }
+        }
+        assert!(fired, "scx {scx}: mode-0 rise");
+        assert_eq!(b.pending_halt_wake(), 0, "scx {scx}: not in its own cycle");
+        b.tick();
+        assert_eq!(b.pending_halt_wake(), 0x02, "scx {scx}: next cycle");
+    }
+}
+
 /// The pure-LYC rise's half-cycle halt law (`Ppu::take_lyc_rise` →
 /// `if_late`), CGB single speed. The coincidence fires at the line's dot 4,
 /// the second half of that M-cycle, so the halt-exit sampler misses it for

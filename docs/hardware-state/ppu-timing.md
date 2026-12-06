@@ -327,7 +327,7 @@ Both port `lycRegChangeTriggersStatIrq` (held-compare target tables, m0/m1 block
 ### Parked
 
 - **Parked:** wilbertpol `ly_lyc_0-C` / `ly_new_frame-C` — cross-suite LY=153-window contradiction with age (see the wilbertpol baseline note).
-- **Parked:** `hblank_ly_scx_timing-C` — needs the CGB mode-0 flip +1 dot in `render/mode0.rs`.
+- `hblank_ly_scx_timing-C` [CgbE, Agb] passes on the derived line clock: its ladder is the halted CGB's wake, one whole M-cycle after the mode-0 rise ([`line-start-timeline.md`](line-start-timeline.md), D2).
 
 ## The ly00 mode-2 STAT byte — early at offset 0, late at offset 3
 
