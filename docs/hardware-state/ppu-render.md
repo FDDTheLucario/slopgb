@@ -271,7 +271,10 @@ CGB object line pops one dot before SameBoy's while bare lines agree exactly
 `m3_obp0_change` 0 → 42, `m3_lcdc_bg_en_change` 0 → 399 (SameBoy misses that
 photo, 232 px), `bg_en_change2` 0 → 106, `obj_en_change` 0 → 58,
 `bg_map_change` 0 → 192, `win_map_change` 0 → 60, `scx_high_5_bits` 0 → 30,
-and `m3_scy_change` 493 → 4657. The per-register CGB commit frames (palette
+and `m3_scy_change` 493 → 4657 (its whole residue is x 0-7: the first tile of
+lines that open with an X=0 object, whose 11-dot SameBoy fetch, cfl 89-100 on
+line 6, straddles that line's two SCY writes at cfl 92 and 100). The
+per-register CGB commit frames (palette
 `6 + 2*parity` debt, the CGB data/map `render_lcdc` split, the sprite-line
 `map_scx_formed`/`map_scy_formed` leads) were fitted on object lines under the
 5-dot fetch, so the 6-dot port has to re-derive them against SameBoy's write
