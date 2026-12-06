@@ -39,9 +39,10 @@ impl Ppu {
         reason = "the per-dot STAT source update, one block per source"
     )]
     pub(super) fn stat_update_tick(&mut self) {
-        // Derived clock, line 144's compare (`Ppu::line_144_compare`): after
-        // a write that lands ahead of this dot's events, before one that
-        // lands among them.
+        // Derived clock, line 144's compare (`Ppu::line_144_compare`): step 1
+        // of the dot's order (`Ppu::mode_rise_follows_write`), so it runs
+        // after a write that lands ahead of this dot's events and before one
+        // that takes effect on this dot.
         let compare_144 =
             self.derived() && self.line == 144 && self.dot == line_clock::LINE_IRQ_DOT;
         let lands_ahead = matches!(self.eng_stat_pending, Some(EngStatPending { k: 1, .. }));
@@ -81,25 +82,14 @@ impl Ppu {
                 // The main update() below evaluates the flip against `fin`.
             } else {
                 let k = k + 1;
-                // Derived clock: on `LINE_IRQ_DOT` the order is LYC rise, then
-                // a write sampled two dots earlier taking effect, then line
-                // 0's OAM rise / line 144's mode-1 rise; a mode-0 rise at that
-                // distance also precedes the write. `m2enable/disable_ly0_1`
-                // and `m1/m1irq_disable_1` [Cgb] (the rise is prevented) put
-                // the mode rises after the write; `lycEnable/
-                // lyc153_late_m1disable_2` [Cgb] (the LYC rise still finds the
-                // VBlank source up) and `m0enable/disable_1` [Cgb] put those
-                // two before it.
-                // Double speed needs no such step: its write lands a dot
-                // sooner, ahead of that dot's events
-                // (`miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_
-                // {1,2}`: an LYC enable sampled at `p = 0` meets line 0's
-                // mode-1 source and raises nothing, one at 2 fires).
-                let early = k == 1
-                    && !self.ds
-                    && self.derived()
-                    && self.dot == line_clock::LINE_IRQ_DOT
-                    && matches!(self.line, 0 | 144);
+                // Derived clock, single speed: this tick (`k == 1`) is the
+                // dot the write takes effect on. It lands here if the dot
+                // has a rise that comes after it in the dot's order
+                // (`Ppu::mode_rise_follows_write`), else ahead of the next
+                // dot's events, which is the same instant for everything
+                // ordered before it. A double-speed write takes effect
+                // between two dots and shares one with nothing.
+                let early = k == 1 && !self.ds && self.derived() && self.mode_rise_follows_write();
                 if k == 2 || early {
                     let derived = self.derived();
                     // Derived clock: the write and the mode rise that follows
@@ -591,6 +581,9 @@ impl Ppu {
         // + `m2_pulse_fires` guards as the rising-edge line-start pulse (the
         // previous line's held LYC compare blocks it; a glitched LCD-enable
         // line runs no OAM scan, no pulse).
+        if self.glitch_line || self.line != 144 || self.dot != 0 {
+            return;
+        }
         let fires = if self.derived() {
             // Derived clock: the pulse is a rise of the one STAT line, so
             // line 143's mode-0 source or its held LYC match blocks it.
@@ -598,7 +591,7 @@ impl Ppu {
         } else {
             self.m2_pulse_fires(self.eng_stat)
         };
-        if !self.glitch_line && self.line == 144 && self.dot == 0 && fires {
+        if fires {
             self.pending_if |= IF_STAT;
             if !self.model.is_cgb() {
                 self.stat_halt_late = true;

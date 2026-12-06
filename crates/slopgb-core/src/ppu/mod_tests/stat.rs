@@ -751,14 +751,13 @@ fn cgb_single_speed_render_lcdc_lands_on_the_write_instant() {
     }
 }
 
-/// A DMG STAT write at line 0 dots 0-3 is classified against line **153**, not
-/// against an hblank: on this grid those dots still belong to the previous
-/// line, and line 0's predecessor is VBlank. So a write whose old value already
-/// had the VBlank source enabled raises nothing there, where the hblank
-/// classification would have fired the glitch
+/// Line 0 after line 153 (the setup runs past the LCD-on line first): the
+/// mode-1 source is still up on dot 0, so a DMG STAT write whose old value
+/// had it enabled meets a line that is already high and raises nothing
 /// (`miscmstatirq/lycstatwirq_trigger_ly00_10_50_1` [Dmg], want `E0`: STAT
-/// `$50` over `$10` at line 0 dot 0 with LYC = LY = 0). Its `_2` sibling writes
-/// four dots later, in mode 2, and does fire.
+/// `$50` over `$10` at line 0 dot 0 with LYC = LY = 0). Its `_2` sibling
+/// writes four dots later, with no mode source up, and the LYC match the
+/// write enables is a rise.
 #[test]
 fn dmg_stat_write_at_line0_start_is_classified_as_vblank() {
     let write_at = |dot: u16| {

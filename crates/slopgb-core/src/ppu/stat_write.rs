@@ -114,6 +114,35 @@ impl Ppu {
         line_clock::lyc_compare(self.line, self.dot)
     }
 
+    /// The order of the STAT events that share a dot, as far as rows resolve
+    /// it:
+    ///
+    /// 1. the LYC compare, and a mode-0 rise;
+    /// 2. a single-speed CGB FF41 write taking effect, two dots after its
+    ///    sample (`docs/hardware-state/line-start-timeline.md`, D3);
+    /// 3. line 0's OAM rise and line 144's mode-1 rise.
+    ///
+    /// Step 1 before 2: `m0enable/disable_2` [cgb04c] (STAT=`00` sampled two
+    /// dots before the mode-0 rise does not stop it) and
+    /// `lycEnable/lyc153_late_m1disable_2` (the LYC rise still finds the
+    /// VBlank source the write removes). Step 2 before 3:
+    /// `m2enable/disable_ly0_1` and `m1/m1irq_disable_1` [cgb04c] (the same
+    /// write, the same two dots ahead, does stop line 0's OAM rise and line
+    /// 144's mode-1 rise). No row puts another rise in step 3.
+    ///
+    /// A DMG write takes effect on its sample and a double-speed CGB one
+    /// between two dots (D3), so neither shares a dot's order: the DMG
+    /// write follows all of its dot's events
+    /// (`m2enable/disable_ly0_1` [dmg08] fires), and
+    /// `miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_{1,2}`
+    /// (an LYC enable sampled at `p = 0` meets line 0's mode-1 source, one
+    /// at 2 does not) put the double-speed one ahead of them.
+    ///
+    /// Whether this dot has a step-3 rise.
+    pub(super) fn mode_rise_follows_write(&self) -> bool {
+        self.dot == line_clock::LINE_IRQ_DOT && matches!(self.line, 0 | 144)
+    }
+
     /// Line 144, `p (3, 4]`: the compare that ends line 143's match, taken
     /// ahead of the dot's mode-1 rise. Called with `eng_mfi_prev` still the
     /// dot before's source.

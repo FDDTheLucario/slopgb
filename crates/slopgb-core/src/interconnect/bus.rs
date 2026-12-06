@@ -108,8 +108,10 @@ impl Bus for Interconnect {
         // (`m0enable/lycdisable_ff41_2`/`ff45_3` invert — floor-class index), so
         // only the FF0F IF-clear borrow crosses to DMG.
         let borrow_addr = if self.model.is_cgb() {
-            // Derived clock: an FF45 write carries its own two-dot lag
-            // (`Ppu::write`), not the one-dot borrow.
+            // Derived clock: no borrow for FF45. With the LCD on the write
+            // carries its own lag (`Ppu::write` stages it); with the LCD
+            // off it lands at once and nothing compares it
+            // (`Ppu::derived_lyc_write`).
             matches!(addr, 0xFF0F | 0xFF41) || (addr == 0xFF45 && !self.ppu.derived_cpu())
         } else {
             addr == 0xFF0F

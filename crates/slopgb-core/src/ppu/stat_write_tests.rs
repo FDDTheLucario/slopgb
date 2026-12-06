@@ -267,3 +267,56 @@ fn line_144s_oam_pulse_is_a_rise_of_the_stat_line() {
         assert_eq!(p.tick() & IF_STAT, want, "STAT={stat:02X} LYC={lyc}");
     }
 }
+
+#[test]
+fn the_mode_1_source_lasts_into_line_0_up_to_its_oam_rise() {
+    // The timeline's line-0 rows: the mode-1 source holds the STAT line to
+    // `p (3, 4]` (dot 2), where line 0's OAM rise takes over if enabled
+    // (m1/m1irq_late_enable_lcdoffset1_{1,2}: an enable landing ahead of dot
+    // 2 fires, one after it does not).
+    for model in [Model::Dmg, Model::Cgb] {
+        let mut p = on(model);
+        p.write(0xFF45, 0xFF);
+        p.write(0xFF41, 0x10);
+        run_to(&mut p, 153, 400);
+        run_to(&mut p, 0, 1);
+        assert!(p.stat_update_line(), "{model:?}: high at (0,1)");
+        p.tick();
+        assert!(!p.stat_update_line(), "{model:?}: low from (0,2)");
+    }
+}
+
+#[test]
+fn lcd_off_drops_the_mode_sources_and_keeps_the_match_on_the_line() {
+    // A mode source alone: the line falls with the LCD.
+    let mut p = on(Model::Dmg);
+    p.write(0xFF45, 0xFF);
+    p.write(0xFF41, 0x10);
+    run_to(&mut p, 150, 40);
+    assert!(p.stat_update_line());
+    p.write(0xFF40, 0x00);
+    tick_n(&mut p, 8);
+    assert!(!p.stat_update_line());
+    // A held match: the line stays high across the LCD off
+    // (lycEnable/lcdoff_lycirqen_3: no edge from STAT=40 over 40).
+    for model in [Model::Dmg, Model::Cgb] {
+        let mut p = off_with_match(model);
+        tick_n(&mut p, 40);
+        assert!(p.stat_update_line(), "{model:?}");
+        assert!(p.lyc_interrupt_line, "{model:?}");
+    }
+}
+
+#[test]
+fn a_cgb_lyc_write_with_the_lcd_off_lands_at_once_and_compares_nothing() {
+    // lycEnable/lcdoff_lycirqen_{1,2} [cgb04c]: no stage, no compare.
+    let mut p = off_with_match(Model::Cgb);
+    assert_eq!(p.write(0xFF45, 7), 0);
+    assert_eq!(p.read(0xFF45), 7);
+    assert_eq!(tick_n(&mut p, 16), 0);
+    assert_eq!(p.read(0xFF41) & 0x04, 0x04, "the stopped match is kept");
+    // The enable compares the new value against LY 0, and line 7 matches.
+    assert_eq!(p.write(0xFF40, 0x91), 0);
+    assert!(!p.lyc_interrupt_line);
+    assert_ne!(run_to(&mut p, 7, 8) & IF_STAT, 0);
+}
