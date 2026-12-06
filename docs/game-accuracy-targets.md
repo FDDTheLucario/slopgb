@@ -1,242 +1,227 @@
 # slopgb game-accuracy targets
 
-> Generation date: **unknown** (not recorded — do not infer a date from this file's mtime).
+> Last verified **2026-12-06**:
+>
+> - Every CRC32/MD5/SHA1 below re-matched against the No-Intro DATs
+>   "Nintendo - Game Boy" / "Nintendo - Game Boy Color" **v2026.11.14**
+>   (libretro-database).
+> - Every quirk rationale is sourced. The sources are the gbdev wiki page
+>   [Tricky-to-emulate games](https://gbdev.gg8.se/wiki/articles/Tricky-to-emulate_games)
+>   (revision 1236, including its "Game bugs" section) and endrift's
+>   ["Holy Grail" bugs](https://mgba.io/2017/05/29/holy-grail-bugs/) /
+>   [revisited](https://mgba.io/2018/03/09/holy-grail-bugs-revisited/) posts.
+> - "slopgb coverage" names the test-ROM rows that exercise the same hardware
+>   behaviour; current pass counts are in
+>   [`hardware-state/test-status.md`](hardware-state/test-status.md).
 
 ## What this list is for
 
-slopgb already ships an automated, deterministic test-ROM battery:
+slopgb ships an automated, deterministic test-ROM battery: the mooneye
+acceptance suite and the broader game-boy-test-roms collection (see
+`test-status.md` for counts). Those suites are a hard pass/fail oracle for
+documented CPU/PPU/APU/timer/MBC edge cases.
 
-- **mooneye-gb** acceptance suite (559/559 rom×model cases passing), and
-- the broader **game-boy-test-roms** collection.
-
-Those suites give a hard pass/fail oracle for documented CPU/PPU/timer/MBC edge
-cases. What they **cannot** cover is the behavior of real, copyrighted
-*commercial* games: there is no public golden-frame oracle for "does Pokemon
-Crystal's clock advance correctly" or "does this raster split render on the
-right scanline." This document **complements** the automated battery by listing
-real commercial (and a few homebrew/demoscene) titles whose observable behavior
-exercises tricky hardware corners. They are meant to be checked by a human
-running the game and watching for the documented behavior described below.
+What they cannot cover is the behaviour of real commercial games. There is no
+public golden-frame oracle for "does Pokemon Crystal's clock advance" or "does
+this raster split land on the right line". This document complements the
+battery with commercial (and a few homebrew/demoscene) titles whose observable
+behaviour exercises tricky hardware corners, to be checked by a human running
+the game.
 
 ## Legality
 
-The CRC32/MD5/SHA1 values here are **public preservation metadata** sourced from
-the **No-Intro** datfiles redistributed through the **libretro-database**
-project. This file **does not contain, host, or link to any ROM image.** To use
-the list you must supply your own **legally dumped cartridges**; hash your own
-dump and match it against the value in the table to confirm you are testing the
-exact same dump the note refers to. A mismatch means you have a different
-revision/region and the behavioral notes may not apply.
+The CRC32/MD5/SHA1 values here are **public preservation metadata** from the
+**No-Intro** datfiles as redistributed by the **libretro-database** project.
+This file **does not contain, host, or link to any ROM image.** Supply your own
+**legally dumped cartridges**, hash your dump, and match it against the table.
+A mismatch means a different revision or region, and the notes may not apply.
 
 ---
 
-## Game Boy / Game Boy Color essential titles
+## Titles with a documented hardware quirk
 
-| Title | Platform | Revision | Why it tests accuracy | Emus that failed | CRC32 | MD5 | SHA1 |
-|---|---|---|---|---|---|---|---|
-| Pokemon Red & Blue | Game Boy | — | — | — | 9F7FDD53 | 3D45C1EE9ABD5738DF46D2BDDA8B57DC | EA9BCAE617FDF159B045185467AE58B2E4A48B9A |
-| Pokemon Yellow: Special Pikachu Edition | Game Boy | — | — | — | 7D527D62 | D9290DB87B1F0A23B89F99EE4469E34B | CC7D03262EBFAF2F06772C1A480C7D9D5F4A38E1 |
-| Pokemon Gold & Silver | Game Boy Color | — | — | — | 6BDE3C3E | A6924CE1F9AD2228E1C6580779B23878 | D8B8A3600A465308C9953DFA04F0081C05BDCB94 |
-| Pokemon Crystal | Game Boy Color | Rev 1 | — | — | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
-| Tetris | Game Boy | Rev 1 | — | — | 46DF91AD | 982ED5D2B12A0377EB14BCDC4123744E | 74591CC9501AF93873F9A5D3EB12DA12C0723BBC |
-| Super Mario Land | Game Boy | Rev 1 | — | — | 2C27EC70 | B259FEB41811C7E4E1DC200167985C84 | 418203621B887CAA090215D97E3F509B79AFFD3E |
-| Super Mario Land 2: 6 Golden Coins | Game Boy | Rev 2 | — | — | 635A9112 | 4BD6E929EC716A5C7FE7DC684860D551 | D11D94FA3C36B9F72E925070B66BB4F16D31001E |
-| The Legend of Zelda: Link's Awakening DX | Game Boy Color | Rev 1 | — | — | B38EB9DE | CCBB56212E3DBAA9007D389A17E9D075 | 363D184D9B1E9FAA5A2FACD80897B7E118446164 |
-| Kirby's Dream Land | Game Boy | — | — | — | 40F25740 | A66E4918EDCD042EC171A57FE3CE36C3 | 90979BAA1D0E24B41B5C304C5DDAF77450692D5A |
-| Donkey Kong (1994 / DK94) | Game Boy | Rev 1 | — | — | F777A5D8 | 4859EC2B18C4FABF489EB570C1D7D326 | 397AD2FF25627B83E02C71B54C72BB4DEB39E0C0 |
-| Wario Land: Super Mario Land 3 | Game Boy | — | — | — | 40BE3889 | D9D957771484EF846D4E8D241F6F2815 | AE65800302438E37A99E623A71D1C954D73C843E |
-| Pokemon Pinball | Game Boy Color | — | — | — | 03CE8D9A | FBE20570C2E52C937A9395024069BA3C | 9402014D14969432142ABFDE728C6F1A10EE4DAC |
+Each quirk below is the cited source's description. "slopgb coverage" names
+the passing test rows that pin the same behaviour, or says where slopgb is
+known short of it.
 
-All twelve hashes were confirmed against gb.dat / gbc.dat. The "why" field was
-intentionally blank — these are broad regression smoke-test staples, not
-single-quirk targets.
+| Title | Platform | Quirk (source) | slopgb coverage | CRC32 | MD5 | SHA1 |
+|---|---|---|---|---|---|---|
+| Pinball Deluxe (Europe) | Game Boy | Needs STAT IRQ blocking, and dispatch to the right handler when the low bit of IF & IE changes in the first 3 cycles of interrupt processing (a VBlank landing while STAT dispatches); otherwise the playfield corrupts. (wiki; Holy Grail posts) | mooneye `ppu/stat_irq_blocking`, `interrupts/ie_push`; gambatte `irq_precedence` | 02864C32 | FA4AF656B09274E5B8139BE0A3A39A2C | A99D8A9880ED79B40766B3A532F8A165171CA450 |
+| Pinball Fantasies (USA, Europe) | Game Boy | Same engine and same requirement as Pinball Deluxe. (wiki; Holy Grail posts) | as above | F056A911 | 3496B0CAB86AE1981142C0DDB9AE6183 | 58243F69598F2119F42DC4B35E89F04F92BB6D72 |
+| Altered Space - A 3-D Alien Adventure (USA) | Game Boy | Needs STAT IRQ blocking (with several STAT sources enabled, all must be false for a cycle before another STAT IRQ gets through); otherwise graphics corrupt. (wiki; Holy Grail posts) | mooneye `ppu/stat_irq_blocking` | 141675D3 | 012EE0A196C03CCA91A43A9EADBECFB6 | CA586C59B2473A8BEC2F0F37504CB74E3A1E4D11 |
+| Prehistorik Man (USA, Europe) | Game Boy | Title-screen scroll text uses mid-scanline BGP writes, shifted horizontally by sprite-evaluation delay; also uses envelope "zombie mode" to change volume without restarting a note. (wiki) | **Short:** DMG BGP-during-mode-3 timing is open (gambatte `dmgpalette_during_m3*` rows baselined; plan workstream B). Zombie mode: same-suite `channel_*_nrx2_glitch` pass | C5204156 | 64F43161EB16EB1BE99262C36867BC79 | 1139D6B799B8585BBB7868BD3BCA5BA9DEA4EEF5 |
+| Road Rash (USA, Europe) — the **Game Boy** release | Game Boy | Runs only on monochrome systems: depends on a STAT write briefly enabling all STAT IRQ sources (fixed on CGB/AGB). (wiki) The GBC re-release is a different dump (CRC 11025EEB, MD5 F5767F97F44365B703EAE78AFB7562E6). | DMG FF41 write rule: gbmicrotest `stat_write_glitch_*`, gambatte `lycEnable/lcdoff_lycirqen`, `m0enable/lycdisable_ff41*` | 88EDC83D | 71AF355CBF7B8C7FE30F509803BBCED6 | 488E699490598234E762ECF864C75EDCB1BC6066 |
+| Zerd no Densetsu (Japan) | Game Boy | Same monochrome-only STAT-write dependency as Road Rash. (wiki; Holy Grail posts) | as above | 492EDB36 | FD280448AE0F60BAE1D10016A87FC1ED | 8DB8AD90505D9A2B4485E903B9F5D67BB9C0C149 |
+| Smurfs, The (USA, Europe) (En,Fr,De) (Rev 1) (SGB Enhanced) | Game Boy | The SGB version relies on the HALT bug's double opcode read (IME=0, interrupt pending): at $0E3A, `76 F0 8C` runs as `halt / ldh a,[$fff0] / adc h`, and the game needs the `adc h`. (wiki) | blargg `halt_bug`; mooneye `halt_ime0_*` | 8B5BCDE7 | A574E5F7119B31E5112221C3A0ADA813 | A0D6A85331FB034F68F05629A5FF85E13ADAB205 |
+| Mr. Do! (USA) | Game Boy | Relies on the LY=LYC bit not changing from 1 to 0 while the LCD is off. (wiki) | LCD-off comparator: mooneye `ppu/stat_lyc_onoff`, gambatte `lycEnable/lcdoff_lycirqen_*` | A1122FC0 | 65E455737DF458E59CC7B0892B95E6CD | 1262A3119E7D7CB724863AFA0AC467756F2FE611 |
+| Alone in the Dark - The New Nightmare (USA) | Game Boy Color | Hi-colour: rewrites GBC background palettes between scanlines. (wiki) | gambatte `cgbpal_m3/*` (CGB palette access around mode 3) | C145C036 | D97055E4A2FD4624FC924C4834ACE35E | A348AEAC500D0D8FDAF90F5277631A026504FF44 |
+| Warriors of Might and Magic (USA) | Game Boy Color | Status bar drawn with mid-screen SCX/SCY changes; sets WX=0, which on GBC hides the window (the game fills it with garbage). (wiki) | gambatte `scx_during_m3/*`, `scy/*`; WX=0 on CGB not pinned by a test row | EF9F5BEA | F0656CF3AA3D6B539FB1B7DA0FD27617 | 06163ACAD95D6AB87FFCD56F18B37C8C9E37A6EC |
+| Shantae (USA) | Game Boy Color | Plays a sound effect with GBC hardware sweep (differs from DMG), and stops it with an envelope write without a restart (zombie mode). (wiki) | same-suite APU rows on their verified CGB revisions (sweep, `nrx2_glitch`) | E994B59B | 028C4262DBB49F4FC462A6EB3E514D72 | 520E48C50F6E997FCD841CA368FC9ABC1DBDDEC1 |
+| Wario Land 3 (World) (En,Ja) | Game Boy Color | With VRAM accessible in mode 3, climbing a vine in Pool of Rain (when not the first level after reset) gets stuck. On pre-GBC systems its error screen needs KEY1 ($FF4D) to read $FF. (wiki) | gambatte `vram_m3/*`; mooneye `bits/unused_hwio-GS` (DMG reads unused I/O as $FF) | 480D0259 | 16BB3FB83E8CBBF2C4C510B9F50CF4EE | BB7877309834441FD03ADB7FA65738E5D5B2D7BA |
+| Super Mario Land 2 - 6 Golden Coins (USA, Europe) (Rev 2) | Game Boy | Keeps the level map and most variables in SRAM, so an autosave that waits for a pause after the last SRAM write never fires. (wiki) | Not affected: slopgb autosaves battery RAM every 5 s of emulated time (`session.rs` `AUTOSAVE_CYCLES`) | 635A9112 | 4BD6E929EC716A5C7FE7DC684860D551 | D11D94FA3C36B9F72E925070B66BB4F16D31001E |
+| Wario Land - Super Mario Land 3 (World) | Game Boy | Same SRAM-as-RAM pattern as Super Mario Land 2. (wiki) | as above | 40BE3889 | D9D957771484EF846D4E8D241F6F2815 | AE65800302438E37A99E623A71D1C954D73C843E |
+| Tetris (World) (Rev 1) | Game Boy | A+B+Select+Start held at power-on restarts the game; an emulator that reads $FF00 as $00 before input is wired boot-loops. (wiki) | joypad reads released at boot | 46DF91AD | 982ED5D2B12A0377EB14BCDC4123744E | 74591CC9501AF93873F9A5D3EB12DA12C0723BBC |
+| Super Mario Land (World) (Rev 1) | Game Boy | Same soft-reset combo as Tetris. (wiki) | as above | 2C27EC70 | B259FEB41811C7E4E1DC200167985C84 | 418203621B887CAA090215D97E3F509B79AFFD3E |
+| Boxxle (USA, Europe) (Rev 1) | Game Boy | The loop at $1FB1 uses a "nitro copy": write to VRAM and loop until the write took. (wiki) | VRAM write lock: gambatte `vram_m3/prewrite*`, `vramw_m3*` | C09CEE99 | 239FD20F424EE53D2F11018DBD942DF4 | F9D5287BC9D6EDA9EC36E9B5A8DBC38CF2CFFECF |
+| Daedalian Opus (USA) | Game Boy | Hangs if VBlank interrupt timing is not precise. (wiki) | mooneye `ppu/intr_*`, gambatte `m1/*` | B6B51FCE | 34B3D0F0843B83E5B0E00BC3D0669793 | 7A9294DE582F7D3FFD8D14A786774C56AF7CE7BC |
+| Bouken! Puzzle Road (Japan) | Game Boy | Japanese release of Daedalian Opus; same requirement. (wiki) | as above | 9F0F3606 | 0EB1920C5559F8A87B416739F192BA98 | 16D54DE69814E1C9AAE67A59BB0DCD2A1216395B |
+| Koro Dice (Japan) (En) | Game Boy | Timer glitch: a write in the second half causes an extra tick. (wiki) | mooneye `timer/*` (`div_write`, `tim*_div_trigger`, `tima_write_reloading`) | 39608C31 | DD846C4E076DD2F02FC3A4E2ECB6C940 | 17D51F459B854D1911C48418FF1592B11981CC84 |
+| Dr. Rin ni Kiitemite! - Koi no Rin Fuusui (Japan) | Game Boy Color | At startup it switches CGB speed with a STOP whose second byte is an invalid opcode. (wiki) | STOP skips its operand byte, so the speed switch path does not decode it; no test row uses an invalid operand | EC168A61 | 448AF6D54CE1886456C98209F53ABDC7 | 7810EA39EDD661D2A9E95F57C9847D7E5A172FF6 |
+| Tokyo Disneyland - Fantasy Tour (Japan) (SGB Enhanced) | Game Boy | One minigame reads a pointer from disabled SRAM and writes through it. It relies on the open-bus value being something like $0A0A, not $FFFF (which is IE). (wiki) | **Likely fails:** slopgb reads disabled/absent cart RAM as $FF (`cartridge/banking.rs`), the value the wiki says breaks it. Target. | 28B85584 | 6DB7AA2399E9B6723E41E47C73379216 | E413B0AB506CB12B68439CCC0A72E4664C112378 |
+| Daiku no Gen-san - Kachikachi no Tonkachi ga Kachi (Japan) | Game Boy Color | Relies on open bus in the SRAM area; hangs in stage 1-4 on the block elevator. (wiki; mGBA #2032, BizHawk #2482) | **Likely fails** for the same $FF open-bus reason. Target. | E2071293 | 7455EA4FB9BC8AC752B4E43FD6864B7F | 2D961353E7242BABCE49DDA8D017A459F4EF7609 |
 
----
+### Game bugs that should be reproduced
 
-## Game Boy / Game Boy Color hardware-quirk emulation titles (hash-verification batch)
+From the wiki's "Game bugs" section: these titles look or sound wrong on real
+hardware, and an emulator should match the hardware, not "fix" them.
 
-| Title | Platform | Revision | Why it tests accuracy | Emus that failed | CRC32 | MD5 | SHA1 |
-|---|---|---|---|---|---|---|---|
-| Pinball Deluxe | Game Boy | — | — | — | 02864C32 | FA4AF656B09274E5B8139BE0A3A39A2C | A99D8A9880ED79B40766B3A532F8A165171CA450 |
-| Pinball Fantasies | Game Boy | — | — | — | F056A911 | 3496B0CAB86AE1981142C0DDB9AE6183 | 58243F69598F2119F42DC4B35E89F04F92BB6D72 |
-| Altered Space - A 3-D Alien Adventure | Game Boy | — | — | — | 141675D3 | 012EE0A196C03CCA91A43A9EADBECFB6 | CA586C59B2473A8BEC2F0F37504CB74E3A1E4D11 |
-| Prehistorik Man | Game Boy | — | — | — | C5204156 | 64F43161EB16EB1BE99262C36867BC79 | 1139D6B799B8585BBB7868BD3BCA5BA9DEA4EEF5 |
-| Road Rash | Game Boy | — | — | — | 88EDC83D | 71AF355CBF7B8C7FE30F509803BBCED6 | 488E699490598234E762ECF864C75EDCB1BC6066 |
-| Zerd no Densetsu (Legend of Zerd) | Game Boy | — | — | — | 492EDB36 | FD280448AE0F60BAE1D10016A87FC1ED | 8DB8AD90505D9A2B4485E903B9F5D67BB9C0C149 |
-| The Smurfs | Game Boy | Rev 1 | — | — | 8B5BCDE7 | A574E5F7119B31E5112221C3A0ADA813 | A0D6A85331FB034F68F05629A5FF85E13ADAB205 |
-| Thunderbirds | Game Boy Color | — | — | — | B5BECECF | 5164521245F41B0F3A51CFFE0704D21D | 4DF8353CBB74D368CC139899EABE5288E59ADAEB |
-| Mr. Do! | Game Boy | — | — | — | A1122FC0 | 65E455737DF458E59CC7B0892B95E6CD | 1262A3119E7D7CB724863AFA0AC467756F2FE611 |
-| Alone in the Dark - The New Nightmare | Game Boy Color | — | — | — | C145C036 | D97055E4A2FD4624FC924C4834ACE35E | A348AEAC500D0D8FDAF90F5277631A026504FF44 |
-| Warriors of Might and Magic | Game Boy Color | — | — | — | EF9F5BEA | F0656CF3AA3D6B539FB1B7DA0FD27617 | 06163ACAD95D6AB87FFCD56F18B37C8C9E37A6EC |
+| Title | Platform | Hardware behaviour (source) | slopgb coverage | CRC32 | MD5 | SHA1 |
+|---|---|---|---|---|---|---|
+| DuckTales (USA) | Game Boy | Triggers a new wave note in NR34 without stopping playback in NR30, so wave RAM bytes 4-7, 8-11 or 12-15 can be copied over bytes 0-3. (wiki) | DMG wave-RAM retrigger corruption (`apu/wave.rs`); blargg `dmg_sound` | 2BBBB54D | 785441D3D75913393807B10B3194DC48 | 93460364E33E8FB09A0659738044D0297CD4DF69 |
+| R-Type (USA, Europe) | Game Boy | Does not initialise wave RAM and plays the unspecified power-on pattern. (wiki) | **Short:** slopgb zero-fills wave RAM at power-on (`Wave::new`); the hardware pattern is not modelled. Target. | E0F23FC0 | 972DC35B3B2BD0762999B1AE48DA94F6 | 28531A4EB668477DF98CAF0E87CEDC0E5FDFE53B |
+| Panel Action Bingo (USA) | Game Boy | Score-screen sound effects stop early on CGB B. (wiki) | No CPU CGB B model (Cgb = C, CgbE = E) | D000A116 | E0B6FF29D6F0FC5B7509B70CB7C0ACA5 | 527AEAAA52722605C98314CB7E522BB3A95A3B29 |
+| David Crane's The Rescue of Princess Blobette (USA) | Game Boy | Boy and blob z-fight: on monochrome systems X position, not OAM index, decides sprite priority. (wiki, as "A Boy and His Blob in The Rescue of Princess Blobette") | mooneye `manual-only/sprite_priority` (frame compare) | 8210A03F | 81F7DEE7546E630DE075A3397349EFB8 | 0A45D1B98646FD7832B5119B04BC8D6D6D0F657A |
 
-**Caveats.** Every title in this batch was hash-verified against the No-Intro
-DAT, but the "why it tests accuracy" rationale field was empty, so the verifier
-could **not** certify the specific hardware-quirk claim
-(`rationaleOk = false` for all 11). Treat the quirk as *unconfirmed* until a
-documented behavior is attached. Specific correction for **Road Rash**: the DAT
-name `Road Rash (USA, Europe)` exists in **both** gb.dat and gbc.dat. The MD5
-listed above (`71AF355CBF7B8C7FE30F509803BBCED6`) matches the **Game Boy**
-version; the Game Boy Color version is a different dump
-(MD5 `F5767F97F44365B703EAE78AFB7562E6`).
+### Listed without a documented quirk
 
----
+**Thunderbirds (Europe)** (Game Boy Color; CRC B5BECECF, MD5
+5164521245F41B0F3A51CFFE0704D21D, SHA1
+4DF8353CBB74D368CC139899EABE5288E59ADAEB) was in an earlier "hardware-quirk"
+batch, but no source names a quirk for it:
+- it is in none of the 33 revisions of the gbdev wiki page;
+- it is absent from both Holy Grail posts;
+- a web search turned nothing up.
 
-## Game Boy / Game Boy Color special-hardware titles (tilt/accelerometer, RTC, camera, sonar, IR, rumble, Mobile Adapter GB)
-
-| Title | Platform | Revision | Why it tests accuracy | Emus that failed | CRC32 | MD5 | SHA1 |
-|---|---|---|---|---|---|---|---|
-| Kirby Tilt 'n' Tumble | Game Boy Color | — | MBC7 tilt cartridge (ADXL202 accelerometer + rumble) | unknown | E541ACF1 | F2E24776D93082362C9B435ABC167D89 | 6AB8D666E2BEBBB3FEE7796C8968AAB2EA21B8F9 |
-| Command Master | Game Boy Color | — | MBC7 tilt/accelerometer cartridge (2nd GBC title to use it, after Kirby) | unknown | D10B5645 | 4D3E8BF64B69EB56C5F1786CEF422C59 | F1D3A1FF7A76C49CE3E094CA994D488DBDADF9A2 |
-| Pokemon Crystal | Game Boy Color | Rev 1 | MBC3 + real-time clock | unknown | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
-| Pocket Monsters Crystal (Japanese, MBC30) | Game Boy Color | — | MBC30 (extended MBC3, more SRAM) + RTC + Mobile Adapter GB support | unknown | 270C4ECC | 9C3AE66BFFB28EA8ED2896822DA02992 | 95127B901BBCE2407DAF43CCE9F45D4C27EF635D |
-| Pokemon Gold | Game Boy Color | — | MBC3 + real-time clock | unknown | 6BDE3C3E | A6924CE1F9AD2228E1C6580779B23878 | D8B8A3600A465308C9953DFA04F0081C05BDCB94 |
-| Harvest Moon GBC | Game Boy Color | — | in-cart MBC3 real-time clock for day/season progression | unknown | AB5738A1 | 498C0A50A5E5CDE16127617A97AD6162 | D407B9C20C5381F46EC460858539A5B6F559E04F |
-| Game Boy Camera | Game Boy | — | built-in M64282FP camera sensor | unknown | 4640909F | 42D2F65E2549BE9D1D126A6828B5D1C1 | 461C3C37ED270681E3E94053EFB21504B600AEF5 |
-| Net de Get: Minigame @ 100 | Game Boy Color | — | downloads minigames via Mobile Adapter GB (Mobile System GB) | unknown | 6E33D509 | 77893D4574B1013A0699C4199C271B8A | 819EFDE3EBD0F52B080A8307979803914D029035 |
-| Robopon Sun Version | Game Boy Color | — | cart carries an infrared port + real-time clock | unknown | 32CAEF11 | 398F7B60EA114B90B24503178F47E8D8 | 399C928A38A3901B7A1093BD61F5A4D8C05B9771 |
-| Pokemon Card GB (Japanese Trading Card Game) | Game Boy Color | — | Japanese cart (DMG-ACXJ) has built-in infrared hardware for the Card Pop! feature | unknown | 1926F570 | 1633BEC4CABEC857C0EC67C99D2F982B | 2287627C5B4D56BD9A01AAB83408C301B9CF1A6C |
-| Pokemon Pinball | Game Boy Color | — | Rumble Version cart: MBC5 + battery-powered rumble motor | unknown | 03CE8D9A | FBE20570C2E52C937A9395024069BA3C | 9402014D14969432142ABFDE728C6F1A10EE4DAC |
-| Pocket Sonar (Game de Hakken!!) | Game Boy | — | Bandai cart contains an actual sonar fish-finder transducer | unknown | D68C9F79 | E7E0943CB9B8D6DD29C18E6A41E8D346 | 788CDF148431B82B5308C68B3E45B133A7074196 |
-
-All twelve hashes were confirmed, and each special-hardware rationale was
-verified as genuine (`rationaleOk = true`). The rationale text shown in the "why"
-column was reconstructed from the verifier's notes (the source records left the
-raw "why" blank). "Emus that failed" is `unknown` — no specific emulator failure
-was recorded, only that these features defeat naive emulation.
+Keep it as a general regression title only.
 
 ---
 
-## GB/GBC ROM hash and rationale verification
+## Special-hardware titles
 
-| Title | Platform | Revision | Why it tests accuracy | Emus that failed | CRC32 | MD5 | SHA1 |
-|---|---|---|---|---|---|---|---|
-| Cannon Fodder | Game Boy Color | — | — | — | 824C3BF3 | 3DD6B4DD7DA7F2B412F92C2509B9F1DF | 9A6901CAD65E6D0CE89AF8442688FEC6A9FEDD43 |
-| Pocket Music | Game Boy Color | — | — | — | 1BFB531E | 84EEDE6BB298DD354F251ECCB1259316 | 74DC5EFAB773FDE400304D3DF8034A095AF8A742 |
-| R-Type | Game Boy | — | — | — | E0F23FC0 | 972DC35B3B2BD0762999B1AE48DA94F6 | 28531A4EB668477DF98CAF0E87CEDC0E5FDFE53B |
-| DuckTales | Game Boy | — | — | — | 2BBBB54D | 785441D3D75913393807B10B3194DC48 | 93460364E33E8FB09A0659738044D0297CD4DF69 |
-| Prehistorik Man | Game Boy | — | — | — | C5204156 | 64F43161EB16EB1BE99262C36867BC79 | 1139D6B799B8585BBB7868BD3BCA5BA9DEA4EEF5 |
-| Shantae | Game Boy Color | — | — | — | E994B59B | 028C4262DBB49F4FC462A6EB3E514D72 | 520E48C50F6E997FCD841CA368FC9ABC1DBDDEC1 |
-| Final Fantasy Adventure | Game Boy | — | — | — | 18C78B3A | 24CD3BDF490EF2E1AA6A8AF380ECCD78 | 8B93C55EE2660C60CF86DD70058F96ACE98782C8 |
-| Klax | Game Boy Color | — | — | — | 7181CBD0 | 3BD0DAD0C695A534B9E89264E09E2B11 | 23B5601748BDA8E0DBA69E589FA2B6D2D79781B3 |
-| The Lion King: Simba's Mighty Adventure | Game Boy Color | — | — | — | D5B4B7BB | 67117CC76E2B270E65C2778C734F905F | 4FCB6698E4FD6BB03812A35ED545EC68B7C11FA7 |
-| Disney's Tarzan | Game Boy Color | — | — | — | 4224F930 | 55FEA8E7BE17975374AB24518BD83171 | CE23EAA9AEF5909883252D1340CF94E3483652B3 |
+The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 
-All ten hashes were confirmed for the exact DAT name. The "why" field was empty —
-no hardware-quirk claim was made, so these stand as general hash-verified
-regression titles.
+- ROM-only (`$00/$08/$09`)
+- MBC1 (`$01-$03`, multicart detected)
+- MBC2 (`$05/$06`)
+- MBC3/MBC30 (`$0F-$13`; RTC on `$0F/$10`)
+- MBC5 (`$19-$1E`; rumble bit latched on `$1C-$1E`)
+- MBC6 (`$20`)
 
----
+Every other mapper is rejected at load with
+`CartridgeError::UnsupportedMapper`. That covers MBC7, the Game Boy Camera,
+HuC1, HuC3 and TAMA5. The MBC5 rumble bit is latched in cartridge state, but
+no frontend output (controller rumble) is wired to it.
 
-## GBC hash + rationale verification
+| Title | Platform | Hardware | Runs in slopgb today | CRC32 | MD5 | SHA1 |
+|---|---|---|---|---|---|---|
+| Kirby - Tilt 'n' Tumble (USA) | Game Boy Color | MBC7 tilt cartridge (ADXL202 accelerometer + rumble) | No: MBC7 unsupported | E541ACF1 | F2E24776D93082362C9B435ABC167D89 | 6AB8D666E2BEBBB3FEE7796C8968AAB2EA21B8F9 |
+| Command Master (Japan) | Game Boy Color | MBC7 tilt cartridge | No: MBC7 unsupported | D10B5645 | 4D3E8BF64B69EB56C5F1786CEF422C59 | F1D3A1FF7A76C49CE3E094CA994D488DBDADF9A2 |
+| Pokemon - Crystal Version (USA, Europe) (Rev 1) | Game Boy Color | MBC3 + real-time clock | Yes | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
+| Pocket Monsters - Crystal Version (Japan) | Game Boy Color | MBC30 (larger SRAM) + RTC + Mobile Adapter GB support | Yes (MBC30 + RTC); the Mobile Adapter is not emulated | 270C4ECC | 9C3AE66BFFB28EA8ED2896822DA02992 | 95127B901BBCE2407DAF43CCE9F45D4C27EF635D |
+| Pokemon - Gold Version (USA, Europe) | Game Boy Color | MBC3 + real-time clock | Yes | 6BDE3C3E | A6924CE1F9AD2228E1C6580779B23878 | D8B8A3600A465308C9953DFA04F0081C05BDCB94 |
+| Game Boy Camera (USA, Europe) | Game Boy | Mitsubishi M64282FP camera sensor (custom mapper) | No: camera mapper unsupported | 4640909F | 42D2F65E2549BE9D1D126A6828B5D1C1 | 461C3C37ED270681E3E94053EFB21504B600AEF5 |
+| Net de Get - Minigame @ 100 (Japan) | Game Boy Color | MBC6 (flash) + Mobile Adapter GB downloads | Loads (MBC6); the Mobile Adapter is not emulated | 6E33D509 | 77893D4574B1013A0699C4199C271B8A | 819EFDE3EBD0F52B080A8307979803914D029035 |
+| Robopon - Sun Version (USA) | Game Boy Color | HuC3: real-time clock + infrared | No: HuC3 unsupported | 32CAEF11 | 398F7B60EA114B90B24503178F47E8D8 | 399C928A38A3901B7A1093BD61F5A4D8C05B9771 |
+| Pokemon Card GB (Japan) | Game Boy Color | HuC1 with infrared (Card Pop!) | No: HuC1 unsupported | 1926F570 | 1633BEC4CABEC857C0EC67C99D2F982B | 2287627C5B4D56BD9A01AAB83408C301B9CF1A6C |
+| Pocket Bomberman (Japan) (SGB Enhanced) | Game Boy | HuC1 (wiki: obscure HuC mapper) | No: HuC1 unsupported | 212B47A5 | 50971F6CBB3E4395CB66213D7F096B46 | 83D1C2420AE69D2A7CA9880C9B84F0BA948E39EB |
+| Game de Hakken!! Tamagotchi - Osutchi to Mesutchi (Japan) | Game Boy | TAMA5 multi-chip mapper (wiki) | No: TAMA5 unsupported | 9694D69D | 3488999B749038EFA076EA7B2FCC99BC | E61F7FAAD888E5A1C56FFE66FA3C0330B5EE459B |
+| Pokemon Pinball (USA, Australia) (Rumble Version) | Game Boy Color | MBC5 + rumble motor | Plays; the rumble bit latches but drives no output | 03CE8D9A | FBE20570C2E52C937A9395024069BA3C | 9402014D14969432142ABFDE728C6F1A10EE4DAC |
+| Pocket Sonar (Japan) | Game Boy | Bandai cart with a sonar fish-finder transducer | Unverified: its mapper byte has not been checked against the supported set | D68C9F79 | E7E0943CB9B8D6DD29C18E6A41E8D346 | 788CDF148431B82B5308C68B3E45B133A7074196 |
 
-| Title | Platform | Revision | Why it tests accuracy | Emus that failed | CRC32 | MD5 | SHA1 |
-|---|---|---|---|---|---|---|---|
-| Pokemon Crystal Version | Game Boy Color | Rev 1 | — | — | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
-| Toki Tori | Game Boy Color | — | — | — | 0A0F9289 | E1BF59102BCD5E3601F4B24B3E873FD2 | 2025275BB55710594E990AB61CDE622947A2FA8D |
-| The Little Mermaid II: Pinball Frenzy | Game Boy Color | — | — | — | 364F9CCD | 7F8C472F3C7BD1EEC56A3BAD10A2E94C | 0940A1A86127CF8228A6A015035D8189218F57DB |
-| F1 Championship Season 2000 | Game Boy Color | — | — | — | 5C10315E | 4448C35BEBF32629E23F64C61CC50565 | DC566028E0E86F32D99D5B0846D4B113525BE0A2 |
-| NASCAR 2000 | Game Boy Color | — | — | — | 54D90A4C | 42E66DD2C0470D98487EF364E7DAF710 | 37D3FFB5AE9BCF4C1CAB7CECE0A19D6B0B45C3A2 |
-| Toy Story Racer | Game Boy Color | — | — | — | D911DD97 | 01A67ED2DC935044BA69EDA42BDDEBF3 | 5DEB31321A86B260AA84CAB5E45A3FA36CE5EFBD |
-| Alone in the Dark: The New Nightmare | Game Boy Color | — | — | — | C145C036 | D97055E4A2FD4624FC924C4834ACE35E | A348AEAC500D0D8FDAF90F5277631A026504FF44 |
-| Shantae | Game Boy Color | — | — | — | E994B59B | 028C4262DBB49F4FC462A6EB3E514D72 | 520E48C50F6E997FCD841CA368FC9ABC1DBDDEC1 |
-| Warriors of Might and Magic | Game Boy Color | — | — | — | EF9F5BEA | F0656CF3AA3D6B539FB1B7DA0FD27617 | 06163ACAD95D6AB87FFCD56F18B37C8C9E37A6EC |
-| Wario Land 3 | Game Boy Color | — | — | — | 480D0259 | 16BB3FB83E8CBBF2C4C510B9F50CF4EE | BB7877309834441FD03ADB7FA65738E5D5B2D7BA |
-| Wendy: Every Witch Way | Game Boy Color | — | — | — | 4AC6907B | 4E1A5F02CCE49842D4717A8B0CE501F5 | 8CA45ED882C23DF714BDA46B227A857DEDDC899F |
+**Harvest Moon GBC is removed from this table.** It was listed as "MBC3
+real-time clock", but no source supports that:
+- Gekkio's cartridge database has no board for it (`DMG-AYXE`);
+- its sibling Harvest Moon GB is MBC1 + RAM + battery;
+- Harvest Moon 2 GBC is MBC5.
 
-**Caveats.** All eleven hashes (CRC32/MD5/SHA1) were confirmed in gbc.dat against
-the exact DAT name, but the "why it tests accuracy" field was empty for every
-entry, so the verifier could **not** certify any hardware-quirk rationale
-(`rationaleOk = false` for all 11). Note in particular that **Pokemon Crystal
-Version** genuinely uses MBC3 + RTC, but because its "why" was blank in this
-batch it is recorded as uncertified here — see the special-hardware section above
-for the verified RTC entry. The Little Mermaid II hash is the **Rumble Version**
-entry.
+Its in-game clock is game time, not a cartridge RTC. Until a header or board
+says otherwise, it is a general title (CRC AB5738A1, MD5
+498C0A50A5E5CDE16127617A97AD6162, SHA1
+D407B9C20C5381F46EC460858539A5B6F559E04F).
 
 ---
 
-## GB/GBC homebrew & demoscene (PD) — verified absent from No-Intro/libretro DATs (gb.dat & gbc.dat v2026.05.02); all hashes TBD
+## General regression titles (no quirk claimed)
 
-| Title | Platform | Revision | Why it tests accuracy | Emus that failed | CRC32 | MD5 | SHA1 |
-|---|---|---|---|---|---|---|---|
-| Demotronic | GBC | TBD | Demotronic by 1.000.000 boys (PD) [almost certainly absent from No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| GBVideoPlayer | GBC | TBD | GBVideoPlayer (PD) [not a commercial title; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| GBVideoPlayer 2 | GBC | TBD | GBVideoPlayer 2 (PD) [homebrew tech demo; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| Mental Respirator | GBC | TBD | Mental Respirator by Phantasy (PD) [demoscene; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| It Came from Planet Zilog | GBC | TBD | It Came from Planet Zilog by Phantasy (PD) [demoscene; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| Back to Color | GBC | TBD | Back to Color by AntonioND (PD) [homebrew compo entry; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| oh! | GB | TBD | Oh! by Snorpung (PD) [DMG demoscene; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| Is That a Demo in Your Pocket? | GB | TBD | Is That a Demo in Your Pocket by Snorpung (PD) [DMG demoscene; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
-| Gejmbåj | GB | TBD | Gejmbaj by Snorpung & Nordloef (PD) [DMG demoscene; not in No-Intro; hash TBD] | TBD | TBD | TBD | TBD |
+These boot-and-play staples are hash-verified, but no hardware quirk is
+claimed for them. The pass signal is boot to title and play without a visible
+glitch (corrupt tiles, wrong palette, hangs, broken audio).
 
-All nine rationales were accepted as legitimate (`rationaleOk = true`), but none
-have a confirmed hash — homebrew and demoscene productions are usually absent
-from No-Intro, and a grep of gb.dat / gbc.dat (v2026.05.02) returned no match for
-any of these titles or their groups. Hashes are therefore **TBD** until a
-canonical release is matched.
+| Title | Platform | CRC32 | MD5 | SHA1 |
+|---|---|---|---|---|
+| Pokemon - Red Version (USA, Europe) (SGB Enhanced) | Game Boy | 9F7FDD53 | 3D45C1EE9ABD5738DF46D2BDDA8B57DC | EA9BCAE617FDF159B045185467AE58B2E4A48B9A |
+| Pokemon - Yellow Version - Special Pikachu Edition (USA, Europe) | Game Boy | 7D527D62 | D9290DB87B1F0A23B89F99EE4469E34B | CC7D03262EBFAF2F06772C1A480C7D9D5F4A38E1 |
+| Legend of Zelda, The - Link's Awakening DX (USA, Europe) (Rev 1) | Game Boy Color | B38EB9DE | CCBB56212E3DBAA9007D389A17E9D075 | 363D184D9B1E9FAA5A2FACD80897B7E118446164 |
+| Kirby's Dream Land (USA, Europe) | Game Boy | 40F25740 | A66E4918EDCD042EC171A57FE3CE36C3 | 90979BAA1D0E24B41B5C304C5DDAF77450692D5A |
+| Donkey Kong (World) (Rev 1) (SGB Enhanced) | Game Boy | F777A5D8 | 4859EC2B18C4FABF489EB570C1D7D326 | 397AD2FF25627B83E02C71B54C72BB4DEB39E0C0 |
+| Thunderbirds (Europe) | Game Boy Color | B5BECECF | 5164521245F41B0F3A51CFFE0704D21D | 4DF8353CBB74D368CC139899EABE5288E59ADAEB |
+| Harvest Moon GBC (USA) | Game Boy Color | AB5738A1 | 498C0A50A5E5CDE16127617A97AD6162 | D407B9C20C5381F46EC460858539A5B6F559E04F |
+| Cannon Fodder (Europe) | Game Boy Color | 824C3BF3 | 3DD6B4DD7DA7F2B412F92C2509B9F1DF | 9A6901CAD65E6D0CE89AF8442688FEC6A9FEDD43 |
+| Pocket Music (Europe) | Game Boy Color | 1BFB531E | 84EEDE6BB298DD354F251ECCB1259316 | 74DC5EFAB773FDE400304D3DF8034A095AF8A742 |
+| Final Fantasy Adventure (USA) | Game Boy | 18C78B3A | 24CD3BDF490EF2E1AA6A8AF380ECCD78 | 8B93C55EE2660C60CF86DD70058F96ACE98782C8 |
+| Klax (USA, Europe) | Game Boy Color | 7181CBD0 | 3BD0DAD0C695A534B9E89264E09E2B11 | 23B5601748BDA8E0DBA69E589FA2B6D2D79781B3 |
+| Lion King, The - Simba's Mighty Adventure (USA, Europe) | Game Boy Color | D5B4B7BB | 67117CC76E2B270E65C2778C734F905F | 4FCB6698E4FD6BB03812A35ED545EC68B7C11FA7 |
+| Tarzan (USA, Europe) | Game Boy Color | 4224F930 | 55FEA8E7BE17975374AB24518BD83171 | CE23EAA9AEF5909883252D1340CF94E3483652B3 |
+| Toki Tori (USA, Europe) | Game Boy Color | 0A0F9289 | E1BF59102BCD5E3601F4B24B3E873FD2 | 2025275BB55710594E990AB61CDE622947A2FA8D |
+| Little Mermaid II, The - Pinball Frenzy (USA) (En,Fr,De,Es,It) (Rumble Version) | Game Boy Color | 364F9CCD | 7F8C472F3C7BD1EEC56A3BAD10A2E94C | 0940A1A86127CF8228A6A015035D8189218F57DB |
+| F1 Championship Season 2000 (Europe) | Game Boy Color | 5C10315E | 4448C35BEBF32629E23F64C61CC50565 | DC566028E0E86F32D99D5B0846D4B113525BE0A2 |
+| NASCAR 2000 (USA, Europe) | Game Boy Color | 54D90A4C | 42E66DD2C0470D98487EF364E7DAF710 | 37D3FFB5AE9BCF4C1CAB7CECE0A19D6B0B45C3A2 |
+| Toy Story Racer (USA, Europe) | Game Boy Color | D911DD97 | 01A67ED2DC935044BA69EDA42BDDEBF3 | 5DEB31321A86B260AA84CAB5E45A3FA36CE5EFBD |
+| Wendy - Every Witch Way (USA, Europe) | Game Boy Color | 4AC6907B | 4E1A5F02CCE49842D4717A8B0CE501F5 | 8CA45ED882C23DF714BDA46B227A857DEDDC899F |
+
+---
+
+## Homebrew & demoscene (PD) — absent from No-Intro; hashes TBD
+
+These productions deliberately stress cycle-exact timing. None is catalogued
+by No-Intro (re-checked against the v2026.11.14 DATs), so record the hash of
+the exact build you test.
+
+| Title | Platform | What to watch |
+|---|---|---|
+| Demotronic (1.000.000 boys) | GBC | raster effects land on the intended lines |
+| GBVideoPlayer | GBC | FMV plays at the intended rate |
+| GBVideoPlayer 2 | GBC | FMV plays at the intended rate |
+| Mental Respirator (Phantasy) | GBC | raster/timing effects |
+| It Came from Planet Zilog (Phantasy) | GBC | raster/timing effects |
+| Back to Color (AntonioND) | GBC | CGB palette/raster effects |
+| Oh! (Snorpung) | GB | DMG raster effects |
+| Is That a Demo in Your Pocket? (Snorpung) | GB | DMG raster effects |
+| Gejmbåj (Snorpung & Nordlöf) | GB | DMG raster effects |
 
 ---
 
 ## Hash provenance
 
-- All CRC32 / MD5 / SHA1 values come from the **No-Intro** datfiles
-  **"Nintendo - Game Boy"** (gb.dat) and **"Nintendo - Game Boy Color"**
-  (gbc.dat), as redistributed via the **libretro-database** project.
-- A value is shown only when it was confidently matched to the exact DAT entry
-  named for that title.
-- **TBD** means the dump was **not** confidently matched in the DAT. This is
-  expected for homebrew and demoscene productions, which are typically not
-  cataloged by No-Intro.
-- Hashes are printed **uppercase**. Hash your own legally-dumped cartridge and
-  compare; a mismatch means you have a different revision/region than the note
-  assumes.
+- Every CRC32 / MD5 / SHA1 comes from the No-Intro datfiles **"Nintendo - Game
+  Boy"** and **"Nintendo - Game Boy Color"** as redistributed by
+  **libretro-database**. On 2026-12-06 all 61 hash triples here (59 table rows plus 2 inline) were
+  re-matched by CRC32 + MD5 + SHA1 together against v2026.11.14, with no
+  mismatches.
+- The title column uses the exact DAT name where it differs from the common
+  name. For example, the DAT has "Pocket Sonar (Japan)": the earlier "Game de
+  Hakken!!" label belongs to the Tamagotchi series.
+- **TBD** means no DAT entry. This is expected for homebrew and demoscene.
 
 ## How to use this list
 
 Commercial games have **no automated golden-frame check** in slopgb, so each
-category below has a concrete behavioral pass signal a human can watch for.
+section has a pass signal a human can watch for.
 
-- **Essential titles** — the emulator should **boot to the title screen** and
-  play through normal gameplay with **no documented glitch** (corrupted tiles,
-  wrong palette, hangs). Use these as a broad regression smoke test alongside the
-  mooneye/game-boy-test-roms battery.
+- **Documented-quirk titles:** reproduce the described behaviour, and confirm
+  the game shows no symptom of getting it wrong (corrupt playfield, garbled
+  sprites, a hang, wrong title-screen text). Rows marked **Short** or **Likely
+  fails** are targets, not checks.
+- **Game bugs:** the game should look or sound exactly as wrong as on hardware.
+- **Special hardware:** where the title runs, the named peripheral should
+  respond:
+  - **RTC:** the clock advances in real time and persists across resets.
+  - **Rumble:** the bit latches on the expected events.
 
-- **Hardware-quirk emulation batch** — boot to title and play; watch for the
-  **absence of the rendering/timing glitch** these titles are tracked for. Since
-  the specific quirk text was not recorded (see Caveats), treat a clean
-  boot-and-play with correct raster/sound as the provisional pass and attach the
-  documented quirk before relying on it.
-
-- **Special-hardware titles** — verify the **named peripheral actually
-  responds**. Note the cartridge layer's current reach: it accepts ROM-only,
-  MBC1 (+MBC1M), MBC2, MBC3/MBC30 (+RTC), MBC5 (+rumble bit) and MBC6, and
-  **rejects every other mapper at load** with `CartridgeError::UnsupportedMapper`
-  (`crates/slopgb-core/src/cartridge/header.rs`). So the MBC7 tilt carts and the
-  Game Boy Camera do not load at all yet — those rows are targets to build toward,
-  not checks that can be run today. The MBC5 rumble bit is latched in cartridge
-  state but no frontend output is wired to it.
-  - *RTC* (Pokemon Crystal/Gold, Harvest Moon GBC, Robopon, JP MBC30 Crystal):
-    the in-game clock **advances in real time** and persists across resets;
-    time-of-day and daily/seasonal events fire.
-  - *Tilt/accelerometer* (Kirby Tilt 'n' Tumble, Command Master): tilting the
-    input device (or mapped axes) **moves the on-screen object** proportionally.
-  - *Camera* (Game Boy Camera): a live capture source feeds the
-    **M64282FP sensor** and produces an image.
-  - *Sonar* (Pocket Sonar): the fish-finder sweep renders/updates.
-  - *Infrared* (Robopon Sun, JP Pokemon Card GB): IR-gated features
-    (Card Pop!, trades) negotiate instead of stalling.
-  - *Rumble* (Pokemon Pinball Rumble Version): the rumble motor flag is asserted
-    on the expected events.
-  - *Mobile Adapter GB* (Net de Get, JP MBC30 Crystal): the Mobile System GB
-    handshake proceeds far enough to attempt a download/connection.
-
-- **ROM hash + rationale verification (both batches)** — these are
-  **hash-anchored regression titles**; the pass signal is **boots to title and
-  plays without a documented glitch**. No specific quirk was certified for the
-  GBC-only batch (see its Caveats), so do not treat them as quirk oracles.
-
-- **Homebrew & demoscene (PD)** — the pass signal is that the **demo effect
-  renders correctly**: raster/scanline splits land on the right line, FMV
-  (GBVideoPlayer 1/2) plays back at the intended rate, and music/visual sync
-  holds. These productions deliberately stress cycle-exact timing, so a wrong
-  scanline or torn effect is an immediate fail. Hashes are TBD, so pin the exact
-  build you test by recording its hash yourself.
+  Where it doesn't run (MBC7, Camera, HuC1/HuC3, TAMA5), the row is a target to
+  build toward.
+- **General regression titles:** boot to title and play without a visible
+  glitch.
+- **Homebrew & demoscene:** effects render on the right line, FMV plays at the
+  intended rate, and music stays in sync. A torn or mis-lined effect is an
+  immediate fail.
