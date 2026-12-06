@@ -61,6 +61,10 @@ A gambatte-shaped request engine (`Interconnect::vram_dma_req`):
 - Each service ends with one teardown M-cycle.
 - The 16-bit dest counter terminates at the 0x10000 crossing — no VRAM wrap.
 - Enabling with the LCD off copies one block immediately.
+- Enabling with the LCD on inside the hblank fires the first block at once
+  (`Ppu::hdma_arm_window`), up to the dot before the line wrap — see "The
+  arm window ends one dot before the wrap" below. The halt/stop paths keep
+  gambatte's 3-dot `hdma_period` margin.
 - An LCD disable kills an armed transfer but leaves FF55 reading active.
 
 ### Parked / disproven
@@ -446,3 +450,29 @@ source rather than the ROM; it is now
 `lcd_disable_retires_one_block_then_kills_the_arming`, and its stale-FF55
 expectation drops from `$01` to `$00` because one of the two armed blocks has
 been spent.
+
+## The arm window ends one dot before the wrap (2026-12-05, +1/−0)
+
+SameBoy (memory.c `GB_IO_HDMA5`) sets `hdma_on` at an HBlank arm when
+`(STAT & 3) == 0 && display_state != 7`: the STAT register keeps reading mode 0
+through the line wrap, and only state 7 — the one dot before the line's mode-2
+STAT write — is excluded. Traced on the `hdma_late_enable` family, SameBoy's
+line-start sequence lands on our frame as: `current_line++` at our dot 452,
+state 6 ending at 455, state 7 over 455..456, mode 2 at our wrap. So the window
+runs to our dot 454 (raw position; `hdma_arm_window`).
+
+| row | arm commits (our raw dot) | want | gambatte 3-dot margin | SameBoy state 7 |
+|---|---|---|---|---|
+| `hdma_late_enable_1` | 452 | 1 | in | in |
+| `hdma_late_enable_2` | 456 (wrap) | 0 | out | out |
+| `hdma_late_enable_ds_1` | 454 | 1 | **out** | in |
+| `hdma_late_enable_ds_2` | 456 (wrap) | 0 | out | out |
+| `hdma_late_enable_ds_lcdoffset1_1` | 453 | 1 | in | in |
+| `hdma_late_enable_ds_lcdoffset1_2` | 455 | 0 | out | out |
+| `hdma_late_enable_lcdoffset3_2` | 451 | 0 | in | in (still baselined) |
+
+The raw position matters: the `law_pos` frame puts `_ds_lcdoffset1_2` at 454,
+inside. SameBoy itself fails `_ds_lcdoffset1_2` and `_lcdoffset3_2` (its own
+frame puts both writes in state 6), so neither lcd-offset row is evidence for
+its frame. `lcdoffset3_2` stays baselined: its arm at raw 451 is inside every
+window derived here.

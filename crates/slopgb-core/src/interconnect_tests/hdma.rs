@@ -214,33 +214,34 @@ fn hblank_enable_inside_window_fires_immediately() {
     assert_eq!(b.read(0xFF55), 0xFF, "completed in the same hblank");
 }
 
-/// The window cutoff: in double speed (2-dot M-cycles) an enable
-/// landing 2 dots before the line end is outside the window and
-/// waits for the next hblank.
+/// The arm's window closes one dot before the line wrap: SameBoy
+/// (memory.c `GB_IO_HDMA5`) fires the first block at once while STAT reads
+/// mode 0 and the PPU is not in the line-start dot that precedes mode 2
+/// (`display_state != 7`), which is our dot 455. In double speed an arm
+/// committing at dot 454 fires (`dma/hdma_late_enable_ds_1`, want 1) and
+/// one committing at the wrap waits for the next hblank (`_ds_2`, want 0).
 #[test]
-fn hblank_enable_past_window_cutoff_waits() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF4D, 0x01);
-    b.stop(0x0000, true); // double speed, instantly
-    fill_wram(&mut b, 0xC000, 0x40, 0x10);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    b.write(0xFF40, 0x91);
-    // Glitched enable line: 452 dots, hblank from ~dot 250. Park 2
-    // dots before its end (dot 450 = 225 double-speed M-cycles).
-    ticks(&mut b, 224);
-    assert!(b.ppu.hblank_active(), "still in the glitch line's hblank");
-    b.write(0xFF55, 0x80); // PPU at dot 450: 2 dots left < 3-dot margin
-    b.tick();
-    b.run_dma();
-    assert_eq!(
-        b.peek_no_io(0x8000),
-        0x00,
-        "no block this close to line end"
-    );
-    assert_eq!(b.read(0xFF55), 0x00, "armed, nothing copied");
-    // The next line's mode-0 entry fires it.
-    ticks(&mut b, 250);
-    assert_eq!(b.peek_no_io(0x8000), 0x40);
+fn hblank_enable_fires_until_the_dot_before_the_line_wrap() {
+    for (commit_dot, fires) in [(454u16, true), (456, false)] {
+        let mut b = ic_cgb_mode();
+        b.write(0xFF4D, 0x01);
+        b.stop(0x0000, true); // double speed, instantly
+        fill_wram(&mut b, 0xC000, 0x40, 0x10);
+        setup_gdma_regs(&mut b, 0xC000, 0x0000);
+        b.write(0xFF40, 0x91);
+        // The write's own M-cycle advances two dots before it commits.
+        let mut guard = 0;
+        while b.ppu.scan_pos() != (1, commit_dot - 2) {
+            b.tick();
+            guard += 1;
+            assert!(guard < 1000, "line 1 dot {} never reached", commit_dot - 2);
+        }
+        b.write(0xFF55, 0x80);
+        b.tick();
+        b.run_dma();
+        let copied = b.peek_no_io(0x8000) == 0x40;
+        assert_eq!(copied, fires, "arm committing at line 1 dot {commit_dot}");
+    }
 }
 
 /// The block/CPU-access race has M-cycle granularity: a block flagged

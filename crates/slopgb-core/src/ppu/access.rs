@@ -152,14 +152,6 @@ impl Ppu {
         self.enabled && self.line <= 143 && (self.render_finished || self.hdma_lead)
     }
 
-    /// The HBlank DMA trigger window: inside a visible line's hblank (as
-    /// [`Self::hdma_trigger_level`] sees it), ending 3 dots before the
-    /// line ends (gambatte-core video.cpp `isHdmaPeriod`:
-    /// `ly < 144 && cc + 3 + 3 * ds < lyCounter.time() && cc >= m0Time` —
-    /// the cc margin is 3 dots at either speed, and the m0 time derives
-    /// from the same led `predictedNextM0Time` anchor). The interconnect
-    /// consults this when HBlank DMA is enabled mid-window and when a
-    /// halt/stop wake re-evaluates a pending block.
     /// This line's dot length: 452 on the LCD-enable glitch line, else 456.
     #[inline]
     pub(super) fn line_len(&self) -> u16 {
@@ -170,14 +162,22 @@ impl Ppu {
         }
     }
 
+    /// The HBlank DMA trigger window: inside a visible line's hblank (as
+    /// [`Self::hdma_trigger_level`] sees it), ending 3 dots before the
+    /// line ends (gambatte-core video.cpp `isHdmaPeriod`:
+    /// `ly < 144 && cc + 3 + 3 * ds < lyCounter.time() && cc >= m0Time` —
+    /// the cc margin is 3 dots at either speed, and the m0 time derives
+    /// from the same led `predictedNextM0Time` anchor). The interconnect
+    /// consults this when a halt/stop entry or wake re-evaluates a pending
+    /// block.
     pub(crate) fn hdma_period(&self) -> bool {
         let len = self.line_len();
         self.hdma_trigger_level() && self.dot + 3 < len
     }
 
     /// [`Self::hdma_period`] classified on the un-shifted frame for
-    /// CPU-instant consults (FF55 arming, halt-entry snapshot, wake re-eval,
-    /// STOP window): a shifted entry near the line end mis-reads the 3-dot
+    /// CPU-instant consults (halt-entry snapshot, wake re-eval, STOP
+    /// window): a shifted entry near the line end mis-reads the 3-dot
     /// margin (`hdma_late_m0halt_lcdoffset3_1` enters halt at dot 455 where
     /// the un-shifted frame is dot 452 — still inside). Cross-line law
     /// positions keep the conservative false. Identity when unshifted; the
@@ -189,6 +189,19 @@ impl Ppu {
         let len = self.line_len();
         let (ll, ld) = self.law_pos();
         self.hdma_trigger_level() && ll == self.line && ld + 3 < len
+    }
+
+    /// Whether an HBlank arm (FF55 bit 7) fires its first block at once.
+    /// SameBoy memory.c `GB_IO_HDMA5`: `(STAT & 3) == 0 && display_state !=
+    /// 7` — the STAT register still reads mode 0 through the line wrap, and
+    /// only the line-start dot before mode 2 (state 7) is excluded. Traced
+    /// against our frame that dot is the last one before our wrap, so the
+    /// window runs to dot `len - 2` on the live (raw) position:
+    /// `dma/hdma_late_enable_ds_1` arms at dot 454 and gets its block,
+    /// `_ds_2` arms at the wrap and `_ds_lcdoffset1_2` at raw dot 455, and
+    /// neither does.
+    pub(crate) fn hdma_arm_window(&self) -> bool {
+        self.hdma_trigger_level() && self.dot + 1 < self.line_len()
     }
 
     /// The halt view of [`Self::hdma_period_law`]: the same window with the

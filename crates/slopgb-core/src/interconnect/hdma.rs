@@ -188,10 +188,10 @@ impl Interconnect {
             // gambatte video.cpp enableHdma: with the LCD off one block
             // copies immediately (flagHdmaReq, SameBoy: `(STAT & 3) == 0
             // && display_state != 7 → hdma_on = true`); with the LCD on a
-            // block fires at once only inside the hblank window.
+            // block fires at once only inside the arm window.
             if self.ppu.lcd_enabled() {
                 self.hdma_mode = HdmaMode::ArmedLcdOn;
-                if self.ppu.hdma_period_law() {
+                if self.ppu.hdma_arm_window() {
                     self.vram_dma_req = Some(VramDmaReq::Hblank);
                 }
             } else {
