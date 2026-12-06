@@ -101,7 +101,13 @@ impl Ppu {
         self.enabled
             && self.line <= 143
             && !self.line_render_done
-            && (!self.glitch_line || self.dot >= GLITCH_MODE3_START)
+            // The LCD-enable line locks OAM at its mode-3 start (SameBoy raises
+            // `oam_read_blocked` after `GB_SLEEP(34, 2)`, both speeds), placed in
+            // the read's own sample frame: dot 78 at single speed, 80 at double,
+            // whose cc+0 read samples 2 dots later (`enable_display_ly0_oambusy
+            // _read_ds_1`/`_2`, age oam-read-dmgC-cgbBC [Cgb]).
+            && (!self.glitch_line
+                || self.read_pos_hd() >= 2 * i32::from(GLITCH_MODE3_START) + 8)
             // Emergent-flip release (see [`Self::eager_access_released`]).
             && !self.eager_access_released()
             // Off-screen-window (WX=166) stalled release.

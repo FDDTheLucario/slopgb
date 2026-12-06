@@ -279,6 +279,24 @@ fn ds_access_release_covers_line_0_and_the_lcd_enable_line() {
     assert!(!p.vram_read_blocked(), "next frame's line 0 dot 254 open");
 }
 
+/// The LCD-enable line locks OAM reads at one PPU instant at both speeds; a
+/// double-speed cc+0 read samples it 2 dots later than a single-speed one, so
+/// the lock reaches the double-speed read at dot 80, not 78
+/// (`enable_display_ly0_oambusy_read_ds_1` reads open at 78, `_ds_2` blocked
+/// at 80; SameBoy raises `oam_read_blocked` after `GB_SLEEP(34, 2)`).
+#[test]
+fn lcd_enable_line_oam_lock_in_the_read_frame() {
+    for (ds, open, locked) in [(false, 76u16, 78u16), (true, 78, 80)] {
+        let mut p = cgb();
+        p.set_double_speed(ds);
+        p.write(0xFF40, 0x81);
+        run_to(&mut p, 0, open);
+        assert!(!p.oam_read_blocked(), "ds {ds}: dot {open} open");
+        run_to(&mut p, 0, locked);
+        assert!(p.oam_read_blocked(), "ds {ds}: dot {locked} locked");
+    }
+}
+
 /// CGB VRAM read blocking starts 3 dots later than DMG — a read at
 /// state(80) still returns data (gambatte vramReadable `lineCycles <
 /// 76 + 3*cgb`; SameBoy oam_search_index-37 `vram_read_blocked =
