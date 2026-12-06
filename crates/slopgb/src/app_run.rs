@@ -62,6 +62,12 @@ impl App {
                 self.update_title();
             }
             Action::Reset => {
+                // A power-cycle re-draws the power-on RAM (a new seed when the
+                // UninitedWRAM toggle asks for one).
+                self.session.set_ram_init(crate::cli::effective_ram_init(
+                    self.opts.ram_init,
+                    self.settings.uninited_wram,
+                ));
                 // Apply any deferred emulated-system choice (auto-reset off): a
                 // changed model rebuilds via set_model, an unchanged one plain
                 // power-cycles.

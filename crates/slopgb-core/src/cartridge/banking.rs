@@ -409,29 +409,35 @@ impl Cartridge {
         }
     }
 
-    /// Read 0xA000-0xBFFF (external RAM / RTC / MBC2 built-in RAM).
-    pub fn read_ram(&self, addr: u16) -> u8 {
+    /// Read 0xA000-0xBFFF (external RAM / RTC / MBC2 built-in RAM). Data
+    /// lines the cartridge leaves undriven read `open_bus`, the undriven
+    /// external-bus value (gbctr §3.1 "Undriven bus values"): all eight
+    /// with RAM disabled or absent, the upper four of the MBC2's 4-bit RAM.
+    /// Returns the byte and whether the cartridge drove every line.
+    pub fn read_ram(&self, addr: u16, open_bus: u8) -> (u8, bool) {
+        let ram = |i: Option<usize>| i.map_or((open_bus, false), |i| (self.ram[i], true));
         match self.ram_target(addr) {
-            // Disabled or absent RAM reads as open bus 0xFF.
-            None => 0xFF,
-            Some(RamTarget::Ram(bank)) => match self.ram_index(bank, addr) {
-                Some(i) => self.ram[i],
-                None => 0xFF,
-            },
-            Some(RamTarget::Mbc6(base)) => match self.mbc6_ram_index(base, addr) {
-                Some(i) => self.ram[i],
-                None => 0xFF,
-            },
-            // MBC2: 512 half-bytes mirrored across the whole window; the
-            // upper data bits are not driven and read as 1s.
-            Some(RamTarget::Mbc2) => 0xF0 | self.ram[usize::from(addr & 0x1FF)],
+            None => (open_bus, false),
+            Some(RamTarget::Ram(bank)) => ram(self.ram_index(bank, addr)),
+            Some(RamTarget::Mbc6(base)) => ram(self.mbc6_ram_index(base, addr)),
+            Some(RamTarget::Mbc2) => (
+                (open_bus & 0xF0) | (self.ram[usize::from(addr & 0x1FF)] & 0x0F),
+                false,
+            ),
             Some(RamTarget::Rtc(reg)) => match &self.mapper {
                 // Reads see the *latched* registers (Pan Docs).
-                Mapper::Mbc3 { rtc: Some(rtc), .. } => rtc.latched[reg],
+                Mapper::Mbc3 { rtc: Some(rtc), .. } => (rtc.latched[reg], true),
                 // `ram_target` yields Rtc only for Mbc3 with rtc.is_some().
                 _ => unreachable!("RamTarget::Rtc implies MBC3 with RTC"),
             },
         }
+    }
+
+    /// [`Self::read_ram`] with the external bus long idle, every undriven line
+    /// pulled up to 1.
+    #[cfg(test)]
+    pub(crate) fn read_ram_idle(&self, addr: u16) -> u8 {
+        self.read_ram(addr, 0xFF).0
     }
 
     /// Write 0xA000-0xBFFF.

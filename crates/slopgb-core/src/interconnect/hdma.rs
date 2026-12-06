@@ -172,10 +172,13 @@ impl Interconnect {
     /// sources and leaves the idle data-bus byte for everything else —
     /// `gdma_invalid_sources_fill_destination_with_ff`; gambatte reads its
     /// decaying cart-bus latch, unmodelled here).
-    fn vram_dma_source_read(&self, addr: u16) -> u8 {
+    fn vram_dma_source_read(&mut self, addr: u16) -> u8 {
         match addr {
-            0x0000..=0x7FFF => self.cart.read_rom(addr),
-            0xA000..=0xBFFF => self.cart.read_ram(addr),
+            0x0000..=0x7FFF => {
+                let byte = self.cart.read_rom(addr);
+                self.drive_ext_bus(byte)
+            }
+            0xA000..=0xBFFF => self.read_cart_ram(addr),
             0xC000..=0xDFFF => self.wram[self.wram_index(addr)],
             _ => 0xFF,
         }

@@ -29,6 +29,7 @@ pub(crate) mod joypad;
 pub(crate) mod mode_timeline;
 pub(crate) mod model;
 pub(crate) mod ppu;
+pub(crate) mod ram_init;
 pub(crate) mod serial;
 pub mod sgb;
 pub(crate) mod stat_update;
@@ -45,6 +46,7 @@ pub use cartridge::CartridgeError;
 pub use cpu::Registers;
 pub use joypad::Button;
 pub use model::Model;
+pub use ram_init::{DEFAULT_POWER_ON_SEED, RamInit};
 pub use slopgb_snes_apu::StateError;
 // The save-state (de)serializers the `AudioCoprocessor` trait's `write_state` /
 // `read_state` take. Re-exported publicly so an out-of-core coprocessor (e.g. a
@@ -88,44 +90,6 @@ pub const CYCLES_PER_FRAME: u32 = 70224;
 pub struct SgbBorder {
     tiles: Box<[u8; 8192]>,
     raw: Box<[u8; 2176]>,
-}
-
-/// How to initialise power-on RAM, applied via [`GameBoy::init_ram`] before the
-/// machine runs. The default machine ([`GameBoy::new`]) leaves cartridge SRAM at
-/// `0xFF` and work/video RAM zeroed (a stable, golden reference); a frontend can
-/// override that for the play experience.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RamInit {
-    /// Fill the cartridge's external (battery) SRAM with a constant byte, leaving
-    /// work/video/OAM RAM at their zeroed power-on. The deterministic default
-    /// most emulators use; `Fill(0xFF)` reproduces [`GameBoy::new`]. A loaded
-    /// `.sav` overwrites the SRAM afterwards.
-    Fill(u8),
-    /// Fill ALL RAM — cartridge SRAM, work RAM, HRAM, VRAM and OAM — with a
-    /// seeded xorshift PRNG: realistic power-on garbage (e.g. the garbage tiles a
-    /// game briefly shows before clearing VRAM). Deterministic per `seed` so runs
-    /// stay reproducible; std-only, not cryptographic.
-    Random(u64),
-}
-
-/// Tiny non-cryptographic xorshift64 PRNG for [`RamInit::Random`]. std-only, no
-/// deps; deterministic per seed.
-struct XorShift64(u64);
-
-impl XorShift64 {
-    fn new(seed: u64) -> Self {
-        // A zero state is a xorshift fixed point; force it non-zero.
-        Self(seed | 1)
-    }
-
-    fn next_u8(&mut self) -> u8 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        (x >> 24) as u8
-    }
 }
 
 /// A decoded SGB SOUND ($08) command: two sound-effect IDs, an
@@ -191,7 +155,7 @@ pub const EXC_SGB_TRANSFER: u16 = 1 << 6;
 const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// Save-state format version, bumped on any layout change; an older state is
 /// rejected. History: docs/ui-state/save-states-and-link.md §Format versions.
-const STATE_VERSION: u16 = 29;
+const STATE_VERSION: u16 = 30;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/
@@ -246,26 +210,23 @@ impl GameBoy {
     /// Build a machine for `model` with the given cartridge ROM image.
     ///
     /// No boot ROM is executed: CPU registers, hardware registers and timers
-    /// are initialised to the exact post-boot state of `model`.
+    /// are initialised to the exact post-boot state of `model`, and the RAM
+    /// the boot ROM leaves alone holds [`RamInit::default`]'s power-on image.
     pub fn new(model: Model, rom: Vec<u8>) -> Result<Self, CartridgeError> {
         let cart = cartridge::Cartridge::from_bytes(rom)?;
         Ok(Self::post_boot(model, cart))
     }
 
-    /// Initialise power-on RAM per `init` (see [`RamInit`]). Call this BEFORE the
-    /// machine runs any frame and before any `.sav` load — a frontend seam for
-    /// the play experience. The golden/test path never calls it, so [`Self::new`]'s
-    /// stable RAM (cartridge SRAM `0xFF`, work/video zeroed) stays byte-identical.
+    /// Re-fill the memory the boot ROM leaves uninitialised per `init` (see
+    /// [`RamInit`]); the constructors already applied [`RamInit::default`].
+    /// Call this before the machine runs and before any `.sav` load, which
+    /// overwrites cartridge SRAM afterwards.
     pub fn init_ram(&mut self, init: RamInit) {
-        match init {
-            RamInit::Fill(byte) => self.bus.cartridge_mut().fill_ram(|| byte),
-            RamInit::Random(seed) => {
-                let mut rng = XorShift64::new(seed);
-                self.bus.cartridge_mut().fill_ram(|| rng.next_u8());
-                self.bus.fill_work_ram(|| rng.next_u8());
-                self.bus.ppu_mut().fill_video_ram(|| rng.next_u8());
-            }
-        }
+        let model = self.model();
+        let power_on = self.bus.boot_active();
+        let mut rng = init.rng();
+        self.bus
+            .fill_uninit(power_on, |mem, i| init.byte(model, &mut rng, mem, i));
     }
 
     /// The direct post-boot machine (no boot ROM executed): registers, hardware
@@ -285,20 +246,23 @@ impl GameBoy {
             cpu.regs_mut().set_de(0xFF56);
             cpu.regs_mut().set_hl(0x000D);
         }
-        Self {
+        let mut gb = Self {
             cpu,
             bus,
             sgb_apu: None,
-        }
+        };
+        gb.init_ram(RamInit::default());
+        gb
     }
 
     /// Build a machine that **executes `boot_rom`** from power-on (bgb's
     /// opt-in boot ROM: Nintendo logo scroll + chime + header check), instead
     /// of installing the post-boot state directly. The boot ROM is mapped over
     /// the low cart region (256 B DMG-class / 2304 B CGB-class) and runs from
-    /// `PC=0x0000` in true power-on state; it writes FF50 to hand off to the
-    /// cartridge. `new` (no boot ROM) is unchanged — this is a separate path,
-    /// so emulation stays byte-identical when no boot ROM is supplied.
+    /// `PC=0x0000` in true power-on state, all RAM holding
+    /// [`RamInit::default`]'s power-on image; it writes FF50 to hand off to
+    /// the cartridge. `new` (no boot ROM) is unchanged — this is a separate
+    /// path, so emulation stays byte-identical when no boot ROM is supplied.
     ///
     /// A `boot_rom` whose length does not match the model class (256 B for
     /// DMG/MGB/SGB, 2304 B for CGB/AGB) cannot be mapped, so it is **ignored**
@@ -322,11 +286,13 @@ impl GameBoy {
         // constructor state (LCD off, DIV 0, …) and the boot ROM brings it up.
         bus.attach_boot_rom(boot_rom);
         let cpu = cpu::Cpu::power_on();
-        Ok(Self {
+        let mut gb = Self {
             cpu,
             bus,
             sgb_apu: None,
-        })
+        };
+        gb.init_ram(RamInit::default());
+        Ok(gb)
     }
 
     /// Pick the best model for a ROM from its CGB-support header flag

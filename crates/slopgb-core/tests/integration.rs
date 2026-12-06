@@ -345,8 +345,8 @@ fn peek_observes_mbc1_state_without_side_effects() {
     gb.step(); // ld ($0000),a
     assert_eq!(
         gb.peek_no_io(0xA000),
-        0xFF,
-        "RAM disabled: open bus, like a read"
+        0x00,
+        "RAM disabled: open bus, like a read — the $00 just written to $0000"
     );
 }
 

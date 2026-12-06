@@ -21,7 +21,12 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 59 baselined floor cases (per-suite below), all 223 suite tests green.
+- 59 baselined floor cases (per-suite below), all 226 suite tests green.
+- Every harness machine and the golden power up with
+  `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); gbmicrotest and
+  the DMG-family age machines pin zeroed RAM. `SLOPGB_RAM_SEED` re-runs at
+  another seed: [`power-on-ram.md`](power-on-ram.md) §Seed sweep lists the
+  rows that move.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
   runs the harness on the legacy clock for A/B scoring: its census fails 247

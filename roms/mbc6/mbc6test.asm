@@ -109,7 +109,7 @@ start:
     cp 5
     jp nz, tfail
 
-; --- Test 4: RAM enable gate: disabled reads $FF, disabled writes dropped ---
+; --- Test 4: RAM enable gate: disabled reads miss the RAM, writes dropped ---
     ld c, 4
     ld a, $0A
     ld [RAMG], a
@@ -120,8 +120,8 @@ start:
     xor a
     ld [RAMG], a
     ld a, [$A000]
-    cp $FF                  ; open bus while disabled
-    jp nz, tfail
+    cp $55                  ; open bus, not the stored byte
+    jp z, tfail
     ld a, $AA
     ld [$A000], a           ; must be dropped
     ld a, $0A

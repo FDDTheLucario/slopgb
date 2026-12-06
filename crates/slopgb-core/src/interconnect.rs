@@ -18,6 +18,7 @@ use crate::cycle_clock::{Conflict, CycleClock};
 use crate::joypad::Joypad;
 use crate::model::Model;
 use crate::ppu::{OamBugKind, Ppu};
+use crate::ram_init::{self, Mem};
 use crate::serial::Serial;
 use crate::timer::Timer;
 
@@ -153,6 +154,15 @@ enum HaltHdmaState {
     Requested,
 }
 
+/// How long the cartridge data bus holds an undriven byte, in dots. A read in
+/// the M-cycle after a drive sees the driven byte: Tokyo Disneyland: Fantasy
+/// Tour's `ld a,(bc)` from disabled SRAM reads its own $0A opcode, and an
+/// `ld a,($A000)` reads its $A0 operand (BizHawk #2482, measured on DMG
+/// hardware). Two M-cycles after a WRAM `push` the bus reads $xF (mooneye
+/// emulator-only/mbc2/ram, disabled-RAM round). The real drain is analog and
+/// per-bit; this is its step approximation.
+const EXT_BUS_HOLD_DOTS: u64 = 4;
+
 #[derive(Clone)]
 pub struct Interconnect {
     model: Model,
@@ -208,6 +218,12 @@ pub struct Interconnect {
     /// SVBK as written (3 bits); bank 0 acts as bank 1.
     svbk: u8,
     hram: [u8; 0x7F],
+    /// The last byte driven on the cartridge data bus (ROM, cart RAM, and on
+    /// the DMG family WRAM, whose chip shares that bus) and the [`Self::cycles`]
+    /// stamp of that drive. An undriven read sees it while the bus still holds
+    /// it ([`Self::ext_open_bus`]).
+    ext_bus: u8,
+    ext_bus_at: u64,
     /// IF, low 5 bits (upper 3 read 1).
     intf: u8,
     /// IE, all 8 bits stored and readable.
@@ -473,6 +489,8 @@ impl Interconnect {
             wram: vec![0; if model.is_cgb() { 0x8000 } else { 0x2000 }],
             svbk: 0,
             hram: [0; 0x7F],
+            ext_bus: 0xFF,
+            ext_bus_at: 0,
             intf: 0,
             ie: 0,
             if_late: 0,

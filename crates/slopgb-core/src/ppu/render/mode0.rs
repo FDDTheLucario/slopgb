@@ -466,7 +466,7 @@ impl Ppu {
                 let map_scx = if self.model.is_cgb() {
                     self.render.t_scx
                 } else {
-                    map_scx_formed(&self.render)
+                    map_scx_formed(&self.render, self.obj_fetch_enabled())
                 };
                 let (map_bit, row, col) = if self.render.win_mode {
                     (LCDC_WIN_MAP, self.win_line >> 3, self.render.fetch_x & 31)
@@ -660,17 +660,22 @@ fn bg_map_col(
 }
 
 /// SCX as of N fetcher advances before the tile-number read, on DMG (CGB takes
-/// it on the step's first dot instead, see `fetcher_step`).
-fn map_scx_formed(r: &Render) -> u8 {
+/// it on the step's first dot instead, see `fetcher_step`). `obj_fetch`: the
+/// fetcher would fetch objects ([`Ppu::obj_fetch_enabled`]).
+fn map_scx_formed(r: &Render, obj_fetch: bool) -> u8 {
     // The BG map address is formed two fetcher steps before the VRAM access,
     // so an SCX write inside that window cannot retarget the fetch already in
-    // flight — but not on a line that selected sprites: an OBJ fetch stalls the
+    // flight — but not on a line that fetches sprites: an OBJ fetch stalls the
     // BG fetcher and moves the address formation with it (gambatte
-    // `scx_during_m3_spx*`). Before the line's first pixel ships (`lx == 0`)
+    // `scx_during_m3_spx*`). With LCDC.1 clear a DMG selects objects but never
+    // fetches them, so the line forms its addresses like a bare one (gambatte
+    // `scx_during_m3` [dmg08]: OBJ off, and the reference unit's power-on OAM,
+    // `fexx_ffxx_dumper_dmg08.bin`, holds entry 37 at Y=14 on lines 0-5).
+    // Before the line's first pixel ships (`lx == 0`)
     // the address forms one step earlier still (gambatte `scx_during_m3`
     // rounds 4/5 of every `scx_03*` directory, whose first full tile must miss
     // a write committing one dot after the CGB's cut-off).
-    let d = if r.n_sprites > 0 {
+    let d = if r.n_sprites > 0 && obj_fetch {
         0
     } else if r.lx == 0 {
         3

@@ -259,9 +259,9 @@ fn run_case(root: &Path, rel: &str, model: Model, protocol: &Protocol) -> Result
             let deadline = gb.cycles().saturating_add(t_cycles(*timeout_s));
             // Phase 1: wait for the runtime to declare itself running. The
             // magic bytes land in $A001-$A003 *before* the $80 running
-            // status reaches $A000, and uninitialized cart RAM reads $FF,
-            // so polling straight for "any non-$80 status" would latch
-            // that $FF init window as a bogus failure code (observed
+            // status reaches $A000, which until then holds its power-on
+            // contents, so polling straight for "any non-$80 status" would
+            // latch that init window as a bogus failure code (observed
             // per-instruction; a once-per-second probe only ever sees
             // $80 → final).
             let budget = deadline.saturating_sub(gb.cycles());

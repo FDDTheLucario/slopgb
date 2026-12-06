@@ -151,7 +151,7 @@ fn headless_does_not_auto_restore_the_rom_sav() {
     let rom_path = dir.join("game.gb");
     fs::write(&rom_path, battery_rom()).unwrap();
     let sav_path = rom_path.with_extension("sav");
-    // A pattern the power-on default (SRAM fills 0xFF) can never produce.
+    // A pattern the power-on default (unbiased noise) does not produce here.
     fs::write(&sav_path, vec![0xAB; 0x2000]).unwrap();
     let registry = PluginRegistry::new();
 
@@ -159,7 +159,7 @@ fn headless_does_not_auto_restore_the_rom_sav() {
         blank_machine(),
         r#"
 gb:load_rom(argv[1])
-check(gb:read(0, 0xA000) == 0xFF, "power-on SRAM, not the .sav pattern")
+check(gb:read(0, 0xA000) != 0xAB, "power-on SRAM, not the .sav pattern")
 "#,
         vec![rom_path.to_string_lossy().into_owned()],
         &registry,

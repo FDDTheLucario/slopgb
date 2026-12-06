@@ -110,8 +110,8 @@ pub(crate) struct Session {
     /// "GBC + initial SGB border" system mode (`ModelChoice::CgbBorder`). A
     /// machine property, so a power-cycle (`reset`) re-applies it.
     sgb_border: bool,
-    /// Power-on RAM initialisation (`--ram-init`), re-applied on a power-cycle.
-    /// `None` = the deterministic 0xFF cart-SRAM default.
+    /// Power-on RAM initialisation (`--ram-init` / `UninitedWRAM`), re-applied
+    /// on a power-cycle. `None` = `GameBoy::new`'s default power-on image.
     ram_init: Option<RamInit>,
     /// A one-shot warning raised while loading (a `.sav` rejected as wrong-size,
     /// or unreadable). The interactive loader (`App::load_dropped`) takes this and
@@ -257,7 +257,7 @@ impl Session {
     }
 
     /// Update the power-on RAM init used by the next `reset`/`set_model` rebuild
-    /// (Options → System → "uninitialized RAM at power-on"). Power-on state, so
+    /// (Options → System → "new uninitialized RAM each power-on"). Power-on state, so
     /// it does not touch the currently running machine's RAM.
     pub(crate) fn set_ram_init(&mut self, ram_init: Option<RamInit>) {
         self.ram_init = ram_init;
@@ -883,8 +883,8 @@ fn build_gb(
     };
     let mut gb = build()?;
     // Power-on RAM init (before any `.sav` load, which overwrites cart SRAM):
-    // `None` keeps the deterministic 0xFF cart-SRAM default (byte-identical to
-    // `GameBoy::new`); a frontend `--ram-init` overrides it.
+    // `None` keeps the image `GameBoy::new` powered up with; a `--ram-init` or
+    // the UninitedWRAM toggle replaces it.
     if let Some(init) = ram_init {
         gb.init_ram(init);
     }

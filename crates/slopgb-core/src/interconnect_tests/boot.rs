@@ -57,48 +57,6 @@ fn post_boot_vram_boot_logo_leftovers() {
     }
 }
 
-/// Real DMG-family WRAM powers up in the $00/$FF half-page stripe
-/// pattern, mirrored into D000-DFFF (gambatte-core mem_dumps.h
-/// `setInitialDmgWram` base pattern; see `install_power_on_wram`).
-/// The $DE00 page reading $FF is what the gambatte oamdma_srcFE00_*
-/// expectations encode (OAM DMA from $FE00 reads the $DE00 echo).
-/// CGB WRAM stays zero-filled.
-#[test]
-fn post_boot_wram_power_on_pattern() {
-    for model in [Model::Dmg0, Model::Dmg, Model::Mgb, Model::Sgb, Model::Sgb2] {
-        let b = booted(model);
-        for (addr, want) in [
-            (0xC000u16, 0x00u8),
-            (0xC0FF, 0x00),
-            (0xC100, 0xFF),
-            (0xC1FF, 0xFF),
-            (0xC2A0, 0x00),
-            (0xC700, 0xFF),
-            // Polarity inverts across the 2 KiB half...
-            (0xC800, 0xFF),
-            (0xC900, 0x00),
-            (0xCE42, 0xFF),
-            (0xCF00, 0x00),
-            // ...and D000-DFFF mirrors C000-CFFF.
-            (0xD000, 0x00),
-            (0xD100, 0xFF),
-            (0xDE00, 0xFF),
-            (0xDEFF, 0xFF),
-            (0xDF00, 0x00),
-        ] {
-            assert_eq!(b.peek_no_io(addr), want, "{model:?} {addr:04X}");
-        }
-    }
-    let b = booted(Model::Cgb);
-    for addr in [0xC100u16, 0xC800, 0xDE00] {
-        assert_eq!(
-            b.peek_no_io(addr),
-            0x00,
-            "CGB WRAM zero-filled at {addr:04X}"
-        );
-    }
-}
-
 /// The CGB boot ROM hands a CGB-flagged cart off 0x7D8 T-cycles
 /// earlier than a DMG cart (the DMG-compat palette tail), shifting
 /// DIV and the LCD phase together: DIV $1E9C pinned by gambatte

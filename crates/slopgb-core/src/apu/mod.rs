@@ -822,6 +822,12 @@ impl Apu {
         self.ch3.ram()
     }
 
+    /// The stored wave-RAM bytes, for the power-on fill and the post-boot
+    /// install.
+    pub(crate) fn wave_ram_mut(&mut self) -> &mut [u8; 16] {
+        self.ch3.ram_mut()
+    }
+
     /// CGB PCM12 (FF76): channel 1 digital output in the low nibble,
     /// channel 2 in the high nibble (Pan Docs "PCM amplitude readouts").
     /// A channel with its DAC off reads 0.

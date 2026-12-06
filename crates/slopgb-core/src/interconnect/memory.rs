@@ -30,6 +30,52 @@ impl Interconnect {
         }
     }
 
+    /// Record `value` as driven on the cartridge data bus now; returns it.
+    /// The halted CPU's repeated idle fetches are not bus accesses (see
+    /// [`Self::maybe_oam_bug`]), so they drive nothing.
+    pub(super) fn drive_ext_bus(&mut self, value: u8) -> u8 {
+        if !self.cpu_halted {
+            self.ext_bus = value;
+            self.ext_bus_at = self.cycles;
+        }
+        value
+    }
+
+    /// What an undriven cartridge-bus read sees. The SoC's pull-ups draw
+    /// undriven data lines to 1, but not instantly (gbctr §3.1 "Undriven bus
+    /// values"), so a read soon after a drive still sees the driven byte;
+    /// later the lines have drained to $FF. See [`EXT_BUS_HOLD_DOTS`].
+    pub(crate) fn ext_open_bus(&self) -> u8 {
+        if self.cycles.wrapping_sub(self.ext_bus_at) <= EXT_BUS_HOLD_DOTS {
+            self.ext_bus
+        } else {
+            0xFF
+        }
+    }
+
+    /// Cart RAM read: lines the cartridge leaves undriven read
+    /// [`Self::ext_open_bus`]; a fully driven byte drives the bus.
+    pub(super) fn read_cart_ram(&mut self, addr: u16) -> u8 {
+        let (value, driven) = self.cart.read_ram(addr, self.ext_open_bus());
+        if driven {
+            self.drive_ext_bus(value)
+        } else {
+            value
+        }
+    }
+
+    /// WRAM read for a CPU or DMA access: the DMG-family WRAM chip sits on
+    /// the cartridge bus, so its reads drive it; CGB/AGB WRAM is on the SoC's
+    /// own bus (SameBoy `bus_for_addr`).
+    pub(super) fn read_wram_bus(&mut self, addr: u16) -> u8 {
+        let value = self.wram[self.wram_index(addr)];
+        if self.model.is_cgb() {
+            value
+        } else {
+            self.drive_ext_bus(value)
+        }
+    }
+
     /// DMG OAM corruption bug (Pan Docs "OAM Corruption Bug"): a CPU
     /// access cycle with a $FE00-$FEFF value on the address bus while the
     /// PPU's mode-2 scan is on a corruptible row mangles that row.
@@ -140,9 +186,13 @@ impl Interconnect {
             // Boot ROM overlays the low cart region while mapped (opt-in);
             // `boot_rom_byte` is `None` whenever no boot ROM is active, so this
             // is exactly `cart.read_rom(addr)` on every golden path.
-            0x0000..=0x7FFF => self
-                .boot_rom_byte(addr)
-                .unwrap_or_else(|| self.cart.read_rom(addr)),
+            0x0000..=0x7FFF => match self.boot_rom_byte(addr) {
+                Some(byte) => byte,
+                None => {
+                    let byte = self.cart.read_rom(addr);
+                    self.drive_ext_bus(byte)
+                }
+            },
             // cc+2 MID-phase VRAM read: a second-half mode-3→mode-0 unblock is
             // not yet visible here (same edge as the OAM read below). At double
             // speed the straddle stamp is mis-framed, so the release laws live
@@ -162,8 +212,8 @@ impl Interconnect {
                 0xFF
             }
             0x8000..=0x9FFF => self.ppu.read(addr),
-            0xA000..=0xBFFF => self.cart.read_ram(addr),
-            0xC000..=0xFDFF => self.wram[self.wram_index(addr)],
+            0xA000..=0xBFFF => self.read_cart_ram(addr),
+            0xC000..=0xFDFF => self.read_wram_bus(addr),
             0xFE00..=0xFE9F => {
                 // cc+2 MID-phase OAM read: a mode-3→mode-0 unblock landing
                 // in this M-cycle's second half is not yet visible here

@@ -121,6 +121,12 @@ impl Wave {
         self.ram
     }
 
+    /// The stored wave-RAM bytes, for the power-on fill and the post-boot
+    /// install.
+    pub(super) fn ram_mut(&mut self) -> &mut [u8; 16] {
+        &mut self.ram
+    }
+
     pub(super) fn write_ram(&mut self, index: usize, value: u8) {
         if let Some(i) = self.cpu_ram_slot(index) {
             self.ram[i] = value;

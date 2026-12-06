@@ -156,6 +156,22 @@ impl Bus for Interconnect {
         if (borrow || ff0f_ds_squash) && addr == 0xFF0F && value & 0x02 == 0 {
             self.ppu.arm_ff0f_if_squash();
         }
+        // The CPU drives the cartridge bus for every write that targets it:
+        // ROM-area MBC writes, cart RAM, DMG-family WRAM. A write derailed
+        // by an OAM DMA conflict never reaches that bus (gambatte
+        // `oamdma_src{A000,BF00}_busypushA001_2`: the transfer's next read of
+        // absent cart RAM still sees $FF).
+        let cart_bus = match addr {
+            0x0000..=0x7FFF | 0xA000..=0xBFFF => true,
+            0xC000..=0xFDFF => !self.model.is_cgb(),
+            _ => false,
+        };
+        let derailed = self
+            .dma_conflict
+            .is_some_and(|c| self.in_dma_conflict_area(c.kind, addr));
+        if cart_bus && !derailed {
+            self.drive_ext_bus(value);
+        }
         self.write_no_tick(addr, value);
     }
 

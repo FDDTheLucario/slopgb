@@ -57,9 +57,10 @@ OPTIONS:
 // trims ALL leading whitespace off the line right after it, and this tail's
 // very first line legitimately needs its 4-space `OPTIONS` indent kept.
 const USAGE_TAIL: &str =
-    "    --ram-init <SPEC> Power-on RAM: fill:HH sets cart SRAM to a byte (default
-                      fill:FF); random[:seed] fills all RAM with seeded xorshift
-                      garbage (authentic power-on). A .sav still overrides SRAM.
+    "    --ram-init <SPEC> Power-on RAM: poweron[:seed] the patterns measured on
+                      real hardware (default, fixed seed); fill:HH one byte
+                      everywhere (fill:00 zeroes); random[:seed] unstructured
+                      noise. A .sav still overrides cart SRAM.
     -h, --help        Print this help
 
 KEYS (Game Boy buttons are rebindable — Options -> Joypad; defaults shown):
@@ -172,9 +173,9 @@ pub(crate) struct Options {
     /// `SLOPGB_PLUGINS_DIR`, resolved in `main`). `None` = no plugins (default,
     /// golden path untouched).
     pub(crate) plugins_dir: Option<PathBuf>,
-    /// Power-on RAM initialisation (`--ram-init fill:HH` / `--ram-init
-    /// random[:seed]`). `None` = the deterministic 0xFF cart-SRAM default (leaves
-    /// the machine byte-identical to `GameBoy::new`).
+    /// Power-on RAM initialisation (`--ram-init poweron[:seed]` / `fill:HH` /
+    /// `random[:seed]`). `None` = `GameBoy::new`'s default, the hardware power-on
+    /// model at its fixed seed.
     pub(crate) ram_init: Option<RamInit>,
     /// Values for CLI flags a scanned plugin's manifest declared (present iff
     /// that plugin is in the resolved plugins dir — see the module doc), keyed
@@ -323,36 +324,42 @@ impl Options {
     }
 }
 
-/// Default xorshift seed for a bare `--ram-init random` and for bgb's persisted
-/// `UninitedWRAM` toggle — a fixed value so "random" RAM stays reproducible.
+/// Default xorshift seed for a bare `--ram-init random` — a fixed value so
+/// "random" RAM stays reproducible.
 pub(crate) const DEFAULT_RAM_SEED: u64 = 0xA5A5_A5A5_A5A5_A5A5;
 
 /// The effective power-on RAM init: an explicit `--ram-init` (CLI) wins; else
-/// bgb's persisted `UninitedWRAM` maps to seeded-random RAM; else the default.
+/// bgb's persisted `UninitedWRAM` draws the hardware power-on model at a new
+/// seed on every call (every power-on); else `None`, the core default.
 pub(crate) fn effective_ram_init(cli: Option<RamInit>, uninited_wram: bool) -> Option<RamInit> {
-    cli.or_else(|| uninited_wram.then_some(RamInit::Random(DEFAULT_RAM_SEED)))
+    cli.or_else(|| uninited_wram.then(|| RamInit::PowerOn(fresh_seed())))
 }
 
-/// Parse `--ram-init`: `fill:HH` (a hex byte for cart SRAM) or `random[:seed]`
-/// (a seeded xorshift over all RAM; bare `random` uses a fixed default seed).
+/// A seed that differs per call: the wall clock in nanoseconds.
+fn fresh_seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64)
+}
+
+/// Parse `--ram-init`: `poweron[:seed]` (the hardware power-on model; bare
+/// `poweron` uses the core's default seed), `fill:HH` (one byte everywhere) or
+/// `random[:seed]` (unstructured noise; bare `random` uses a fixed seed).
 pub(crate) fn parse_ram_init(s: &str) -> Result<RamInit, String> {
     let (kind, arg) = s.split_once(':').map_or((s, None), |(k, v)| (k, Some(v)));
+    let seed = |default: u64| match arg {
+        Some(v) => parse_u64(v).ok_or_else(|| format!("invalid --ram-init {kind} seed '{v}'")),
+        None => Ok(default),
+    };
     match kind.to_ascii_lowercase().as_str() {
+        "poweron" => Ok(RamInit::PowerOn(seed(slopgb_core::DEFAULT_POWER_ON_SEED)?)),
         "fill" => {
             let v = arg.ok_or("--ram-init fill requires a byte, e.g. fill:0xFF")?;
             Ok(RamInit::Fill(parse_hex_u8(v)?))
         }
-        "random" => {
-            let seed = match arg {
-                Some(v) => {
-                    parse_u64(v).ok_or_else(|| format!("invalid --ram-init random seed '{v}'"))?
-                }
-                None => DEFAULT_RAM_SEED,
-            };
-            Ok(RamInit::Random(seed))
-        }
+        "random" => Ok(RamInit::Random(seed(DEFAULT_RAM_SEED)?)),
         _ => Err(format!(
-            "unknown --ram-init '{s}' (expected fill:HH or random[:seed])"
+            "unknown --ram-init '{s}' (expected poweron[:seed], fill:HH or random[:seed])"
         )),
     }
 }

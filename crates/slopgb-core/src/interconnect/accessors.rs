@@ -97,12 +97,29 @@ impl Interconnect {
         &mut self.cart
     }
 
-    /// Power-on init for work RAM + HRAM: overwrite every byte with `f()`. Used
-    /// by [`crate::GameBoy::init_ram`] for the seeded-random ("realistic garbage")
-    /// power-on. Golden-safe: never called on a `new` (no-boot) machine.
-    pub(crate) fn fill_work_ram(&mut self, mut f: impl FnMut() -> u8) {
-        for b in self.wram.iter_mut().chain(self.hram.iter_mut()) {
-            *b = f();
+    /// Overwrite the memory the boot ROM leaves uninitialised with
+    /// `f(mem, offset)`: cart SRAM, WRAM, HRAM, VRAM, OAM, then wave RAM.
+    /// `power_on`: the machine is about to run a boot ROM, so every byte is
+    /// filled; otherwise it sits at the post-boot hand-off and the bytes the
+    /// model's boot ROM wrote ([`ram_init::boot_writes`]) are kept. Called by
+    /// [`crate::GameBoy::init_ram`].
+    pub(crate) fn fill_uninit(&mut self, power_on: bool, mut f: impl FnMut(Mem, usize) -> u8) {
+        let model = self.model;
+        let (vram, oam) = self.ppu.video_ram_mut();
+        let regions: [(Mem, &mut [u8]); 6] = [
+            (Mem::CartRam, self.cart.ram_mut()),
+            (Mem::Wram, &mut self.wram),
+            (Mem::Hram, &mut self.hram),
+            (Mem::Vram, vram),
+            (Mem::Oam, oam),
+            (Mem::Wave, self.apu.wave_ram_mut()),
+        ];
+        for (mem, bytes) in regions {
+            for (i, b) in bytes.iter_mut().enumerate() {
+                if power_on || !ram_init::boot_writes(model, mem, i) {
+                    *b = f(mem, i);
+                }
+            }
         }
     }
 
@@ -126,9 +143,10 @@ impl Interconnect {
     /// Deliberately omniscient — unlike a CPU read it ignores PPU
     /// mode-based VRAM/OAM lockout and OAM DMA bus conflicts.
     /// ROM/VRAM/cart-RAM/WRAM follow the live banking; disabled cart RAM
-    /// still reads $FF like a real access (`Cartridge::read_ram`). IO
-    /// registers (FF00-FF7F) are *not* peekable — their values are
-    /// computed from live peripheral state under the tick-then-access
+    /// reads the undriven cartridge bus like a real access
+    /// (`Cartridge::read_ram`). IO registers (FF00-FF7F) are *not*
+    /// peekable — their values are computed from live peripheral state
+    /// under the tick-then-access
     /// contract, and reading them out of band would mislead harnesses —
     /// and the FEA0-FEFF prohibited area has no stable content; both read
     /// $FF here.
@@ -143,7 +161,7 @@ impl Interconnect {
                 .boot_rom_byte(addr)
                 .unwrap_or_else(|| self.cart.read_rom(addr)),
             0x8000..=0x9FFF => self.ppu.vram_read_raw(addr),
-            0xA000..=0xBFFF => self.cart.read_ram(addr),
+            0xA000..=0xBFFF => self.cart.read_ram(addr, self.ext_open_bus()).0,
             0xC000..=0xFDFF => self.wram[self.wram_index(addr)],
             0xFE00..=0xFE9F => self.ppu.oam_read_raw(addr),
             0xFEA0..=0xFF7F => 0xFF,

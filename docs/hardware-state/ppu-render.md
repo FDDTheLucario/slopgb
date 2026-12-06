@@ -142,6 +142,18 @@ against the replay to find the missing term) — not a sixth guess at the setup.
 - **DMG family:** the fetch reads LCDC.1 once on its trigger dot and a later
   clear aborts it — SameBoy's `GB_CONFLICT_DMG_LCDC`, see "DMG-family LCDC
   writes" below. Pinned by the gambatte `sprite_late_*` [Dmg] ladders.
+- **DMG with LCDC.1 clear: the line times bare.** The OAM scan still selects
+  objects (SameBoy's scan has no OBJ_EN check), but none is fetched, so every
+  object-keyed law asks whether objects are *fetched*, not merely selected:
+  `Ppu::line_fetches_objects` (the late-WX un-catch in `window.rs`, the
+  access-release and FF41 exit arms in `blocking.rs` / `read_laws_exit.rs`)
+  and the DMG map-address SCX lead (`map_scx_formed`). CGB keeps the
+  selection, since it fetches regardless of LCDC.1. Invisible while OAM
+  powered up zeroed; real DMG OAM powers up as noise
+  ([power-on-ram.md](power-on-ram.md)), and the gambatte `scx_during_m3` and
+  `window/late_wx_scx{3_2,5_1}` [dmg08] references (OBJ off) were captured on
+  a unit whose power-on OAM puts entry 37 (Y=14) on lines 0-5. Unit test:
+  `dmg_obj_off_frame_ignores_power_on_oam`.
 - **CGB:** the bit must have been set for all of `F-4..=F` around a sprite's
   fetch trigger dot `F` for the fetch to start (`OBJ_ENABLE_LAG` = 4 dots,
   `Ppu::obj_fetch_enabled`, off the per-dot `obj_en_lag` history); once

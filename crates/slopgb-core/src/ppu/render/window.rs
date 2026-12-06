@@ -172,7 +172,7 @@ impl Ppu {
                 && self.eff.scx & 7 >= phase_bound
                 && self.render.wx_write_dot != 0
                 && self.render.wx_write_dot <= self.dot
-                && !self.render.has_line_objects()
+                && !self.line_fetches_objects()
             {
                 self.render.win_pending_until = 0;
                 return false;

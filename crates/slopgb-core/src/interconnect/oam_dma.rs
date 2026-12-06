@@ -52,7 +52,10 @@ impl Interconnect {
         }
         self.oam_dma_promote_start();
         if let Some(run) = self.dma_run {
-            let byte = self.oam_dma_source_read(run.src, run.idx);
+            let (byte, drives) = self.oam_dma_source_read(run.src, run.idx);
+            if drives {
+                self.drive_ext_bus(byte);
+            }
             self.dma_pending_oam = Some((run.idx, byte));
             self.dma_conflict = Some(DmaConflict {
                 kind: self.dma_src_kind(run.src),
@@ -141,21 +144,23 @@ impl Interconnect {
     }
 
     /// What the OAM DMA engine reads for byte `idx` of a transfer from
-    /// `src`. Mode-based PPU blocking does not apply; ROM/SRAM/VRAM
-    /// banking is live (gambatte memory.cpp `oamDmaSrcPtr`).
-    pub(super) fn oam_dma_source_read(&self, src: u16, idx: u8) -> u8 {
+    /// `src`, and whether that read drives the cartridge bus (ROM, cart RAM
+    /// that answers, DMG-family WRAM). Mode-based PPU blocking does not
+    /// apply; ROM/SRAM/VRAM banking is live (gambatte memory.cpp
+    /// `oamDmaSrcPtr`). Pure: the transfer itself records the drive.
+    pub(super) fn oam_dma_source_read(&self, src: u16, idx: u8) -> (u8, bool) {
         let addr = src + u16::from(idx);
         match self.dma_src_kind(src) {
-            DmaSrcKind::Rom => self.cart.read_rom(addr),
-            DmaSrcKind::Vram => self.ppu.vram_read_raw(addr),
-            DmaSrcKind::Sram => self.cart.read_ram(addr),
+            DmaSrcKind::Rom => (self.cart.read_rom(addr), true),
+            DmaSrcKind::Vram => (self.ppu.vram_read_raw(addr), false),
+            DmaSrcKind::Sram => self.cart.read_ram(addr, self.ext_open_bus()),
             // DMG $E0-$FF: incomplete address decoding re-reads WRAM
             // (acceptance/oam_dma/sources-GS: $FE/$FF read $DE00/$DF00).
             DmaSrcKind::Wram => {
                 let addr = if addr >= 0xE000 { addr - 0x2000 } else { addr };
-                self.wram[self.wram_index(addr)]
+                (self.wram[self.wram_index(addr)], !self.model.is_cgb())
             }
-            DmaSrcKind::Invalid => 0xFF,
+            DmaSrcKind::Invalid => (0xFF, false),
         }
     }
 

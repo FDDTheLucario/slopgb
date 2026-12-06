@@ -27,6 +27,7 @@ mod harness;
 mod inventory;
 mod mealybug;
 mod mooneye2022;
+mod power_on;
 mod same_suite;
 mod smallsuites;
 mod wilbertpol;

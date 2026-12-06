@@ -218,8 +218,8 @@ gambatte/halt/lycint_dmgpalette_during_m3_4.gb [Dmg]
 #   wait on the write frame. docs/hardware-state/ppu-render.md "CGB
 #   fetches with LCDC.1 clear".
 # * (resolved 2026-06: the srcFE00_* [Dmg] rows passed once DMG-family
-#   WRAM got its power-on stripe pattern — Interconnect::
-#   install_power_on_wram, gambatte mem_dumps.h setInitialDmgWram.)
+#   WRAM got its power-on stripe pattern — now ram_init.rs `dmg_wram`,
+#   the gambatte hwtests wram_dumper_dmg08 structure.)
 # * oamdmasrcC000_hdmasrc0000: the OAM-DMA x VRAM-DMA bus capture itself
 #   is modelled (interconnect.rs oam_dma_bus_capture; the
 #   hdma_transition_oamdma and oamdmasrc80_halt_*_read8000 siblings

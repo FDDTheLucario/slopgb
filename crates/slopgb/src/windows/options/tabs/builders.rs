@@ -212,8 +212,8 @@ pub(super) fn system(s: &Settings, content: Rect) -> Vec<Ctrl> {
     ));
     l.row();
     // Live: bgb's `UninitedWRAM` (an ini-only key in bgb; surfaced here as a
-    // checkbox). Power on with seeded-random garbage RAM; applied on next reset.
-    let uw = "uninitialized RAM at power-on";
+    // checkbox). A new power-on RAM image each power-on; applied on next reset.
+    let uw = "new uninitialized RAM each power-on";
     v.push(Ctrl::live(
         rc(l.at(), uw),
         chk(uw, s.uninited_wram),

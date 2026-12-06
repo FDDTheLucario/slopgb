@@ -72,7 +72,7 @@ impl Ppu {
             && !self.render.win_active
             && !self.render.win_stalled
             && !self.render.win_aborted
-            && !self.render.has_line_objects()
+            && !self.line_fetches_objects()
             && !self.wy_triggered
             && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 6
     }
@@ -96,7 +96,7 @@ impl Ppu {
             && self.render.win_active
             && self.render.win_stalled
             && !self.render.win_aborted
-            && !self.render.has_line_objects()
+            && !self.line_fetches_objects()
             && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 6
     }
 
@@ -161,7 +161,7 @@ impl Ppu {
             && self.ds
             && self.line <= 143
             && self.render.active
-            && !self.render.has_line_objects()
+            && !self.line_fetches_objects()
             && !self.render.win_active
             && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 2
     }
@@ -301,7 +301,7 @@ impl Ppu {
             if !self.ds
                 && self.line >= 1
                 && self.line <= 143
-                && !self.render.has_line_objects()
+                && !self.line_fetches_objects()
                 && !self.render.win_active
                 && d >= 254 + u16::from(self.scx & 7)
                 && !self.vram_wr_recent()

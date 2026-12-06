@@ -451,10 +451,10 @@ pub struct Settings {
     /// `<rom>.rtc` sidecar (the de-facto shared 48-byte footer) for old
     /// emulators that read a standalone RTC file. Write-only interop.
     pub rtc_bgb_legacy: bool,
-    /// bgb's `UninitedWRAM` (ini-only, no dialog control in bgb 1.6.4): power on
-    /// with uninitialised (seeded-random) RAM instead of the deterministic
-    /// default. `false` (bgb default) = the stable 0xFF cart SRAM / zeroed
-    /// work+video RAM. A CLI `--ram-init` overrides this per launch.
+    /// bgb's `UninitedWRAM` (ini-only, no dialog control in bgb 1.6.4): draw
+    /// the hardware power-on RAM model at a new seed every power-on. `false`
+    /// (default) = the same model at the core's fixed seed, so every power-on
+    /// is identical. A CLI `--ram-init` overrides this per launch.
     pub uninited_wram: bool,
     /// Exceptions → "break on ld b,b (40h)".
     pub break_ld_b_b: bool,

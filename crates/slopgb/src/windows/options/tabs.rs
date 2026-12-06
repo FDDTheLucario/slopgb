@@ -93,8 +93,9 @@ pub(crate) enum Field {
     ReduceCpu,
     /// Misc → "Recovery save state".
     RecoverySaveState,
-    /// System → "uninitialized RAM at power-on" (bgb's `UninitedWRAM`): power on
-    /// with seeded-random garbage RAM. Takes effect on the next reset/load.
+    /// System → "new uninitialized RAM each power-on" (bgb's `UninitedWRAM`):
+    /// draw the power-on RAM at a new seed every power-on instead of the fixed
+    /// default. Takes effect on the next reset/load.
     UninitedWram,
     /// System → "automatic reset on system change".
     AutoResetOnSystemChange,

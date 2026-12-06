@@ -337,6 +337,8 @@ mod boot;
 mod cdl;
 #[path = "lib_tests/debug.rs"]
 mod debug;
+#[path = "lib_tests/open_bus.rs"]
+mod open_bus;
 #[path = "lib_tests/ram.rs"]
 mod ram;
 #[path = "lib_tests/run.rs"]

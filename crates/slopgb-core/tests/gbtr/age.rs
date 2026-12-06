@@ -28,7 +28,7 @@
 
 use std::path::{Path, PathBuf};
 
-use slopgb_core::Model;
+use slopgb_core::{GameBoy, Model, RamInit};
 
 use crate::common;
 use crate::common::framecmp::CgbColorMap;
@@ -270,9 +270,26 @@ fn png_stems(dir: &Path) -> Vec<String> {
     stems
 }
 
+/// A machine for one case. DMG-family machines power up with zeroed RAM,
+/// not the harness's hardware model: `oam/oam-read`, `oam/oam-write` write
+/// only OAM entry 0 and touch OAM during mode 2, where the DMG OAM
+/// corruption bug (Pan Docs "OAM Corruption Bug") copies the unwritten rows
+/// into row 0, which they then read back; `stat-mode-sprites` writes 16 of
+/// the 40 entries and enables objects. Their dmgC expectations hold on a
+/// unit whose power-on OAM leaves those rows harmless, and zero is such a
+/// state. CGB/AGB boot ROMs clear OAM, so those machines keep the model.
+/// (docs/hardware-state/power-on-ram.md, "What remains unit-specific".)
+fn machine(rom: &[u8], model: Model) -> GameBoy {
+    let mut gb = harness::boot(rom, model);
+    if !model.is_cgb() {
+        gb.init_ram(RamInit::Fill(0x00));
+    }
+    gb
+}
+
 /// Run one fib-protocol case: `LD B,B` then the Fibonacci signature.
 fn run_fib_case(rom: &[u8], model: Model) -> Result<(), String> {
-    let mut gb = harness::boot(rom, model);
+    let mut gb = machine(rom, model);
     harness::run_until_breakpoint(&mut gb, common::TIMEOUT_TCYCLES)?;
     harness::check_fib(&gb)
 }
@@ -281,7 +298,7 @@ fn run_fib_case(rom: &[u8], model: Model) -> Result<(), String> {
 /// frame boundary before comparing — the breakpoint fires mid-frame and the
 /// test image is stable by the time the following frame completes.
 fn run_frame_case(rom: &[u8], model: Model, png: &Path) -> Result<(), String> {
-    let mut gb = harness::boot(rom, model);
+    let mut gb = machine(rom, model);
     harness::run_until_breakpoint(&mut gb, common::TIMEOUT_TCYCLES)?;
     harness::run_for_frames(&mut gb, 1);
     harness::expect_frame_png(&gb, png, CgbColorMap::Identity)

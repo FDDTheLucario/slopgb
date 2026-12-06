@@ -36,7 +36,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::Once;
 
-use slopgb_core::{GameBoy, Model, SCREEN_PIXELS, SCREEN_W};
+use slopgb_core::{GameBoy, Model, RamInit, SCREEN_PIXELS, SCREEN_W};
 
 pub mod framecmp;
 pub mod png;
@@ -297,13 +297,34 @@ pub fn check_fib(b: u8, c: u8, d: u8, e: u8, h: u8, l: u8) -> Result<(), String>
     }
 }
 
-/// Build a machine for a suite ROM on the line clock the run selects:
-/// `SLOPGB_LINE_CLOCK=legacy` puts the whole harness on
-/// `LineClock::Legacy` (to score it against the default with
-/// `SLOPGB_GBTR_CENSUS`); anything else, `derived` included, runs the
+/// Seed of the power-on RAM every suite harness and the golden fingerprint
+/// build their machines with. Pinned here, never taken from
+/// `GameBoy::new`'s default, so a change of that default or of a frontend
+/// setting moves no verdict and no fingerprint.
+pub const PINNED_RAM_SEED: u64 = 0x00C0_FFEE;
+
+/// The suites' power-on RAM: the hardware-faithful model at
+/// [`PINNED_RAM_SEED`]. `SLOPGB_RAM_SEED=<n>` (decimal or `0x` hex) swaps the
+/// seed for a seed sweep: no verdict may depend on it.
+pub fn harness_ram_init() -> RamInit {
+    let seed = std::env::var("SLOPGB_RAM_SEED").ok().map(|v| {
+        let parsed = match v.strip_prefix("0x") {
+            Some(hex) => u64::from_str_radix(hex, 16),
+            None => v.parse(),
+        };
+        parsed.unwrap_or_else(|_| panic!("SLOPGB_RAM_SEED={v}: not a u64"))
+    });
+    RamInit::PowerOn(seed.unwrap_or(PINNED_RAM_SEED))
+}
+
+/// Build a machine for a suite ROM: power-on RAM per [`harness_ram_init`],
+/// on the line clock the run selects: `SLOPGB_LINE_CLOCK=legacy` puts the
+/// whole harness on `LineClock::Legacy` (to score it against the default
+/// with `SLOPGB_GBTR_CENSUS`); anything else, `derived` included, runs the
 /// default `Derived`.
 pub fn new_machine(model: Model, rom: Vec<u8>) -> Result<GameBoy, slopgb_core::CartridgeError> {
     let mut gb = GameBoy::new(model, rom)?;
+    gb.init_ram(harness_ram_init());
     if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "legacy") {
         gb.set_line_clock(slopgb_core::debug::LineClock::Legacy);
     }

@@ -318,7 +318,7 @@ impl Interconnect {
         let freeze = if halted {
             self.dma_run
                 .as_ref()
-                .map(|run| (run.idx, self.oam_dma_source_read(run.src, run.idx)))
+                .map(|run| (run.idx, self.oam_dma_source_read(run.src, run.idx).0))
         } else {
             None
         };

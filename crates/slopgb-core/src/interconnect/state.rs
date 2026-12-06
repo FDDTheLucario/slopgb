@@ -154,6 +154,8 @@ impl Interconnect {
         w.bytes(&self.wram);
         w.u8(self.svbk);
         w.bytes(&self.hram);
+        w.u8(self.ext_bus);
+        w.u64(self.ext_bus_at);
         w.u8(self.intf);
         w.u8(self.ie);
         w.u8(self.if_late);
@@ -247,6 +249,8 @@ impl Interconnect {
         r.bytes_into(&mut self.wram)?;
         self.svbk = r.u8()?;
         r.bytes_into(&mut self.hram)?;
+        self.ext_bus = r.u8()?;
+        self.ext_bus_at = r.u64()?;
         self.intf = r.u8()?;
         self.ie = r.u8()?;
         self.if_late = r.u8()?;

@@ -12,7 +12,9 @@ authoritative — **read `docs/ARCHITECTURE.md` before touching timing.**
   cycle-exact clock is the only clock.
 - **Golden-safe:** every debug hook is read-only `&self` or a default-off gated
   mutation. Verify any change byte-identical via `golden_fingerprint` + the
-  mooneye matrix before trusting it.
+  mooneye matrix before trusting it. Power-on RAM (`RamInit`) is a setting the
+  golden and suite harnesses pin explicitly (`tests/common/mod.rs`
+  `PINNED_RAM_SEED`); see `docs/hardware-state/power-on-ram.md`.
 - **Baselines are A/B-swept trades:** read the floor-class index header in
   `tests/gbtr/baselines/gambatte.txt` before touching baselined behavior — a
   one-sided "fix" regresses the now-green siblings.
@@ -21,7 +23,7 @@ authoritative — **read `docs/ARCHITECTURE.md` before touching timing.**
   starts `None` on every model and only `set_audio_coprocessor` (SGB/SGB2 only)
   fills. SGB border, palettes and the ATTR/PAL packet handling (`ppu/sgb/`) ARE
   core PPU HLE and stay. Save states carry a SNES tail only when a coprocessor is
-  installed (`STATE_VERSION` 29; older states are rejected, there is no migration).
+  installed (`STATE_VERSION` 30; older states are rejected, there is no migration).
 - **No new deps, ever.** No god files (<1000 lines; test-only files <2000): split into `foo.rs` + `foo/`
   (second `impl` via `use super::*`), externalize tests to `#[path] *_tests.rs`;
   `tests/source_size.rs` (`LIMIT` / `TEST_LIMIT`) enforces it. Functions <100 lines
@@ -41,6 +43,6 @@ asm → SameBoy/mooneye/gambatte source.
 ```sh
 cargo test -p slopgb-core --lib <module>
 cargo test -p slopgb-core --test mooneye     # 559/559
-cargo test -p slopgb-core --test gbtr        # 223/223 green (59 baselined), ~4 min
+cargo test -p slopgb-core --test gbtr        # 226/226 green (59 baselined), ~4 min
 cargo run  -p slopgb-core --example run_mooneye -- <rom> [model]
 ```

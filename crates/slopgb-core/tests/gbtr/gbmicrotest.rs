@@ -12,7 +12,7 @@
 //! sufficient for every test except `is_if_set_during_ime0.gb` (~380 ms
 //! emulated) — and read $FF82 *at that point* (never latch the first
 //! nonzero write: a ROM may store a provisional value before its real
-//! verdict). If $FF82 is still zero (HRAM powers up zeroed), continue to a
+//! verdict). If $FF82 is still zero (no verdict yet), continue to a
 //! 0.6 emulated-second deadline — covering the outlier with >50% margin —
 //! and judge the final value read there.
 //!
@@ -21,7 +21,7 @@
 //! [`Model::Dmg`] only (docs/ARCHITECTURE.md §CGB revision policy has no
 //! gbmicrotest row: the suite never touches a CGB model).
 
-use slopgb_core::{CLOCK_HZ, GameBoy, Model};
+use slopgb_core::{CLOCK_HZ, GameBoy, Model, RamInit};
 
 use crate::common;
 use crate::harness::{self, CaseResult};
@@ -74,6 +74,15 @@ const TESTBENCHES: &[&str] = &[
     "wave_write_to_0xC003.gb",
 ];
 
+/// The suite's power-on RAM: zero, not the harness's hardware model. The
+/// protocol reads $FF82 = 0 as "no verdict yet", and the sprite ROMs
+/// (`sprite_*`, `sprite4_*`, `ppu_sprite0_*`) write one OAM entry, enable
+/// objects and time line 0 — both hold only where HRAM and OAM come up
+/// clear, which real units do not promise (Pan Docs "Power Up Sequence":
+/// HRAM is random; DMG OAM is noise in gambatte's dmg08 dump). Zero is the
+/// state those expectations assume.
+const SUITE_RAM: RamInit = RamInit::Fill(0x00);
+
 /// Interpret the HRAM result block once $FF82 is nonzero. Only `status`
 /// ($FF82) decides pass/fail per the howto; `actual`/`expected` are
 /// diagnostics only (some tests set $FF80 == $FF81 even on failure).
@@ -105,6 +114,7 @@ const BASELINE_TXT: &str = include_str!("baselines/gbmicrotest.txt");
 /// before this runs.
 fn run_case(rom: &[u8]) -> Result<(), String> {
     let mut gb = harness::boot(rom, Model::Dmg);
+    gb.init_ram(SUITE_RAM);
     let deadline = gb.cycles().saturating_add(DEADLINE_TCYCLES);
     harness::run_for_frames(&mut gb, 2);
     if gb.peek_no_io(0xFF82) == 0 {
@@ -217,6 +227,7 @@ fn eager_dmg_sprite0_passes() {
         // Same fixed-point protocol as `run_case`.
         let mut gb =
             GameBoy::new(Model::Dmg, rom).unwrap_or_else(|e| panic!("cartridge rejected: {e:?}"));
+        gb.init_ram(SUITE_RAM);
         let deadline = gb.cycles().saturating_add(DEADLINE_TCYCLES);
         harness::run_for_frames(&mut gb, 2);
         if gb.peek_no_io(0xFF82) == 0 {

@@ -75,6 +75,19 @@ fn ram_init_parses_fill_and_random() {
             .ram_init,
         Some(RamInit::Random(DEFAULT_RAM_SEED))
     );
+    assert_eq!(
+        parse_run(&["--ram-init", "poweron", "g.gb"])
+            .unwrap()
+            .ram_init,
+        Some(RamInit::PowerOn(slopgb_core::DEFAULT_POWER_ON_SEED))
+    );
+    assert_eq!(
+        parse_run(&["--ram-init", "poweron:7", "g.gb"])
+            .unwrap()
+            .ram_init,
+        Some(RamInit::PowerOn(7))
+    );
+    assert!(parse(&["--ram-init", "poweron:x", "g.gb"]).is_err());
     assert!(parse(&["--ram-init", "bogus", "g.gb"]).is_err());
     assert!(parse(&["--ram-init", "fill:zz", "g.gb"]).is_err());
     assert!(parse(&["--ram-init"]).is_err(), "missing value");
@@ -85,11 +98,14 @@ fn effective_ram_init_cli_beats_uninited_wram_setting() {
     use slopgb_core::RamInit;
     // No CLI, setting off → default (None).
     assert_eq!(effective_ram_init(None, false), None);
-    // No CLI, bgb UninitedWRAM on → seeded-random RAM.
-    assert_eq!(
+    // No CLI, bgb UninitedWRAM on → the power-on model at a fresh seed.
+    assert!(matches!(
         effective_ram_init(None, true),
-        Some(RamInit::Random(DEFAULT_RAM_SEED))
-    );
+        Some(RamInit::PowerOn(_))
+    ));
+    let seeds: std::collections::HashSet<_> =
+        (0..4).map(|_| effective_ram_init(None, true)).collect();
+    assert!(seeds.len() > 1, "a new seed per power-on");
     // An explicit --ram-init overrides the persisted toggle.
     assert_eq!(
         effective_ram_init(Some(RamInit::Fill(0)), true),

@@ -1,0 +1,185 @@
+# Power-on RAM and the cartridge open bus
+
+What every memory holds when the machine powers up, what this core reproduces
+(`crates/slopgb-core/src/ram_init.rs`, `RamInit`), and how an undriven
+cartridge-bus read behaves (`interconnect/memory.rs` `ext_open_bus`).
+
+## Sources
+
+| Tag | Source | What it gives |
+|---|---|---|
+| PD | Pan Docs, Power Up Sequence — <https://gbdev.io/pandocs/Power_Up_Sequence.html> | "The console's WRAM and HRAM are random on power-up." "Different models tend to exhibit different patterns, but they are random nonetheless" … "even depending on factors such as the ambient temperature." "turning the system off and on again has proven reliable enough to carry over RAM from one game to another". Cartridge RAM "usually contains random garbage data when first powered on." "the CGB0 boot ROM does not init wave RAM" … "a different title screen music in the game R-Type." |
+| SND | gbdev wiki, Gameboy sound hardware §Power Control (blargg) — <https://gbdev.gg8.se/wiki/articles/Gameboy_sound_hardware> | "When the Game Boy is switched on (before the internal boot ROM executes), the values in the wave table depend on the model. On the DMG, they are somewhat random, though the particular pattern is generally the same for each individual Game Boy unit. The game R-Type doesn't initialize wave RAM and thus relies on these. One set of values is `84 40 43 AA 2D 78 92 3C 60 59 59 B0 34 B8 2E DA`. On the Game Boy Color, the values are consistently `00 FF 00 FF …`" |
+| TRICKY | gbdev wiki, Tricky-to-emulate games — <https://gbdev.gg8.se/wiki/articles/Tricky-to-emulate_games> | R-Type "Does not initialize wave RAM, instead using the (unspecified) power-on pattern." Daiku no Gen-san / Tokyo Disneyland "rely on open bus in the SRAM area"; Tokyo Disneyland "relies on the value being $0A0A … not $FFFF (which is IE)." |
+| GBCTR | Gekkio, Game Boy: Complete Technical Reference rev. 200, §3.1 "Undriven bus values", §15.3 — <https://gekkio.fi/files/gb-docs/gbctr.pdf> | "The Game Boy SoC has pull-up resistors on the external system bus data lines, so each data bit gets pulled towards a 1 bit when undriven. However, this change is not instant and the different data bits change independently … an undriven read returns 1 bits unless some bits were driven low shortly before, and those previously low bits can be seen as 0 or 1." MBC2: "the upper 4 data signals are not driven by the chip, so they return the undriven external bus value". |
+| BH | BizHawk #2482 — <https://github.com/TASEmulators/BizHawk/issues/2482> | nitro2k01: "the last value that existed on the bus (in this case the opcode for the read) remains for a short period"; "On a DMG, the bus consistently reads back the value of the read opcode." The Tokyo Disneyland read is `ld a,[bc]` (opcode $0A): "On hardware, this typically means a value like $0A0A". CasualPokePlayer: "ld a,[xxyy] does indeed take in the last operand (ie, for reading to $A000, $A0 would be returned)"; "the results can be affected by temperature, dirt on the pins, etc." |
+| MGBA | mGBA #2032 + commit 78d3a1f — <https://github.com/mgba-emu/mgba/issues/2032> | Daiku no Gen-san (GBC) fixed by "cursory cartridge open bus emulation": last cartridge byte, decaying to $FF. |
+| GDMP | gambatte (sinamas) `test/hwtests/wram_dumper_dmg08.bin`, `wram_dumper_cgb.bin`, `fexx_ffxx_dumper_dmg08.bin`, `fexx_ffxx_dumper_cgb.bin` — <https://github.com/sinamas/gambatte/tree/master/test/hwtests> | Raw hardware captures: `wram_dumper.asm` / `fexx_ffxx_dumper.asm` copy WRAM / FE00-FFFF to cart SRAM right after the boot ROM; the `.bin` files are the SRAM images read back from a DMG-CPU-08 unit and a CGB unit. gambatte-core's `libgambatte/src/mem_dumps.h` reproduces both byte for byte (checked) and adds an AGB WRAM image, `setInitialAgbWram`. |
+| CPP | CasualPokePlayer, "Initial GBA-GBC WRAM Visualized" — <https://web.archive.org/web/20220131221108/https://twitter.com/CasualPkPlayer/status/1409752977812852736> | Three 512x512 bit-maps of 32 KiB WRAM from three units: an 8-byte checkerboard inverted every 2 KiB with notches in the last 512 bytes of each bank (the GDMP CGB structure); near-uniform noise with the boot ROM's cleared bank 2; irregular horizontal row stripes. |
+| SB | SameBoy 1.0.2 `Core/gb.c` `reset_ram` (secondary: the author's per-model notes, several marked "Unverified") | Per-model bias recipes, listed below where they agree or conflict. |
+| IG | InsideGadgets, MBC5 cart part 2 — <https://www.insidegadgets.com/2018/06/30/building-a-2mb-mbc5-gameboy-cart-part-2adding-the-sram/> | "when the SRAM is powered up for the first time, all the data is pretty random". |
+| BOOT | Measured here: each official boot ROM (`dmg0`, `dmg`, `mgb`, `sgb`, `sgb2`, `cgb0`, `cgb`, `cgbE`, `cgb_agb`) run in this core over two different seeded fills, then diffed | Which bytes each boot ROM writes before the hand-off. Cross-checked against GDMP: the DMG stack bytes FFFA-FFFD (`39 01 2E 00`), the CGB HRAM logo copy and stack bytes FFF2-FFFD, CGB wave `00 FF`, and the AGB bank-2 scratch (D008 `1C`, D00B `03`, D840+ `FF 7F`) all match the dumps byte for byte. |
+
+## Per memory and model
+
+"Template" is the value the cell array prefers; noise rates are per bit.
+Measured numbers come from the GDMP / AGB images analysed bit by bit.
+
+| Memory | Model | Hardware evidence | Modelled (`RamInit::PowerOn`) |
+|---|---|---|---|
+| WRAM | DMG0, DMG, MGB, SGB, SGB2 | GDMP DMG-CPU-08: 256-byte runs alternating $00/$FF from $C000, order inverted in the upper 2 KiB of each 4 KiB, D000 half the same. Only the even bytes of $00 runs and the odd bytes of $FF runs ever differ from the run (1224 flipped bits, 647 + 577), 3.7% per bit; all other bytes exact. SB DMG-B (and SGB, "Unverified"): the same 256-byte period (address bit 8) with the opposite polarity and a weaker bias. SB SGB2: `$55` XOR sparse noise; SB MGB: unstructured. | GDMP structure for the whole family. MGB/SGB2 have no published dump; SB describes other structures for them (per-unit or per-chip). |
+| WRAM | CGB (C), CGB E | GDMP CGB: in every bank, 8-byte runs of $FF where address bits 3 and 11 agree and $00 elsewhere; in the last 512 bytes of each bank bytes 2 and 10 of every 16 are inverted; 1.66% of 1-cells read 0, 0.135% of 0-cells read 1; banks 1 and 3-7 share the template with independent noise. CPP shows the same checkerboard and notches on another unit. SB CGB 0-C: the same 8-byte/2-KiB structure; SB CGB-D halves by bit 11; SB CGB-E unstructured. | GDMP structure, with the column. CGB E uses it too (no CGB-E dump published; SB disagrees). |
+| WRAM | AGB | mem_dumps.h AGB image: no template; 59.8% 1-bits in the first 128 bytes of every 256, 27.1% in the second; banks share nothing. Its bank 2 matches BOOT's AGB scratch, so it is a real post-boot capture. CPP: two other GBA/GBP units show near-uniform noise and irregular row stripes. SB AGB: unstructured ("Unverified"). | The mem_dumps.h statistics. Strongly per-unit. |
+| WRAM bank 2 | CGB, AGB | BOOT: the boot ROM clears it and leaves palette scratch (D840+). | Kept at the post-boot install (zero). |
+| WRAM C000-C05F | SGB, SGB2 | BOOT: the boot ROM's header packets. | Kept at the post-boot install. |
+| HRAM | DMG family | GDMP DMG-CPU-08: 52.4% 1-bits, no address-bit dependence. SB DMG-B/MGB/SGB2: odd bytes mostly 1, even mostly 0 — conflicts with GDMP. BOOT: FFFA-FFFD hold the boot ROM's stack (`39 01 2E 00`; DMG0 `39 01 73 00`; SGB/SGB2 `39 01 B2 00`). | Unbiased noise (GDMP). Stack bytes kept at the post-boot install (zero) — the residue values are not installed. |
+| HRAM | CGB, AGB | GDMP CGB, the 66 bytes the boot ROM leaves: 29.9% 1-bits at even addresses, 68.6% at odd. SB: unstructured — conflicts. BOOT: FF80-FFAF logo copy, FFF2-FFFD stack. | The GDMP parity bias. Logo and stack bytes kept at the post-boot install (zero). |
+| OAM | DMG family | GDMP DMG-CPU-08: 47.6% 1-bits, no address-bit dependence. SB DMG-B/MGB/SGB: 2-byte stripes by address bit 1 — conflicts with GDMP. The DMG boot ROM never writes OAM (BOOT), so a game sees it. | Unbiased noise (GDMP). |
+| OAM | CGB, AGB | BOOT + GDMP: cleared by the boot ROM. | Kept (zero). Noise before a boot ROM runs. |
+| VRAM | all | BOOT: every boot ROM clears it and draws the logo before the LCD shows anything, so power-on VRAM never reaches a game. No published power-on pattern. | Kept at the post-boot install; unbiased noise before a boot ROM runs. |
+| Wave RAM | DMG family | SND: per-unit, stable per unit; blargg's unit `84 40 43 AA 2D 78 92 3C 60 59 59 B0 34 B8 2E DA`; GDMP DMG-CPU-08 `71 72 D5 91 58 BB 2A FA CF 3C 54 75 48 CF 8F D9`. Neither shows a bias (39%/45% and 48%/61% 1-bits on even/odd bytes). SB DMG-B/SGB: even bytes mostly 1, odd mostly 0; MGB a weaker version — both conflict with the two published units. The DMG-family boot ROMs never write it (BOOT). | Unbiased noise: the seed stands for the unit, so one seed always gives the same pattern, as SND describes. |
+| Wave RAM | CGB, AGB | SND + GDMP + BOOT: the boot ROM writes `00 FF` x8 (CGB0's does not — PD). | `00 FF` x8 installed by the post-boot state (`install_boot_wave_ram`); noise before a boot ROM runs. |
+| Cart SRAM | all | PD, IG: random on first power-up. No published per-chip statistics. SB fills battery-less cart RAM with $FF (no source given). | Unbiased noise for every cart with RAM until a `.sav` loads (battery-less RAM is a fresh chip at every power-on). |
+
+## The model
+
+`RamInit::PowerOn(seed)` (the default, seed `DEFAULT_POWER_ON_SEED`) draws each
+byte as `template & keep-bits | !template & rise-bits` (`Cells`): every bit of a
+template 1 stays 1 with probability `keep`, every template 0 becomes 1 with
+probability `rise` (1/65536 units, a xorshift64 stream seeded by the splitmix64
+mix of the seed). Same seed, same image; the seed plays the role of the unit.
+
+`Fill(b)` and `Random(seed)` write the same set of bytes. On a machine at the
+post-boot hand-off (`GameBoy::new`) that set excludes what the model's boot ROM
+writes (`ram_init::boot_writes`); on a machine about to run a boot ROM
+(`GameBoy::new_with_boot`) it is everything, and the boot ROM then clears its
+own part.
+
+A `.sav` load replaces cart SRAM after the fill. Save states carry RAM, so a
+loaded state is unaffected.
+
+## Open bus
+
+An undriven cartridge-bus read (cart RAM disabled or absent, beyond the chip,
+the upper nibble of MBC2 RAM, an MBC3 register gap) returns the last byte driven
+on the cartridge data bus if that drive was within `EXT_BUS_HOLD_DOTS` (4 dots,
+one single-speed M-cycle), else $FF.
+
+* Drivers: every CPU read of ROM or of cart RAM that answers, every CPU write
+  to 0000-7FFF / A000-BFFF, OAM DMA and VRAM DMA source reads of ROM / cart RAM,
+  and on the DMG family WRAM reads and writes (its WRAM chip shares the
+  cartridge bus; CGB WRAM sits on the SoC's own bus). The halted CPU's idle
+  fetches, debugger pokes and a CPU write an OAM DMA conflict derails drive
+  nothing (gambatte `oamdma_src{A000,BF00}_busypushA001_2` [dmg08, cgb04c]:
+  after a derailed `push` to $A000 the transfer's next read of absent cart
+  RAM still sees $FF).
+* Evidence for the hold: BH (DMG: the read opcode comes back; `ld a,($A000)`
+  returns $A0), TRICKY ($0A0A from `ld a,(bc)`), MGBA (a GBC game needing the
+  same). Evidence for the drain: GBCTR (pull-ups; values from more than a
+  moment ago drift to 1), and mooneye `emulator-only/mbc2/ram` — verified on
+  hardware — reads $xF from disabled MBC2 RAM two M-cycles after a `push`
+  to WRAM.
+* Not modelled: the analog, per-bit, temperature-dependent drain between one
+  and two M-cycles (GBCTR, BH). Double speed keeps the same 4-dot hold, i.e.
+  two CPU M-cycles; no measurement exists.
+* State: the byte and its cycle stamp are serialized (`STATE_VERSION` 30).
+
+## Tests, golden and harness pins
+
+* Model tests (`lib_tests/ram.rs`): each memory/model's generated bytes
+  against the measured structure within tolerance (DMG stripes exact on the
+  strong bytes, weak flips 3.3-4.1%; CGB template with the column, 1->0
+  1.4-1.9%, 0->1 0.07-0.2%; AGB 58-62% / 25-29% by address bit 7; DMG OAM and
+  HRAM 47-53% with no parity bias; CGB HRAM 26-34% even / 65-73% odd; DMG wave
+  40-60%; CGB wave exactly `00 FF` x8; cart SRAM 48-52%), the boot footprint,
+  determinism per seed, and that a re-init depends only on the last choice.
+  Open bus (`lib_tests/open_bus.rs`): `ld a,(bc)` reads $0A0A, `ld a,($A000)`
+  reads $A0, a read two M-cycles after the drive reads $FF, DMG WRAM fetches
+  drive the bus and CGB ones do not, MBC2's upper nibble, the debugger view.
+* Golden and suites pin their own init: `RamInit::PowerOn(PINNED_RAM_SEED)`
+  (`tests/common/mod.rs`; `SLOPGB_RAM_SEED` overrides it for a seed sweep).
+  `golden_machine_applies_the_pinned_power_on_ram` and
+  `golden_fingerprint_is_independent_of_prior_ram_init` prove a default
+  change or user setting (fills, noise, the model at five other seeds) moves
+  nothing.
+* Suites that need a zeroed start, pinned to `RamInit::Fill(0x00)` with the
+  reason at the pin: gbmicrotest (its protocol reads HRAM $FF82 = 0 as "no
+  verdict yet"; its sprite ROMs write one OAM entry, enable objects and time
+  line 0) and the DMG-family age machines (`oam-read`/`oam-write` leave OAM
+  entries 1-39 unwritten and touch OAM in mode 2, where the OAM corruption bug
+  copies those rows into row 0; `stat-mode-sprites` leaves 24 entries
+  unwritten with objects on). On hardware these hold only for units whose
+  power-on OAM is harmless there.
+* `roms/mbc6` exerciser test 4 checked "disabled RAM reads $FF" with
+  `ld a,[$A000]`, which on hardware reads its $A0 operand; it now checks the
+  read misses the stored byte.
+* Exposed core fix: a DMG with LCDC.1 clear selects but never fetches objects,
+  so the object-keyed timing laws key on fetched objects
+  (`Ppu::line_fetches_objects`, `map_scx_formed`; [ppu-render.md](ppu-render.md));
+  gambatte `scx_during_m3` and `window/late_wx_scx{3_2,5_1}` [dmg08] pin it
+  over the dmg08 unit's real OAM (`dmg_obj_off_frame_ignores_power_on_oam`).
+
+## Seed sweep
+
+`SLOPGB_RAM_SEED=<seed> cargo test -p slopgb-core --test gbtr` (+ mooneye) at
+seeds 1, 0xDEADBEEF, 42, 0x123456789ABCDEF0 and u64::MAX against the pinned
+census. Mooneye holds at every seed. The only seed-sensitive census rows are
+the gambatte `oamdma/oamdma_srcFF00_{busyread0000,busyreadA000,busyreadC000,readFE00}`
+[Dmg] ROMs (all four fail at seeds 1 and 42; `readFE00` alone at the other
+three). An OAM DMA from $FF00 on DMG copies WRAM $DF00-$DF9F (a $00 run whose
+even bytes are weak cells) into OAM, and the printed byte depends on the
+noise those cells carry (the exact path — the copied byte itself or a
+mode-2 OAM read mixing the noisy rows — is not traced). The expected output encodes the dmg08 unit's cells; another unit's weak cells
+differ, so the variation is hardware, and the pinned seed is a unit on which
+they agree. No other row moves.
+
+`cargo test -p slopgb-core --test gbtr golden_seed_sweep -- --ignored
+--nocapture` lists the golden lines that move with the seed (the cases that
+show power-on RAM on screen): 54 of 9020, all frame hashes —
+39 gbmicrotest DMG sprite ROMs (`sprite_*`, `sprite4_*`, `ppu_sprite0_*`,
+`ppu_spritex_vs_scx`, `ppu_win_vs_wx`, `ppu_sprite_testbench`) and age
+`stat-mode-sprites` [Dmg] and gambatte `sprites/11spritesPrLine_10xposA8`
+[Dmg] (objects on, OAM entries left unwritten: power-on OAM shows as
+sprites); gambatte `oamdma_src{F000,FE00,FF00}_*` and
+`oamdmasrcC000_hdmasrc0000` (WRAM copied to OAM or the screen); mooneye /
+wilbertpol `utils/dump_boot_hwio` [Dmg] (prints wave RAM and HRAM); wilbertpol
+`intr_0_timing` [Dmg] and `intr_1_timing` [Dmg, Cgb] (their end screen
+reads RAM they never wrote). The golden pins one seed, so these are fixed
+there; four of them feed `golden_fingerprint_is_independent_of_prior_ram_init`.
+
+## Accuracy against the measured units
+
+Bit and byte agreement of the default image with the actual dumps (the
+ceiling for a model that does not copy one unit's weak-cell positions is
+about 96% for DMG WRAM and 98% for CGB WRAM; independent biased noise peaks
+at 56-58%):
+
+| Memory | `PowerOn` bits / bytes | `Random` | `Fill(0)` |
+|---|---|---|---|
+| DMG WRAM vs dmg08 | 96.5% / 78.4% | 50.0% / 0.4% | 49.9% / 43.7% |
+| CGB WRAM vs cgb (banks 0-1, 3-7) | 98.2% / 87.5% | 50.0% / 0.3% | 50.8% / 49.5% |
+| AGB WRAM vs mem_dumps.h | 56.0% / 1.2% | 49.9% / 0.4% | 56.6% / 3.9% |
+| DMG OAM + HRAM vs dmg08 | 50.4% / 1.4% | 48.3% / 0% | 50.4% / 0.4% |
+| CGB HRAM (untouched bytes) vs cgb | 55.1% / 0% | 51.5% / 0% | 50.8% / 3.0% |
+
+The structured memories sit at that ceiling; the noise-only ones can only
+match in distribution, which the model tests check.
+
+## What remains unit-specific or unknown
+
+* Everything noisy is per unit: polarity of the DMG stripes (GDMP vs SB),
+  the CGB-E and AGB structure, MGB/SGB/SGB2 WRAM, HRAM/OAM/wave bias (GDMP vs
+  SB). PD adds temperature dependence and short power-cycle retention.
+* The boot ROM's HRAM residue (DMG FFFA-FFFD; CGB FF80-FFAF and FFF2-FFFD,
+  whose stack bytes depend on the cart's CGB flag and the model) and the SGB
+  header packets at C000-C05F are left at the post-boot install's zero.
+* CGB0's power-on wave RAM (its boot ROM leaves it): unknown; noise when the
+  `cgb0` boot ROM runs.
+* The open-bus drain profile between one and two M-cycles, and at double
+  speed.
+* The DMG OAM-bug read corruption at the first M-cycle of mode 2 with
+  non-zero OAM: slopgb corrupts row 1 and, by the read pattern, row 0 there
+  (`Ppu::oam_bug_row`, calibrated on blargg's oam_bug ROMs, which initialise
+  OAM). age `oam-read`/`oam-write` [dmgC] pass on hardware over its power-on
+  OAM, which suggests either a harmless unit or that hardware is still on row
+  0 at that read; zero OAM cannot tell the two apart.

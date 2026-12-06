@@ -180,12 +180,12 @@ fn mbc6_ram_enable_compares_low_nibble() {
     // "Mostly the same as for MBC1": the low nibble 0x0A enables.
     c.write_rom(0x0000, 0x3A);
     c.write_ram(0xA000, 0x11);
-    assert_eq!(c.read_ram(0xA000), 0x11);
+    assert_eq!(c.read_ram_idle(0xA000), 0x11);
     c.write_rom(0x0000, 0x0B);
-    assert_eq!(c.read_ram(0xA000), 0xFF, "0x0B must disable");
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF, "0x0B must disable");
     // The register spans 0x0000-0x03FF; 0x0400 is the bank A register.
     c.write_rom(0x03FF, 0x0A);
-    assert_eq!(c.read_ram(0xA000), 0x11);
+    assert_eq!(c.read_ram_idle(0xA000), 0x11);
 }
 
 #[test]
@@ -194,10 +194,14 @@ fn mbc6_ram_disabled_reads_ff_and_drops_writes() {
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0x55);
     c.write_rom(0x0000, 0x00);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
     c.write_ram(0xA000, 0xAA);
     c.write_rom(0x0000, 0x0A);
-    assert_eq!(c.read_ram(0xA000), 0x55, "disabled write must be dropped");
+    assert_eq!(
+        c.read_ram_idle(0xA000),
+        0x55,
+        "disabled write must be dropped"
+    );
 }
 
 #[test]
@@ -212,9 +216,9 @@ fn mbc6_ram_windows_bank_independently_4kib() {
     }
     for bank in 0..8u8 {
         c.write_rom(0x0400, bank);
-        assert_eq!(c.read_ram(0xA000), 0xA0 | bank, "window A bank {bank}");
+        assert_eq!(c.read_ram_idle(0xA000), 0xA0 | bank, "window A bank {bank}");
         c.write_rom(0x0800, bank);
-        assert_eq!(c.read_ram(0xB008), 0xB0 | bank, "window B bank {bank}");
+        assert_eq!(c.read_ram_idle(0xB008), 0xB0 | bank, "window B bank {bank}");
     }
 }
 
@@ -225,7 +229,7 @@ fn mbc6_ram_windows_share_one_array() {
     c.write_rom(0x0400, 3);
     c.write_rom(0x0800, 3);
     c.write_ram(0xA123, 0x77);
-    assert_eq!(c.read_ram(0xB123), 0x77, "same bank, same bytes");
+    assert_eq!(c.read_ram_idle(0xB123), 0x77, "same bank, same bytes");
 }
 
 #[test]
@@ -235,7 +239,7 @@ fn mbc6_ram_bank_register_is_3_bits() {
     c.write_rom(0x0400, 7);
     c.write_ram(0xA000, 0x99);
     c.write_rom(0x0400, 0x0F);
-    assert_eq!(c.read_ram(0xA000), 0x99, "bank bits above 2 ignored");
+    assert_eq!(c.read_ram_idle(0xA000), 0x99, "bank bits above 2 ignored");
 }
 
 // --- flash mapping ---
@@ -800,11 +804,11 @@ fn mbc6_ram_windows_hold_differing_banks_at_once() {
     c.write_rom(0x0800, 6);
     c.write_ram(0xA000, 0x1A);
     c.write_ram(0xB000, 0x6B);
-    assert_eq!(c.read_ram(0xA000), 0x1A);
-    assert_eq!(c.read_ram(0xB000), 0x6B);
+    assert_eq!(c.read_ram_idle(0xA000), 0x1A);
+    assert_eq!(c.read_ram_idle(0xB000), 0x6B);
     // Cross-check through the other window: bank 6 really holds 0x6B.
     c.write_rom(0x0400, 6);
-    assert_eq!(c.read_ram(0xA000), 0x6B);
+    assert_eq!(c.read_ram_idle(0xA000), 0x6B);
 }
 
 // --- debug indicators ---
@@ -856,7 +860,7 @@ fn mbc6_battery_save_includes_flash() {
     let mut c2 = mbc6_cart();
     assert!(c2.load_save_data(&img));
     c2.write_rom(0x0000, 0x0A);
-    assert_eq!(c2.read_ram(0xA000), 0x42, "SRAM restored");
+    assert_eq!(c2.read_ram_idle(0xA000), 0x42, "SRAM restored");
     flash_on_a(&mut c2);
     assert_eq!(read_a(&mut c2, 16, 0x4000), 0x5A, "flash array restored");
     // The protect flag survives: sector 0 stays blocked even with WE set.
@@ -875,7 +879,7 @@ fn mbc6_battery_save_accepts_plain_sram() {
     // A foreign SRAM-only .sav must still import; the flash stays fresh.
     assert!(c.load_save_data(&vec![0x33; 0x8000]));
     c.write_rom(0x0000, 0x0A);
-    assert_eq!(c.read_ram(0xA000), 0x33);
+    assert_eq!(c.read_ram_idle(0xA000), 0x33);
     flash_on_a(&mut c);
     assert_eq!(read_a(&mut c, 16, 0x4000), 0xFF);
 }
@@ -903,7 +907,7 @@ fn mbc6_state_restore_masks_bank_registers() {
     assert_eq!(c.read_rom(0x4000), 0xFF);
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0x21);
-    assert_eq!(c.read_ram(0xA000), 0x21);
+    assert_eq!(c.read_ram_idle(0xA000), 0x21);
 }
 
 #[test]
@@ -929,7 +933,11 @@ fn mbc6_state_roundtrip() {
 
     assert_eq!(read_a(&mut c2, 16, 0x4000), 0x5A, "flash data survives");
     assert_eq!(c2.read_rom(0x6000), 9, "window B bank survives");
-    assert_eq!(c2.read_ram(0xA000), 0x66, "RAM bank + contents survive");
+    assert_eq!(
+        c2.read_ram_idle(0xA000),
+        0x66,
+        "RAM bank + contents survive"
+    );
     // The protect flag survives: sector 0 stays blocked even with WE=1.
     c2.write_rom(0x1000, 0x01);
     program_a(&mut c2, 4, 0x00);

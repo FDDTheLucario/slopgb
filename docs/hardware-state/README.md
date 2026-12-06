@@ -16,6 +16,7 @@ State date: 2026-07-30.
 | [ppu-window-wy.md](ppu-window-wy.md) | The window-Y trigger (SameBoy `wy_check` + its write-scheduled compare), what each FF41 read-law arm compensates for, and the state of the port that deletes them |
 | [apu.md](apu.md) | post-boot warmup, SameBoy countdown model, ch1 sweep |
 | [io-misc.md](io-misc.md) | serial clock, SGB joypad, MBC30, MBC6 (+flash), public API facade, audio frontend |
+| [power-on-ram.md](power-on-ram.md) | power-on contents of WRAM/HRAM/OAM/VRAM/wave/cart SRAM per model (hardware dumps, the `RamInit::PowerOn` model, boot ROM footprints), the cartridge open bus |
 | [sgb.md](sgb.md) | SGB presentation: palette/attr/mask commands (PAL01-12, ATTR_BLK, MASK_EN), colorization wiring, deferred commands |
 | [sgb-audio.md](sgb-audio.md) | SGB audio: SNES S-DSP (BRR/envelope/Gaussian/echo/noise), SPC700↔DSP clocking, SGB sound-command routing, BIOS gating (what works without it) |
 | [sgb-icd2.md](sgb-icd2.md) | ICD2 bridge: SNES-side `$6000-$7FFF` register spec (fullsnes), packet mailbox / pad-latch semantics, the host-window plugin crossing design |

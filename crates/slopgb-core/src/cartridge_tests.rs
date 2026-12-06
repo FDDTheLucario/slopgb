@@ -88,10 +88,10 @@ fn header_ram_size_code_1_accepted_as_2kib() {
     let mut c = cart(0x02, 2, 1);
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0x5A);
-    assert_eq!(c.read_ram(0xA000), 0x5A);
+    assert_eq!(c.read_ram_idle(0xA000), 0x5A);
     // 2 KiB mirrors across the 8 KiB window (upper address lines unused).
-    assert_eq!(c.read_ram(0xA800), 0x5A);
-    assert_eq!(c.read_ram(0xB800), 0x5A);
+    assert_eq!(c.read_ram_idle(0xA800), 0x5A);
+    assert_eq!(c.read_ram_idle(0xB800), 0x5A);
 }
 
 #[test]
@@ -137,14 +137,14 @@ fn nombc_rom_writes_ignored() {
 fn nombc_ram_always_enabled() {
     let mut c = cart(0x08, 2, 2);
     c.write_ram(0xA123, 0x42);
-    assert_eq!(c.read_ram(0xA123), 0x42);
+    assert_eq!(c.read_ram_idle(0xA123), 0x42);
 }
 
 #[test]
 fn nombc_without_ram_reads_ff() {
     let mut c = cart(0x00, 2, 0);
     c.write_ram(0xA000, 0x42);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
 }
 
 #[test]
@@ -163,9 +163,9 @@ fn load_save_data_too_short_rejected() {
     let mut c = cart(0x09, 2, 2);
     c.write_ram(0xA000, 0x42);
     assert!(!c.load_save_data(&[0x99; 16]));
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
     assert!(c.load_save_data(&[0x99; 0x2000]));
-    assert_eq!(c.read_ram(0xA000), 0x99);
+    assert_eq!(c.read_ram_idle(0xA000), 0x99);
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn load_save_data_without_battery_rejected() {
     let mut c = cart(0x08, 2, 2); // ROM+RAM, no battery
     assert!(!c.load_save_data(&[0x99; 0x2000]));
     c.write_ram(0xA000, 0x42);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
 }
 
 #[test]
@@ -184,7 +184,7 @@ fn load_save_data_oversized_loads_ram_prefix() {
     let mut data = vec![0x99; 0x2000];
     data.extend_from_slice(&[0xAB; 7]);
     assert!(c.load_save_data(&data));
-    assert_eq!(c.read_ram(0xA000), 0x99);
+    assert_eq!(c.read_ram_idle(0xA000), 0x99);
 }
 
 // --- MBC1 ---
@@ -195,7 +195,7 @@ fn mbc1_initial_state() {
     let c = cart(0x03, 4, 2);
     assert_eq!(bank_at(&c, 0x0000), 0);
     assert_eq!(bank_at(&c, 0x4000), 1);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
 }
 
 #[test]
@@ -204,13 +204,13 @@ fn mbc1_ramg_low_nibble_only() {
     let mut c = cart(0x03, 4, 2);
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0x42);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
     c.write_rom(0x1FFF, 0x00);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
     c.write_rom(0x1234, 0xFA); // upper nibble ignored
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
     c.write_rom(0x0000, 0x0B);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
 }
 
 #[test]
@@ -220,9 +220,9 @@ fn mbc1_ram_disabled_ignores_writes() {
     c.write_ram(0xA000, 0x42);
     c.write_rom(0x0000, 0x00);
     c.write_ram(0xA000, 0x99); // ignored
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
     c.write_rom(0x0000, 0x0A);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
 }
 
 #[test]
@@ -231,7 +231,7 @@ fn mbc1_ramg_not_writable_outside_0000_1fff() {
     c.write_rom(0x0000, 0x0A);
     c.write_rom(0x2000, 0x00); // BANK1 register, not RAMG
     c.write_ram(0xA000, 0x42);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
 }
 
 #[test]
@@ -311,12 +311,12 @@ fn mbc1_ram_banking_32k() {
     }
     for bank in 0..4 {
         c.write_rom(0x4000, bank);
-        assert_eq!(c.read_ram(0xA000), 0x10 + bank);
+        assert_eq!(c.read_ram_idle(0xA000), 0x10 + bank);
     }
     // Mode 0: always bank 0, regardless of BANK2.
     c.write_rom(0x6000, 0x00);
     c.write_rom(0x4000, 0x03);
-    assert_eq!(c.read_ram(0xA000), 0x10);
+    assert_eq!(c.read_ram_idle(0xA000), 0x10);
 }
 
 #[test]
@@ -328,7 +328,7 @@ fn mbc1_ram_8k_mirrors_under_banking() {
     c.write_rom(0x4000, 0x00);
     c.write_ram(0xA000, 0x42);
     c.write_rom(0x4000, 0x01);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
 }
 
 // --- MBC1 multicart ("MBC1M") ---
@@ -402,7 +402,7 @@ fn mbc2_initial_state() {
     let c = cart(0x06, 4, 0);
     assert_eq!(bank_at(&c, 0x0000), 0);
     assert_eq!(bank_at(&c, 0x4000), 1);
-    assert_eq!(c.read_ram(0xA000), 0xFF); // RAM disabled at power-on
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF); // RAM disabled at power-on
 }
 
 #[test]
@@ -411,7 +411,7 @@ fn mbc2_register_select_by_address_bit_8() {
     let mut c = cart(0x06, 4, 0);
     c.write_rom(0x0000, 0x0A); // A8=0 -> RAMG
     c.write_ram(0xA000, 0x05);
-    assert_eq!(c.read_ram(0xA000) & 0x0F, 0x05);
+    assert_eq!(c.read_ram_idle(0xA000) & 0x0F, 0x05);
     c.write_rom(0x0100, 0x03); // A8=1 -> ROMB
     assert_eq!(bank_at(&c, 0x4000), 3);
     // Mirrors across the whole 0x0000-0x3FFF range (mbc2/bits_ramg walks
@@ -419,9 +419,9 @@ fn mbc2_register_select_by_address_bit_8() {
     c.write_rom(0x3FFF, 0x01); // A8=1 -> ROMB
     assert_eq!(bank_at(&c, 0x4000), 1);
     c.write_rom(0x3EFF, 0x00); // A8=0 -> RAMG disable
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
     c.write_rom(0x3EFF, 0x0A);
-    assert_eq!(c.read_ram(0xA000) & 0x0F, 0x05);
+    assert_eq!(c.read_ram_idle(0xA000) & 0x0F, 0x05);
 }
 
 #[test]
@@ -431,9 +431,9 @@ fn mbc2_ramg_low_nibble_only() {
     let mut c = cart(0x06, 4, 0);
     c.write_rom(0x0000, 0xFA);
     c.write_ram(0xA000, 0x05);
-    assert_eq!(c.read_ram(0xA000) & 0x0F, 0x05);
+    assert_eq!(c.read_ram_idle(0xA000) & 0x0F, 0x05);
     c.write_rom(0x0000, 0x1B);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
 }
 
 #[test]
@@ -465,7 +465,7 @@ fn mbc2_writes_above_0x3fff_have_no_effect() {
     c.write_rom(0x7FFF, 0xFF);
     c.write_rom(0x5555, 0x03);
     assert_eq!(bank_at(&c, 0x4000), 1);
-    assert_eq!(c.read_ram(0xA000) & 0x0F, 0x05);
+    assert_eq!(c.read_ram_idle(0xA000) & 0x0F, 0x05);
 }
 
 #[test]
@@ -474,11 +474,11 @@ fn mbc2_ram_nibbles_and_echo() {
     let mut c = cart(0x06, 4, 0);
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0xA5);
-    assert_eq!(c.read_ram(0xA000), 0xF5);
-    assert_eq!(c.read_ram(0xA200), 0xF5); // echo
-    assert_eq!(c.read_ram(0xBE00), 0xF5); // echo
+    assert_eq!(c.read_ram_idle(0xA000), 0xF5);
+    assert_eq!(c.read_ram_idle(0xA200), 0xF5); // echo
+    assert_eq!(c.read_ram_idle(0xBE00), 0xF5); // echo
     c.write_ram(0xBFFF, 0x03); // echoes to 0xA1FF
-    assert_eq!(c.read_ram(0xA1FF), 0xF3);
+    assert_eq!(c.read_ram_idle(0xA1FF), 0xF3);
 }
 
 #[test]
@@ -488,7 +488,7 @@ fn mbc2_no_ram_banking_register() {
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0x05);
     c.write_rom(0x4000, 0x01);
-    assert_eq!(c.read_ram(0xA000) & 0x0F, 0x05);
+    assert_eq!(c.read_ram_idle(0xA000) & 0x0F, 0x05);
 }
 
 #[test]
@@ -545,7 +545,7 @@ fn mbc30_detected_by_64kb_ram() {
     }
     for bank in 0..8 {
         c.write_rom(0x4000, bank);
-        assert_eq!(c.read_ram(0xA000), 0x40 + bank);
+        assert_eq!(c.read_ram_idle(0xA000), 0x40 + bank);
     }
 }
 
@@ -574,7 +574,7 @@ fn mbc3_ram_banking() {
     }
     for bank in 0..4 {
         c.write_rom(0x5FFF, bank);
-        assert_eq!(c.read_ram(0xA000), 0x20 + bank);
+        assert_eq!(c.read_ram_idle(0xA000), 0x20 + bank);
     }
 }
 
@@ -582,12 +582,12 @@ fn mbc3_ram_banking() {
 fn mbc3_ramg_gates_ram() {
     let mut c = cart(0x13, 4, 3);
     c.write_ram(0xA000, 0x42);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0x42);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
     c.write_rom(0x0000, 0x0F);
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
 }
 
 #[test]
@@ -595,9 +595,9 @@ fn mbc3_unmapped_ramb_reads_ff() {
     let mut c = cart(0x13, 4, 3);
     c.write_rom(0x0000, 0x0A);
     c.write_rom(0x4000, 0x0D); // not a RAM bank, not an RTC register
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
     c.write_rom(0x4000, 0x08); // RTC register, but this cart has no RTC
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
 }
 
 /// RTC cart helper: type 0x10 (MBC3+TIMER+RAM+BATTERY), 32 KiB RAM.
@@ -614,7 +614,7 @@ fn rtc_write(c: &mut Cartridge, reg: u8, value: u8) {
 
 fn rtc_read_latched(c: &mut Cartridge, reg: u8) -> u8 {
     c.write_rom(0x4000, reg);
-    c.read_ram(0xA000)
+    c.read_ram_idle(0xA000)
 }
 
 fn rtc_latch(c: &mut Cartridge) {
@@ -728,7 +728,7 @@ fn mbc3_save_data_roundtrip_with_rtc() {
     let mut c2 = rtc_cart();
     c2.load_save_data(&save);
     c2.write_rom(0x4000, 0x00);
-    assert_eq!(c2.read_ram(0xA000), 0x42);
+    assert_eq!(c2.read_ram_idle(0xA000), 0x42);
     // Both live and latched RTC state restored.
     assert_eq!(rtc_read_latched(&mut c2, 0x08), 7);
     c2.tick_time(CYCLES_PER_SECOND);
@@ -802,7 +802,7 @@ fn mbc3_rtc_accepts_vba_style_footer() {
         let mut c = rtc_cart();
         assert!(c.load_save_data(&data));
         c.write_rom(0x4000, 0x00);
-        assert_eq!(c.read_ram(0xA000), 0x42);
+        assert_eq!(c.read_ram_idle(0xA000), 0x42);
         // Latched registers restored (DH masked to its 0xC1 wired bits).
         assert_eq!(rtc_read_latched(&mut c, 0x08), 11);
         assert_eq!(rtc_read_latched(&mut c, 0x0C), 0xC1);
@@ -826,7 +826,7 @@ fn mbc3_rtc_unknown_footer_still_loads_ram() {
     let mut c = rtc_cart();
     assert!(c.load_save_data(&data));
     c.write_rom(0x4000, 0x00);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
     rtc_latch(&mut c);
     assert_eq!(rtc_read_latched(&mut c, 0x08), 0); // RTC untouched
 }
@@ -897,11 +897,11 @@ fn mbc5_ramg_compares_all_8_bits() {
     let mut c = cart(0x1A, 4, 3);
     c.write_rom(0x0000, 0x0A);
     c.write_ram(0xA000, 0x42);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
     c.write_rom(0x1FFF, 0x1A); // low nibble 0xA but not 0x0A -> disable
-    assert_eq!(c.read_ram(0xA000), 0xFF);
+    assert_eq!(c.read_ram_idle(0xA000), 0xFF);
     c.write_rom(0x0000, 0x0A);
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
 }
 
 #[test]
@@ -914,7 +914,7 @@ fn mbc5_ram_banking_16_banks() {
     }
     for bank in 0..16 {
         c.write_rom(0x5FFF, bank);
-        assert_eq!(c.read_ram(0xA000), 0x30 + bank);
+        assert_eq!(c.read_ram_idle(0xA000), 0x30 + bank);
     }
 }
 
@@ -925,7 +925,7 @@ fn mbc5_ramb_masked_to_ram_size() {
     c.write_rom(0x4000, 0x00);
     c.write_ram(0xA000, 0x42);
     c.write_rom(0x4000, 0x08); // & (4-1) wraps to bank 0
-    assert_eq!(c.read_ram(0xA000), 0x42);
+    assert_eq!(c.read_ram_idle(0xA000), 0x42);
 }
 
 #[test]
@@ -941,7 +941,7 @@ fn mbc5_rumble_motor_bit() {
     assert!(!c.rumble());
     c.write_rom(0x4000, 0x0D); // bank 5 + motor on
     assert!(c.rumble());
-    assert_eq!(c.read_ram(0xA000), 0x42); // still RAM bank 5
+    assert_eq!(c.read_ram_idle(0xA000), 0x42); // still RAM bank 5
 }
 
 #[test]
@@ -954,7 +954,7 @@ fn mbc5_non_rumble_cart_never_rumbles() {
     c.write_ram(0xA000, 0x55);
     c.write_rom(0x4000, 0x00);
     c.write_rom(0x4000, 0x08);
-    assert_eq!(c.read_ram(0xA000), 0x55);
+    assert_eq!(c.read_ram_idle(0xA000), 0x55);
 }
 
 #[test]

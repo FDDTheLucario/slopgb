@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Power-on / post-boot hardware state install (no boot ROM executed): registers, internal DIV, WRAM/VRAM seeding, LCD phase. Oracle: mooneye boot_regs/boot_hwio/boot_div, gambatte $143=$C0 carts.
+//! Power-on / post-boot hardware state install (no boot ROM executed): registers, internal DIV, wave RAM/VRAM seeding, LCD phase. Oracle: mooneye boot_regs/boot_hwio/boot_div, gambatte $143=$C0 carts.
 
 use super::*;
 
@@ -33,7 +33,7 @@ impl Interconnect {
     pub fn apply_post_boot_state(&mut self) {
         let s = self.model.post_boot_state();
 
-        self.install_power_on_wram();
+        self.install_boot_wave_ram();
         self.install_boot_logo_vram();
 
         // The CGB/AGB boot ROM hands a CGB-flagged cart off 0x7D8
@@ -160,38 +160,16 @@ impl Interconnect {
         self.apu.drain_samples(&mut sink);
     }
 
-    /// WRAM as it powers up. Real DMG-family WRAM is not zeroed: it wakes
-    /// in a deterministic stripe pattern — alternating $00/$FF half-pages
-    /// (256 B) with the polarity inverted across each 2 KiB half, and
-    /// C000-CFFF mirrored into D000-DFFF — plus a sprinkle of per-board
-    /// bit noise. The pattern is the gambatte-core mem_dumps.h
-    /// `setInitialDmgWram` hardware dump (captured on the same DMG-CPU-08
-    /// board as the `dmg08` expectation corpus; every DMG emulator with a
-    /// hardware dump agrees on the stripe base). The per-board
-    /// `dmgWramDumpDiff` noise bytes are deliberately NOT vendored: no
-    /// test in the corpus distinguishes them, and they are unit noise,
-    /// not architecture. Pinned by gambatte `oamdma_srcFE00_*` (an OAM
-    /// DMA from $FE00 reads the $DE00 WRAM echo page, which must read
-    /// $FF). The boot ROM only clears VRAM/HRAM, never WRAM, so the
-    /// pattern survives to PC=0x100; mooneye `boot_hwio-*` masks WRAM
-    /// out. CGB WRAM keeps the zero fill: its power-on pattern differs
-    /// per bank (gambatte `setInitialCgbWram`) and nothing in the corpus
-    /// pins it.
-    fn install_power_on_wram(&mut self) {
+    /// Wave RAM as the CGB/AGB boot ROM leaves it: $00/$FF alternating
+    /// (the cgb_boot/cgbE_boot/cgb_agb_boot images write it before the logo;
+    /// gbdev wiki "Gameboy sound hardware" §Power Control lists the same
+    /// bytes for the Game Boy Color). The DMG-family boot ROMs leave wave
+    /// RAM at its power-on contents ([`crate::RamInit`]).
+    fn install_boot_wave_ram(&mut self) {
         if self.model.is_cgb() {
-            return;
-        }
-        for (i, byte) in self.wram.iter_mut().enumerate() {
-            // Half-page index 0..15 within the (mirrored) 4 KiB bank:
-            // $00 for even half-pages in C000-C7FF and odd ones in
-            // C800-CFFF, $FF otherwise.
-            let half_page = (i >> 8) & 0x0F;
-            let inverted = half_page >= 8;
-            *byte = if (half_page & 1 == 0) != inverted {
-                0x00
-            } else {
-                0xFF
-            };
+            for (i, b) in self.apu.wave_ram_mut().iter_mut().enumerate() {
+                *b = if i & 1 == 0 { 0x00 } else { 0xFF };
+            }
         }
     }
 
