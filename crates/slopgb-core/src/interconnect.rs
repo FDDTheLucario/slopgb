@@ -127,10 +127,6 @@ enum HdmaMode {
 enum VramDmaReq {
     /// One 16-byte HBlank block.
     Hblank,
-    /// One 16-byte HBlank block re-flagged by a halt/stop wake: it skips
-    /// the teardown M-cycle (gambatte Memory::event `intevent_dma`:
-    /// `cc -= 4` when `haltHdmaState_ == hdma_requested`).
-    HblankUnhalt,
     /// The whole remaining length at once.
     Gdma,
 }
@@ -149,7 +145,7 @@ enum HaltHdmaState {
     /// retrigger at wake.
     High,
     /// A flagged block request was deferred by the halt; the wake
-    /// re-flags it ([`VramDmaReq::HblankUnhalt`]).
+    /// re-flags it.
     Requested,
 }
 
@@ -341,14 +337,9 @@ pub struct Interconnect {
     /// M-cycle by `reset_mcycle_edges`, so it never outlives its own cycle and
     /// needs no save-state slot.
     hdma_trigger_edge: Option<u8>,
-    /// The read in progress is the halt idle cycle's rolled-back prefetch, so
-    /// the trigger-phase hold does not apply to it (see
-    /// [`Bus::read_halt_idle`]). Scoped to one `Bus::read` call, never
-    /// observable across an M-cycle, so it takes no save-state slot.
-    hdma_idle_prefetch: bool,
     /// The read in progress is an opcode fetch, which never yields to a
-    /// flagged block (see [`Bus::fetch`]). Scoped to one `Bus::read` call like
-    /// `hdma_idle_prefetch`, so it takes no save-state slot.
+    /// flagged block (see [`Bus::fetch`]). Scoped to one `Bus::read` call, so
+    /// it takes no save-state slot.
     hdma_opcode_fetch: bool,
     /// Re-entrancy guard: a VRAM DMA transfer is stalling the CPU and
     /// ticking the machine internally.
@@ -495,7 +486,6 @@ impl Interconnect {
             halt_hdma: HaltHdmaState::Low,
             hdma_prev_hblank: false,
             hdma_trigger_edge: None,
-            hdma_idle_prefetch: false,
             hdma_opcode_fetch: false,
             vram_dma_stall: false,
             vram_dma_owns_bus: false,

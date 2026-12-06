@@ -176,15 +176,6 @@ pub trait Bus {
     /// cycle the trigger fired in. Takes no time itself; the block's stolen
     /// cycles do. Default no-op.
     fn run_dma(&mut self) {}
-    /// The halt idle cycle's opcode prefetch. It burns the M-cycle and is
-    /// rolled back while the CPU stays asleep, so nothing samples its value —
-    /// a block flagged by that cycle must not be held off the bus waiting for
-    /// it the way a real read holds it (`hdma_transition_oamdma_2` reads back
-    /// the OAM-DMA index and counts the cycle the block would lose). Defaults
-    /// to a plain read.
-    fn read_halt_idle(&mut self, addr: u16) -> u8 {
-        self.read(addr)
-    }
     /// An opcode fetch. It samples before any flagged VRAM-DMA block takes
     /// the bus — SameBoy's `GB_cpu_run` reads the opcode and only then calls
     /// `GB_hdma_run` — so the block lands after it ([`Bus::run_dma`]).

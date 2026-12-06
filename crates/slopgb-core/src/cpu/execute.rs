@@ -47,9 +47,11 @@ fn run_step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // whose tick raises IF is an opcode fetch, so the halt idle cycle
         // is modelled as an opcode fetch (bus reads have no side effects;
         // only the M-cycle of time matters) that is rolled back while the
-        // wake condition stays false.
+        // wake condition stays false. Like any opcode fetch it never yields
+        // to a VRAM-DMA block (SameBoy's `halt()` runs no `GB_hdma_run`): a
+        // block flagged during it is deferred to the wake.
         let pc_before = cpu.regs.pc;
-        let opcode = fetch_halt_idle(cpu, bus);
+        let opcode = fetch_opcode(cpu, bus);
         // The wake check uses the halt-exit sampling point, which sits
         // earlier *within* the M-cycle than the running CPU's end-of-fetch
         // `pending()` view (see `Bus::pending_halt_wake`): an IF bit
@@ -221,17 +223,6 @@ fn dispatch_interrupt(cpu: &mut Cpu, bus: &mut impl Bus) {
 ///
 fn fetch_opcode(cpu: &mut Cpu, bus: &mut impl Bus) -> u8 {
     let opcode = bus.fetch(cpu.regs.pc);
-    if cpu.halt_bug {
-        cpu.halt_bug = false;
-    } else {
-        cpu.regs.pc = cpu.regs.pc.wrapping_add(1);
-    }
-    opcode
-}
-
-/// [`fetch_opcode`] for the halt idle cycle (see [`Bus::read_halt_idle`]).
-fn fetch_halt_idle(cpu: &mut Cpu, bus: &mut impl Bus) -> u8 {
-    let opcode = bus.read_halt_idle(cpu.regs.pc);
     if cpu.halt_bug {
         cpu.halt_bug = false;
     } else {

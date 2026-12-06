@@ -173,17 +173,20 @@ impl Interconnect {
                 self.stat_mode_edge = Some(event_phase(EdgeKind::StatMode, cc, lead));
             }
             // Dot-exact mode-0 entry: each visible line's hblank start
-            // requests one HBlank DMA block, serviced at the head of the
-            // CPU's next bus operation (gambatte video.cpp: memevent_hdma
-            // fires at predictedNextM0Time). The flag is suppressed while
+            // requests one HBlank DMA block, serviced after the CPU's next
+            // opcode fetch or ahead of its next data read (gambatte video.cpp:
+            // memevent_hdma fires at predictedNextM0Time). The flag is suppressed while
             // the core clock is gated (video.h EventTimes::flagHdmaReq:
-            // `if (!intreq_.halted())`); the level detector keeps
-            // tracking so a wake never sees a stale edge.
+            // `if (!intreq_.halted())`) and while a block is copying (SameBoy
+            // GB_hdma_run ends every block with `hdma_on = false`, eating a
+            // trigger raised under it); the level detector keeps tracking so a
+            // wake never sees a stale edge.
             let hb = self.ppu.hdma_trigger_level();
             if hb
                 && !self.hdma_prev_hblank
                 && self.hdma_mode == HdmaMode::ArmedLcdOn
                 && !self.cpu_halted
+                && !self.vram_dma_owns_bus
             {
                 self.vram_dma_req = Some(VramDmaReq::Hblank);
                 // Stamp the trigger's sub-M-cycle position so a read in this

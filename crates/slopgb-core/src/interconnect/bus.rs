@@ -241,13 +241,6 @@ impl Bus for Interconnect {
         self.service_vram_dma();
     }
 
-    fn read_halt_idle(&mut self, addr: u16) -> u8 {
-        self.hdma_idle_prefetch = true;
-        let v = self.read(addr);
-        self.hdma_idle_prefetch = false;
-        v
-    }
-
     fn fetch(&mut self, addr: u16) -> u8 {
         self.hdma_opcode_fetch = true;
         let v = self.read(addr);

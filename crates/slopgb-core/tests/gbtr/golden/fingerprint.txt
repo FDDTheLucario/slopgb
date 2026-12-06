@@ -602,7 +602,7 @@ gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_2_cgb04c_out03.gbc [Cgb] | c1a
 gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_2_cgb04c_out03.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_3_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_3_cgb04c_out02.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
-gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
+gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03.gbc [Cgb] | c1abdfb2699716d5 | b6b0632d997517d6
 gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_5_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_ei_m3halt_m2unhalt_ly_scx1_5_cgb04c_out02.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
@@ -696,7 +696,7 @@ gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_2_cgb04c_out03.gbc [Cgb] | c1abdf
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_2_cgb04c_out03.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_3_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_3_cgb04c_out02.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
-gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
+gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03.gbc [Cgb] | c1abdfb2699716d5 | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_5_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx1_5_cgb04c_out02.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
@@ -708,7 +708,7 @@ gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_2_cgb04c_out03.gbc [Cgb] | c1abdf
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_2_cgb04c_out03.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_3_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_3_cgb04c_out02.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
-gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_4_cgb04c_out03.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
+gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_4_cgb04c_out03.gbc [Cgb] | c1abdfb2699716d5 | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_4_cgb04c_out03.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_5_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_late_m3halt_m2unhalt_ly_scx2_5_cgb04c_out02.gbc [Dmg] | ccfe6235db3fd97c | b6b0632d997517d6
@@ -856,11 +856,11 @@ gambatte/dma/hdma_start_scx5_ds_2_cgb04c_out1.gbc [Cgb] | 08fd37feabdd933c | b6b
 gambatte/dma/hdma_start_scx5_ds_2_cgb04c_out1.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/dma/hdma_transition_7fffhalt_inc_m3unhalt_cgb04c_out01.gbc [Cgb] | 28ceffd1b2178f25 | b6b0632d997517d6
 gambatte/dma/hdma_transition_7fffhalt_inc_m3unhalt_cgb04c_out01.gbc [Dmg] | 28ceffd1b2178f25 | b6b0632d997517d6
-gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Cgb] | 1cf0448ca4a6062c | b6b0632d997517d6
+gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Cgb] | 09a49f37ac90dd3c | b6b0632d997517d6
 gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Dmg] | 09a49f37ac90dd3c | b6b0632d997517d6
-gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02.gbc [Cgb] | 999300d26daa4985 | b6b0632d997517d6
+gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02.gbc [Dmg] | 09a49f37ac90dd3c | b6b0632d997517d6
-gambatte/dma/hdma_transition_ei_halt_late_unhalt_scx1_1_cgb04c_out00.gbc [Cgb] | 2d35b7625f2b2925 | b6b0632d997517d6
+gambatte/dma/hdma_transition_ei_halt_late_unhalt_scx1_1_cgb04c_out00.gbc [Cgb] | 28ceffd1b2178f25 | b6b0632d997517d6
 gambatte/dma/hdma_transition_ei_halt_late_unhalt_scx1_1_cgb04c_out00.gbc [Dmg] | 2d35b7625f2b2925 | b6b0632d997517d6
 gambatte/dma/hdma_transition_ei_halt_late_unhalt_scx1_2_cgb04c_outFF.gbc [Cgb] | 2d35b7625f2b2925 | b6b0632d997517d6
 gambatte/dma/hdma_transition_ei_halt_late_unhalt_scx1_2_cgb04c_outFF.gbc [Dmg] | 2d35b7625f2b2925 | b6b0632d997517d6
@@ -868,9 +868,9 @@ gambatte/dma/hdma_transition_halt_hdmadst_unhalt_cgb04c_out01.gbc [Cgb] | 09a49f
 gambatte/dma/hdma_transition_halt_hdmadst_unhalt_cgb04c_out01.gbc [Dmg] | 28ceffd1b2178f25 | b6b0632d997517d6
 gambatte/dma/hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Cgb] | 09a49f37ac90dd3c | b6b0632d997517d6
 gambatte/dma/hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Dmg] | 09a49f37ac90dd3c | b6b0632d997517d6
-gambatte/dma/hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02.gbc [Cgb] | 2d35b7625f2b2925 | b6b0632d997517d6
+gambatte/dma/hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02.gbc [Cgb] | ccfe6235db3fd97c | b6b0632d997517d6
 gambatte/dma/hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02.gbc [Dmg] | 2d35b7625f2b2925 | b6b0632d997517d6
-gambatte/dma/hdma_transition_halt_late_unhalt_scx1_1_cgb04c_out00.gbc [Cgb] | 2d35b7625f2b2925 | b6b0632d997517d6
+gambatte/dma/hdma_transition_halt_late_unhalt_scx1_1_cgb04c_out00.gbc [Cgb] | 28ceffd1b2178f25 | b6b0632d997517d6
 gambatte/dma/hdma_transition_halt_late_unhalt_scx1_1_cgb04c_out00.gbc [Dmg] | 2d35b7625f2b2925 | b6b0632d997517d6
 gambatte/dma/hdma_transition_halt_late_unhalt_scx1_2_cgb04c_outFF.gbc [Cgb] | 2d35b7625f2b2925 | b6b0632d997517d6
 gambatte/dma/hdma_transition_halt_late_unhalt_scx1_2_cgb04c_outFF.gbc [Dmg] | 2d35b7625f2b2925 | b6b0632d997517d6

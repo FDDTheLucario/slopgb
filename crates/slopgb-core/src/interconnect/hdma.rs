@@ -33,16 +33,16 @@ impl Interconnect {
     /// Whether a block flagged in THIS M-cycle reaches the bus only after the
     /// current read has sampled (see the `hdma_trigger_edge` field docs).
     pub(super) fn read_precedes_hdma_trigger(&self) -> bool {
-        !self.hdma_idle_prefetch && stamp_blocks(self.hdma_trigger_edge, ACCESS_PHASE)
+        stamp_blocks(self.hdma_trigger_edge, ACCESS_PHASE)
     }
 
     /// Service one flagged VRAM-DMA request, stalling the CPU while the
     /// rest of the machine keeps running. Pace: 2 bytes per stolen M-cycle
     /// at normal speed, 1 in double speed (gambatte memory.cpp `dma()`:
     /// `cc += 2 + 2 * doubleSpeed` per byte), plus one teardown M-cycle
-    /// per service (`cc += 4`) — skipped when the block was deferred by a
-    /// halt wake (`Memory::event` intevent_dma: `cc -= 4` for an
-    /// unhalt-requested block).
+    /// per service (`cc += 4`). A block a halt deferred is no different:
+    /// SameBoy runs the same `GB_hdma_run` after the wake, trailing cycles
+    /// included (`hdma_late_m3halt_m2unhalt_ly_scx{1,2}_4`).
     pub(super) fn run_vram_dma(&mut self) {
         let Some(req) = self.vram_dma_req.take() else {
             return;
@@ -95,9 +95,7 @@ impl Interconnect {
                 }
             }
         }
-        if req != VramDmaReq::HblankUnhalt {
-            self.tick_machine(); // teardown (gambatte dma(): cc += 4)
-        }
+        self.tick_machine(); // teardown (gambatte dma(): cc += 4)
         if self.cpu_halted {
             // A block serviced while the core clock is gated — only the
             // speed-switch pause can do this (see `Interconnect::stop`) —
@@ -142,7 +140,7 @@ impl Interconnect {
             self.ppu.hdma_period_law()
         };
         match self.halt_hdma {
-            HaltHdmaState::Requested => self.vram_dma_req = Some(VramDmaReq::HblankUnhalt),
+            HaltHdmaState::Requested => self.vram_dma_req = Some(VramDmaReq::Hblank),
             HaltHdmaState::Low
                 if self.hdma_mode == HdmaMode::ArmedLcdOn
                     && (in_window || self.ppu.m0_stat_flip_reached()) =>

@@ -310,11 +310,10 @@ fn hblank_block_race_has_machine_cycle_granularity() {
 }
 
 /// HBlank DMA never proceeds while the core clock is gated: a block
-/// flagged before HALT is deferred and re-flagged at wake, where it
-/// copies without the teardown M-cycle (gambatte Memory::halt →
-/// haltHdmaState_ = hdma_requested; video.h flagHdmaReq is suppressed
-/// while halted; Memory::event intevent_dma: `cc -= 4` for the
-/// deferred block).
+/// flagged before HALT is deferred and re-flagged at wake (gambatte
+/// Memory::halt → haltHdmaState_ = hdma_requested; video.h flagHdmaReq is
+/// suppressed while halted), where it is an ordinary block, teardown
+/// included — SameBoy runs the same `GB_hdma_run` after the wake.
 #[test]
 fn hblank_block_defers_while_core_clock_gated() {
     let mut b = ic_cgb_mode();
@@ -336,9 +335,44 @@ fn hblank_block_defers_while_core_clock_gated() {
     let before = b.cycles();
     b.tick(); // the steal heads this op
     b.run_dma();
-    assert_eq!(b.cycles() - before, (8 + 1) * 4, "no teardown cycle");
+    assert_eq!(b.cycles() - before, (8 + 1 + 1) * 4, "stall + teardown");
     assert_eq!(b.peek_no_io(0x8000), 0x40);
     assert_eq!(b.read_no_tick(0xFF55), 0xFF);
+}
+
+/// An hblank that begins while a block is still copying fires nothing:
+/// SameBoy's `GB_hdma_run` ends each block with `hdma_on = false`, eating
+/// the `hdma_on` the display raised under it. A halt-deferred block that
+/// the wake starts just before the next line's mode-0 entry therefore
+/// retires one block, not two (`dma/hdma_transition_halt_late_unhalt_scx1_1`,
+/// want `00`).
+#[test]
+fn hblank_trigger_under_a_running_block_is_swallowed() {
+    let mut b = ic_cgb_mode();
+    fill_wram(&mut b, 0xC000, 0x40, 0x20);
+    setup_gdma_regs(&mut b, 0xC000, 0x0000);
+    b.write(0xFF40, 0x91);
+    b.write(0xFF55, 0x81); // two blocks
+    while !b.ppu.hdma_trigger_level() {
+        b.tick();
+    }
+    b.set_cpu_halted(true); // the flagged block is deferred
+    let line = b.ppu.scan_pos().0;
+    // Wake 20 dots ahead of the next line's trigger: the 36-dot block
+    // straddles it.
+    while b.ppu.scan_pos().0 != line + 1 || b.ppu.scan_pos().1 < 236 {
+        b.tick();
+    }
+    b.set_cpu_halted(false);
+    b.run_dma();
+    assert!(
+        b.ppu.hblank_active(),
+        "the next hblank began under the block"
+    );
+    assert_eq!(b.peek_no_io(0x8000), 0x40);
+    ticks(&mut b, 20);
+    assert_eq!(b.read_no_tick(0xFF55), 0x00, "one block left");
+    assert_eq!(b.peek_no_io(0x8010), 0x00, "no second block this hblank");
 }
 
 /// A halt that begins *outside* the hblank window fires a block on a

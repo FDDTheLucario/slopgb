@@ -104,14 +104,13 @@ impl VramDmaReq {
     fn tag(self) -> u8 {
         match self {
             VramDmaReq::Hblank => 0,
-            VramDmaReq::HblankUnhalt => 1,
             VramDmaReq::Gdma => 2,
         }
     }
     fn from_tag(t: u8) -> Self {
         match t {
-            0 => VramDmaReq::Hblank,
-            1 => VramDmaReq::HblankUnhalt,
+            // Tag 1 was a halt-deferred block, now an ordinary one.
+            0 | 1 => VramDmaReq::Hblank,
             _ => VramDmaReq::Gdma,
         }
     }
