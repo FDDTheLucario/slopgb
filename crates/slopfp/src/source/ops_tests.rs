@@ -236,3 +236,71 @@ fn a_destination_appearing_mid_move_is_never_replaced() {
         rename(s, &t.file_name().unwrap().to_string_lossy()).map(drop)
     });
 }
+
+#[cfg(unix)]
+#[test]
+fn renaming_onto_another_name_of_the_same_entry_is_not_refused() {
+    // On a case-insensitive filesystem `foo` and `Foo` are one entry; two
+    // hard links are the same situation on any unix filesystem.
+    let d = unique_temp_dir("ops-samefile");
+    fs::write(d.join("foo"), b"x").unwrap();
+    fs::hard_link(d.join("foo"), d.join("Foo")).unwrap();
+    assert_eq!(rename(&d.join("foo"), "Foo").unwrap(), d.join("Foo"));
+    assert_eq!(fs::read(d.join("Foo")).unwrap(), b"x");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_copy_that_fails_part_way_leaves_no_partial_file() {
+    let d = unique_temp_dir("ops-partial");
+    // A regular file that opens but fails on the first read (EIO): our own
+    // address space at offset 0.
+    assert!(copy(Path::new("/proc/self/mem"), &d.join("mem")).is_err());
+    assert!(
+        fs::symlink_metadata(d.join("mem")).is_err(),
+        "the partial copy is removed"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn moving_or_renaming_a_symlink_keeps_it_a_symlink() {
+    let d = unique_temp_dir("ops-movelink");
+    fs::create_dir(d.join("real")).unwrap();
+    fs::write(d.join("real/keep"), b"x").unwrap();
+    std::os::unix::fs::symlink(d.join("real"), d.join("link")).unwrap();
+    std::os::unix::fs::symlink("/nonexistent", d.join("dangling")).unwrap();
+
+    rename(&d.join("link"), "link2").unwrap();
+    assert!(fs::symlink_metadata(d.join("link2")).unwrap().is_symlink());
+    assert_eq!(fs::read_link(d.join("link2")).unwrap(), d.join("real"));
+    assert!(fs::symlink_metadata(d.join("link")).is_err());
+
+    move_to(&d.join("dangling"), &d.join("real/dangling")).unwrap();
+    let moved = d.join("real/dangling");
+    assert!(fs::symlink_metadata(&moved).unwrap().is_symlink());
+    assert_eq!(
+        fs::read_link(&moved).unwrap(),
+        PathBuf::from("/nonexistent")
+    );
+    assert!(d.join("real/keep").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn remove_if_unchanged_refuses_a_replaced_entry() {
+    let d = unique_temp_dir("ops-remove-checked");
+    let f = d.join("a");
+    fs::write(&f, b"old").unwrap();
+    let id = crate::source::identity(&f).unwrap();
+    fs::rename(&f, d.join("a.old")).unwrap();
+    fs::write(&f, b"new").unwrap();
+    assert!(remove_if_unchanged(&f, &id).is_err());
+    assert_eq!(fs::read(&f).unwrap(), b"new");
+    let id = crate::source::identity(&f).unwrap();
+    remove_if_unchanged(&f, &id).unwrap();
+    assert!(!f.exists());
+    let _ = fs::remove_dir_all(&d);
+}

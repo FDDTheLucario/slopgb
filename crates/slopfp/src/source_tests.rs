@@ -145,3 +145,32 @@ fn permission_denied_is_graceful() {
     let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
     let _ = std::fs::remove_dir_all(&parent);
 }
+
+#[test]
+fn a_folder_without_a_device_and_inode_has_no_identity() {
+    // A folder's size and mtime change with its contents; without a device +
+    // inode (non-unix) two folders would compare equal, so there is none.
+    assert_eq!(file_id(true, None, None), None);
+    let a = file_id(true, Some((1, 2)), None);
+    assert!(a.is_some());
+    assert_ne!(a, file_id(true, Some((1, 3)), None));
+    assert!(
+        file_id(false, None, Some((5, None))).is_some(),
+        "a file still has its size + mtime"
+    );
+}
+
+#[test]
+fn identity_tells_a_replacement_apart() {
+    let d = unique_temp_dir("identity");
+    let f = d.join("f");
+    std::fs::write(&f, b"x").unwrap();
+    let before = identity(&f);
+    assert!(before.is_some());
+    assert_eq!(identity(&f), before);
+    std::fs::rename(&f, d.join("old")).unwrap();
+    std::fs::write(&f, b"x").unwrap();
+    assert_ne!(identity(&f), before);
+    assert_eq!(identity(&d.join("missing")), None);
+    let _ = std::fs::remove_dir_all(&d);
+}

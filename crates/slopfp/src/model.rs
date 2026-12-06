@@ -29,6 +29,7 @@ mod places;
 pub(crate) mod tree;
 mod view;
 
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(crate) use fmt::civil_from_days;
 #[cfg(test)]
 use fmt::{fmt_mtime, fmt_size};

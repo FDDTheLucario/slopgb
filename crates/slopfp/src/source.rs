@@ -19,7 +19,7 @@ mod ops;
 mod places;
 mod trash;
 
-pub use ops::{copy, move_to, remove, rename};
+pub use ops::{copy, move_to, remove, remove_if_unchanged, rename};
 pub use places::places;
 pub use trash::trash;
 
@@ -103,24 +103,39 @@ pub fn roots() -> Vec<PathBuf> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileId {
     is_dir: bool,
-    #[cfg(unix)]
-    dev_ino: (u64, u64),
+    dev_ino: Option<(u64, u64)>,
     len_mtime: Option<(u64, Option<std::time::SystemTime>)>,
 }
 
 /// The [`FileId`] of the entry at `path` (not following a final link);
-/// `None` when it cannot be read.
+/// `None` when it cannot be read, or cannot be told apart from another
+/// entry (see [`file_id`]). Callers treat `None` as "not the same entry".
 #[must_use]
 pub fn identity(path: &Path) -> Option<FileId> {
     let md = path.symlink_metadata().ok()?;
-    Some(FileId {
-        is_dir: md.is_dir(),
-        #[cfg(unix)]
-        dev_ino: {
-            use std::os::unix::fs::MetadataExt;
-            (md.dev(), md.ino())
-        },
-        len_mtime: (!md.is_dir()).then(|| (md.len(), md.modified().ok())),
+    #[cfg(unix)]
+    let dev_ino = {
+        use std::os::unix::fs::MetadataExt;
+        Some((md.dev(), md.ino()))
+    };
+    #[cfg(not(unix))]
+    let dev_ino = None;
+    let len_mtime = (!md.is_dir()).then(|| (md.len(), md.modified().ok()));
+    file_id(md.is_dir(), dev_ino, len_mtime)
+}
+
+/// A [`FileId`] from its parts; `None` for a folder without a device +
+/// inode (non-unix): nothing else of a folder's is stable, so any two would
+/// compare equal.
+pub(crate) fn file_id(
+    is_dir: bool,
+    dev_ino: Option<(u64, u64)>,
+    len_mtime: Option<(u64, Option<std::time::SystemTime>)>,
+) -> Option<FileId> {
+    (dev_ino.is_some() || !is_dir).then_some(FileId {
+        is_dir,
+        dev_ino,
+        len_mtime,
     })
 }
 

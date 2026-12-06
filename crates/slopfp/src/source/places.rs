@@ -173,7 +173,7 @@ fn devices(home: Option<&Path>) -> Vec<Place> {
             out.extend(
                 vols.into_iter()
                     .filter(|e| e.is_dir)
-                    .map(|e| Place::at(Path::new("/Volumes").join(e.name), Section::Devices)),
+                    .map(|e| Place::at(Path::new("/Volumes").join(e.os_name()), Section::Devices)),
             );
         }
         out
