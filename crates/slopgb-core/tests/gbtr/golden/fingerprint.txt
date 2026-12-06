@@ -228,13 +228,13 @@ gambatte/bgtiledata/bgtiledata_spx08_3.gbc [Cgb] | a5018aadc4875a65 | b6b0632d99
 gambatte/bgtiledata/bgtiledata_spx08_3.gbc [Dmg] | 969599787d500da5 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx08_4.gbc [Cgb] | b3e437073702f865 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx08_4.gbc [Dmg] | d5879afb85912925 | b6b0632d997517d6
-gambatte/bgtiledata/bgtiledata_spx08_ds_1.gbc [Cgb] | 2fbfa95d00a43925 | b6b0632d997517d6
+gambatte/bgtiledata/bgtiledata_spx08_ds_1.gbc [Cgb] | 61cd4c5045301865 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx08_ds_1.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
-gambatte/bgtiledata/bgtiledata_spx08_ds_2.gbc [Cgb] | 264cf58163f69ea5 | b6b0632d997517d6
+gambatte/bgtiledata/bgtiledata_spx08_ds_2.gbc [Cgb] | b22bae6a63225da5 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx08_ds_2.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
-gambatte/bgtiledata/bgtiledata_spx08_ds_3.gbc [Cgb] | b923940d2a5f39a5 | b6b0632d997517d6
+gambatte/bgtiledata/bgtiledata_spx08_ds_3.gbc [Cgb] | ce2e4dcc262fc665 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx08_ds_3.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
-gambatte/bgtiledata/bgtiledata_spx08_ds_4.gbc [Cgb] | 43e6116bcdecca25 | b6b0632d997517d6
+gambatte/bgtiledata/bgtiledata_spx08_ds_4.gbc [Cgb] | a6f33e613bf3d325 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx08_ds_4.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx09_1.gbc [Cgb] | 1eff9ba9fff0b7e5 | b6b0632d997517d6
 gambatte/bgtiledata/bgtiledata_spx09_1.gbc [Dmg] | e12eb8116f04a725 | b6b0632d997517d6
@@ -4464,9 +4464,9 @@ gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_3.gbc [Cgb] | 513e63eb672b0a8
 gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_3.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_4.gbc [Cgb] | 07b43965f2014b25 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_4.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
-gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_5.gbc [Cgb] | 551b5efdc5b9b3cc | b6b0632d997517d6
+gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_5.gbc [Cgb] | 4e2c6e4a0483760c | b6b0632d997517d6
 gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_5.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
-gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_6.gbc [Cgb] | 5a7e67bff6fbaaa5 | b6b0632d997517d6
+gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_6.gbc [Cgb] | a576572b110a7ee5 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_6.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_7.gbc [Cgb] | 6dcdb5d6c1bbf665 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_7.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
@@ -4478,7 +4478,7 @@ gambatte/scx_during_m3/scx_attrib_during_m3_spx1.gbc [Cgb] | a29b5cb953b69585 | 
 gambatte/scx_during_m3/scx_attrib_during_m3_spx1.gbc [Dmg] | 117b1631b2167345 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_attrib_during_m3_spx1_ds.gbc [Cgb] | 674f8c2a7bff0325 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_attrib_during_m3_spx1_ds.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
-gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Cgb] | 674f8c2a7bff0325 | b6b0632d997517d6
+gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Cgb] | 5a0ab81433765885 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_during_m3_spx0.gbc [Cgb] | b4308806033ab425 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_during_m3_spx0.gbc [Dmg] | a9b25e0ffa8ace25 | b6b0632d997517d6
@@ -4486,7 +4486,7 @@ gambatte/scx_during_m3/scx_during_m3_spx1.gbc [Cgb] | 65fe21910475c845 | b6b0632
 gambatte/scx_during_m3/scx_during_m3_spx1.gbc [Dmg] | a9b25e0ffa8ace25 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_during_m3_spx2.gbc [Cgb] | 65fe21910475c845 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_during_m3_spx2.gbc [Dmg] | 327f4c04b578a025 | b6b0632d997517d6
-gambatte/scx_during_m3/scx_during_m3_spx2_ds.gbc [Cgb] | d201f16bd2471b25 | b6b0632d997517d6
+gambatte/scx_during_m3/scx_during_m3_spx2_ds.gbc [Cgb] | 91b291240eb9d745 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_during_m3_spx2_ds.gbc [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gambatte/scx_during_m3/scx_m3_extend_1_dmg08_cgb04c_out3.gbc [Cgb] | 2d66115b8bae97cc | b6b0632d997517d6
 gambatte/scx_during_m3/scx_m3_extend_1_dmg08_cgb04c_out3.gbc [Dmg] | 2d66115b8bae97cc | b6b0632d997517d6

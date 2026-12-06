@@ -364,37 +364,56 @@ impl Ppu {
         // The fetcher reads the DEFERRED addressing view (`render_lcdc`, bit3
         // BG map / bit4 tile data / bit6 window map), which a mid-mode-3 write
         // reaches on its render dot; OBJ-enable / mode-3-length reads keep the
-        // live `eff.lcdc`. The tile-data area bit is read on the data read's
-        // own dot on both families: a CGB 0→1 write landing between a step's
-        // two dots already switches that read (age `m3-bg-lcdc` [Cgb] photo,
-        // where SameBoy, forming the address a dot earlier, draws colour 1).
+        // live `eff.lcdc`. Outside CGB double speed the tile-data area bit is
+        // read on the data read's own dot: a CGB 0→1 write landing between a
+        // step's two dots already switches that read (age `m3-bg-lcdc` [Cgb]
+        // photo, where SameBoy, forming the address a dot earlier, draws
+        // colour 1).
         let lcdc = self.eff.render_lcdc;
         self.render.scy_ring[ri] = self.eff.scy;
-        // CGB single speed: each step forms its VRAM address on its first dot
-        // and reads on its second (SameBoy `GB_FETCHER_GET_TILE_T1` /
-        // `_DATA_LOWER_T1` / `_DATA_HIGH_T1`, display.c:945-1067: the map
-        // select, SCX and SCY are taken there, `fetcher_y` afresh for every
-        // step on CGB-C). The pipeline views land on SameBoy's write instants
-        // (`Ppu::stage_write`), so the fetch reads what SameBoy's does.
+        // CGB: each step forms its VRAM address on its first dot and reads on
+        // its second (SameBoy `GB_FETCHER_GET_TILE_T1` / `_DATA_LOWER_T1` /
+        // `_DATA_HIGH_T1`, display.c:945-1067): the map select and SCX are taken
+        // there at both speeds, SCY (`fetcher_y` afresh for every step on
+        // CGB-C) at single speed. The pipeline views land on SameBoy's write
+        // instants (`Ppu::stage_write`), so the fetch reads what SameBoy's does.
         let t1_frame = self.model.is_cgb() && !self.ds;
+        // The line's first visible tile is fetched two dots late on our grid
+        // (see `map_scy_formed`), so its scroll comes from two dots back.
+        let first_tile = if self.render.fetch_x == 0 && !self.render.first_discard {
+            2
+        } else {
+            0
+        };
         if t1_frame
             && matches!(
                 self.render.phase,
                 FetchPhase::TileNoWait | FetchPhase::LoWait | FetchPhase::HiWait
             )
         {
-            // The line's first visible tile is fetched two dots late on our
-            // grid (see `map_scy_formed`), so its SCY comes from two dots back.
-            let lead = if self.render.fetch_x == 0 && !self.render.first_discard {
-                2
-            } else {
-                0
-            };
-            self.render.t_scy = self.render.scy_ring[(ri + 8 - lead) & 7];
-            self.render.t_scx = self.eff.scx;
+            self.render.t_scy = self.render.scy_ring[(ri + 8 - first_tile) & 7];
         }
+        // Double speed forms the tile-data address on the step's first dot
+        // too, area bit included (age `m3-bg-lcdc-ds` [Cgb] is exact either
+        // way, as is SameBoy).
+        if self.model.is_cgb()
+            && self.ds
+            && matches!(self.render.phase, FetchPhase::LoWait | FetchPhase::HiWait)
+        {
+            self.render.t_lcdc = lcdc;
+        }
+        let data_lcdc = if self.model.is_cgb() && self.ds {
+            self.render.t_lcdc
+        } else {
+            lcdc
+        };
         if self.model.is_cgb() && self.render.phase == FetchPhase::TileNoWait {
             self.render.t_lcdc = lcdc;
+            // Double speed takes the first tile's SCX two dots back as well;
+            // single speed reads it live (`scx_0761c0/scx_during_m3_3/_4` [Cgb]
+            // break with the lead, measured).
+            let lead = if self.ds { first_tile } else { 0 };
+            self.render.t_scx = self.render.scx_ring[(ri + 8 - lead) & 7];
         }
         let scy = if t1_frame {
             self.render.t_scy
@@ -413,10 +432,10 @@ impl Ppu {
                 } else {
                     lcdc
                 };
-                let map_scx = if t1_frame {
+                let map_scx = if self.model.is_cgb() {
                     self.render.t_scx
                 } else {
-                    map_scx_formed(&self.render, self.model.is_cgb())
+                    map_scx_formed(&self.render)
                 };
                 let (map_bit, row, col) = if self.render.win_mode {
                     (LCDC_WIN_MAP, self.win_line >> 3, self.render.fetch_x & 31)
@@ -451,14 +470,21 @@ impl Ppu {
             }
             FetchPhase::LoWait => self.render.phase = FetchPhase::Lo,
             FetchPhase::Lo => {
-                let addr = self.bg_tile_addr(lcdc, scy);
+                let addr = self.bg_tile_addr(data_lcdc, scy);
                 self.render.t_lo = self.tile_data_read(addr);
+                if self.tile_sel_glitch == 1 && data_lcdc & LCDC_TILE_DATA != 0 {
+                    self.render.sel_glitch_data = self.vram[addr];
+                }
                 self.render.phase = FetchPhase::HiWait;
             }
             FetchPhase::HiWait => self.render.phase = FetchPhase::Hi,
             FetchPhase::Hi => {
-                let addr = self.bg_tile_addr(lcdc, scy) + 1;
+                let addr = self.bg_tile_addr(data_lcdc, scy) + 1;
                 self.render.t_hi = self.tile_data_read(addr);
+                // A glitched $8800-area read leaves the byte as it was.
+                if self.tile_sel_glitch != 1 || !self.ds || data_lcdc & LCDC_TILE_DATA != 0 {
+                    self.render.sel_glitch_data = self.vram[addr];
+                }
                 if self.render.first_discard {
                     // The first tile fetch of the line is thrown away and
                     // restarted: 12 dots of mode 3 before the first pixel.
@@ -480,17 +506,22 @@ impl Ppu {
 
     /// A BG/window tile-data read at `addr`, through the CGB `tile_sel`
     /// glitch (Matt Currie, "The Comprehensive Game Boy PPU Documentation",
-    /// TILE_SEL bit 4; SameBoy `GB_CONFLICT_LCDC_CGB` +
-    /// `data_for_tile_sel_glitch`, `display.c`): a read in the T-cycle right
-    /// after an LCDC.4 1→0 write returns the tile NUMBER instead of VRAM,
-    /// unless that is $80 or above (both areas then hold the same address).
-    /// SameBoy's write lands one dot after our fetch view commits the clear
-    /// (its LoT1 still sees the old LCDC on our commit dot), so the glitched
-    /// read is the one on the dot after the commit (`tile_sel_glitch`).
-    /// Double speed has no such read: age `m3-bg-lcdc-ds` matches hardware
-    /// without it. Pinned by age `m3-bg-lcdc` [Cgb].
-    fn tile_data_read(&self, addr: usize) -> u8 {
-        if self.tile_sel_glitch == 1 && self.render.t_no < 0x80 {
+    /// TILE_SEL bit 4; SameBoy `data_for_tile_sel_glitch`, display.c): a read
+    /// in the T-cycle the render view takes an LCDC.4 change
+    /// (`tile_sel_glitch`) returns the tile NUMBER when the step formed its
+    /// address in the $8000 area and that number is below $80, and the last
+    /// tile-data byte the PPU read (`sel_glitch_data`) when it formed it in the
+    /// $8800 area. Single speed only glitches a 1→0 write
+    /// (`GB_CONFLICT_LCDC_CGB`, pinned by age `m3-bg-lcdc` [Cgb]); double speed
+    /// glitches either direction (`GB_CONFLICT_LCDC_CGB_DOUBLE`).
+    pub(in crate::ppu) fn tile_data_read(&self, addr: usize) -> u8 {
+        if self.tile_sel_glitch != 1 {
+            return self.vram[addr];
+        }
+        let area_8000 = !self.ds || self.render.t_lcdc & LCDC_TILE_DATA != 0;
+        if !area_8000 {
+            self.render.sel_glitch_data
+        } else if self.render.t_no < 0x80 {
             self.render.t_no
         } else {
             self.vram[addr]
@@ -597,28 +628,20 @@ fn bg_map_col(
     (v.div_euclid(8) & 31) as u8
 }
 
-/// SCX as of N fetcher advances before the tile-number read, on DMG and in
-/// double speed (CGB single speed takes it on the step's first dot instead,
-/// see `fetcher_step`).
-fn map_scx_formed(r: &Render, cgb: bool) -> u8 {
+/// SCX as of N fetcher advances before the tile-number read, on DMG (CGB takes
+/// it on the step's first dot instead, see `fetcher_step`).
+fn map_scx_formed(r: &Render) -> u8 {
     // The BG map address is formed two fetcher steps before the VRAM access,
     // so an SCX write inside that window cannot retarget the fetch already in
-    // flight. It holds on DMG and in double speed, but not on a line that selected
-    // sprites: an OBJ fetch stalls the BG fetcher and moves the address
-    // formation with it (gambatte `scx_during_m3_spx*`).
-    //
-    // Before the line's first pixel ships (`lx == 0`) the DMG pipeline runs a
-    // dot further back than the CGB's — the same offset its `bg_map_col`
-    // anchor carries — so its startup fetches form the address one step
-    // earlier still (gambatte `scx_during_m3` rounds 4/5 of every `scx_03*`
-    // directory, whose first full tile must miss a write committing one dot
-    // after the CGB's cut-off).
-    //
-    // Neither arm below is line-dependent: line 0's double-speed shift lives
-    // in the FF43 commit debt instead (`stage_write_dots`), not here.
-    let d = if r.has_line_objects() {
+    // flight — but not on a line that selected sprites: an OBJ fetch stalls the
+    // BG fetcher and moves the address formation with it (gambatte
+    // `scx_during_m3_spx*`). Before the line's first pixel ships (`lx == 0`)
+    // the address forms one step earlier still (gambatte `scx_during_m3`
+    // rounds 4/5 of every `scx_03*` directory, whose first full tile must miss
+    // a write committing one dot after the CGB's cut-off).
+    let d = if r.n_sprites > 0 {
         0
-    } else if r.lx == 0 && !cgb {
+    } else if r.lx == 0 {
         3
     } else {
         2

@@ -314,12 +314,40 @@ grid missed), gambatte `scy_during_m3_spx09_ds_1/_2` [Cgb]; mealybug
 `m3_lcdc_tile_sel_change2` / `_win_change2` [Cgb] move from 427/438 to 95/106 px.
 Unit tests: `render_tests/cgb_fetch.rs`.
 
-Double speed keeps its own commit offsets and read leads (SameBoy's
-`GB_CONFLICT_LCDC_CGB_DOUBLE` lands LCDC one dot before the M-cycle end); only
-the map select moved to the first dot there. Measured: `bgtilemap_spx08_ds_2/_3`
-[Cgb] need it, while `_ds_1/_4` stay baselined because their line-0 writes land
-two dots after SameBoy's (the double-speed line-0 dispatch offset
-`stage_write_dots` already carries for SCX).
+### Double speed: SameBoy's write instants and address dots (2026-12-05, +2/−0)
+
+The double-speed write M-cycle is 2 dots; with `L` its end, our stage dot + 6 on
+lines 1-143 (traced: `bgtiledata_spx09_ds_1` [Cgb], SameBoy's LCDC partial
+write lands on cfl 119/243, our stage dots 114/238):
+
+| register | view lands (SameBoy conflict class) | read by |
+|---|---|---|
+| SCX | `L - 1` (`GB_CONFLICT_SCX_DMG_AND_CGB_DOUBLE`) | the fine-scroll comparator at the pop; the map column on the fetch step's first dot |
+| LCDC render bits | `L - 1` (`GB_CONFLICT_LCDC_CGB_DOUBLE` writes all but BG_EN there) | map select and tile-data area on the step's first dot |
+| LCDC.4 change, either direction | the read on that dot glitches (`tile_sel_glitch` for 2 CPU cycles = 1 dot) | `Ppu::tile_data_read`: the tile number for a $8000-area step, the last tile-data byte read (`Render::sel_glitch_data`, SameBoy `data_for_sel_glitch`) for an $8800-area one |
+
+Deleted: the post-lock SCX debt 2 (`hunt_done && dot >= hunt_match_dot`), and
+the double-speed `map_scx_formed` leads (0 on sprite lines, 2 on bare). The
+first tile takes its SCX two dots back like its SCY (the `first_discard`
+refetch). Single speed does not: `scx_0761c0/scx_during_m3_3/_4` [Cgb] break
+with that lead (SameBoy passes them), so the single-speed line-start SCX writes
+are evidently not on `L = s + 8`; unexplained. Lifted:
+`scx_0761c0/scx_during_m3_ds_5/_6` [Cgb]. The glitch and the first-dot data area
+are neutral on the corpus (age `m3-bg-lcdc-ds` stays exact, as SameBoy is).
+Unit tests: `render_tests/cgb_fetch.rs` (`ds_*`).
+
+**The remaining double-speed pixel rows are a line-0 CPU phase, not the
+render.** On line 0 SameBoy's STAT handler — and every write in it — runs 2 dots
+after its lines-1-143 position (LCDC lands on cfl 121/245), ours 4 dots after
+(staged 118/242 against 114/238): one DS M-cycle late. Landing our line-0 LCDC
+render view 2 dots earlier, as a measurement only, makes all nine
+`bgtiledata_spx08_ds_3/_4`, `spx09_ds_1/_3/_4`, `bgtilemap_spx08_ds_1/_4`,
+`spx09_ds_1/_4` [Cgb] pixel-exact, and the `scx_during_m3` line-0 rows
+(`old/offset_3/_ds_2`, `scx_0360c0/_ds_2`) miss on line 0 only too. The FF43
+line-0 arm in `stage_write_dots` ("line 0 defers nothing") is the same offset,
+carried in the commit path. The fix belongs in the line-0 mode-2 STAT rise
+(`update_mode_for_interrupt` holds line 0's source until dot 4; SameBoy raises
+it one dot after the other lines', display.c `current_line != 0`).
 
 ### Object planes read LCDC.2 on their own dots (2026-12-05, +1/−0)
 
@@ -430,8 +458,8 @@ rank-based `classify_pixel.py` calls SameBoy a PASS here only because colour 1
 and 0 are adjacent ranks.) Both `m3-bg-lcdc` and `m3-bg-lcdc-nocgb` [Cgb] are
 now pixel-exact; SameBoy fails the second.
 
-Double speed has no glitch read here: `m3-bg-lcdc-ds` is already exact without
-one, so SameBoy's `GB_CONFLICT_LCDC_CGB_DOUBLE` variant is not ported. The two
+Double speed glitches either direction, see "Double speed: SameBoy's write
+instants" above. The two
 mealybug `m3_lcdc_tile_sel{,_win}_change2` [Cgb] photos (baselined, SameBoy
 fails them too) now show the glitch artifacts one band early. That is the base
 CGB LCDC-view residue in the mealybug note below, not the glitch: both rows were

@@ -92,15 +92,20 @@ fn cgb_tile_data_area_is_read_on_the_read_dot() {
 }
 
 /// The dot from which the pipeline view shows a mid-mode-3 write to `addr`
-/// staged on dot `s` (the interconnect's path: stage, the write M-cycle's 8
+/// staged on dot `s` (the interconnect's path: stage, the write M-cycle's
 /// half-dots, the architectural write), counted from `s`.
 fn view_lands(addr: u16) -> u16 {
+    view_lands_at(addr, false)
+}
+
+fn view_lands_at(addr: u16, ds: bool) -> u16 {
     let mut p = cgb_on(0x91);
+    p.ds = ds;
     run_to(&mut p, 3, 120);
     let s = p.dot;
-    let dots = p.stage_write_dots(addr, false);
+    let dots = p.stage_write_dots(addr, ds);
     p.stage_write(addr, 0x5A, dots);
-    for _ in 0..8 {
+    for _ in 0..if ds { 4 } else { 8 } {
         p.tick_half();
     }
     p.write(addr, 0x5A);
@@ -129,4 +134,34 @@ fn cgb_render_registers_land_on_sameboy_write_instants() {
     assert_eq!(view_lands(0xFF47), 7, "BGP");
     assert_eq!(view_lands(0xFF42), 8, "SCY");
     assert_eq!(view_lands(0xFF43), 8, "SCX");
+}
+
+/// The double-speed `tile_sel` glitch (SameBoy `GB_CONFLICT_LCDC_CGB_DOUBLE` +
+/// `data_for_tile_sel_glitch`): the read in the T-cycle the render view takes
+/// an LCDC.4 change, in either direction, returns the tile number when the
+/// step formed its address in the $8000 area and the last tile-data byte read
+/// when it formed it in the $8800 area.
+#[test]
+fn ds_tile_sel_glitch_reads_by_the_steps_area() {
+    let mut p = cgb_on(0x91);
+    p.ds = true;
+    p.vram[0x10] = 0x99;
+    p.render.t_no = 0x01;
+    p.render.sel_glitch_data = 0x3C;
+    p.tile_sel_glitch = 1;
+    p.render.t_lcdc = 0x91;
+    assert_eq!(p.tile_data_read(0x10), 0x01, "$8000 area: tile number");
+    p.render.t_lcdc = 0x81;
+    assert_eq!(p.tile_data_read(0x10), 0x3C, "$8800 area: last data byte");
+    p.tile_sel_glitch = 0;
+    assert_eq!(p.tile_data_read(0x10), 0x99, "no glitch: VRAM");
+}
+
+/// Double speed: SCX reaches the pipeline one dot before the 2-dot write
+/// M-cycle ends (SameBoy `GB_CONFLICT_SCX_DMG_AND_CGB_DOUBLE`,
+/// `pending_cycles - 2`), on lines 1-143 `s + 5` (traced: `bgtiledata_spx09_ds_1`
+/// [Cgb], SameBoy's LCDC partial write lands on the same dot).
+#[test]
+fn ds_scx_lands_on_sameboy_write_instant() {
+    assert_eq!(view_lands_at(0xFF43, true), 5);
 }

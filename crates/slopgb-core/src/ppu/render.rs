@@ -166,15 +166,20 @@ pub(super) struct Render {
     t_attr: u8,
     t_lo: u8,
     t_hi: u8,
-    /// LCDC (CGB), SCX and SCY (CGB single speed) as the current fetch step
-    /// formed its VRAM address on its first dot (`FetchPhase::TileNoWait` /
-    /// `LoWait` / `HiWait`), SameBoy's `GB_FETCHER_GET_TILE_T1` and friends —
-    /// the second dot reads VRAM at that address. Only the map select is
-    /// taken from `t_lcdc`: LCDC.4 is read on the second dot (see
+    /// LCDC and SCX (CGB) and SCY (CGB single speed) as the current fetch
+    /// step formed its VRAM address on its first dot (`FetchPhase::TileNoWait`
+    /// / `LoWait` / `HiWait`), SameBoy's `GB_FETCHER_GET_TILE_T1` and friends —
+    /// the second dot reads VRAM at that address. At single speed only the map
+    /// select is taken from `t_lcdc`, LCDC.4 being read on the second dot (see
     /// `Ppu::fetcher_step`).
     t_lcdc: u8,
     t_scx: u8,
     t_scy: u8,
+    /// The last tile-data byte the PPU read (BG high plane, object high plane,
+    /// or a glitched low-plane read's real byte): what a double-speed
+    /// `tile_sel` glitch read returns for an $8800-area step (SameBoy
+    /// `data_for_sel_glitch`).
+    sel_glitch_data: u8,
 
     // Sprites (selected during OAM scan). `pub(super)` for the
     // sprite-at-window-X check (`stat_irq.rs`), like `n_sprites` below.
@@ -367,6 +372,7 @@ impl Render {
             t_lcdc: 0,
             t_scx: 0,
             t_scy: 0,
+            sel_glitch_data: 0,
             sprites: [Sprite::default(); 10],
             n_sprites: 0,
             fetched: 0,
@@ -871,6 +877,7 @@ impl Render {
         w.u8(self.t_lcdc);
         w.u8(self.t_scx);
         w.u8(self.t_scy);
+        w.u8(self.sel_glitch_data);
         for s in &self.sprites {
             s.write_state(w);
         }
@@ -932,6 +939,7 @@ impl Render {
         self.t_lcdc = r.u8()?;
         self.t_scx = r.u8()?;
         self.t_scy = r.u8()?;
+        self.sel_glitch_data = r.u8()?;
         for s in &mut self.sprites {
             s.read_state(r)?;
         }

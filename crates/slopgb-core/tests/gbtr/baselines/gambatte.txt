@@ -330,12 +330,14 @@ gambatte/oamdma/oamdma_late_speedchange_stat_2_cgb04c_out3.gbc [Cgb]
 # $4261 is what that console had in OBJ palette RAM at hand-off. Ours is $1CF2
 # because the post-boot synthesis installs the DMG-compat OBJ palette even for
 # CGB-flagged carts. See docs/hardware-state/ppu-render.md.
-# `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30.
+# `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30; `scx_0761c0/_ds_5/_6`
+# [Cgb] by SameBoy's double-speed SCX instant with the map column formed on the
+# fetch step's first dot. The line-0 DS rows here (and bgtiledata/bgtilemap
+# spx*_ds) all miss because our line-0 STAT handler runs one DS M-cycle after
+# SameBoy's (see docs/hardware-state/ppu-render.md).
 gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_2.gbc [Cgb]
 gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc [Cgb]
 gambatte/scx_during_m3/scx_0360c0/scx_during_m3_ds_2.gbc [Cgb]
-gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_5.gbc [Cgb]
-gambatte/scx_during_m3/scx_0761c0/scx_during_m3_ds_6.gbc [Cgb]
 gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Cgb]
 gambatte/scx_during_m3/scx_during_m3_spx2.gbc [Cgb]
 gambatte/scx_during_m3/scx_during_m3_spx2_ds.gbc [Cgb]

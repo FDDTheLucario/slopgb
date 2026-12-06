@@ -153,9 +153,12 @@ impl Ppu {
             let value = self.render_lcdc_pending.take().map_or(0, |(v, _)| v);
             let old = self.eff.render_lcdc;
             if self.model.is_cgb() {
-                // An LCDC.4 1→0 write glitches the tile-data read in its own
-                // T-cycle (see `Ppu::tile_data_read`); double speed has none.
-                if !self.ds && old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0 {
+                // An LCDC.4 change glitches the tile-data read in its own
+                // T-cycle (see `Ppu::tile_data_read`): a 1→0 write in single
+                // speed, either direction in double speed.
+                let falls = old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0;
+                let flips = (old ^ value) & LCDC_TILE_DATA != 0;
+                if (!self.ds && falls) || (self.ds && flips) {
                     self.tile_sel_glitch = 1;
                 }
                 self.eff.render_lcdc = value;

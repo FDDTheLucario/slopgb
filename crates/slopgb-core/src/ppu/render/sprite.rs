@@ -207,6 +207,7 @@ impl Ppu {
             if self.render.obj_hi_at[i] == now {
                 self.render.obj_hi_at[i] = 0;
                 let hi = self.vram[self.sprite_row_addr(i) + 1];
+                self.render.sel_glitch_data = hi;
                 self.merge_sprite_row(i, self.render.obj_lo[i], hi);
             }
         }

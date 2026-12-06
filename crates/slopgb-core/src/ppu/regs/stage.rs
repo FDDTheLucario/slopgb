@@ -29,9 +29,11 @@ impl Ppu {
             // handler — and every write in it — starts one double-speed
             // M-cycle later than on lines 1-143. The `scx_during_m3/*_ds_1`
             // references place the rungs 2 dots ahead of that, which is the
-            // whole deferral. The map-column ring lead stays 2 everywhere
-            // (`map_scx_formed`); only the fine-scroll comparator path — the
-            // hunt lock and `eff.scx` — moves.
+            // whole deferral. SameBoy's handler starts only 2 dots later there
+            // (traced: `bgtiledata_spx09_ds_1` [Cgb], its LCDC writes land at
+            // cfl 121/245 on line 0 against 119/243 on lines 1+, ours stage 4
+            // dots later), so this offsets our late line-0 dispatch; the other
+            // DS registers still carry it (docs/hardware-state/ppu-render.md).
             if self.line == 0 { 0 } else { 2 }
         } else if !self.model.is_cgb() && matches!(addr, 0xFF47..=0xFF49) && !self.glitch_active() {
             // The DMG palette (BGP/OBP FF47-49) commit anchors to the EVEN
@@ -191,25 +193,13 @@ impl Ppu {
                     _ => 0,
                 }
             } else if self.ds {
-                // CGB double-speed: the uniform render-frame read-debt is 4
-                // half-dots (the DS M-cycle is 2 dots, so cc+0→cc+4 is 4hd) for the
-                // pure-render registers. SCX (FF43) POST-match is the exception:
-                // like the SS post-match arm above, a write landing ON OR AFTER the
-                // fine-scroll comparator lock (`hunt_done && dot >= hunt_match_dot`)
-                // is a pure COARSE/tile shift with no mode-3-length effect, but on
-                // the DS grid the uniform 4hd over-shoots the commit by exactly one
-                // whole dot past the post-lock commit. Debt 2 → 6hd re-lands it,
-                // recovering the 4 `scx_during_m3_ds` post-match fine-scroll pixel
-                // legs (scx_0060c0/0063c0 `_5`/`_8`). The match dot itself counts as
-                // post-lock: the comparator resolves against the OLD SCX in that
-                // dot's render tick and the write commits behind it (the same
-                // ordering the same-dot hunt re-open in regs.rs FF43 keys on), which
-                // is what separates `scx_0360c0/_ds_6` from its `_ds_7` sibling.
-                // Writes strictly before the lock keep 4.
-                match addr {
-                    0xFF43 if self.render.hunt_done && self.dot >= self.render.hunt_match_dot => 2,
-                    _ => 4,
-                }
+                // CGB double speed: a uniform 4 half-dots (the DS M-cycle is 2
+                // dots). For SCX that lands on SameBoy's instant, one dot before
+                // the write M-cycle ends (`GB_CONFLICT_SCX_DMG_AND_CGB_DOUBLE`,
+                // `pending_cycles - 2`, sm83_cpu.c), read by the fine-scroll
+                // comparator at the pop and by the map address on the fetch
+                // step's first dot (`Ppu::fetcher_step`).
+                4
             } else if matches!(addr, 0xFF47..=0xFF49)
                 || (!self.glitch_line && matches!(addr, 0xFF42 | 0xFF43))
             {
