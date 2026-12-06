@@ -31,9 +31,12 @@ impl Interconnect {
     }
 
     /// Whether a block flagged in THIS M-cycle reaches the bus only after the
-    /// current read has sampled (see the `hdma_trigger_edge` field docs).
+    /// current read has sampled. Always, when one was flagged: the block
+    /// reaches the bus two dots after the pipe-end level crosses (SameBoy
+    /// enters mode 0 at `cfl` 257 and runs the block at 264), past the read's
+    /// [`ACCESS_PHASE`] sample wherever in the cycle the level crossed.
     pub(super) fn read_precedes_hdma_trigger(&self) -> bool {
-        stamp_blocks(self.hdma_trigger_edge, ACCESS_PHASE)
+        self.hdma_trigger_edge.is_some()
     }
 
     /// Service one flagged VRAM-DMA request, stalling the CPU while the

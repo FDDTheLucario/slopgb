@@ -195,23 +195,17 @@ gambatte/dma/hdma_late_m3speedchange_inc_scx1_2_cgb04c_out02.gbc [Cgb]
 gambatte/dma/hdma_late_m3speedchange_ly_scx1_2_cgb04c_out93.gbc [Cgb]
 gambatte/dma/hdma_late_m3speedchange_ly_scx1_4_cgb04c_out93.gbc [Cgb]
 gambatte/dma/hdma_late_m3speedchange_ly_scx1_6_cgb04c_out93.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_read_hdmadst00_scx1_2_cgb04c_out9F.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_tima_scx1_ds_4_cgb04c_outF7.gbc [Cgb]
 gambatte/dma/hdma_late_speedchange_inc_scx1_ds_2_cgb04c_out02.gbc [Cgb]
 gambatte/dma/hdma_transition_7fffhalt_inc_m3unhalt_cgb04c_out01.gbc [Cgb]
 gambatte/dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Cgb]
 gambatte/dma/hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00.gbc [Cgb]
 gambatte/dma/hdma_transition_halt_m0unhalt_ldaaimm_scx1_cgb04c_out02.gbc [Cgb]
 gambatte/dma/hdma_transition_speedchange_7fffstop_inc_cgb04c_out02.gbc [Cgb]
-# The speed-switch HDMA abort is SOLVED (see `Ppu::hdma_block_m_cycle`): a STOP
-# whose pause begins inside the M-cycle that services the line's HBlank block —
-# the mode-0 flip plus 5 dots, one M-cycle wide — catches the transfer with the
-# core clock already gated, so it aborts with the count latched and FF55 gains
-# bit 7. Landing before that M-cycle leaves the transfer running; landing after
-# it means the block already went and the transfer completes. Recovered the five
-# `hdma_transition_speedchange_hdmalen*` rows plus
-# `hdma_late_m3speedchange_hdma5_scx{1,2}_2`. Scoped to a STOP that ENTERS double
-# speed: the `_ds_1` legs leave it and want the transfer to survive.
+# The speed-switch HDMA abort: a block flagged by the STOP opcode's own
+# M-cycle (SameBoy flushes it before enter_stop_mode) is pending at the STOP;
+# entering double speed it fires inside the pause and the gated service aborts
+# the transfer (FF55 bit 7 + count), leaving double speed it waits for the
+# pause end. See docs/hardware-state/dma.md "The STOP's own cycle".
 gambatte/dma/hdma_transition_speedchange_ldaaimm_scx1_cgb04c_outFF.gbc [Cgb]
 gambatte/dma/hdma_transition_speedchange_ldaaimm_scx1_ds_cgb04c_out03.gbc [Cgb]
 # A block serviced inside the speed-switch pause advances the frozen OAM
@@ -729,12 +723,6 @@ gambatte/window/late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc [Cgb]
 #   the interrupt dispatch sample (traded for the hdma_start_2 family).
 # * lcd_offset/offset3_lyc99int_m0stat_count_scx1_2: traded for its
 #   offset1_*_scx2_2 sibling.
-gambatte/dma/hdma_late_m3speedchange_hdma5_scx1_ds_2_cgb04c_outFF.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_hdma5_scx2_ds_2_cgb04c_outFF.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_read_hdmadst00_scx1_ds_2_cgb04c_out9F.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_read_hdmadst00_scx2_2_cgb04c_out9F.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_read_hdmadst00_scx2_ds_2_cgb04c_out9F.gbc [Cgb]
-gambatte/dma/hdma_late_m3speedchange_tima_scx1_ds_3_cgb04c_outF6.gbc [Cgb]
 gambatte/dma/hdma_m0speedchange_late_m3wakeup_scx1_2_cgb04c_out00.gbc [Cgb]
 gambatte/dma/hdma_m0speedchange_late_m3wakeup_scx2_2_cgb04c_out00.gbc [Cgb]
 

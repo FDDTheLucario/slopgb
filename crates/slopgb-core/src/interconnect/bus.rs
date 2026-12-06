@@ -32,14 +32,15 @@ impl Bus for Interconnect {
         }
         self.tick_machine();
         // An opcode fetch samples first and the block follows it in
-        // `Bus::run_dma` (see `Bus::fetch`). A block flagged before a data read
-        // takes the bus before the read samples (gambatte: reads yield,
-        // in-flight writes commit first) —
-        // `hdma_m0speedchange_late_m3wakeup_scx2_1` reads FF55 in the cycle its
-        // post-STOP hblank flags the block and must see it retired — unless the
-        // trigger reaches the bus only after that sample, when the block waits
-        // for the next seam (`hdma_start_1` must read the untransferred `$00`;
-        // the three `hdma_late_*_1` need their FF5x write to win M 48).
+        // `Bus::run_dma` (see `Bus::fetch`). A block flagged before a data
+        // read's own cycle takes the bus before the read samples (gambatte:
+        // reads yield, in-flight writes commit first) —
+        // `hdma_m0speedchange_late_m3wakeup_scx2_1`'s FF55 read follows the
+        // operand cycle that flagged its post-STOP block and sees it retired.
+        // A block flagged in the read's own cycle reaches the bus after the
+        // sample and waits for the next seam (`hdma_start_1` must read the
+        // untransferred `$00`; the three `hdma_late_*_1` need their FF5x write
+        // to win M 48).
         if !self.hdma_opcode_fetch && !self.read_precedes_hdma_trigger() {
             self.service_vram_dma();
         }

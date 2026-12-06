@@ -474,6 +474,48 @@ fn speed_switch_aborts_pending_hblank_block_entering_double_speed() {
     assert_eq!(b.peek_no_io(0x8010), 0x00, "no further blocks");
 }
 
+/// A block the STOP opcode's own M-cycle flags is still pending at the STOP:
+/// SameBoy's `stop()` flushes that cycle before `enter_stop_mode` sets
+/// `stopped`, so the display's `hdma_on` survives; one flagged a cycle later
+/// is suppressed. Entering double speed the pending block fires inside the
+/// pause, where the gated service copies it and aborts the transfer
+/// (`dma/hdma_late_m3speedchange_read_hdmadst00_scx2_2` reads the copied
+/// `$9F`, `_hdma5_scx2_2` reads `$80`; their `_1` siblings flag one cycle
+/// later and read neither).
+#[test]
+fn speed_switch_takes_the_block_its_own_cycle_flags() {
+    let setup = || {
+        let mut b = ic_cgb_mode();
+        fill_wram(&mut b, 0xC000, 0x40, 0x20);
+        setup_gdma_regs(&mut b, 0xC000, 0x0000);
+        b.write(0xFF40, 0x91);
+        b.write(0xFF4D, 0x01);
+        b.write(0xFF55, 0x81); // two blocks
+        b
+    };
+    let lead = {
+        let mut b = setup();
+        let mut n = 0u32;
+        while !b.ppu.hdma_trigger_level() {
+            b.tick();
+            n += 1;
+        }
+        n
+    };
+    // `lead - 1` idle cycles: the skipped-byte read (the STOP's own cycle in
+    // SameBoy's frame) raises the trigger. `lead - 2`: the cycle after it.
+    for (idle, taken) in [(lead - 1, true), (lead - 2, false)] {
+        let mut b = setup();
+        for _ in 0..idle {
+            b.tick();
+        }
+        assert!(b.stop(0x0000, false));
+        assert_eq!(b.peek_no_io(0x8000) == 0x40, taken, "{idle} idle cycles");
+        let ff55 = b.read_no_tick(0xFF55);
+        assert_eq!(ff55 == 0x81, taken, "{idle}: aborted with bit 7 + count");
+    }
+}
+
 #[test]
 fn speed_switch_defers_pending_hblank_block_leaving_double_speed() {
     let mut b = ic_cgb_mode();

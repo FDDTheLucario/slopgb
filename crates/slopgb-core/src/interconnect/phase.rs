@@ -86,7 +86,7 @@ pub(super) enum EdgeKind {
     /// the whole-M-cycle END phase, like `PalAccess`.
     StatMode,
     /// The HBlank-DMA block request's trigger (`hdma_trigger_edge`), at its
-    /// dot-END eighth plus the block's own bus-arrival lead.
+    /// dot-END eighth.
     HdmaTrigger,
 }
 

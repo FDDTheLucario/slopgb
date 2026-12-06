@@ -169,7 +169,7 @@ impl Interconnect {
         // hdma_transition_speedchange_hdmalen*_hdma5 → $80|len vs
         // hdma_late_m3speedchange_hdma5_*_ds_1 → still active).
         let in_window = self.hdma_mode == HdmaMode::ArmedLcdOn && self.ppu.hdma_period_law();
-        let pending_req = self.vram_dma_req.take();
+        let mut pending_req = self.vram_dma_req.take();
         if switching && !entering_ds {
             // Leaving double speed: the PPU/APU re-pace from the cycle
             // right after the STOP opcode fetch (gambatte lcd_/psg_
@@ -193,6 +193,20 @@ impl Interconnect {
             self.tick_machine();
             self.maybe_oam_bug(skipped_addr, OamBugKind::Read);
             let _ = self.read_no_tick(skipped_addr);
+            // A block flagged by the STOP opcode's own M-cycle is pending at the
+            // STOP: SameBoy's stop() flushes that cycle before enter_stop_mode
+            // sets `stopped`, so the display's `hdma_on` survives the pause,
+            // while one flagged a cycle later is suppressed. That cycle runs
+            // at the OLD speed, so leaving double speed it is only the first
+            // half of this (already single-speed) read; its end is inclusive
+            // (`hdma_late_m3speedchange_*_scx1_2` trigger on it and want the
+            // block, which SameBoy misses).
+            if switching {
+                let stop_cycle_end = if entering_ds { END_PHASE } else { MID_PHASE };
+                if self.hdma_trigger_edge.is_some_and(|e| e <= stop_cycle_end) {
+                    pending_req = pending_req.or(self.vram_dma_req.take());
+                }
+            }
         }
         // STOP resets DIV on every model (Pan Docs "FF04 — DIV"),
         // committing like a write occupying the skipped-byte read slot:
@@ -279,23 +293,6 @@ impl Interconnect {
         // double speed; gambatte's cgb04c expectations are this suite's
         // oracle, and the speedchange2/3/4/5 (DS→single) LY families
         // confirm its doubled length.
-        // A STOP whose pause begins inside the M-cycle that services this
-        // line's HBlank block catches the transfer with the core clock already
-        // gated: it aborts with the count latched, FF55 keeping its length bits
-        // and gaining bit 7 (gambatte dma()'s halted path). Landing before that
-        // M-cycle leaves the transfer running; landing after it means the block
-        // already went and the transfer still completes normally.
-        // Pins gambatte/dma/hdma_transition_speedchange_hdmalen{00,01,7f}_* and
-        // hdma_late_m3speedchange_hdma5_scx{1,2}_2 [Cgb], against the `_1` legs
-        // one M-cycle earlier and hdma_m0speedchange_late_m3wakeup_* far later.
-        if entering_ds
-            && self.hdma_mode == HdmaMode::ArmedLcdOn
-            && self.ppu.hdma_period_law()
-            && self.ppu.hdma_block_m_cycle()
-        {
-            self.hdma5 |= 0x80;
-            self.hdma_mode = HdmaMode::Disabled;
-        }
         let dots_per_m: u64 = if self.double_speed { 2 } else { 4 };
         let target = self.cycles + 0x7FFF * dots_per_m;
         if entering_ds && pending_req.is_some() {

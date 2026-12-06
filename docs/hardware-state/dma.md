@@ -547,3 +547,48 @@ fails).
 
 The halt-family note above ("behind a halt→wake duration gap") is superseded:
 the 32-dot rung-4 gap was the block moving into the prefetch, not the wake.
+
+## The STOP's own cycle keeps its block (2026-12-05, +6/−0)
+
+SameBoy's `stop()` flushes the STOP opcode's own M-cycle, then calls
+`enter_stop_mode` (`stopped = true`), then reads the skipped byte. display.c
+sets `hdma_on` at an hblank only while `!halted && !stopped`, and nothing runs
+`GB_hdma_run` until a run-mode fetch, so a block flagged in that first cycle
+survives the pause while one flagged a cycle later is lost. Traced (SameBoy
+`fp`, half-dots):
+
+| row | STOP fetch | hblank point | SameBoy | want |
+|---|---|---|---|---|
+| `read_hdmadst00_scx2_2` (enter) | 728 | 730, STOP cycle | pending → `9F` | `9F` |
+| `read_hdmadst00_scx2_1` (enter) | 720 | 730, skipped-byte cycle | suppressed → `00` | `00` |
+| `hdma5_scx2_ds_2` (leave) | 544 | 546, STOP cycle | pending → `FF` | `FF` |
+| `hdma5_scx2_ds_1` (leave) | 540 | 546, skipped-byte cycle | suppressed → `00` | `00` |
+
+Our `stop_impl` relabels SameBoy's STOP cycle as the skipped-byte read (its
+tick follows the STOP fetch sample), so a trigger stamped in that read joins
+`pending_req`. The cycle runs at the OLD speed: entering double speed it is the
+whole single-speed read; leaving, our toggle already made the read single
+speed, so only its first half (`hdma_trigger_edge <= MID_PHASE`) is the
+double-speed STOP cycle. The end is inclusive: the `scx1_2` rungs trigger
+exactly on it and want the block. (SameBoy is no oracle for `scx1`: it reads
+all four `scx1` `_1`/`_2` pairs swapped.)
+
+Entering, the pending block then fires inside the pause and the gated service
+copies it and aborts the transfer (gambatte `dma()`'s halted path: FF55 keeps
+its count and gains bit 7). That subsumes the old fitted window
+(`Ppu::hdma_block_m_cycle`, "pause begins in flip+5..flip+9"), which aborted
+without copying and is deleted: the hdmalen and `hdma5_scx{1,2}_2` rows it
+pinned still pass, and `read_hdmadst00_scx{1,2}_2` now also read the copied
+byte.
+
+Lifts `hdma_late_m3speedchange_read_hdmadst00_scx{1,2}{,_ds}_2`,
+`hdma_late_m3speedchange_hdma5_scx{1,2}_ds_2` and
+`hdma_late_m3speedchange_tima_scx1_ds_{3,4}` [Cgb] (+8/−0).
+
+`hdma_transition_speedchange_oamdma` (want `$71`, ours `$72`) also triggers
+on the STOP cycle's end and now copies inside the pause; the OAM DMA is frozen
+there, so the index is unchanged. SameBoy's `$71` comes from
+`leave_stop_mode`'s OAM-DMA catch-up at the START of the pause (`dma_cycles =
+4; GB_dma_run`), which also makes it fail
+`oamdma/oamdmasrcC0_speedchange_readC000` (`12`, want `11`) — a trade, not
+ported.

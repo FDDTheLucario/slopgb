@@ -189,14 +189,10 @@ impl Interconnect {
                 && !self.vram_dma_owns_bus
             {
                 self.vram_dma_req = Some(VramDmaReq::Hblank);
-                // Stamp the trigger's sub-M-cycle position so a read in this
-                // same cycle can tell whether it sampled before the block took
-                // the bus. The block reaches the bus two dots after the
-                // pipe-end level crosses (SameBoy enters mode 0 at `cfl` 257
-                // and runs the block at 264), carried as the trigger's own
-                // commit lead so the level — which the FF55 cancel race is
-                // calibrated against — does not move.
-                self.hdma_trigger_edge = Some(event_phase(EdgeKind::HdmaTrigger, cc, 4));
+                // Stamp the trigger's sub-M-cycle position: a read in this
+                // same cycle samples before the block takes the bus, and a
+                // speed-switch STOP keeps a block its own cycle flagged.
+                self.hdma_trigger_edge = Some(event_phase(EdgeKind::HdmaTrigger, cc, 0));
             }
             self.hdma_prev_hblank = hb;
         }
