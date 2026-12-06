@@ -532,34 +532,43 @@ either clock):
 
 | population | rows | failing, off | failing, on | gained / lost |
 |---|---|---|---|---|
-| A | 5653 | 95 | 102 | +13 / -20 |
+| A | 5653 | 93 | 82 | +12 / -1 |
 | B | 873 | 77 | 77 | 0 / 0 |
 | C | 537 | 65 | 73 | +17 / -25 |
 
-Population A does **not** yet meet its no-loss rule. Its 20 losses are three
-causes:
-
-| rows | cause |
-|---|---|
-| 13 `window/arg/late_wy_*_2` [Cgb] | all anchored on the LYC=153 interrupt, which `Legacy` dispatches one M-cycle late on CGB and `Derived` at the ordinary position. Their WY write now lands 4 dots earlier (pre-tick dot 88 of line 2 instead of 92); the capture says a CGB write there is already too late where the DMG one is not, and the CGB write-scheduled WY compare (`schedule_wy_check`) was calibrated on the late stream. Stage 6 (CGB write commit) |
-| `lycEnable/lycwirq_trigger_ly00_stat50_2`, `m1/m1irq_disable_1`, `m2enable/disable_ly0_1`, `m2enable/late_enable_ly0_1` [Cgb] | CGB STAT writes at line 0 / 144 against a rise that moved from dot 4 to dot 2; the two-phase write (`eng_stat_pending`) and `stat_write_trigger_cgb` are keyed to the old dots. Stage 6 |
-| wilbertpol `gpu/ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C` [Cgb] | a contradiction between references, below |
+Population A's one loss is `lycEnable/lycwirq_trigger_ly00_stat50_2` [Cgb]:
+an LYC write sampled on line 0's dot 0 that must find the VBlank source
+already down (it does on CGB, effective two dots on; not on DMG). FF45 writes
+still go through `write_lyc_cgb`, whose protected windows are keyed to the
+legacy dots; the CGB write lag is applied to WY, LCDC.5 and the STAT
+two-phase write only.
 
 Population C's losses are the rows whose legacy shifted-grid arms
 (`lcd_shift_dots`, `lcd_phase_hd`) now sit on top of derived instants; they
 move with stage 5.
 
+**CGB writes (pulled forward from stage 6).** A CGB write takes effect two
+dots after its sample, a DMG one on it, and a write landing on an event is too
+late for it:
+
+| piece | evidence | code |
+|---|---|---|
+| the window-Y compare runs every fourth dot from the LY change (dots `2 mod 4`), skipping CGB line 0's first | `window/late_wy_{1,2}`, `window/arg/late_wy_{10to0_ly1,FFto1_ly2,1toFF,2toFF}_{1,2,3}`: in every ladder the CGB cut-off is one M-cycle before the DMG one | `line_clock::wy_compare_dot`, `engine.rs` |
+| WY and LCDC.5 reach that compare two dots late on CGB | the same ladders; `window/late_enable_afterVblank_{1,2,3}` | `WY_LAG` / `WIN_EN_LAG` in `Ppu::wy_check_in` |
+| the latch reaches the window logic two dots after its compare; no CGB WX < 7 column cut | `late_wy_FFto2_ly2{,_scx2,_scx3,_scx5,_wx00,_wx0f}`, `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` | `line_clock::WY_LATCH_LAG`, `Ppu::win_activation_lead` |
+| a CGB STAT write sampled two dots before a line-start rise is in time for it, one the same distance before a mode-0 rise is not | `m2enable/disable_ly0_1`, `m1/m1irq_disable_1` against `m0enable/disable_1` | `stat_update_tick` (two-phase write) |
+| line 0's OAM source stays up to dot 4 | `m2enable/late_enable_ly0_{1,2}` | `update_mode_for_interrupt` |
+
 **Contradictions found while implementing.**
 
 - *The previous line's LYC flag on CGB at the aligned sample `p = 2`.*
-  `ly0/lycint152_lyc0flag_4`, `lycint_lycflag/lycint_lycflag_4` (shared
-  `dmg08_cgb04c` wants) read it clear, and `lcd_offset/offset{1,3}_lyc8fint_m1stat_1`
-  bracket the clear to `(1,2]`. The three wilbertpol `-C` rows above need it
-  still set there (holding it makes them pass and breaks the DMG `-GS` builds,
-  which need it clear). `Legacy` passes the wilbertpol rows and fails the
-  gambatte ones; `Derived` the reverse. The wilbertpol baseline header already
-  ranks its 2016-era `-C` expectations below the `cgb04c` captures; the device
-  revision behind `-C` is not recorded.
+  `ly0/lycint152_lyc0flag_4`, `lycint_lycflag/lycint_lycflag_4` read it clear
+  and `lcd_offset/offset{1,3}_lyc8fint_m1stat_1` bracket the clear to `(1,2]`;
+  wilbertpol `gpu/ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C` need it still set.
+  Resolved as a revision difference: the wilbertpol `-C` builds carry the
+  CGB D/E values (SameBoy fails them at CGB C and passes them at CGB E and on
+  the AGB) and now run on `Model::CgbE` + `Agb`, which stay on the legacy
+  clock.
 - *Line 0's dot before mode 2 on CGB.* `ly0/lycint152_ly0stat_2` (shared want)
   reads mode 0 at `p = 2`. mooneye `acceptance/ppu/stat_irq_blocking` [Cgb]
   polls FF41 for mode 0 exactly there with every STAT source enabled and fails

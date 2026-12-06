@@ -17,8 +17,9 @@
 
 use super::*;
 
-/// Which line-start timeline the machine runs. Chosen at construction and
-/// not part of a save state.
+/// Which line-start timeline the machine runs. Set with
+/// `GameBoy::set_line_clock` before the first step; not part of a save
+/// state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineClock {
     /// The calibrated model: line-start interrupt rises on M-cycle
@@ -88,6 +89,45 @@ pub(crate) fn lyc_compare(line: u8, dot: u16) -> Option<u8> {
     }
 }
 
+/// Whether the window-Y compare (WY against the line) runs on `dot`.
+///
+/// It runs every fourth dot from the LY change on (`p = 0 mod 4`, dots
+/// `2 mod 4`): the compare on `p = 0` still holds the ending line, the one
+/// on `p = 4` the new one. Pinned by the `window/late_wy*` and
+/// `window/arg/late_wy_*` write ladders, with a DMG write effective on the
+/// dot its M-cycle ends (`s`) and a CGB one two dots later (the same lag as
+/// STAT and IF writes), a write landing on a compare being too late for it:
+///
+/// - `late_wy_10to0_ly1`, `late_wy_FFto1_ly2`: a write making WY equal the
+///   ending line arms the window at `s = 452` on DMG and `s = 448` on CGB,
+///   not at `s = 452` on CGB (effective on dot 454 = `p 0`) nor later;
+/// - `late_wy_1toFF`, `late_wy_2toFF`: a WY->FF write disarms the new line
+///   at `s = 0` on DMG but not on CGB (effective on dot 2), and at `s = 4`
+///   on neither;
+/// - `late_wy_FFto2_ly2{,_scx2,_scx3,_scx5,_wx00,_wx0f}`: mid-line, the cut
+///   is one M-cycle earlier on CGB than on DMG in all six.
+///
+/// CGB skips line 0's first compare: there `late_wy_{1,2}` disarm at
+/// `s = 0` (effective on dot 2) and not at `s = 4` (dot 6), so the first
+/// compare is on dot 6, where DMG's `s = 0` / `s = 4` pair puts it on dot 2.
+pub(crate) fn wy_compare_dot(cgb: bool, line: u8, dot: u16) -> bool {
+    dot % 4 == 2 && !(cgb && line == 0 && dot == LINE_IRQ_DOT)
+}
+
+/// Dots from a window-Y compare to the window logic seeing its latch: the
+/// legacy model runs the compare on dots `0 mod 4` against a window
+/// activation instant the mid-line ladders fit; the compare is really two
+/// dots earlier (`wy_compare_dot`), and `late_wy_FFto2_ly2_scx{2,3}` (a
+/// compare on dot 98 is too late at SCX 2 and 3, the one on 94 in time) and
+/// `..._wx00` (86 in time, 90 too late) need the activation to follow by the
+/// same two dots.
+pub(crate) const WY_LATCH_LAG: u16 = 2;
+
+/// Half-dots from the end of a CGB write M-cycle to the dot after the one
+/// it takes effect on: effective two dots on, and an event on that dot
+/// still sees the old value.
+pub(crate) const CGB_WRITE_LAG_HD: u8 = 5;
+
 /// The STAT mode bits outside the pixel transfer: `None` from the mode-3
 /// start of a visible line on, where the render decides.
 ///
@@ -116,15 +156,16 @@ impl Ppu {
         self.line_clock = clock;
     }
 
-    /// A CGB halt-woken stream's re-fetch override is armed (the HALT wake is
-    /// stage 3 of the plan and still legacy).
+    /// A CGB halt-woken stream's re-fetch override is armed: its first FF41
+    /// read keeps the legacy value under either clock, because the wake
+    /// itself is not one M-cycle late as on hardware.
     pub(crate) fn halt_refetch_armed(&self) -> bool {
         self.halt_refetch
     }
 
     /// The derived timeline governs this dot: single speed, LCD on, past
     /// the LCD-on line, on a model the captures cover.
-    pub(in crate::ppu) fn derived(&self) -> bool {
+    pub(crate) fn derived(&self) -> bool {
         // The captures are CPU CGB C and the DMG family; CGB E and the AGB
         // have their own ladders (age `*-cgbE`) and stay on the legacy clock.
         self.line_clock == LineClock::Derived
@@ -143,7 +184,7 @@ impl Ppu {
     /// FF41 under the derived clock, sampled where every other register is:
     /// after the M-cycle's ticks. `None` where the legacy read still
     /// answers — a line whose mode-3 length the render extends (sprites, a
-    /// window), which stage 7 of the plan covers.
+    /// window), whose exit is not placed on this clock.
     pub(crate) fn derived_stat(&self) -> Option<u8> {
         if !self.derived() {
             return None;

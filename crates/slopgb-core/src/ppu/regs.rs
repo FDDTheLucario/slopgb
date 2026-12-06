@@ -325,8 +325,18 @@ impl Ppu {
                 // schedules the window-Y compare (`Ppu::wy_check`) for the next
                 // 4-dot boundary, which is how a mid-line WY write can still
                 // trigger — or un-trigger — this line's window.
-                self.wy = value;
-                self.schedule_wy_check();
+                if !self.derived() {
+                    self.wy = value;
+                    self.schedule_wy_check();
+                } else if self.model.is_cgb() {
+                    // Derived clock, CGB: effective two dots on (FF4A reads
+                    // the old value until then — no read can land inside).
+                    self.wy_check_in = engine::WY_LAG | line_clock::CGB_WRITE_LAG_HD;
+                } else {
+                    // Derived clock, DMG: effective at once; the next
+                    // compare dot sees it.
+                    self.wy = value;
+                }
             }
             0xFF45 => {
                 let old = self.lyc;
@@ -417,6 +427,7 @@ impl Ppu {
 
     fn write_lcdc(&mut self, value: u8) {
         let was_on = self.lcdc & LCDC_ENABLE != 0;
+        let win_on = self.lcdc & LCDC_WIN_ENABLE == 0 && value & LCDC_WIN_ENABLE != 0;
         self.lcdc = value;
         // An LCDC write schedules the window-Y compare exactly like a WY one
         // (SameBoy `memory.c:1570`): enabling the window mid-line re-runs the
@@ -427,7 +438,14 @@ impl Ppu {
         // compare falls on the NEXT line (miss, window never draws) while the
         // same write reaches slopgb at `ly0 dot452`, whose compare would still
         // see line 0 and latch.
-        self.schedule_wy_check_at(2);
+        if !self.derived() {
+            self.schedule_wy_check_at(2);
+        } else if self.model.is_cgb() && win_on {
+            // Derived clock, CGB: the window-Y compare sees LCDC.5 two dots
+            // on, like a WY write (`late_enable_afterVblank_{1,2,3}`: an
+            // enable at the line's dot 448 arms it, at 452 only on DMG).
+            self.wy_check_in = engine::WIN_EN_LAG | line_clock::CGB_WRITE_LAG_HD;
+        }
         let now_on = value & LCDC_ENABLE != 0;
         if was_on && !now_on {
             // LCD off: LY=0, mode 0, instantly; the comparison clock stops

@@ -9,6 +9,10 @@ use super::*;
 
 impl Ppu {
     pub(super) fn start_line(&mut self) {
+        // Derived clock: a latch carried into this line is no longer young.
+        if self.derived() {
+            self.wy_trig_dot = 0;
+        }
         // Reset the line-153 FF45-write discriminator each line.
         self.l153_lyc_write_dot = u16::MAX;
         match self.line {

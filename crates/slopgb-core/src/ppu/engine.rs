@@ -301,8 +301,8 @@ impl Ppu {
     /// is what makes a line-boundary WY write land on the OLD line there.
     /// Both operands are architectural (SameBoy reads `io_registers`), so a
     /// write is visible to the very next compare.
-    fn wy_check(&mut self) {
-        if !self.enabled || self.lcdc & LCDC_WIN_ENABLE == 0 {
+    pub(in crate::ppu) fn wy_check(&mut self) {
+        if !self.enabled || self.lcdc & LCDC_WIN_ENABLE == 0 || self.wy_check_in & WIN_EN_LAG != 0 {
             return;
         }
         if i16::from(self.wy) == self.wy_comparison() {
@@ -312,11 +312,22 @@ impl Ppu {
             self.wy_triggered = true;
         }
     }
+}
 
+/// Marks [`Ppu::wy_check_in`] as counting a derived-clock CGB WY write's lag
+/// (the low bits are half-dots left) rather than a legacy scheduled compare.
+pub(in crate::ppu) const WY_LAG: u8 = 0x80;
+/// The same for a derived-clock CGB LCDC.5 enable the compare cannot see yet.
+pub(in crate::ppu) const WIN_EN_LAG: u8 = 0x40;
+
+impl Ppu {
     /// The line [`Self::wy_check`] compares WY against: the raw line on CGB
     /// single speed, `ly_for_comparison` otherwise (DMG and double speed),
     /// which is what lets a line-boundary WY write land on the old line there.
     fn wy_comparison(&self) -> i16 {
+        if self.derived() {
+            return i16::from(self.line);
+        }
         if !self.model.is_cgb() || self.ds {
             let lyfc = self.ly_for_comparison();
             if lyfc != -1 {
@@ -370,7 +381,10 @@ impl Ppu {
             // does not move the window's fetch
             // (`late_scx_late_wy_FFto4_ly4_wx00`).
             let hf = u16::from(self.render.hunt_fine & 7);
-            if self.model.is_cgb() {
+            // Derived clock: no cut — the CGB write lag alone separates
+            // `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` (effective on dots 86
+            // and 90, either side of the compare on 90).
+            if self.model.is_cgb() && !self.derived() {
                 // A WX < 7 window cuts its leading `7 - WX` columns, and those
                 // columns consume that much of the discard the activation is
                 // waiting out — so they come off the lead. The law above was
@@ -397,10 +411,20 @@ impl Ppu {
     /// predicate at SameBoy's instant without moving slopgb's — the fine-scroll
     /// delay is spent as a pixel discard here, not as a later activation.
     pub(super) fn wy_triggered_for_activation(&self) -> bool {
+        if self.derived() {
+            // The latch reaches the window logic `WY_LATCH_LAG` dots after
+            // the compare that set it (`wy_trig_dot` is 0 for a latch carried
+            // in from an earlier line).
+            return self.wy_triggered && self.wy_trig_dot + line_clock::WY_LATCH_LAG <= self.dot;
+        }
         if self.wy_triggered {
             return true;
         }
-        if self.wy_check_in == 0 || !self.enabled || self.lcdc & LCDC_WIN_ENABLE == 0 {
+        if self.wy_check_in == 0
+            || self.wy_check_in & (WY_LAG | WIN_EN_LAG) != 0
+            || !self.enabled
+            || self.lcdc & LCDC_WIN_ENABLE == 0
+        {
             return false;
         }
         u16::from(self.wy_check_in) < 2 * self.win_activation_lead()
@@ -411,6 +435,22 @@ impl Ppu {
     /// and run it when it comes due.
     pub(super) fn wy_check_scheduled_tick(&mut self) {
         if self.wy_check_in == 0 {
+            return;
+        }
+        // Derived clock: a CGB WY write or LCDC.5 enable still on its way. It
+        // lands once the dot it takes effect on has run, so a compare on
+        // that dot still saw the old value.
+        let lag = self.wy_check_in & (WY_LAG | WIN_EN_LAG);
+        if lag != 0 {
+            let left = (self.wy_check_in & !lag) - 1;
+            if left == 0 {
+                self.wy_check_in = 0;
+                if lag == WY_LAG {
+                    self.wy = self.eff.wy;
+                }
+            } else {
+                self.wy_check_in = lag | left;
+            }
             return;
         }
         if self.wy_triggered {
@@ -584,16 +624,19 @@ impl Ppu {
         // dots 1 and 3, and only the dot-1 write may beat the compare, which
         // puts it at dot 3. Dots 1/2 drop five other rows, dot 4 drops this
         // pair — the bracket is exact.
-        // The derived clock dispatches the LYC=153 interrupt where every
-        // other LYC interrupt is, which re-places the same pairs' writes four
-        // dots earlier: line 0 then compares where lines 1-143 do.
-        let base = if self.line == 0 && self.model.is_cgb() && !self.derived() {
+        let base = if self.line == 0 && self.model.is_cgb() {
             8
         } else {
             4
         };
+        // Derived clock: the compare has its own cadence instead.
         let compare_dot = base - u16::from(self.ds);
-        if self.dot == compare_dot {
+        let compare = if self.derived() {
+            line_clock::wy_compare_dot(self.model.is_cgb(), self.line, self.dot)
+        } else {
+            self.dot == compare_dot
+        };
+        if compare {
             self.wy_check();
         }
         if self.line <= 143 {

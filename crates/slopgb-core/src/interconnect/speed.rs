@@ -100,7 +100,7 @@ impl Interconnect {
                 // the enabled STAT source (`stat_src_hblank`) only there.
                 self.ack_squash_dots = if self.double_speed {
                     if self.ppu.stat_src_hblank() { 2 } else { 1 }
-                } else if self.ppu.line_clock() == crate::ppu::LineClock::Legacy
+                } else if !self.ppu.derived()
                     && (matches!(self.ppu.line_dot().0, 0 | 153) || self.ppu.line_dot().1 == 0)
                     && (!self.model.is_cgb() || self.ppu.line_dot().0 != 0)
                 {

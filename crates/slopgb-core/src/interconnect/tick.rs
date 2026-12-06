@@ -114,7 +114,7 @@ impl Interconnect {
                 // Derived clock: the rise sits mid-M-cycle (`p (3, 4]`) and a CGB
                 // wakes only on a flag set a whole M-cycle before the dispatch
                 // sample (`halt/lycirq_m2stat_2`), so it is late at any phase.
-                && (self.ppu.line_clock() == crate::ppu::LineClock::Derived
+                && (self.ppu.derived()
                     || obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0)))
             {
                 // The pure-LYC coincidence rise takes the same second-half

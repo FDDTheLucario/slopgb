@@ -57,8 +57,9 @@ impl StagedWrite {
 }
 
 impl Ppu {
-    /// Serialize every field of the live struct except `model` (ROM-derived —
-    /// a state loads into a same-model machine), in declaration order.
+    /// Serialize every field of the live struct, in declaration order, except
+    /// `model` (ROM-derived — a state loads into a same-model machine) and
+    /// `line_clock` (a state loads into whichever clock the machine runs).
     pub(crate) fn write_state(&self, w: &mut Writer) {
         w.u64(self.frame_count);
         w.bool(self.lcd_regs_written);

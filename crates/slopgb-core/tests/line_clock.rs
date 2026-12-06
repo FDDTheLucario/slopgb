@@ -7,9 +7,9 @@
 //! the capture shows — run under `LineClock::Derived`.
 //!
 //! A row marked [`Open`] is one the derived clock does not reproduce yet; the
-//! test asserts it still differs, so the stage that fixes it has to move the
-//! row to [`Met`] in the same change. The stage that owns each open row is
-//! named next to it.
+//! test asserts it still differs, so the change that fixes it has to move the
+//! row to [`Met`]. Each open row names the mechanism the derived clock does not
+//! model.
 //!
 //! Skips when the ROM bundle is absent (`test-roms/download.sh`), unless
 //! `SLOPGB_REQUIRE_ROMS=1`.
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 enum Status {
     /// The derived clock returns the captured value.
     Met,
-    /// It does not yet; the string names the plan stage that owns it.
+    /// It does not yet; the string names the unmodelled mechanism.
     Open(&'static str),
 }
 use Status::{Met, Open};
@@ -33,15 +33,15 @@ use Status::{Met, Open};
 /// instant.
 type Rung = (&'static str, u64, u16, u8, u8, Status);
 
-const STAGE4: Status = Open("stage 4: double-speed instants");
-const STAGE5: Status = Open("stage 5: grid phase across STOP");
+const DOUBLE_SPEED: Status = Open("double speed runs the legacy model");
+const STOP_GRID: Status = Open("offset3 shares offset1's CPU grid after STOP");
 
 #[rustfmt::skip]
 const RUNGS: &[Rung] = &[
     // LY changes at p = 0.
     ("lycint_ly/lycint_ly_1_dmg08_cgb04c_out5.gbc", 428, 0xFF44, 0xFF, 0x05, Met),
     ("lycint_ly/lycint_ly_2_dmg08_cgb04c_out6.gbc", 432, 0xFF44, 0xFF, 0x06, Met),
-    ("lycint_ly/lycint_ly_ds_1_cgb04c_out5.gbc", 442, 0xFF44, 0xFF, 0x05, STAGE4),
+    ("lycint_ly/lycint_ly_ds_1_cgb04c_out5.gbc", 442, 0xFF44, 0xFF, 0x05, DOUBLE_SPEED),
     ("lycint_ly/lycint_ly_ds_2_cgb04c_out6.gbc", 444, 0xFF44, 0xFF, 0x06, Met),
     // LY reads 153 for p in [0, 6).
     ("ly0/lycint152_ly153_1_dmg08_cgb04c_out98.gbc", 428, 0xFF44, 0xFF, 0x98, Met),
@@ -50,7 +50,7 @@ const RUNGS: &[Rung] = &[
     ("lcd_offset/offset1_lyc98int_ly_count_1_cgb04c_out99.gbc", 436, 0xFF44, 0xFF, 0x99, Met),
     ("lcd_offset/offset2_lyc98int_ly_count_1_cgb04c_out99.gbc", 436, 0xFF44, 0xFF, 0x99, Met),
     ("lcd_offset/offset3_lyc98int_ly_count_1_cgb04c_out99.gbc", 432, 0xFF44, 0xFF, 0x99, Met),
-    ("lcd_offset/offset3_lyc98int_ly_count_2_cgb04c_out9A.gbc", 436, 0xFF44, 0xFF, 0x00, STAGE5),
+    ("lcd_offset/offset3_lyc98int_ly_count_2_cgb04c_out9A.gbc", 436, 0xFF44, 0xFF, 0x00, STOP_GRID),
     // The previous line's LYC flag clears in p (1, 2]; the new one sets by 6.
     ("lycint_lycflag/lycint_lycflag_1_dmg08_cgb04c_out0.gbc", 432, 0xFF41, 0x07, 0x00, Met),
     ("lycint_lycflag/lycint_lycflag_2_dmg08_cgb04c_out6.gbc", 436, 0xFF41, 0x07, 0x06, Met),
@@ -59,7 +59,7 @@ const RUNGS: &[Rung] = &[
     ("ly0/lycint152_lyc0flag_3_dmg08_cgb04c_outC4.gbc", 1340, 0xFF41, 0xFF, 0xC4, Met),
     ("ly0/lycint152_lyc0flag_4_dmg08_cgb04c_outC0.gbc", 1344, 0xFF41, 0xFF, 0xC0, Met),
     ("lcd_offset/offset1_lyc8fint_m1stat_1_cgb04c_outC4.gbc", 432, 0xFF41, 0xFF, 0xC4, Met),
-    ("lcd_offset/offset3_lyc8fint_m1stat_1_cgb04c_outC0.gbc", 432, 0xFF41, 0xFF, 0xC0, STAGE5),
+    ("lcd_offset/offset3_lyc8fint_m1stat_1_cgb04c_outC0.gbc", 432, 0xFF41, 0xFF, 0xC0, STOP_GRID),
     // Line 153: LYC=153 then LYC=0.
     ("ly0/lycint152_lyc153flag_1_dmg08_cgb04c_outC1.gbc", 432, 0xFF41, 0xFF, 0xC1, Met),
     ("ly0/lycint152_lyc153flag_2_dmg08_cgb04c_outC5.gbc", 436, 0xFF41, 0xFF, 0xC5, Met),
@@ -100,10 +100,10 @@ const RUNGS: &[Rung] = &[
     // Line 0's dot before mode 2: the capture reads mode 0; on CGB mooneye
     // `ppu/stat_irq_blocking` needs it non-zero (see `line_start_mode`).
     ("ly0/lycint152_ly0stat_2_dmg08_cgb04c_outC0.gbc", 888, 0xFF41, 0xFF, 0xC0, Open("contested: mooneye stat_irq_blocking [Cgb]")),
-    // Double speed keeps the legacy model until stage 4.
-    ("lcd_offset/offset1_lyc8fint_m1stat_ds_1_cgb04c_outC0.gbc", 444, 0xFF41, 0xFF, 0xC0, STAGE4),
-    ("ly0/lycint152_ly153_ds_1_cgb04c_out98.gbc", 442, 0xFF44, 0xFF, 0x98, STAGE4),
-    ("ly0/lycint152_ly153_ds_4_cgb04c_out99.gbc", 448, 0xFF44, 0xFF, 0x99, STAGE4),
+    // Double speed runs the legacy model under either clock.
+    ("lcd_offset/offset1_lyc8fint_m1stat_ds_1_cgb04c_outC0.gbc", 444, 0xFF41, 0xFF, 0xC0, DOUBLE_SPEED),
+    ("ly0/lycint152_ly153_ds_1_cgb04c_out98.gbc", 442, 0xFF44, 0xFF, 0x98, DOUBLE_SPEED),
+    ("ly0/lycint152_ly153_ds_4_cgb04c_out99.gbc", 448, 0xFF44, 0xFF, 0x99, DOUBLE_SPEED),
 ];
 
 fn rom_root() -> Option<PathBuf> {
@@ -194,7 +194,7 @@ fn derived_clock_reproduces_the_captured_rungs() {
 }
 
 #[test]
-fn every_open_rung_names_its_stage() {
+fn every_open_rung_names_its_mechanism() {
     for &(rel, _, _, _, _, status) in RUNGS {
         if let Open(why) = status {
             assert!(!why.is_empty(), "{rel}");

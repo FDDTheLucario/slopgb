@@ -142,3 +142,26 @@ fn mode_3_reads_from_p_82_83() {
     assert_eq!(mode_at(1, 82), Some(2));
     assert_eq!(mode_at(1, 83), None);
 }
+
+#[test]
+fn wy_compare_runs_every_fourth_dot_from_the_ly_change() {
+    // p = 0 (dot 454, late_wy_10to0_ly1_2) and p = 4 (dot 2, late_wy_1toFF_2).
+    for cgb in [false, true] {
+        assert!(wy_compare_dot(cgb, 1, 454));
+        assert!(wy_compare_dot(cgb, 1, 2));
+        assert!(!wy_compare_dot(cgb, 1, 0));
+        assert!(!wy_compare_dot(cgb, 1, 4));
+        // Mid-line: late_wy_FFto2_ly2_{1,2,3} straddle the compare on dot 94.
+        assert!(wy_compare_dot(cgb, 2, 94));
+        assert!(!wy_compare_dot(cgb, 2, 96));
+    }
+}
+
+#[test]
+fn cgb_skips_line_0s_first_wy_compare() {
+    // late_wy_{1,2} [cgb04c]: a write effective on dot 2 of line 0 disarms,
+    // one effective on dot 6 does not; DMG's pair straddles dot 2.
+    assert!(wy_compare_dot(false, 0, 2));
+    assert!(!wy_compare_dot(true, 0, 2));
+    assert!(wy_compare_dot(true, 0, 6));
+}

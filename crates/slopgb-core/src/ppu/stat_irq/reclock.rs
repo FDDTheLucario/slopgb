@@ -66,7 +66,13 @@ impl Ppu {
                 // The main update() below evaluates the flip against `fin`.
             } else {
                 let k = k + 1;
-                if k == 2 {
+                // Derived clock: the line-start rises on `LINE_IRQ_DOT` come
+                // after a write sampled two dots before them has taken effect
+                // (`m2enable/disable_ly0_1` [Cgb]: the line-0 OAM interrupt is
+                // prevented), where a mode-0 rise at the same distance comes
+                // before it (`m0enable/disable_1` [Cgb]: not prevented).
+                let early = k == 1 && self.derived() && self.dot == line_clock::LINE_IRQ_DOT;
+                if k == 2 || early {
                     self.eng_stat = phase1;
                     let lvl = crate::stat_update::StatUpdate::level(
                         mfi_now,
@@ -154,7 +160,8 @@ impl Ppu {
         // names a real line; hold across the `-1` gaps (`display.c:534`).
         // Derived clock: the previous match holds through the gap and the
         // line's own compare starts at `p (3, 4]` (line 153: LYC=153, then
-        // LYC=0); there is no separate line-start carry-over.
+        // LYC=0). The only hold left is the CGB one over the line's last four
+        // dots (`dot >= 452`), below.
         let derived = self.derived();
         let ly = if derived {
             line_clock::lyc_compare(self.line, self.dot).map_or(-1, i16::from)
@@ -757,7 +764,11 @@ impl Ppu {
                 // `vis_mode` differs only for DMG (CGB line-0 dots 0-3 already
                 // read mode 1); the IRQ side is decoupled from the FF41 read, so
                 // the visible DMG line-0 mode-0 window is untouched.
-                if self.dot == line0_dot {
+                // Derived clock: the source stays up to the dot lines 1-143
+                // drop theirs on (`m2enable/late_enable_ly0_{1,2}`: an enable
+                // sampled on dot 0 still fires, one on dot 4 does not).
+                let held = self.derived() && self.dot > line0_dot && self.dot < 4;
+                if self.dot == line0_dot || held {
                     2
                 } else if self.dot < line0_dot {
                     1
