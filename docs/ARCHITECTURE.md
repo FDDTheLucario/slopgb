@@ -96,8 +96,9 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   before ticking (`Ppu::stage_write`); the staged value expires into a
   separate pipeline-view register copy (`Ppu::eff`) 2 dots (1 in double
   speed) before the architectural commit, with pre-CGB palette registers
-  reading old|new on the transition dot (mealybug README: "BGP takes the
-  value old OR new for one cycle"). Everything the tick-then-access
+  reading old|new on the transition dot (the mealybug `m3_bgp_change`
+  DMG photograph; `docs/hardware-state/line-start-timeline.md`, "Palette
+  writes on the DMG"). Everything the tick-then-access
   contract calibrates — STAT/LYC/IRQ machinery, access blocking, LCDC.7,
   CPU reads — keeps using the architectural registers committed by
   `Ppu::write` after the tick, so nothing mooneye observes moves.

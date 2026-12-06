@@ -376,20 +376,52 @@ impl Ppu {
         }
     }
 
+    /// Derived clock, DMG family: the pixel popping now is the line's
+    /// first, which is latched after the write of its own dot has gone
+    /// through. The mixer reads LCDC.0 and the palettes for it as that
+    /// write leaves them (docs/hardware-state/line-start-timeline.md, "The
+    /// first pixel is latched past the write").
+    fn first_pixel_latch(&self) -> bool {
+        self.render.lx == 0 && self.derived() && !self.model.is_cgb()
+    }
+
     /// LCDC as the mixer sees it for the pixel popping now: the pipeline
-    /// view. Derived clock, DMG family: the first pixel sees LCDC.0 a dot
-    /// ahead, as it does a BGP write (`output_pixel`). Mealybug
-    /// `m3_lcdc_bg_en_change_dmg_blob.png`, BG off sampled at `p` = 106:
-    /// with an X 2 object (lines 16-23) pixel 0 pops on dot 106, the dot
-    /// before the write lands, and is blank; with an X 3 object (lines
-    /// 24-31) pixel 1 pops there and shows the tile.
+    /// view, and for the first pixel LCDC.0 as the write landing on the
+    /// next dot sets it ([`Self::first_pixel_latch`]). Mealybug
+    /// `m3_lcdc_bg_en_change`, the DMG-blob photograph and
+    /// `_dmg_blob.png`, BG off sampled at `p` = 106: with an X 2 object
+    /// (lines 16-23) pixel 0 pops on dot 106, the dot before the write
+    /// lands, and is blank; with an X 3 object (lines 24-31) pixel 1 pops
+    /// there and shows the tile.
     fn mixer_lcdc(&self) -> u8 {
         match self.render_lcdc_pending {
-            Some((value, 1)) if self.render.lx == 0 && self.derived() && !self.model.is_cgb() => {
+            Some((value, 1)) if self.first_pixel_latch() => {
                 let mix = LCDC_BG_ENABLE;
                 (self.eff.render_lcdc & !mix) | (value & mix)
             }
             _ => self.eff.render_lcdc,
+        }
+    }
+
+    /// A DMG palette register (`addr` FF47-FF49) as the mixer reads it for
+    /// the pixel popping now: the pipeline view, `old | new` on a write's
+    /// blend dot (`strobe_tick`), and for the first pixel the written value
+    /// there ([`Self::first_pixel_latch`]).
+    ///
+    /// Age `m3-bg-bgp-dmgC.png`: lines 9 and 21 are white at x = 0, where
+    /// the `$FF` pulse's closing blend pixel falls (it is black at x = 1 on
+    /// lines 8 and 20, one SCX step back); gambatte
+    /// `dmgpalette_during_m3_scx1_4` [dmg08] is white at x = 0 on lines
+    /// 1..143 likewise. No capture has an object-palette bit falling on
+    /// pixel 0.
+    fn mixer_palette(&self, addr: u16) -> u8 {
+        match &self.staged {
+            Some(s) if s.addr == addr && s.dots_left == 0 && self.first_pixel_latch() => s.value,
+            _ => match addr {
+                0xFF47 => self.eff.bgp,
+                0xFF48 => self.eff.obp0,
+                _ => self.eff.obp1,
+            },
         }
     }
 
@@ -454,11 +486,7 @@ impl Ppu {
                 };
                 self.cgb_color(&self.obj_pal_ram, sp.palette, c)
             } else {
-                let obp = if sp.palette == 1 {
-                    self.eff.obp1
-                } else {
-                    self.eff.obp0
-                };
+                let obp = self.mixer_palette(if sp.palette == 1 { 0xFF49 } else { 0xFF48 });
                 // SGB colorizes DMG output: the 2-bit shade selects a color in
                 // the per-cell SGB palette (else straight through dmg_palette).
                 let shade = usize::from((obp >> (sp.color * 2)) & 3);
@@ -479,25 +507,7 @@ impl Ppu {
             sgb_shade = Some(0);
             self.dmg_shade(self.render.lx, 0)
         } else {
-            // Derived clock: the first pixel shows a BGP write's new value on
-            // the write's transition dot, not the blend `strobe_tick` puts in
-            // the view. Age `m3-bg-bgp-dmgC.png` lines 9 and 21 are white at
-            // x = 0, where the `$FF` pulse's closing blend pixel falls (it is
-            // black at x = 1 on lines 8 and 20); gambatte
-            // `dmgpalette_during_m3_scx1_4` [dmg08] is white at x = 0 on
-            // lines 1..143 likewise.
-            let bgp = match &self.staged {
-                Some(s)
-                    if self.render.lx == 0
-                        && s.addr == 0xFF47
-                        && s.dots_left == 0
-                        && self.derived() =>
-                {
-                    s.value
-                }
-                _ => self.eff.bgp,
-            };
-            let shade = usize::from((bgp >> (bg_c * 2)) & 3);
+            let shade = usize::from((self.mixer_palette(0xFF47) >> (bg_c * 2)) & 3);
             sgb_shade = Some(shade as u8);
             self.dmg_shade(self.render.lx, shade)
         };

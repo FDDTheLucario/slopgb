@@ -630,6 +630,88 @@ before its other consumers do. One landing dot per model
 (`line_clock::lcdc_pipe_lag`) and each consumer's own step replace the
 per-speed delays the legacy clock staged LCDC by.
 
+**Palette writes on the DMG.** A DMG palette register reads `old | new` on
+the dot its write is sampled on and the written value from the next dot,
+the one an LCDC write lands on. With `p` the sample, the pixel popping on
+dot `p` (x = `p - 97 - SCX` on a bare line) is drawn through the OR of both
+values, so a bit that rises shows one pixel before a bit that falls.
+
+| ROM | writes (sample `p`; all `ld (c),a`) | captured |
+|---|---|---|
+| mealybug `m3_bgp_change`, the DMG-blob **photograph** (`photos/DMG-blob/m3_bgp_change.jpg` in the mealybug repository: about 17 photo pixels per LCD pixel, fitted to the 160 × 144 grid and read at each pixel's centre) | SCX 0, every pixel colour 0; BGP `b` = `swap(LY)`, so colour 0's shade is `LY / 16 mod 4`. `b + 1` at 98 and `b` at 110; `b + 2` at 170, `b` at 182; `b - 1` at 242, `b` at 254 | a pulse to a darker shade covers thirteen pixels (x 1-13, 73-85, 145-157) and one to a lighter shade eleven (x 2-12, 74-84, 146-156): the middle pulse in all nine 16-line bands, the outer two wherever the glare and the bezel leave them readable. Between shades 1 and 2, where neither value holds the other's bits (lines 16-31 left, 32-47 right, and their repeats), eleven pixels sit between two pixels darker than both |
+| age `m3-bg-bgp-dmgC.png` | every pixel colour 0; `$FF` at `70 + 4n` and `$E4` 12 dots on, `n` = 4..12, each at SCX 0..7 | every pulse is black from the pixel popping on the `$FF` write's dot through the one popping on the `$E4` write's: thirteen pixels from x = `p - 97 - SCX` where the screen holds them all (lines 32, 33, 40-45, 48-79), and up to the closing write's pixel where the left edge cuts it (lines 8, 16-20, 24-31, 34-39, 46, 47) |
+| gambatte `dmgpalette_during_m3/dmgpalette_during_m3_{1..5}`, `_scx1_{1,4}`, `_scx2_1`, `scx3/dmgpalette_during_m3_{1..5}`, `lycint_dmgpalette_during_m3_{1..4}` [dmg08] | every pixel colour 0 under BGP `$FF`; `$00` at `86 + 4(n-1)` and `$FF` at `258 - 4(n-1)` (`lycint`: 90 and 254); line 0's handler four dots late | the `$00` → `$FF` edge is black from x = `p - 97 - SCX` on every rung (157, 153, 149, 145 at SCX 0; 148 at SCX 1; 159 at SCX 2; 158 to 142 at SCX 3) |
+
+**The first pixel is latched past the write.** Four captures put pixel 0
+after a write the other pixels are still inside:
+
+| ROM | write | pixel 0 |
+|---|---|---|
+| age `m3-bg-bgp-dmgC.png` lines 9 and 21 | `$FF` → `$E4` sampled on the dot pixel 0 pops on (98 at SCX 1, 102 at SCX 5) | white, the written value; lines 8 and 20, one SCX step back, have the blend black on x 1 |
+| the same, lines 32 and 44 | `$E4` → `$FF` sampled a dot after pixel 0 pops (98 at SCX 0, 102 at SCX 4) | white, the old value and not the blend |
+| gambatte `dmgpalette_during_m3_scx1_4` [dmg08], lines 1-143 | `$FF` → `$00` at 98, SCX 1 | white |
+| mealybug `m3_lcdc_bg_en_change`, DMG-blob photograph and `_dmg_blob.png`, lines 16-23 | LCDC.0 cleared at 106, landing on dot 107; an X 2 object puts pixel 0 on dot 106 | blank, where pixel 1 of lines 24-31, popping on that dot, is drawn |
+
+Pixel 0 leaves the pipe after the write of its own dot has gone through: it
+shows the written palette where another pixel shows the blend, and an
+LCDC.0 change a dot before any other pixel does. It still shows the old
+palette when the blend is the next dot's. That orders the events inside a
+dot — the other pixels' latch, the end of the write (the palette settled,
+LCDC changed), pixel 0's latch, the start of the next dot's write — and
+makes the stretch a palette reads `old | new` for shorter than a dot. The
+mixer reads LCDC.0 and all three palettes for pixel 0 as that dot's write
+leaves them (`Ppu::first_pixel_latch`). Only BGP and LCDC.0 have a capture
+there; OBP0 and OBP1 follow from the latch, and no capture has an
+object-palette bit falling on pixel 0. The LCDC.1 clear that reaches pixel
+0 a dot early on `Model::Dmg` (`Ppu::dmg_lcdc_write_conflict`, mealybug
+`m3_lcdc_obj_en_change`) is the same order.
+
+**The `dmg08` palette references draw no blend.** On the `$FF` → `$00`
+edge the gambatte `_dmg08.png` is white from x = `p - 97 - SCX`, the pixel
+the photograph has still dark. Eight rows differ from the rule above by
+that one pixel a line and by nothing else:
+
+| row | lines whose `$00` write has `p - 97 - SCX` ≥ 1 | pixels |
+|---|---|---|
+| `dmgpalette_during_m3_3`, `_scx1_4`, `scx3/dmgpalette_during_m3_4` | line 0 (`$00` at 98, 102, 102) | 1 |
+| `dmgpalette_during_m3_{4,5}`, `scx3/dmgpalette_during_m3_5` | 0-143 | 144 |
+| `lycint_dmgpalette_during_m3_{3,4}` | 1-143 | 143 |
+
+A `_dmg08.png` is not a capture. It is gambatte's own frame, kept once it
+had been compared with the console by eye, and gambatte moves a DMG palette
+at one instant (`LCD::dmgBgPaletteChange`: `update(cc)`, then the new
+value), so its frame cannot hold the blend. The same ROM's `_gba.png`,
+where there is one (13 of the 17), is its exact negative: one picture for
+both consoles. What the eye checks on such a picture is whether a black
+strip stands at the screen edge, and there every rung agrees with the
+rule: a strip wherever `p - 97 - SCX` ≥ 1 and none at 0 (`_scx1_4`, the
+first pixel) or below. Only the strip's width, one pixel more on hardware,
+is not in the picture. Measured: with the palette moved at one instant on
+the blend dot all seventeen `_dmg08.png` of the directory match exactly,
+and mealybug `m3_bgp_change{,_sprites}` [Dmg] and age `m3-bg-bgp` [Dmg]
+fail (496, 388 and 62 pixels). The eight rows stay baselined: matching them
+takes the blend off a write the photograph shows it on (mealybug lines
+48-63: the same instruction, sampled at 98 under SCX 0, colour 0 going
+3 → 0).
+
+**`halt/lycint_dmgpalette_during_m3_{1..4}` are CGB pictures.** These four
+have no `_dmg08` reference; the harness judges `Model::Dmg` against the
+untagged `.png`, which upstream's runner never opens. `Model::Cgb`
+reproduces all four pixel for pixel. The picture holds the CGB HALT wake,
+one M-cycle after the running dispatch (D2), where the DMG wakes on the
+running dispatch (`halt/lycirq_m2stat_2_dmg08_out2_cgb04c_out3`): four
+pixels on every edge. It also holds CPU CGB C's palette instant, the
+written value from the pixel popping on dot `p + 1` and no blend, a fifth
+pixel on the edge that darkens; `_gba.png` is the same picture one pixel to
+the left, the later revisions' instant
+([CGB E and the AGB](#cgb-e-and-the-agb)). On the DMG the kernel writes
+`$FF` at `86 + 4(n-1)` and `$00` at `250 - 4(n-1)`, on the CGB four dots
+later. They stay baselined as a revision difference.
+
+In code: `line_clock::dmg_palette_blend_lag` (the blend dot, one before
+`lcdc_pipe_lag`'s landing), `Ppu::strobe_tick` (the OR),
+`Ppu::first_pixel_latch`. Unit tests: `ppu/render_tests/dmg_palette.rs`.
+
 **Objects on the last pixel position.** Ten objects at X 167 leave the
 mode-0 interrupt on the bare line's dot and hold only the mode:
 `sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08, cgb04c] read FF0F
@@ -880,6 +962,19 @@ line").
     on lines 0 and 1 and a whole tile on lines 5 and 6. The write (sampled at
     86) lands as the first tile is fetched, and no other DMG row moves a WX
     write across that fetch.
+- The DMG's first pixel beyond BGP and LCDC.0. An object-palette bit
+  falling on pixel 0, and LCDC.1 set by a write landing the dot after
+  pixel 0 pops, have no capture: `Ppu::first_pixel_latch` gives OBP0 and
+  OBP1 the latch, and LCDC.1 keeps its one early case, the clear on
+  `Model::Dmg` (`Ppu::dmg_lcdc_write_conflict`). Giving the first pixel
+  LCDC.1 from the landing write in both directions moves no pixel of
+  mealybug `m3_lcdc_obj_en_change{,_variant}`, `m3_lcdc_bg_en_change`,
+  `m3_obp0_change` or `m3_bgp_change_sprites` [Dmg]. The MGB and the SGB
+  have no palette capture at all and take the DMG's rule.
+- A photograph of a `$FF` → `$00` BGP write on a one-NOP ladder (the
+  gambatte `dmgpalette_during_m3` ROMs on a DMG): whether its black strip
+  is one pixel wider than the `_dmg08.png`'s closes the eight rows of
+  "Palette writes on the DMG" either way.
 - The post-boot grid of `display_startstate/*` (which line/`p` the boot ROM
   hands over on).
 

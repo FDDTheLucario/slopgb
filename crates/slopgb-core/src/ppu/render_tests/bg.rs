@@ -115,34 +115,6 @@ fn strobe_bgp_write_commits_with_a_dmg_blend_pixel() {
     );
 }
 
-/// The DMG's first pixel does not show the blend: a BGP write whose
-/// transition dot is pixel 0's shows the new value there. Age
-/// `m3-bg-bgp-dmgC.png`: the `$FF` pulse ends on its blend pixel, drawn black
-/// at x = 1 on line 8 (SCX 0) and line 20 (SCX 4); one SCX step on, where it
-/// would be x = 0, lines 9 and 21 are white from x = 0. The pulse's leading
-/// blend pixel at x = 0 is black like the pulse (lines 33, 45).
-#[test]
-fn dmg_bgp_blend_pixel_is_not_shown_at_x0() {
-    let line_after = |write_dot| {
-        let mut p = dmg_on(0x91);
-        set_tile_row(&mut p, 0, 1, 2, 0xFF, 0x00); // solid color 1
-        for col in 0..32 {
-            set_map(&mut p, 0x1800, 0, col, 1);
-        }
-        p.write(0xFF43, 1);
-        run_to(&mut p, 2, write_dot);
-        mcycle_write(&mut p, 0xFF47, 0xE8);
-        finish_line(&mut p);
-        [px(&p, 2, 0), px(&p, 2, 1), px(&p, 2, 2), px(&p, 2, 3)]
-    };
-    assert_eq!(
-        line_after(88),
-        [LIGHT, LIGHT, BLACK, DARK],
-        "blend at x = 2"
-    );
-    assert_eq!(line_after(86), [DARK, DARK, DARK, DARK], "none at x = 0");
-}
-
 #[test]
 fn strobe_bgp_write_clean_switch_on_cgb() {
     let mut p = cgb_on(0x91);
@@ -187,33 +159,6 @@ fn strobe_obp0_write_blend_pixel_dmg() {
         "transition pixel: OBP0 reads old|new = 0xEC (color 1 -> shade 3)"
     );
     assert_eq!(px(&p, 2, 3), DARK, "after the commit: new OBP0 (shade 2)");
-}
-
-/// Double speed: the M-cycle is 2 dots (not 4), so the strobe stages with a
-/// `dots=1` offset and ticks 2. The commit still lands mid-line with the DMG
-/// BGP OR-quirk blend pixel; this pins the DS staging path drives the same
-/// old -> blend -> new transition, one dot tighter than single speed.
-#[test]
-fn strobe_double_speed_commits_with_a_dmg_blend_pixel() {
-    let mut p = dmg_on(0x91);
-    set_tile_row(&mut p, 0, 1, 2, 0xFF, 0x00);
-    for col in 0..32 {
-        set_map(&mut p, 0x1800, 0, col, 1);
-    }
-    run_to(&mut p, 2, 130);
-    p.stage_write(0xFF47, 0xE8, 1); // DS M-cycle = 2 dots, stage 1 dot early
-    for _ in 0..2 {
-        p.tick();
-    }
-    p.write(0xFF47, 0xE8);
-    finish_line(&mut p);
-    assert_eq!(px(&p, 2, 42), LIGHT, "ds: before the commit, old (shade 1)");
-    assert_eq!(
-        px(&p, 2, 43),
-        BLACK,
-        "ds: transition pixel reads old|new = 0xEC (color 1 -> shade 3)"
-    );
-    assert_eq!(px(&p, 2, 44), DARK, "ds: after the commit, new (shade 2)");
 }
 
 /// The SCX fine scroll is a live position comparator, not a latched

@@ -142,6 +142,9 @@ mod ds_writes;
 #[path = "render_tests/derived_exit.rs"]
 mod derived_exit;
 
+#[path = "render_tests/dmg_palette.rs"]
+mod dmg_palette;
+
 #[path = "render_tests/sprite.rs"]
 mod sprite;
 

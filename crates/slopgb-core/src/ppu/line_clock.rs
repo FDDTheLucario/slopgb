@@ -236,6 +236,23 @@ pub(crate) fn lcdc_pipe_lag(cgb: bool, ds: bool) -> u8 {
     if cgb { 4 - u8::from(ds) } else { 3 }
 }
 
+/// Dots from the start of a DMG-family palette write's M-cycle to the dot
+/// the register reads `old | new` on: the dot before the written value
+/// lands, which is the dot an LCDC write lands on ([`lcdc_pipe_lag`]). With
+/// `p` the write's sample the blend is dot `p`, so the pixel popping there
+/// (x = `p - 97 - SCX` on a bare line) is drawn through both values and a
+/// bit that rises shows a pixel before one that falls.
+///
+/// Mealybug `m3_bgp_change`, the DMG-blob photograph (BGP rewritten at
+/// `p` = 98, 170 and 242 and restored twelve dots on, SCX 0, every pixel
+/// colour 0): a pulse to a darker shade covers x 1-13, 73-85 and 145-157,
+/// thirteen pixels, and one to a lighter shade x 2-12, 74-84 and 146-156,
+/// eleven. Age `m3-bg-bgp-dmgC.png` (a `$FF` pulse at `p` = 86..118 under
+/// SCX 0..7): thirteen pixels from x = `p - 97 - SCX`.
+pub(crate) fn dmg_palette_blend_lag() -> u8 {
+    4 + lcdc_pipe_lag(false, false) - 1
+}
+
 /// Dots from a window-Y compare to the window logic seeing its latch: the
 /// legacy model runs the compare on dots `0 mod 4` against a window
 /// activation instant the mid-line ladders fit; the compare is really two

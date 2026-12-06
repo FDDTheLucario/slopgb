@@ -141,7 +141,7 @@ fn dmg_bg_enable_lands_with_the_rest_of_the_write() {
 
 /// The first pixel sees an LCDC.0 write a dot ahead: one landing on the dot
 /// after pixel 0 pops already shows there, as a BGP write does
-/// (`dmg_bgp_blend_pixel_is_not_shown_at_x0`).
+/// (`dmg_first_pixel_shows_no_bgp_blend`).
 ///
 /// Mealybug `m3_lcdc_bg_en_change_dmg_blob.png`, BG off sampled at `p` = 106:
 /// with an X 2 object (lines 16-23) pixel 0 pops on the dot before the write

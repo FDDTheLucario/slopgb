@@ -323,6 +323,29 @@ DERIVED['gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc'] = (
     'capture changes map column at x 144 and passes; this untagged one at '
     'x 141, in #FFFFFF, which gambatte cannot output (429 px differ under '
     "upstream's $F8F8F8 mask)")
+# The DMG palette pass: line-start-timeline.md, "Palette writes on the DMG".
+for _rel in (
+    'gambatte/dmgpalette_during_m3/dmgpalette_during_m3_3.gb',
+    'gambatte/dmgpalette_during_m3/dmgpalette_during_m3_4.gb',
+    'gambatte/dmgpalette_during_m3/dmgpalette_during_m3_5.gb',
+    'gambatte/dmgpalette_during_m3/dmgpalette_during_m3_scx1_4.gb',
+    'gambatte/dmgpalette_during_m3/lycint_dmgpalette_during_m3_3.gb',
+    'gambatte/dmgpalette_during_m3/lycint_dmgpalette_during_m3_4.gb',
+    'gambatte/dmgpalette_during_m3/scx3/dmgpalette_during_m3_4.gb',
+    'gambatte/dmgpalette_during_m3/scx3/dmgpalette_during_m3_5.gb',
+):
+    DERIVED[_rel] = ('gambatte/evidence-conflict',
+                     'conflict: differs by the old|new blend pixel of the '
+                     '$FF -> $00 BGP write and nothing else; the mealybug '
+                     'm3_bgp_change DMG-blob photograph shows that pixel, and '
+                     "a _dmg08.png is gambatte's own single-instant frame "
+                     'checked by eye, not a capture')
+for _n in '1234':
+    DERIVED[f'gambatte/halt/lycint_dmgpalette_during_m3_{_n}.gb'] = (
+        'gambatte/cgb-picture',
+        'revision: no _dmg08 reference; the untagged .png is a CGB picture '
+        '(Model::Cgb draws it pixel for pixel: CGB HALT wake, CGB palette '
+        "instant), which upstream's runner never opens")
 DERIVED['mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb'] = (
     'mealybug/dmg-window-start',
     'not derived: the DMG window start against LCDC.5 and WX writes below one '

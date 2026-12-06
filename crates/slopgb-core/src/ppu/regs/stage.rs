@@ -47,20 +47,9 @@ impl Ppu {
             } else {
                 2
             }
-        } else if !self.model.is_cgb() && matches!(addr, 0xFF47..=0xFF49) && !self.glitch_active() {
-            // The DMG palette (BGP/OBP FF47-49) commit anchors to the EVEN
-            // (CPU-M-cycle) dot grid. SameBoy commits the palette at the write
-            // M-cycle's exact half-dot; single speed is whole-dot aligned so
-            // the commit lands at a whole (EVEN) dot, from which the pop is
-            // visible +2 dots — an ODD leading edge rounds up one dot so the
-            // commit is visible +3 (round_up_even(LE)+2), an EVEN one +2. The
-            // mealybug BGP/OBP legs land EVEN leading edges (want +2), the
-            // gambatte dmgpalette legs ODD (want +3). (CGB single speed lands
-            // its palettes on SameBoy's instant instead, see `stage_write`.)
-            2 + (self.scan_pos().1 & 1) as u8
         } else if addr == 0xFF42 && !double_speed && !self.glitch_active() {
-            // SCY (FF42) takes the same EVEN-dot parity anchor as the DMG
-            // palette (round_up_even(LE)+2: +2 from an EVEN leading edge, +3
+            // SCY (FF42) is anchored to the EVEN dot grid
+            // (round_up_even(LE)+2: +2 from an EVEN leading edge, +3
             // from an ODD one). On a sprite-stalled line a tile's Lo/Hi data
             // read straddles the deferred SCY-commit dot, re-sampling the NEW
             // scroll while the latched tile NUMBER keeps the old (the mealybug
@@ -158,10 +147,16 @@ impl Ppu {
                 // the `late_enable_afterVblank` gambatte set. SCX (FF43) also stays
                 // zero-debt — its render IS the length (below).
                 match addr {
-                    // SCY / palette: the full cc+0→cc+4 frame debt. Their stage is
-                    // dots ≈ 2 (`2 + parity`), so 8hd SS lands them at the render
-                    // frame's ~12hd absolute (recovers m3_bgp/obp/scy).
-                    0xFF42 | 0xFF47..=0xFF49 => {
+                    // The palettes read `old | new` on one dot
+                    // (`strobe_tick`), the same distance from every write
+                    // M-cycle whatever stage `dots` it was given.
+                    0xFF47..=0xFF49 => {
+                        (i32::from(line_clock::dmg_palette_blend_lag()) - i32::from(dots)) * 2
+                    }
+                    // SCY: the full cc+0→cc+4 frame debt. Its stage is
+                    // dots ≈ 2 (`2 + parity`), so 8hd SS lands it at the render
+                    // frame's ~12hd absolute.
+                    0xFF42 => {
                         if self.ds {
                             4
                         } else {
@@ -381,12 +376,13 @@ impl Ppu {
         }
     }
 
-    /// Advance the in-flight write strobe by one dot. The dot on which
-    /// `dots_left` hits 0 is the transition dot: on pre-CGB models the DMG
-    /// palette registers read old OR new for that single dot (mealybug
-    /// README, m3_bgp_change: "BGP takes the value old OR new for one
-    /// cycle"; the CGB-C reference shows a clean switch); from the next
-    /// dot on, the new value drives the pipeline view.
+    /// Advance the in-flight write strobe by one step, a half-dot
+    /// ([`Self::tick_half`] and [`Self::tick`] each take one). The dot on
+    /// which `dots_left` hits 0 is the transition dot: on the DMG family a
+    /// palette register reads `old | new` for that one dot
+    /// (`line_clock::dmg_palette_blend_lag`; the mealybug `m3_bgp_change`
+    /// `_cgb_c` reference shows a clean switch), and from the next dot on
+    /// the new value drives the pipeline view.
     pub(super) fn strobe_tick(&mut self) {
         let Some(s) = &mut self.staged else { return };
         if s.dots_left > 0 {

@@ -191,6 +191,21 @@
 # family passes; its remaining _ds rows are class A half-dot races and
 # strikethrough's glitch sprite is class F.)
 # ---------------------------------------------------------------------
+# The twelve DMG palette rows below cannot pass, for two different reasons
+# (docs/hardware-state/line-start-timeline.md, "Palette writes on the DMG").
+# * The eight dmgpalette_during_m3 rows differ from our frame by one pixel
+#   a line and nothing else: the `old | new` blend pixel of their $FF -> $00
+#   BGP write. The mealybug m3_bgp_change DMG-blob photograph shows that
+#   pixel (pulses to a darker shade are 13 pixels wide, to a lighter one
+#   11). A _dmg08.png is gambatte's own frame, checked against the console
+#   by eye, and gambatte moves a DMG palette at one instant. Measured: a
+#   single-instant palette on the blend dot draws all seventeen _dmg08.png
+#   of the directory exactly and fails mealybug m3_bgp_change{,_sprites}
+#   [Dmg] and age m3-bg-bgp [Dmg].
+# * The four halt/ rows have no _dmg08 reference; the untagged .png they
+#   are judged against is a CGB picture (Model::Cgb draws all four pixel
+#   for pixel): the CGB HALT wake, one M-cycle after the DMG's, and CPU CGB
+#   C's palette instant.
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_3.gb [Dmg]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_4.gb [Dmg]
 gambatte/dmgpalette_during_m3/dmgpalette_during_m3_5.gb [Dmg]

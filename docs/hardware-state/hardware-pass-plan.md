@@ -11,7 +11,10 @@ workstreams D and F are lifted):
 | mealybug hardware photos | 9 |
 | age device-verified ladders | 1 |
 
-So hardware passes all of them; SameBoy is no oracle here and no reference
+So hardware passes all of them, with one correction found in workstream B:
+twelve of the seventeen PNG rows are not captures of the model they are run
+on (eight are gambatte's own frames for a `dmg08` console, four are CGB
+pictures judged on the DMG). SameBoy is no oracle here and no reference
 port exists. Each workstream derives the mechanism from the captures the way
 [`line-start-timeline.md`](line-start-timeline.md) did: sibling ladders
 (`_1`/`_2`/… differ by one NOP, `cmp -l`), `lcd_offset` / `_ds` / `scxN`
@@ -73,6 +76,29 @@ term — replace it. The `halt/` rows then also need the DMG HALT-wake rule
 (D2 table) to land the stream on the right rung. **In flight:** the agent on
 age `m3-bg-bgp` [Dmg, CgbE] derives the same instant; start B from its
 result.
+
+**Status (2026-12-06): the rule is derived; none of the 12 rows can pass,
+all are classified.** The rule and its evidence are in
+[`line-start-timeline.md`](line-start-timeline.md), "Palette writes on the
+DMG". The register reads `old | new` on the dot the write is sampled on and
+the written value from the next, the dot an LCDC write lands on
+(`line_clock::dmg_palette_blend_lag`): read off the mealybug `m3_bgp_change`
+DMG-blob photograph (pulses to a darker shade thirteen pixels, to a lighter
+one eleven) and matched on all 72 lines of age `m3-bg-bgp-dmgC.png`. The
+first pixel is latched after the write of its own dot, which is one rule
+for a palette and for LCDC.0 (`Ppu::first_pixel_latch`). The
+`2 + (dot & 1)` stage is deleted on both clocks: its parity term never
+fired, a DMG write M-cycle always starting on an even dot.
+
+| rows | outcome |
+|---|---|
+| `dmgpalette_during_m3/dmgpalette_during_m3_{3,4,5}`, `_scx1_4`, `scx3/dmgpalette_during_m3_{4,5}`, `lycint_dmgpalette_during_m3_{3,4}` [Dmg] | evidence conflict, decided against the reference. Each differs from the rule by the blend pixel of its `$FF` → `$00` write and by nothing else. A `_dmg08.png` is gambatte's own frame, checked against the console by eye, and gambatte moves a DMG palette at one instant; the photograph shows the blend on the same write (same instruction, same sample, same colour-0 bits). What the eye can check, whether a black strip stands at the screen edge, agrees on every rung, `_scx1_4`'s first pixel included |
+| `halt/lycint_dmgpalette_during_m3_{1..4}` [Dmg] | revision difference. No `_dmg08` reference exists; the untagged `.png` the harness falls back to is a CGB picture, which `Model::Cgb` reproduces pixel for pixel: the CGB HALT wake (one M-cycle after the running dispatch, where D2 puts the DMG's on it) and CPU CGB C's palette instant. Upstream's runner never opens these files |
+
+What would settle the eight for good is a second photograph: any DMG
+capture of a `$FF` → `$00` BGP write on a kernel with a one-NOP ladder (the
+gambatte ROMs themselves, photographed) shows the strip one pixel wider
+than the `_dmg08.png` or it does not.
 
 ### C. Render-register writes on single speed and with objects (14 rows)
 
