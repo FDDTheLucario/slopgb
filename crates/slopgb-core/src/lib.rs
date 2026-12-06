@@ -202,7 +202,7 @@ const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// v11 adds the PPU's pure-LYC STAT halt mask; v12 adds the renderer's
 /// object-fetch abort countdown; v13 adds the OAM scan's one-dot-lagged LCDC.2
 /// snapshot; v18 adds the APU's granule-grid lag and its pending DIV-APU edge.
-const STATE_VERSION: u16 = 18;
+const STATE_VERSION: u16 = 19;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/

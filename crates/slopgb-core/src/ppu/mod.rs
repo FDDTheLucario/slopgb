@@ -486,12 +486,6 @@ pub struct Ppu {
     stat_line: bool,
     /// IF bits produced but not yet handed to the interconnect.
     pending_if: u8,
-    /// The STAT IF bit just produced came from the line-0 OAM rise, which
-    /// sits in the second half of its M-cycle: readable immediately, but
-    /// it misses the CPU's interrupt sample for that one cycle (the SameBoy
-    /// timer-`if_late` shape). Drained by the interconnect via
-    /// [`Self::take_stat_late`].
-    stat_late: bool,
     /// The STAT IF bit just produced was a second-half commit (a line-start
     /// OAM pulse, or a mode-0 rise landing on a dot ≡ 3,0 mod 4): readable
     /// immediately, but the halt-exit sampler misses it for one M-cycle —

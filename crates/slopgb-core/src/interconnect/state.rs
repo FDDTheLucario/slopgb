@@ -162,7 +162,6 @@ impl Interconnect {
         w.bool(self.vram_dma_req_pre);
         w.u64(self.stat_vis_from_t);
         w.u8(self.halt_ly_phase);
-        w.u8(self.if_stat_late);
         w.write_opt(&self.m0_access_edge, |w, &v| w.u8(v));
         w.write_opt(&self.pal_access_edge, |w, &v| w.u8(v));
         w.write_opt(&self.stat_mode_edge, |w, &v| w.u8(v));
@@ -255,7 +254,6 @@ impl Interconnect {
         self.vram_dma_req_pre = r.bool()?;
         self.stat_vis_from_t = r.u64()?;
         self.halt_ly_phase = r.u8()?;
-        self.if_stat_late = r.u8()?;
         self.m0_access_edge = r.read_opt(Reader::u8)?;
         self.pal_access_edge = r.read_opt(Reader::u8)?;
         self.stat_mode_edge = r.read_opt(Reader::u8)?;

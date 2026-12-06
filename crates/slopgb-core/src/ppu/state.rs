@@ -128,7 +128,6 @@ impl Ppu {
         w.bool(self.cmp);
         w.bool(self.stat_line);
         w.u8(self.pending_if);
-        w.bool(self.stat_late);
         w.bool(self.stat_halt_late);
         w.bool(self.stat_rise_oam);
         w.bool(self.stat_rise_m0);
@@ -281,7 +280,6 @@ impl Ppu {
         self.cmp = r.bool()?;
         self.stat_line = r.bool()?;
         self.pending_if = r.u8()?;
-        self.stat_late = r.bool()?;
         self.stat_halt_late = r.bool()?;
         self.stat_rise_oam = r.bool()?;
         self.stat_rise_m0 = r.bool()?;

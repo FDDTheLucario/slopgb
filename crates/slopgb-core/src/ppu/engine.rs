@@ -57,7 +57,6 @@ impl Ppu {
             cmp: false,
             stat_line: false,
             pending_if: 0,
-            stat_late: false,
             m0_src: false,
             m0_rise_dot: false,
             mode_for_interrupt: 0,

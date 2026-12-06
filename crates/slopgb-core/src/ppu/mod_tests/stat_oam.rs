@@ -6,32 +6,20 @@
 use super::*;
 
 #[test]
-fn line0_oam_irq_is_readable_but_dispatch_late() {
+fn line_start_oam_irq_commits_in_its_own_m_cycle() {
     for model in [Model::Dmg, Model::Cgb] {
         let mut p = Ppu::new(model);
         p.write(0xFF41, 0x20); // OAM source only
         p.write(0xFF40, 0x81);
         // Normal line: the pulse commits at dot 0 (CGB: dot 1 — a
         // line-start write still reaches it via `stat_update_tick`;
-        // both land within the same M-cycle) — a second-half commit,
-        // so it misses the dispatch sample of its own cycle too (the
-        // mealybug m3_* photo handlers pin the anchor).
+        // both land within the same M-cycle).
         run_to(&mut p, 0, 451);
-        p.take_stat_late();
         let pulse = p.tick() | if model.is_cgb() { p.tick() } else { 0 };
         assert_eq!(pulse & IF_STAT, IF_STAT, "{model:?} line 1");
-        assert!(
-            !p.take_stat_late(),
-            "{model:?} line-1 pulse dispatches in its own cycle (eager)"
-        );
         // Line 0: the IF bit appears in the same M-cycle.
         run_to(&mut p, 0, 0);
-        p.take_stat_late();
         assert_eq!(tick_n(&mut p, 4) & IF_STAT, IF_STAT, "{model:?} line 0");
-        assert!(
-            !p.take_stat_late(),
-            "{model:?} line 0 rise dispatches in its own cycle (eager)"
-        );
     }
 }
 
@@ -191,10 +179,8 @@ fn oam_pulse_at_vblank_entry_dmg() {
     p.write(0xFF40, 0x81);
     run_to(&mut p, 143, 455);
     p.take_stat_halt_late();
-    p.take_stat_late();
     assert_eq!(p.tick(), 0x02, "OAM pulse at 144:0, before the vblank IF");
     assert!(p.take_stat_halt_late(), "DMG 144:0 pulse is halt-late");
-    assert!(!p.take_stat_late(), "DMG 144:0 pulse is not dispatch-late");
     tick_n(&mut p, 3);
     assert_eq!(p.tick() & 1, 1, "vblank IF at 144:4");
 }
@@ -213,13 +199,8 @@ fn oam_pulse_at_vblank_entry_cgb_not_halt_late() {
     let ifs = run_to(&mut p, 143, 455);
     assert_eq!(ifs & 2, 0, "no OAM edge between the flip and 144:0");
     p.take_stat_halt_late();
-    p.take_stat_late();
     assert_eq!(tick_n(&mut p, 2) & 2, 2, "CGB OAM pulse in the 144:0 cycle");
     assert!(!p.take_stat_halt_late(), "CGB 144:0 pulse is not halt-late");
-    assert!(
-        !p.take_stat_late(),
-        "CGB 144:0 pulse dispatches in its own cycle"
-    );
     tick_n(&mut p, 2);
     assert_eq!(p.tick() & 1, 1, "vblank IF 4 dots later");
 }
@@ -261,10 +242,8 @@ fn vblank_oam_pulse_144_entry_dmg_flag_on() {
     p.write(0xFF40, 0x81);
     run_to(&mut p, 143, 455);
     p.take_stat_halt_late();
-    p.take_stat_late();
     assert_eq!(p.tick(), 0x02, "DMG OAM pulse at 144:0");
     assert!(p.take_stat_halt_late(), "DMG 144:0 pulse is halt-late");
-    assert!(!p.take_stat_late(), "DMG 144:0 pulse is not dispatch-late");
     tick_n(&mut p, 3);
     assert_eq!(p.tick() & 1, 1, "vblank IF at 144:4");
 }
@@ -278,13 +257,8 @@ fn vblank_oam_pulse_144_entry_cgb_flag_on_not_halt_late() {
     let ifs = run_to(&mut c, 143, 455);
     assert_eq!(ifs & 2, 0, "no OAM edge between the flip and 144:0");
     c.take_stat_halt_late();
-    c.take_stat_late();
     assert_eq!(tick_n(&mut c, 2) & 2, 2, "CGB OAM pulse in 144:0 cycle");
     assert!(!c.take_stat_halt_late(), "CGB 144:0 pulse is not halt-late");
-    assert!(
-        !c.take_stat_late(),
-        "CGB 144:0 pulse dispatches in its own cycle"
-    );
 }
 
 /// The DMG 145-153 dot-12 vblank OAM pulses are DEFERRED (only the 144:0 entry

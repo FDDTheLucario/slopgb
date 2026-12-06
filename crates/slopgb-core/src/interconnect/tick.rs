@@ -18,10 +18,9 @@ impl Interconnect {
         }
     }
 
-    /// Clear the per-M-cycle late-mask + accessibility/STAT edge stamps at the
+    /// Clear the per-M-cycle accessibility/STAT edge stamps at the
     /// M-cycle head (called by `tick_machine`).
     fn reset_mcycle_edges(&mut self) {
-        self.if_stat_late = 0;
         self.m0_access_edge = None;
         self.pal_access_edge = None;
         self.stat_mode_edge = None;
@@ -101,14 +100,6 @@ impl Interconnect {
                 0
             };
             self.intf |= ppu_if & IF_MASK & !dot_squash;
-            if self.ppu.take_stat_late() {
-                // The line-0 OAM STAT rise sits in the second half of the
-                // M-cycle: the IF bit is readable at once, but this
-                // cycle's interrupt sample must not see it (the SameBoy
-                // timer-`if_late` shape; mealybug "line 0 timing is different
-                // by 4 cycles").
-                self.if_stat_late |= IF_STAT_BIT;
-            }
             if self.ppu.take_stat_halt_late() {
                 // Second-half STAT IF commit (line-start OAM pulses):
                 // readable at once, but the halt-exit sampler misses it

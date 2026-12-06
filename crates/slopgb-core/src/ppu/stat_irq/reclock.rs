@@ -524,24 +524,19 @@ impl Ppu {
         // standalone.
     }
 
-    /// The halt/interrupt-sample commit masks for the [`Self::stat_update_tick`]
-    /// rising edge — the `stat_late` / `stat_halt_late` / `m0_rise` masks that
-    /// hold the mode-2 line-start pulse out of the running CPU's interrupt
-    /// sample and the halt-exit sampler (truth table in `stat_irq.rs`). `mfi` is the
-    /// [`Ppu::mode_for_interrupt`] that drove this 0→1 rise, so it names the source.
+    /// The halt-sample commit masks for the [`Self::stat_update_tick`] rising
+    /// edge — the `stat_halt_late` / `m0_rise` masks that hold the mode-2
+    /// line-start pulse out of the halt-exit sampler for one M-cycle. `mfi` is
+    /// the [`Ppu::mode_for_interrupt`] that drove this 0→1 rise, so it names the
+    /// source.
     ///
-    /// The gambatte engine reads FF41/IF at the M-cycle trailing edge (cc+4) and
-    /// masks the mode-2 line-start pulse from BOTH the running CPU's interrupt
-    /// sample (`stat_late`) and the halt-exit sampler (`stat_halt_late`). On the
-    /// leading-edge (cc+0) frame the regular interrupt dispatch is already aligned
-    /// to SameBoy's frame, so the mode-2 pulse needs only the **halt** mask
-    /// (SameBoy `GB_cpu_run` samples the halt exit mid-cycle — `sm83_cpu.c`;
-    /// gbmicrotest `int_oam_*`); applying `stat_late` too would re-delay the
-    /// non-halt `ldh a,(FF41)` dispatch and collapse the separated kernel pair
-    /// (`m2int_m3stat_1` reverts 3→0). With only `stat_halt_late` the canonical
-    /// mooneye `intr_2_mode0_timing` passes (DMG+CGB) and the kernel pair stays
-    /// separated (m2int=3 ∧ m0int=0). The mode-0 `m0_rise` mask carries the
-    /// half-cycle halt law.
+    /// SameBoy samples the halt exit mid-cycle (`GB_cpu_run`, `sm83_cpu.c`;
+    /// gbmicrotest `int_oam_*`) but the running CPU's dispatch only after
+    /// flushing the instruction's last M-cycle, so the pulse is halt-late and
+    /// never dispatch-late: delaying the non-halt dispatch too collapses the
+    /// separated `m2int_m3stat_1` / `m0int` kernel pair, and with the halt mask
+    /// alone mooneye `intr_2_mode0_timing` passes (DMG+CGB). The mode-0
+    /// `m0_rise` mask carries the half-cycle halt law.
     fn stat_update_halt_masks(&mut self, mfi: u8) {
         // Record whether THIS STAT 0→1 edge — the
         // one setting the currently-pending STAT bit — is the mode-2 OAM
@@ -566,7 +561,7 @@ impl Ppu {
             // Mode-2 (OAM) line-start pulse. Lines 1-143 carry it across the
             // line-start window (the halt-exit sampler misses the rise for one
             // M-cycle); line 0's pulse (dot 4) takes no halt mask (SameBoy
-            // "except on line 0"). No `stat_late` in the leading-edge frame.
+            // "except on line 0").
             if self.line != 0 {
                 self.stat_halt_late = true;
             }

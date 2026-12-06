@@ -152,7 +152,6 @@ fn stat_update_mode2_pulse_halt_mask_only_flag_on() {
     // next mode-2 rising edge.
     run_to(&mut p, 2, 455);
     p.take_stat_halt_late();
-    p.take_stat_late();
     let ifs = p.tick(); // advances to line 3 dot 0, fires the OAM pulse
     assert_eq!(
         ifs & 2,
@@ -162,10 +161,6 @@ fn stat_update_mode2_pulse_halt_mask_only_flag_on() {
     assert!(
         p.take_stat_halt_late(),
         "the mode-2 line-start pulse takes the halt-exit mask"
-    );
-    assert!(
-        !p.take_stat_late(),
-        "but NOT the interrupt-sample mask (the leading-edge dispatch is already framed)"
     );
 }
 

@@ -233,11 +233,6 @@ pub struct Interconnect {
     dma_dispatch_hold: bool,
     stat_vis_from_t: u64,
     halt_ly_phase: u8,
-    /// STAT IF bit raised by the PPU in the *current* M-cycle's second
-    /// half (line-0 OAM rise): readable via FF0F at once, but the CPU's
-    /// interrupt sample for this cycle must not see it
-    /// (`Ppu::take_stat_late`).
-    if_stat_late: u8,
     /// The mode-3→mode-0 OAM accessibility unblock for the current M-cycle
     /// (`Ppu::take_m0_access_flip`): a CPU OAM read samples at the cc+2 MID
     /// phase, two dots before this M-cycle's end view, so it still reads mode 3
@@ -473,7 +468,6 @@ impl Interconnect {
             dma_dispatch_hold: false,
             stat_vis_from_t: 0,
             halt_ly_phase: 0,
-            if_stat_late: 0,
             m0_access_edge: None,
             pal_access_edge: None,
             stat_mode_edge: None,

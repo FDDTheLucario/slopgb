@@ -118,13 +118,6 @@ impl Ppu {
         (self.line, self.dot)
     }
 
-    /// Whether the STAT IF bit handed out by the last [`Self::tick`] came
-    /// from the line-0 OAM rise and must miss the CPU's interrupt sample
-    /// for the current M-cycle (the SameBoy timer-`if_late` shape).
-    pub(crate) fn take_stat_late(&mut self) -> bool {
-        std::mem::take(&mut self.stat_late)
-    }
-
     /// Whether the STAT IF bit handed out by the last [`Self::tick`] was a
     /// second-half commit that the halt-exit sampler must miss for one
     /// M-cycle (see the `stat_halt_late` field docs). Drained by the

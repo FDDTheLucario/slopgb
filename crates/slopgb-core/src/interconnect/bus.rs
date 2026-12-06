@@ -216,7 +216,7 @@ impl Bus for Interconnect {
     }
 
     fn pending(&self) -> u8 {
-        self.intf & self.ie & IF_MASK & !self.if_stat_late
+        self.intf & self.ie & IF_MASK
     }
 
     fn ie(&self) -> u8 {
@@ -224,7 +224,7 @@ impl Bus for Interconnect {
     }
 
     fn iflags(&self) -> u8 {
-        self.intf & IF_MASK & !self.if_stat_late
+        self.intf & IF_MASK
     }
 
     fn pending_halt_wake_mid(&mut self) -> u8 {
