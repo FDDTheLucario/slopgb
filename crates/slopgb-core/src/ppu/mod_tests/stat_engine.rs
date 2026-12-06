@@ -11,7 +11,7 @@ use super::*;
 /// cleared.
 #[test]
 fn stat_update_engine_lcd_off_holds_line_low() {
-    let mut p = dmg();
+    let mut p = legacy(Model::Dmg);
     p.write(0xFF45, 3);
     p.write(0xFF41, 0x40); // LYC enable
     p.write(0xFF40, 0x91);

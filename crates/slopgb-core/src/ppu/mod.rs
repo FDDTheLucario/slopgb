@@ -136,6 +136,8 @@ mod oam_bug;
 #[path = "stat_irq/reclock.rs"]
 mod reclock;
 mod regs;
+#[path = "regs/legacy_stat.rs"]
+mod regs_legacy_stat;
 #[path = "regs/stage.rs"]
 mod regs_stage;
 mod render;
@@ -147,6 +149,7 @@ mod stat_irq_ff0f;
 mod stat_irq_read_laws;
 #[path = "stat_irq/read_laws_exit.rs"]
 mod stat_irq_read_laws_exit;
+mod stat_write;
 mod state;
 
 pub use line_clock::LineClock;

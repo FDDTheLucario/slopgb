@@ -69,6 +69,14 @@ impl Ppu {
             // (`ly0/lycint152_lyc0flag`/`lyc153flag`, `lycint_lycflag`).
             return self.compare_ly_irq_shift(4) == Some(self.lyc);
         }
+        if self.derived_grid() {
+            // LCD off: the stopped comparator's result (`stat_write.rs`).
+            return if self.enabled {
+                self.compare_ly() == Some(self.lyc)
+            } else {
+                self.lyc_interrupt_line
+            };
+        }
         self.cmp
     }
 

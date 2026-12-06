@@ -198,16 +198,17 @@ impl Ppu {
         if lyc_landing && self.derived() && self.model.is_cgb() {
             self.lyc = self.lyc_ev_m;
             self.lyc_event = self.lyc_ev_m;
-            // The held compare results follow at once, as on a legacy write
-            // (they outlive an LCD-off: mooneye `ppu/stat_lyc_onoff`).
-            self.refresh_cmp(false);
         }
         if !self.enabled {
             // With the LCD off `GB_STAT_update` returns early
             // (`display.c:525`) and the interrupt line is held low, so a
             // re-enable edge-detects from a clean low.
-            self.stat_update = crate::stat_update::StatUpdate::new();
-            self.lyc_interrupt_line = false;
+            // Derived clock: the comparator is stopped on its last result
+            // and the STAT line still sees it (`Ppu::derived_lcd_off`).
+            if !self.derived_grid() {
+                self.stat_update = crate::stat_update::StatUpdate::new();
+                self.lyc_interrupt_line = false;
+            }
             // A staged FF41 engine view must not survive an LCD-off
             // gap and apply at a stale tick after re-enable.
             self.eng_stat = self.stat_en;

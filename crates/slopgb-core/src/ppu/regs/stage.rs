@@ -318,7 +318,7 @@ impl Ppu {
                 if old & LCDC_WIN_ENABLE != 0
                     && value & LCDC_WIN_ENABLE == 0
                     && self.line < 144
-                    && (self.render.active || self.vis_mode() >= 2)
+                    && (self.render.active || self.scanning_or_drawing())
                 {
                     self.render.win_disabled_line = true;
                 }

@@ -766,6 +766,7 @@ fn dmg_stat_write_at_line0_start_is_classified_as_vblank() {
         p.write(0xFF40, 0x91);
         p.write(0xFF45, 0); // LYC = 0, matches line 0
         p.write(0xFF41, 0x10); // VBlank source already enabled
+        run_to(&mut p, 1, 0); // past the LCD-on line
         run_to(&mut p, 0, dot);
         p.write(0xFF41, 0x50) // + LYC source
     };

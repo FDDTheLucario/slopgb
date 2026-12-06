@@ -337,7 +337,7 @@ impl Ppu {
 
     /// The machine runs the derived clock at all: the CPU grid keeps its
     /// real phase across a speed switch, whatever the PPU is doing.
-    fn derived_grid(&self) -> bool {
+    pub(in crate::ppu) fn derived_grid(&self) -> bool {
         self.line_clock == LineClock::Derived
     }
 
@@ -452,10 +452,10 @@ impl Ppu {
             && !(self.eng_stat & STAT_SRC_LYC != 0 && self.lyc_interrupt_line)
     }
 
-    /// Single-speed CGB, mid-line: a match a LYC write ended keeps the STAT
-    /// line up until the comparator's next dot — every fourth, the cadence
-    /// of the line's own compare at `p (3, 4]` ([`LINE_IRQ_DOT`]) and of the
-    /// window-Y compare ([`wy_compare_dot`]).
+    /// Single-speed CGB, mid-line: the comparator takes a new LYC on its
+    /// next dot — every fourth, the cadence of the line's own compare at
+    /// `p (3, 4]` ([`LINE_IRQ_DOT`]) and of the window-Y compare
+    /// ([`wy_compare_dot`]) — whether the write ends a match or starts one.
     ///
     /// `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1,2,3}` [Cgb] write
     /// LYC=`FF` under a held match with STAT=`48` just before the mode-0
@@ -464,11 +464,17 @@ impl Ppu {
     /// at 252) gives a gap at SCX 0; one at 250 (seen from 253, falls at
     /// 256) does not at SCX 0 — it falls with the rise — and does at SCX
     /// 1, 2 and 3; one at 254 (falls at 260) at none of them.
-    pub(in crate::ppu) fn lyc_fall_waits(&self) -> bool {
+    ///
+    /// `lycEnable/lyc_ff45_trigger_delay_{1,2,3}` write a matching LYC with
+    /// STAT=`40` at `p = 78` of line 6 and time the handler by its FF41
+    /// read at the next line's start: `cgb04c` dispatches one M-cycle after
+    /// `dmg08` (modes 0, 2, 2 against 0, 0, 2). Seen from `p = 81`, the
+    /// match starts at 84, past the dispatch sample at 82; the DMG compare,
+    /// a dot after the write, is ahead of it.
+    pub(in crate::ppu) fn lyc_compare_waits(&self) -> bool {
         self.derived()
             && self.model.is_cgb()
             && !self.ds
-            && self.lyc_interrupt_line
             && self.dot > LINE_IRQ_DOT
             && self.dot % 4 != LINE_IRQ_DOT
     }
@@ -547,7 +553,7 @@ impl Ppu {
     /// m0stat_{1,2}`.
     fn derived_lcd_on_stat(&self) -> u8 {
         if !self.enabled {
-            return 0x80 | self.stat_en | (u8::from(self.cmp) << 2);
+            return 0x80 | self.stat_en | (u8::from(self.lyc_interrupt_line) << 2);
         }
         let mode = if self.dot < LCD_ON_MODE3_DOT || self.m3_over(0) {
             0

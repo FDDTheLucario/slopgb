@@ -37,6 +37,15 @@ impl Ppu {
         reason = "the per-dot STAT source update, one block per source"
     )]
     pub(super) fn stat_update_tick(&mut self) {
+        // Derived clock, line 144's compare (`Ppu::line_144_compare`): after
+        // a write that lands ahead of this dot's events, before one that
+        // lands among them.
+        let compare_144 =
+            self.derived() && self.line == 144 && self.dot == line_clock::LINE_IRQ_DOT;
+        let lands_ahead = matches!(self.eng_stat_pending, Some(EngStatPending { k: 1, .. }));
+        if compare_144 && !lands_ahead {
+            self.line_144_compare();
+        }
         // Resolve the staged CGB SS FF41 two-phase engine view (see
         // the `eng_stat_pending` field doc): phase-1 rises fire (a mode
         // enable at its effective instant), falls are silent; the final
@@ -60,7 +69,7 @@ impl Ppu {
             // (write committed within a dot of the flip) keeps the OLD view
             // through the flip (`m0enable/disable_2` scx0 want 2: the dying
             // enable still catches the rise).
-            if mfi_now == 0 && self.eng_mfi_prev == 3 && k >= 1 {
+            if mfi_now == 0 && self.eng_mfi_prev == 3 && k >= 1 && !self.derived() {
                 self.eng_stat = fin;
                 self.eng_stat_pending = None;
                 if self.stat_update.line() && !(fin & STAT_SRC_LYC != 0 && self.lyc_interrupt_line)
@@ -98,6 +107,9 @@ impl Ppu {
                     // `m1/m1irq_m2disable_lycdisable_2` [Cgb]: STAT `70` to
                     // `10` sampled at `p = 2` leaves no STAT flag).
                     let held = early && self.line_144_oam_bridge(mfi_now);
+                    // A source the old enables still held up past its mode
+                    // (`Ppu::stat_source_tails`) kept the line high.
+                    let tail_was = derived && self.stat_source_tails(self.eng_stat);
                     self.eng_stat = phase1;
                     // Derived clock: the write lands between the previous
                     // dot's events and this one's, so it meets the previous
@@ -118,7 +130,7 @@ impl Ppu {
                     // rise here; under the derived clock it is new and an
                     // LYC enable rises here too) — fire immediately. A fall
                     // is silent.
-                    if lvl && !self.stat_update.line() && !held {
+                    if lvl && !self.stat_update.line() && !held && !tail_was {
                         self.pending_if |= IF_STAT;
                         self.stat_update_halt_masks(mfi_now);
                     }
@@ -188,10 +200,15 @@ impl Ppu {
                 }
             }
         }
+        if compare_144 && lands_ahead {
+            self.line_144_compare();
+        }
         self.eng_mfi_prev = self.mode_for_interrupt;
         // Keep the readable comparison/mode flags + the legacy level current
         // (FF41 reads, the write-edge baseline).
-        self.refresh_cmp(true);
+        if !self.derived_grid() {
+            self.refresh_cmp(true);
+        }
         // Drain the one-shot mode-0 event flag the gambatte engine would have
         // consumed this dot, so it does not leak into a later tick.
         let _ = std::mem::take(&mut self.m0_rise_dot);
@@ -202,17 +219,8 @@ impl Ppu {
         // LYC=0). The only hold left is the one after the LY change
         // (`line_clock::lyc_compare_held`), below.
         let derived = self.derived();
-        let ly = if self.glitch_line {
-            // The LCD-on line: the comparator keeps the result of the
-            // enabling write's own compare against LY 0
-            // (`Ppu::legacy_level_edge`) until line 1's compare. An FF45
-            // write with the LCD off is compared too, so the enable that
-            // follows raises nothing
-            // (`enable_display/lcdcenable_lyc0irq_{1,2}`; mooneye
-            // `stat_lyc_onoff`).
-            -1
-        } else if derived {
-            line_clock::lyc_compare(self.line, self.dot).map_or(-1, i16::from)
+        let ly = if derived {
+            self.derived_lyc_compare().map_or(-1, i16::from)
         } else {
             self.ly_for_comparison()
         };
@@ -241,7 +249,8 @@ impl Ppu {
         // that the ungated CGB hold broke at ly6/ly7) drops nothing SameBoy
         // delivers. CGB line 1 only.
         let line_start_carryover = if derived {
-            line_clock::lyc_compare_held(self.dot)
+            // `derived_lyc_compare` already holds.
+            false
         } else if self.model.is_cgb() {
             // The CGB last-M-cycle LYC-write hold (the
             // line-END half of the line-START carryover hold). slopgb's
@@ -308,8 +317,11 @@ impl Ppu {
             // `*_ff45_disable_ds_1` legs, measured) and shifted frames
             // mis-map the window (`ff45_enable_weirdpoint_lcdoffset1_1`).
             let matched = ly == i16::from(self.lyc)
-                || (!self.ds && self.law_shift() == 0 && ly == i16::from(self.lyc_event));
-            if matched || !self.lyc_fall_waits() {
+                || (!derived
+                    && !self.ds
+                    && self.law_shift() == 0
+                    && ly == i16::from(self.lyc_event));
+            if !self.lyc_compare_waits() {
                 self.lyc_interrupt_line = matched;
             }
             // Line-153 fresh-ENABLE suppression (`ly_lyc_153_write` C017):
@@ -355,7 +367,8 @@ impl Ppu {
         // line dips and stays low (no IF), which a whole-dot drop would mis-frame
         // against the deferred read (`m1/lyc143_late_m0enable_lycdisable_*`,
         // VBlank off).
-        if self.line == 144
+        if !derived
+            && self.line == 144
             && self.dot == 0
             && self.lyc_interrupt_line
             && i16::from(self.lyc) != 144

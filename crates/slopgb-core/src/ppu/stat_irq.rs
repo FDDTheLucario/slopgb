@@ -458,16 +458,6 @@ impl Ppu {
         } else {
             match (ll, ld) {
                 (0, _) => 0,
-                // Derived clock, double speed: the ending line's match holds
-                // the STAT line through the new line's first dot, so a write
-                // sampled at `p = 1` still finds it up and one at 3 does not
-                // (`miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}`:
-                // an m1 enable under a held LYC=148 raises nothing / fires).
-                // Line 153 included: its dot 0 is `p = 1`, where line
-                // 152's flag still reads set (it clears at `p (1, 2]`),
-                // so this arm goes before the line-153 one. No captured
-                // row lands a STAT write on that dot.
-                (line, 0) if self.ds && self.derived() => line - 1,
                 (153, 0..=7) => 153,
                 (153, _) => 0,
                 (line, _) => line,
@@ -483,7 +473,7 @@ impl Ppu {
         // bit6), replacing the write-instant lyc arms below. The shifted
         // (lcd-offset) frames keep the calibrated arms — their write law
         // positions are one poll quantum ambiguous.
-        let eng_lyc = self.law_shift() == 0 && (!self.ds || self.derived());
+        let eng_lyc = self.law_shift() == 0 && !self.ds;
         // The engine owns the LINE-BOUNDARY region (where the staged view +
         // the lyfc schedule decide); a MID-LINE enable keeps gambatte's
         // write-instant fire — the `lyc_ff41_trigger_delay` pair collapses to
@@ -551,11 +541,7 @@ impl Ppu {
         let m2 = old & STAT_SRC_OAM == 0
             && data & (STAT_SRC_OAM | STAT_SRC_HBLANK) == STAT_SRC_OAM
             && (1..=143).contains(&ll)
-            && ld < 2 + 2 * u16::from(self.ds)
-            // Derived clock, double speed: the staged write decides
-            // (`m2enable/late_enable_ds_{1,2}`: an enable sampled at `p = 3`
-            // fires, at 5 not; `..._ds_lcdoffset1_{1,2}`: 2 and 4).
-            && !(self.ds && self.derived());
+            && ld < 2 + 2 * u16::from(self.ds);
         // gambatte's ly-region split on our grid: dots 0-3 still belong
         // to the previous line, so (0, 0-3) is mode 1's tail and
         // (144, 0-3) line 143's hblank (an m0 enable written there still
@@ -663,16 +649,6 @@ impl Ppu {
             // untouched.
             if old & STAT_SRC_VBLANK != 0 {
                 false
-            } else if self.derived() && ll == 0 {
-                // Derived clock: the staged write meets the sources of the
-                // dot it lands after, line 0's mode-1 one included. Double
-                // speed: `m1/m1irq_late_enable_ds_{1,2}` (sampled at `p = 1`
-                // fires, at 3 not), `..._ds_lcdoffset1_{1,2}` (0, 2). Single
-                // speed: `m1irq_late_enable_{1,2,3}` [Cgb] (`p = -2` fires on
-                // line 153; 2, landing on `LINE_IRQ_DOT` after the source
-                // ends, and 6 do not), `m1irq_late_enable_lcdoffset1_{1,2}`
-                // (1 fires, 5 not).
-                lyc_fire
             } else {
                 data & STAT_SRC_VBLANK != 0 || lyc_fire
             }

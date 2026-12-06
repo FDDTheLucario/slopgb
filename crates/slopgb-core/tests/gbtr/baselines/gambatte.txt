@@ -14,10 +14,11 @@
 # 2026-12-06: the hardware-derived line clock (`LineClock::Derived`,
 # docs/hardware-state/line-start-timeline.md) became the default. 143 rows
 # passed and were removed, none was added; 64 were left, 47 since the dma
-# rows went (see the note at the dma swap block): speedchange
+# rows went (see the note at the dma swap block) and 43 since the derived
+# STAT / LYC write rules (two lycEnable rows, one each in m0enable and
+# miscmstatirq): speedchange
 # 11, sound 10, dmgpalette_during_m3 8, halt 4, scx_during_m3 4, sprites 4,
-# lycEnable 2, window 2, and one each in bgtiledata, enable_display, ly0,
-# m0enable, miscmstatirq. The dated blocks below were written against the
+# window 2, and one each in bgtiledata, enable_display, ly0. The dated blocks below were written against the
 # legacy line clock (still selectable with SLOPGB_LINE_CLOCK=legacy): their
 # row counts and "rows below" lists describe
 # the file as it stood on their date, and their sweep verdicts are
@@ -201,8 +202,6 @@ gambatte/halt/lycint_dmgpalette_during_m3_1.gb [Dmg]
 gambatte/halt/lycint_dmgpalette_during_m3_2.gb [Dmg]
 gambatte/halt/lycint_dmgpalette_during_m3_3.gb [Dmg]
 gambatte/halt/lycint_dmgpalette_during_m3_4.gb [Dmg]
-gambatte/lycEnable/lcdoff_lycirqen_4_dmg08_outE2_cgb04c_outE0.gbc [Dmg]
-gambatte/lycEnable/lyc_ff45_trigger_delay_2_dmg08_out0_cgb04c_out2.gbc [Cgb]
 # oamdma/ residuals after the gambatte-core bus-conflict model landed
 # (write-side conflicts, CGB WRAM redirect, CGB invalid >=E0 sources,
 # CGB-C FEA0-FEFF extra RAM, FF46 mid-flight retarget), clustered by
@@ -820,8 +819,6 @@ gambatte/ly0/lycint152_ly0stat_2_dmg08_cgb04c_outC0.gbc [Cgb]
 # SameBoy non-black). Floor classes: A (CGB ds/lcdoffset sub-dot),
 # B (m1/lycEnable/m0enable/m2enable dispatch-frame cgb04c-vs-SameBoy),
 # window render-length.
-gambatte/m0enable/lycdisable_ff41_scx3_2_dmg08_out2_cgb04c_out0.gbc [Dmg]
-gambatte/miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4_dmg08_cgb04c_outE0.gbc [Dmg]
 # --- polled bare-line mode-0 read edge (2026-08-06) ---
 # The CGB polled bare-line FF41 exit moved from `2*flip + 2` to `2*flip - 2`
 # half-dots: SameBoy's own trace of these ROMs puts its visible mode-0 edge at

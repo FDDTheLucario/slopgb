@@ -373,13 +373,23 @@ fn cgb_lyc_write_irq_is_one_mcycle_late() {
     p.write(0xFF40, 0x81);
     run_to(&mut p, 5, 200);
     assert_eq!(p.write(0xFF45, 5), 0, "CGB: no IF in the write cycle");
-    assert_eq!(tick_n(&mut p, 4) & IF_STAT, IF_STAT, "IF one cycle later");
+    // Seen from dot 203, taken on the comparator's next dot, 206: past the
+    // dispatch check four dots after the write.
+    assert_eq!(
+        tick_n(&mut p, 4) & IF_STAT,
+        0,
+        "not by the next M-cycle's end"
+    );
+    assert_eq!(tick_n(&mut p, 2) & IF_STAT, IF_STAT, "IF on dot 206");
 
     let mut d = dmg();
     d.write(0xFF41, 0x40);
     d.write(0xFF40, 0x81);
     run_to(&mut d, 5, 200);
-    assert_eq!(d.write(0xFF45, 5), IF_STAT, "DMG: IF in the write cycle");
+    // DMG: the next dot's compare sees the value, in time for the dispatch
+    // check that follows the write (lyc_ff45_trigger_delay_{1,2,3} [dmg08]).
+    assert_eq!(d.write(0xFF45, 5), 0);
+    assert_eq!(d.tick() & IF_STAT, IF_STAT, "DMG: IF on the next dot");
 }
 
 /// CGB FF45 writes near a line boundary follow gambatte's
@@ -427,7 +437,7 @@ fn cgb_lyc_write_line_boundary_windows() {
 /// stays blocked).
 #[test]
 fn cgb_vblank_level_holds_through_line0_dots_0_3() {
-    let mut p = cgb();
+    let mut p = legacy(Model::Cgb);
     p.write(0xFF41, 0x10);
     p.write(0xFF40, 0x81);
     run_to(&mut p, 153, 400);
@@ -436,7 +446,7 @@ fn cgb_vblank_level_holds_through_line0_dots_0_3() {
     p.tick();
     assert!(!p.stat_line, "level drops at (0,4)");
 
-    let mut d = dmg();
+    let mut d = legacy(Model::Dmg);
     d.write(0xFF41, 0x10);
     d.write(0xFF40, 0x81);
     run_to(&mut d, 153, 400);
