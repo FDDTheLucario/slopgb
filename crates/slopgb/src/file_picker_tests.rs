@@ -360,7 +360,7 @@ fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
 
 #[test]
 fn a_second_click_before_the_redraw_hits_nothing() {
-    let mut fp = picker_with(Mode::Open, vec![file("a.gb")]);
+    let (dir, mut fp) = picker_trashing_with(no_trash);
     assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
     render(&mut fp, W, H, &Theme::LIGHT);
     let yes = rect_of(&fp, &Hit::Prompt(Key::Enter));
@@ -371,6 +371,7 @@ fn a_second_click_before_the_redraw_hits_nothing() {
     // The prompt is gone but not yet redrawn: its Yes must not become an
     // Enter that opens / picks the highlighted file.
     assert_eq!(fp.on_click(yes.x + 2, yes.y + 2, false), Outcome::None);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// No two prompt buttons may overlap (the first hit wins a click).
@@ -407,7 +408,7 @@ fn a_narrow_permanent_delete_prompt_drops_the_delete_button_not_cancel() {
 
 #[test]
 fn an_open_prompt_leaves_only_its_buttons_clickable() {
-    let mut fp = picker_with(Mode::Open, vec![file("a.gb")]);
+    let (dir, mut fp) = picker_trashing_with(no_trash);
     assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
     render(&mut fp, W, H, &Theme::DARK);
     assert!(fp.hits.iter().all(|(_, h)| matches!(h, Hit::Prompt(_))));
@@ -421,6 +422,7 @@ fn an_open_prompt_leaves_only_its_buttons_clickable() {
         fp.hits.iter().any(|(_, h)| *h == Hit::Row(0)),
         "prompt closed"
     );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -97,16 +97,21 @@ refusal is atomic, not a check followed by a write: every new name is claimed
 by a call that fails if it is taken (`create_dir`, `create_new`, `symlink`,
 `hard_link`; a folder rename claims the name with an empty folder the unix
 rename then replaces; a link is recreated, never hard-linked), so an entry
-appearing meanwhile survives. Renaming onto a name that already is the same
-entry (a case-only rename on a case-insensitive filesystem) is a plain
-rename. Copies are synced to disk, and a file copy that fails part-way is
-removed, before any source is deleted. Operations use the entry's exact
+appearing meanwhile survives; a hard link under another name counts as
+taken. A case-only rename (`foo` -> `Foo`) onto the same entry — a
+case-insensitive filesystem, unix only — is a plain rename, then verified
+from the folder listing (some filesystems report success without changing
+anything; that is shown as an error). The new name is flushed to disk
+before the old one is removed, and removed again if that fails. Copies are
+synced to disk, and a file copy that fails part-way is removed, before any
+source is deleted. Operations use the entry's exact
 on-disk name, also when it is not UTF-8 (the list shows a lossy rendering;
 path completion never offers one).
 
 - **New folder / Rename**: a name prompt; empty, `.`, `..`, or a name with a
   separator is refused and the prompt stays open. Renaming onto an existing
-  name fails with the error shown.
+  name fails with the error shown. On unix the entry's identity is re-checked
+  first, and a replaced entry is not renamed in its place.
 - **Delete**: `Move 'x' to the trash?` (Yes / No). Linux/BSD: the
   freedesktop.org home trash (`$XDG_DATA_HOME/Trash`, default
   `~/.local/share/Trash`) — the entry moves to `files/` with a `.trashinfo`
@@ -116,8 +121,8 @@ path completion never offers one).
   prompt in red asks `Delete 'x' PERMANENTLY?`. Only a typed `y` (or the
   `Delete permanently` button, drawn at the far left, away from where Yes
   was, and left out when it would not fit clear of Cancel) deletes; Enter,
-  `n` and Esc keep the file, so a double Enter can't delete permanently. A failure moving the entry itself (permission denied)
-  is just reported.
+  `n` and Esc keep the file, so a double Enter can't delete permanently. A
+  failure moving the entry itself (permission denied) is just reported.
 - **Copy / Cut / Paste**: one entry on the picker's own clipboard. A copy into
   a folder already holding the name becomes `name (copy).ext`,
   `name (copy 2).ext`, ... A move onto an existing name is refused; a move to
@@ -128,11 +133,11 @@ path completion never offers one).
   paths are compared).
 
 Each prompt holds the full paths it was opened for, and navigating closes it.
-A delete prompt and a cut also record the entry's identity (device + inode
-on unix, size + mtime for files); confirming the delete or pasting the cut
-entry first re-checks it and does nothing if the path now names a
-replacement — or if the identity could not be read either time (fails
-closed). The permanent delete re-checks once more right before deleting;
+A delete prompt and a cut also record the entry's identity (device + inode,
+plus size + mtime for files — unix only); confirming the delete or pasting
+the cut entry first re-checks it and does nothing if the path now names a
+replacement. An entry whose identity can't be read is refused at once,
+before any prompt ("cannot be checked"). The permanent delete re-checks once more right before deleting;
 std cannot delete "this inode", so an entry swapped in during that last
 instant (or inside a folder while it is being removed) is the remaining
 window. Save asks before replacing a file even when it appeared after the
@@ -162,10 +167,14 @@ listing was read (the disk is checked at submit).
 - Trash: home trash only — no per-volume `$topdir/.Trash-$uid` (std has no
   uid), so files on other filesystems go to the permanent-delete prompt.
   `DeletionDate` is UTC (std has no time zones).
-- Windows (and other non-unix): std gives a folder no stable identity, so
-  deleting or cutting a folder is refused there (copy and rename work).
-  Folder and link renames have no atomic claim: the destination is checked
-  first, and an entry created in between could be replaced. A permanent
+- Windows (and other non-unix): std exposes no device + inode, so nothing
+  has an identity: delete and cut are refused with "not supported on this
+  platform" (copy, paste of a copy, rename and new folder work; rename goes
+  ahead without the identity check, as it keeps every byte). Case-only
+  renames are refused (rename via another name). Folder and link renames
+  have no atomic claim: the destination is checked first, and an entry
+  created in between could be replaced. A cross-device folder move syncs the
+  copied files but can't flush the new folders' entries. A permanent
   delete of a directory symlink fails (it is removed as a file); copying any
   symlink is refused.
 - Text fields are append-only (no cursor movement); the font is ASCII, so

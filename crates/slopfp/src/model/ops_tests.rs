@@ -37,7 +37,7 @@ fn validate_name_rejects_empty_dots_and_separators() {
 
 #[test]
 fn delete_asks_first_and_cancel_leaves_everything() {
-    let mut p = Picker::with_entries(Mode::Open, "/x", vec![file("a.gb")]);
+    let (d, mut p) = picker_over("ops-ask", "a.gb", b"x", must_not_trash);
     assert_eq!(p.on_key(Key::Delete), Outcome::None);
     let v = p.view(5);
     let prompt = v.prompt.expect("delete opens a confirm");
@@ -52,6 +52,8 @@ fn delete_asks_first_and_cancel_leaves_everything() {
     assert_eq!(p.on_key(Key::Cancel), Outcome::None);
     assert!(p.prompt.is_none());
     assert_eq!(p.on_key(Key::Cancel), Outcome::Cancelled, "then Esc closes");
+    assert!(d.join("a.gb").exists());
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]
@@ -166,23 +168,60 @@ fn must_not_trash(p: &Path) -> std::io::Result<()> {
 }
 
 #[test]
-fn an_entry_that_cannot_be_identified_is_never_deleted_or_moved() {
-    // Listed, but its metadata can't be read now (here: it is not on disk),
-    // so its identity is unknown both when chosen and when confirmed.
+fn an_entry_that_cannot_be_identified_is_refused_up_front() {
+    // Listed, but its metadata can't be read now (here: it is not on disk):
+    // delete and cut say so at once instead of asking first.
     let d = unique_temp_dir("ops-no-id");
-    std::fs::create_dir(d.join("sub")).unwrap();
     let mut p =
         Picker::with_entries(Mode::Open, &d, vec![file("ghost")]).with_trash(must_not_trash);
     p.on_click(0);
     assert_eq!(p.on_key(Key::Delete), Outcome::None);
-    assert_eq!(p.on_key(Key::Enter), Outcome::None);
-    assert!(p.error, "refused: {}", p.status);
-
+    assert!(
+        p.prompt.is_none(),
+        "no prompt for something that can't be checked"
+    );
+    assert!(
+        p.error && p.status.contains("cannot be checked"),
+        "{}",
+        p.status
+    );
     assert_eq!(p.on_key(Key::Cut), Outcome::None);
-    p.go_to(d.join("sub"));
-    assert_eq!(p.on_key(Key::Paste), Outcome::None);
+    assert!(p.clipboard.is_none());
+    assert!(
+        p.error && p.status.contains("cannot be checked"),
+        "{}",
+        p.status
+    );
+    assert_eq!(p.on_key(Key::Copy), Outcome::None, "a copy needs no check");
+    assert!(p.clipboard.is_some());
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn without_identities_the_platform_is_named_as_the_reason() {
+    let here = unverifiable("ghost", "delete", true);
+    assert!(here.contains("cannot be checked"), "{here}");
+    let off_unix = unverifiable("ghost", "delete", false);
+    assert!(
+        off_unix.contains("not supported on this platform"),
+        "{off_unix}"
+    );
+}
+
+#[test]
+fn a_rename_after_the_entry_was_replaced_renames_nothing() {
+    let (d, mut p) = picker_over("ops-swap-rename", "a.gb", b"old", no_trash);
+    assert_eq!(p.on_key(Key::Rename), Outcome::None);
+    replace(&d.join("a.gb"), b"new");
+    assert_eq!(p.on_key(Key::Char('x')), Outcome::None);
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert_eq!(
+        std::fs::read(d.join("a.gb")).unwrap(),
+        b"new",
+        "not renamed"
+    );
+    assert!(!d.join("a.gbx").exists());
     assert!(p.error);
-    assert!(!p.view(5).can_paste, "the unverifiable clip is dropped");
     let _ = std::fs::remove_dir_all(&d);
 }
 

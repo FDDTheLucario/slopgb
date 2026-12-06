@@ -26,11 +26,13 @@ pub(crate) enum Prompt {
         dir: PathBuf,
         name: String,
     },
-    /// Rename the entry at `from` (shown as `label`) to `to`.
+    /// Rename the entry at `from` (shown as `label`, identity `id` when it
+    /// was chosen) to `to`.
     Rename {
         from: PathBuf,
         label: String,
         to: String,
+        id: Option<FileId>,
     },
     /// Move to the trash?
     Trash {
@@ -106,28 +108,49 @@ impl Picker {
 
     pub(crate) fn start_rename(&mut self) {
         if let Some((from, label)) = self.selected_path() {
+            let id = source::identity(&from);
             self.prompt = Some(Prompt::Rename {
                 from,
                 to: label.clone(),
                 label,
+                id,
             });
         }
     }
 
     pub(crate) fn start_delete(&mut self) {
-        if let Some((path, _)) = self.selected_path() {
-            let id = source::identity(&path);
-            self.prompt = Some(Prompt::Trash { path, id });
+        if let Some((path, name)) = self.selected_path() {
+            if let Some(id) = self.require_id(&path, &name, "delete") {
+                self.prompt = Some(Prompt::Trash { path, id: Some(id) });
+            }
         }
     }
 
-    /// Put the highlighted entry on the clipboard (`cut`: move on paste).
+    /// Put the highlighted entry on the clipboard (`cut`: move on paste). A
+    /// cut needs the entry's identity, re-checked at paste; a copy doesn't.
     pub(crate) fn clip_selected(&mut self, cut: bool) {
         if let Some((path, name)) = self.selected_path() {
-            let id = source::identity(&path);
+            let id = if cut {
+                match self.require_id(&path, &name, "cut") {
+                    Some(id) => Some(id),
+                    None => return,
+                }
+            } else {
+                source::identity(&path)
+            };
             self.clipboard = Some(Clip { path, cut, id });
             self.note(format!("{} '{name}'", if cut { "cut" } else { "copied" }));
         }
+    }
+
+    /// The identity a destructive step will re-check, or — refusing it at
+    /// once — `None` with the reason on the status line.
+    fn require_id(&mut self, path: &Path, name: &str, what: &str) -> Option<FileId> {
+        let id = source::identity(path);
+        if id.is_none() {
+            self.fail(unverifiable(name, what, source::VERIFIES_IDENTITY));
+        }
+        id
     }
 
     /// `path` no longer names the entry it did when the user chose it — or
@@ -234,13 +257,31 @@ impl Picker {
                 let r = source::make_dir(&dir, &name).map(drop);
                 self.finish(r, &dir, Some(&name), format!("created '{name}'"));
             }
-            Prompt::Rename { from, label, to } => {
+            Prompt::Rename {
+                from,
+                label,
+                to,
+                id,
+            } => {
                 if to == label {
                     return;
                 }
                 if let Err(why) = validate_name(&to) {
                     self.fail(why);
-                    self.prompt = Some(Prompt::Rename { from, label, to });
+                    self.prompt = Some(Prompt::Rename {
+                        from,
+                        label,
+                        to,
+                        id,
+                    });
+                    return;
+                }
+                // A rename keeps every byte, so where identities don't exist
+                // it still goes ahead; where they do, a replaced entry is
+                // not renamed in its place.
+                if source::VERIFIES_IDENTITY
+                    && self.replaced_since(&from, &id, "you chose to rename it")
+                {
                     return;
                 }
                 let r = source::rename(&from, &to).map(drop);
@@ -300,6 +341,19 @@ impl Picker {
             }
             Err(e) => self.fail(format!("failed: {e}")),
         }
+    }
+}
+
+/// Why `what` (delete / cut) is refused for `name` before it starts: its
+/// identity could not be read here, or this platform has none to check.
+pub(crate) fn unverifiable(name: &str, what: &str, platform_verifies: bool) -> String {
+    if platform_verifies {
+        format!("cannot {what} '{name}': it cannot be checked (its details are unreadable)")
+    } else {
+        format!(
+            "{what} is not supported on this platform: it cannot verify that \
+             '{name}' is still the same entry when you confirm"
+        )
     }
 }
 
