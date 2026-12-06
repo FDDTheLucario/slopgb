@@ -62,8 +62,7 @@ impl Ppu {
     ///
     /// | scope | read frame (half-dots) |
     /// |---|---|
-    /// | CGB on-screen triggering window | −4 carried / +4 polled |
-    /// | CGB off-screen window (WX >= 0xA0) | −2 SS / −4 DS |
+    /// | CGB triggering window (on- or off-screen) | −4 carried / +4 polled |
     /// | DMG on-screen triggering window | −4 |
     /// | DMG off-screen window (WX == 0xA6) | −6 |
     /// | CGB DS window + sprites | +1 |
@@ -109,42 +108,23 @@ impl Ppu {
             && self.wy <= 143
             && m == 3
         {
-            // The off-screen (WX >= 0xA0) window renders nothing and is read
-            // before it HBlank-activates, so its arming exit stays the closed
-            // form the read lands on an M-cycle later either way.
-            if self.eff.wx >= 0xA0 {
-                // The off-screen (WX >= 0xA0) window renders nothing, and the
-                // render's flip already lands where the line ends — so this is
-                // the same emergent exit as the on-screen branch below, only the
-                // read frame differs. Double speed reads a dot earlier than
-                // single, its M-cycle being half as long.
-                let flip = if self.line_render_done && self.flip_dot != 0 {
-                    self.flip_dot
-                } else {
-                    self.projected_flip_dot()
-                };
-                fold(
-                    &mut exit,
-                    2 * i32::from(flip) + if self.ds { -4 } else { -2 },
-                );
+            // EMERGENT: the window's whole mode-3 cost — including the
+            // fine-scroll discard it activates into, and a start still ahead
+            // of an off-screen WX — is in the render's own flip, so the exit is
+            // that flip plus one read-frame offset. The offset is the ISR
+            // frame: a polled read sits +4 dots of the flip where a carried
+            // mode-2-ISR read sits -4. Derived from the ROMs rather than swept:
+            // the polled rows (`late_wy_FFto2_ly2_scx{2,3,5}`) bound it above 2
+            // half-dots and the carried DS rows (`m2int_wx{03,07,0C,57}_m3stat
+            // _ds_2` against `..._scx5_m3stat_ds_1`) bracket it to exactly -4;
+            // age stat-mode-window WX 162-166 hold it for off-screen windows.
+            let flip = if self.line_render_done && self.flip_dot != 0 {
+                self.flip_dot
             } else {
-                // EMERGENT: an on-screen active window's whole mode-3 cost —
-                // including the fine-scroll discard it activates into — is in
-                // the render's own flip, so the exit is that flip plus one
-                // read-frame offset. The offset is the ISR frame: a polled read
-                // sits +4 dots of the flip where a carried mode-2-ISR read sits
-                // -4. Derived from the ROMs rather than swept: the polled rows
-                // (`late_wy_FFto2_ly2_scx{2,3,5}`) bound it above 2 half-dots
-                // and the carried DS rows (`m2int_wx{03,07,0C,57}_m3stat_ds_2`
-                // against `..._scx5_m3stat_ds_1`) bracket it to exactly -4.
-                let flip = if self.line_render_done && self.flip_dot != 0 {
-                    self.flip_dot
-                } else {
-                    self.projected_flip_dot()
-                };
-                let frame = if self.read_carried { -4 } else { 4 };
-                fold(&mut exit, 2 * i32::from(flip) + frame);
-            }
+                self.projected_flip_dot()
+            };
+            let frame = if self.read_carried { -4 } else { 4 };
+            fold(&mut exit, 2 * i32::from(flip) + frame);
         }
         // Arm D1 — the DMG triggering-window exit family, the arm-1
         // port. The deferred read samples +4 dots

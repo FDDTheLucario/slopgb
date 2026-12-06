@@ -1022,8 +1022,7 @@ relative to it.
 
 | scope | read frame (half-dots) |
 |---|---|
-| CGB on-screen triggering window | −4 carried / +4 polled |
-| CGB off-screen window (WX >= 0xA0) | −2 SS / −4 DS |
+| CGB triggering window (on- or off-screen) | −4 carried / +4 polled |
 | DMG on-screen triggering window | −4 |
 | DMG off-screen window (WX == 0xA6) | −6 |
 | CGB DS window + sprites | +1 |
@@ -1033,11 +1032,16 @@ relative to it.
 "Bare" includes a WY-triggered line whose WX is 167 or above: SameBoy
 activates the window on `WX < 166 + GB_is_cgb` and only the DMG's WX 166
 carries into the next line, so from WX 167 the window never starts
-(`window_can_start`; age `stat-mode-window` WX 167 rows). The off-screen
-window's −2 SS frame is not the on-screen −4 a carried read takes; unifying
-the two fixes age `stat-mode-window` WX 162-165 but breaks WX 166, whose CGB
-render projection runs a dot short at SCX >= 1 (see `test-status.md` § "The
-age ladders").
+(`window_can_start`; age `stat-mode-window` WX 167 rows).
+
+The off-screen window (WX >= 0xA0) used to take its own −2 SS / −4 DS frame.
+That constant was compensating the flip projection, which ran one dot short
+for every window start still ahead of the read: the WX comparator fires the
+dot after the pixel at `WX - 7` pops, and the projection charged only the
+6-dot fetch restart. With the projection charging that dot
+(`pending_window_projection_lands_on_the_flip`), the off-screen window takes
+the same frame as an on-screen one — age `stat-mode-window` WX 162-166, whose
+reads land before the late start, pin it.
 
 The flip carries the line's whole mode-3 cost — fine-scroll discard, window
 start, sprite penalty — because the behaviours that used to be read arms are now

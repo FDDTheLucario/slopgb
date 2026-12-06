@@ -457,3 +457,31 @@ fn lcdc5_clear_without_an_armed_window_changes_nothing() {
         assert_eq!(row3(Some(s)), bare, "LCDC.5 clear from dot {s}");
     }
 }
+
+/// The flip projection a mode-3 read takes before a late window has started
+/// must land on the line's real flip: the WX comparator fires the dot AFTER
+/// the pixel at `WX - 7` pops, so a pending start costs that dot on top of the
+/// 6-dot fetch restart (age stat-mode-window WX 162-166: the read before the
+/// start projected one dot short of the flip the render then took).
+#[test]
+fn pending_window_projection_lands_on_the_flip() {
+    for wx in [150u8, 162, 166] {
+        for scx in 0..8u8 {
+            let mut p = cgb_on(0xA1);
+            p.write(0xFF4A, 0);
+            p.write(0xFF4B, wx);
+            p.write(0xFF43, scx);
+            run_to(&mut p, 2, 200);
+            let mut seen = Vec::new();
+            while !p.line_render_done {
+                seen.push(p.projected_flip_dot());
+                p.tick();
+            }
+            let flip = p.flip_dot;
+            assert!(
+                seen.iter().all(|&d| d == flip),
+                "WX {wx} SCX {scx}: projections {seen:?} vs flip {flip}"
+            );
+        }
+    }
+}

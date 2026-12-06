@@ -350,9 +350,11 @@ impl Ppu {
                 }
             }
         }
-        // A window start still ahead: 6 dots (FIFO restart), or the 2-dot
-        // DMG WX=166 aborted-start freeze. A reactivation zero pixel
-        // (±1 dot, boundary-dependent) is not projected.
+        // A window start still ahead: 6 dots (FIFO restart) plus the dot the
+        // WX comparator takes to see the pixel at `WX - 7` pop (it fires the
+        // dot after), or the 2-dot DMG WX=166 aborted-start freeze. A
+        // reactivation zero pixel (±1 dot, boundary-dependent) is not
+        // projected.
         let wx = self.eff.wx;
         if self.eff.lcdc & LCDC_WIN_ENABLE != 0
             && self.wy_triggered
@@ -361,7 +363,7 @@ impl Ppu {
         {
             let dmg_166 = !self.model.is_cgb() && wx == 166;
             if !r.win_active {
-                proj += if dmg_166 { 2 } else { 6 };
+                proj += if dmg_166 { 2 } else { 7 };
             } else if dmg_166 && !self.win_start_pending {
                 proj += 2;
             }

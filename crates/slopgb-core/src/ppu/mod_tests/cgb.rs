@@ -447,11 +447,12 @@ fn cgb_vblank_level_holds_through_line0_dots_0_3() {
 /// and the bare arm-8 over-holds mode 3 against the window-elevated projection.
 /// `Ppu::eager_offscreen_win_arming` fires the window-length exit for the
 /// pre-activation read; `Ppu::eager_offscreen_win_access` releases the
-/// stalled-window OAM/VRAM readback. On a CGB SCX=5 WX=166 line the window
-/// exit is `259+5` = dot 264 (rphd 528): the dot-260 read (rphd 528 = exit)
-/// reads mode 0 where the neutered bare arm-8 over-holds mode 3
-/// (`m2int_wxA6_scx5_m3stat` [Cgb] want 0), while dot 259 (rphd 526 < 528)
-/// still holds 3 — a real exit, not a blanket force. The stalled-window OAM
+/// stalled-window OAM/VRAM readback. On a CGB SCX=5 WX=166 line the render
+/// flips at dot 266, so the carried mode-2-ISR read's exit is `2*266 - 4` =
+/// rphd 528: the dot-260 read (rphd 528 = exit) reads mode 0 where the
+/// neutered bare arm-8 over-holds mode 3 (`m2int_wxA6_scx5_m3stat` [Cgb] want
+/// 0), while dot 259 (rphd 526 < 528) still holds 3 — a real exit, not a
+/// blanket force. The stalled-window OAM
 /// read releases at the emergent flip (dot 265, rphd 538 ≥ 2·266+6 = 538) —
 /// the `m2int_wxA6_{oam,vram}busyread` [Dmg] accessibility class.
 #[test]
@@ -469,6 +470,7 @@ fn eager_offscreen_wx166_window_exit_and_stalled_access() {
         !p.render.win_active,
         "wx166 window not yet HBlank-activated at dot 259"
     );
+    p.set_read_carried(true); // the m2int ROM reads from its mode-2 ISR
     assert_eq!(
         p.vis_mode_read(),
         3,
@@ -476,6 +478,7 @@ fn eager_offscreen_wx166_window_exit_and_stalled_access() {
     );
     run_to(&mut p, 1, 260);
     assert!(!p.render.win_active, "still pre-activation at dot 260");
+    p.set_read_carried(true);
     assert_eq!(
         p.vis_mode_read(),
         0,
