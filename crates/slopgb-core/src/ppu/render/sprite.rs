@@ -46,6 +46,9 @@ impl Ppu {
     /// captured over a power-on OAM with objects on the measured lines —
     /// `power_on::dmg_obj_off_frame_ignores_power_on_oam`). CGB fetches
     /// regardless of LCDC.1 on the derived clock, so it keeps the selection.
+    /// Both clocks apply it: with power-on OAM in place, a selection-only
+    /// count times every DMG OBJ-off line as if its garbage objects were
+    /// fetched.
     pub(in crate::ppu) fn line_fetches_objects(&self) -> bool {
         self.render.has_line_objects() && (self.model.is_cgb() || self.obj_fetch_enabled())
     }

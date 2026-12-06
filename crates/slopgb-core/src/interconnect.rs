@@ -154,8 +154,9 @@ enum HaltHdmaState {
     Requested,
 }
 
-/// How long the cartridge data bus holds an undriven byte, in dots. A read in
-/// the M-cycle after a drive sees the driven byte: Tokyo Disneyland: Fantasy
+/// How long the cartridge data bus holds an undriven byte, in normal-speed
+/// T-cycles (`cycles` units): one single-speed M-cycle, two double-speed
+/// ones. A read in the M-cycle after a drive sees the driven byte: Tokyo Disneyland: Fantasy
 /// Tour's `ld a,(bc)` from disabled SRAM reads its own $0A opcode, and an
 /// `ld a,($A000)` reads its $A0 operand (BizHawk #2482, measured on DMG
 /// hardware). Two M-cycles after a WRAM `push` the bus reads $xF (mooneye

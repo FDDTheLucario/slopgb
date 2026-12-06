@@ -984,3 +984,14 @@ fn rumble_false_for_non_mbc5() {
     c.tick_time(123); // tick_time on RTC cart is fine
     cart(0x01, 4, 0).tick_time(123); // and a no-op elsewhere
 }
+
+/// An MBC2 read drives the low four data lines; the upper four float at the
+/// undriven-bus value (gbctr §15.3). The merged byte is what the bus then
+/// holds, so the read reports itself as driving the bus.
+#[test]
+fn mbc2_read_drives_the_merged_byte() {
+    let mut c = cart(0x06, 2, 0);
+    c.write_rom(0x0000, 0x0A);
+    c.write_ram(0xA000, 0x05);
+    assert_eq!(c.read_ram(0xA000, 0x30), (0x35, true));
+}

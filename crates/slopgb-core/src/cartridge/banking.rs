@@ -413,7 +413,9 @@ impl Cartridge {
     /// lines the cartridge leaves undriven read `open_bus`, the undriven
     /// external-bus value (gbctr §3.1 "Undriven bus values"): all eight
     /// with RAM disabled or absent, the upper four of the MBC2's 4-bit RAM.
-    /// Returns the byte and whether the cartridge drove every line.
+    /// Returns the byte and whether the cartridge drove the bus: an MBC2
+    /// read drives its low four lines, so the merged byte is what the bus
+    /// then holds.
     pub fn read_ram(&self, addr: u16, open_bus: u8) -> (u8, bool) {
         let ram = |i: Option<usize>| i.map_or((open_bus, false), |i| (self.ram[i], true));
         match self.ram_target(addr) {
@@ -422,7 +424,7 @@ impl Cartridge {
             Some(RamTarget::Mbc6(base)) => ram(self.mbc6_ram_index(base, addr)),
             Some(RamTarget::Mbc2) => (
                 (open_bus & 0xF0) | (self.ram[usize::from(addr & 0x1FF)] & 0x0F),
-                false,
+                true,
             ),
             Some(RamTarget::Rtc(reg)) => match &self.mapper {
                 // Reads see the *latched* registers (Pan Docs).
