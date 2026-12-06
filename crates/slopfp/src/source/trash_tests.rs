@@ -55,6 +55,18 @@ fn a_failed_trash_leaves_no_stray_trashinfo() {
 }
 
 #[test]
+fn an_unusable_trash_dir_is_unsupported_and_leaves_the_file() {
+    let d = unique_temp_dir("trash-blocked");
+    fs::write(d.join("not-a-dir"), b"x").unwrap();
+    let victim = d.join("keep.gb");
+    fs::write(&victim, b"rom").unwrap();
+    let err = trash_into(&victim, &d.join("not-a-dir/Trash"), DATE).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::Unsupported, "{err}");
+    assert!(victim.exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn percent_encode_keeps_unreserved_and_slashes() {
     assert_eq!(percent_encode(b"/a-b_c.d~e/F9"), "/a-b_c.d~e/F9");
     assert_eq!(percent_encode(b"/x y%z"), "/x%20y%25z");

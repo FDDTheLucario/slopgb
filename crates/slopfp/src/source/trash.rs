@@ -8,9 +8,9 @@
 //!
 //! Only the home trash is used. A file on another filesystem (a USB stick)
 //! cannot be renamed into it, and the per-volume `$topdir/.Trash-$uid` needs
-//! the user id, which std does not expose; those — and every non-freedesktop
-//! platform — report `Unsupported`, so the caller can ask for a permanent
-//! delete instead.
+//! the user id, which std does not expose; those — a home trash that cannot
+//! be created or written, and every non-freedesktop platform — report
+//! `Unsupported`, so the caller can ask for a permanent delete instead.
 
 use std::io;
 use std::path::Path;
@@ -55,10 +55,18 @@ mod freedesktop {
         Some(data.join("Trash"))
     }
 
+    /// A failure on the trash's side (its folders, the `.trashinfo`) means no
+    /// trash is available here: `Unsupported`, like a missing trash.
+    fn trash_side(e: io::Error) -> io::Error {
+        unsupported(&format!("cannot use the trash: {e}"))
+    }
+
     /// Move `path` into the trash directory `trash`, returning where it went.
     /// The `.trashinfo` is created first with `create_new`, which reserves the
     /// name atomically (`name`, then `name.2`, `name.3`, ...); it is removed
     /// again if the move fails, so a failure leaves the trash as it was.
+    /// Errors on the trash's side are `Unsupported`; an error moving `path`
+    /// itself (other than crossing filesystems) is passed through.
     pub(crate) fn trash_into(path: &Path, trash: &Path, date: &str) -> io::Result<PathBuf> {
         let path = std::path::absolute(path)?;
         let name = path
@@ -66,7 +74,11 @@ mod freedesktop {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "nothing to trash"))?;
         let (files, info) = (trash.join("files"), trash.join("info"));
         for dir in [&files, &info] {
-            DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+            DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)
+                .map_err(trash_side)?;
         }
         for n in 1u32..=10_000 {
             let mut slot = name.to_os_string();
@@ -83,7 +95,7 @@ mod freedesktop {
             {
                 Ok(f) => f,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e),
+                Err(e) => return Err(trash_side(e)),
             };
             let dest = files.join(&slot);
             let body = format!(
@@ -95,6 +107,7 @@ mod freedesktop {
             } else {
                 Some(
                     f.write_all(body.as_bytes())
+                        .map_err(trash_side)
                         .and_then(|()| fs::rename(&path, &dest)),
                 )
             };
