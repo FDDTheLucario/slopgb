@@ -23,7 +23,7 @@ fn native_save_then_load_round_trips_settings_and_recents() {
         ..Settings::default()
     };
     let recent = vec![PathBuf::from("/roms/a.gb"), PathBuf::from("/roms/b.gbc")];
-    save_native(&path, &s, &recent);
+    save_native(&path, &s, &recent).unwrap();
     let loaded = load_native(&path);
     assert_eq!(loaded.settings, s);
     assert_eq!(loaded.recent, recent);
@@ -41,7 +41,8 @@ fn native_wins_over_bgb_when_both_exist() {
             ..Settings::default()
         },
         &[],
-    );
+    )
+    .unwrap();
     std::fs::write(&bp, "SoundMono=0\r\n").unwrap();
     let loaded = load_from_paths(Some(&np), Some(&bp));
     assert!(loaded.settings.mono, "native file wins the precedence");
@@ -75,7 +76,7 @@ fn missing_everything_yields_defaults() {
 fn native_save_preserves_an_unknown_key() {
     let path = tmp("merge.conf");
     std::fs::write(&path, "version = 1\n[future]\nfrobs = 3\n").unwrap();
-    save_native(&path, &Settings::default(), &[]);
+    save_native(&path, &Settings::default(), &[]).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
         text.contains("[future]") && text.contains("frobs = 3"),
@@ -92,7 +93,7 @@ fn bookmarks_round_trip_and_survive_a_settings_save() {
     assert_eq!(load_native(&path).bookmarks, marks);
 
     // The settings writer leaves the bookmark section alone.
-    save_native(&path, &Settings::default(), &[PathBuf::from("/r/a.gb")]);
+    save_native(&path, &Settings::default(), &[PathBuf::from("/r/a.gb")]).unwrap();
     let loaded = load_native(&path);
     assert_eq!(loaded.bookmarks, marks);
     assert_eq!(loaded.recent, vec![PathBuf::from("/r/a.gb")]);
@@ -115,7 +116,7 @@ fn an_unreadable_settings_file_is_never_replaced() {
     std::fs::write(&path, &original).unwrap();
     assert!(save_bookmarks_to(&path, &[PathBuf::from("/roms")]).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original, "bookmark writer");
-    save_native(&path, &Settings::default(), &[]);
+    assert!(save_native(&path, &Settings::default(), &[]).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original, "settings writer");
     let _ = std::fs::remove_file(&path);
 }
@@ -138,7 +139,7 @@ fn paths_that_cannot_round_trip_are_not_written() {
         Settings::default().model,
         "no injected section"
     );
-    save_native(&path, &Settings::default(), &marks);
+    save_native(&path, &Settings::default(), &marks).unwrap();
     assert_eq!(load_native(&path).recent, vec![PathBuf::from("/ok")]);
     let _ = std::fs::remove_file(&path);
 }
@@ -152,6 +153,25 @@ fn a_non_utf8_path_is_not_written_lossily() {
     save_bookmarks_to(&path, &[bad, PathBuf::from("/ok")]).unwrap();
     assert_eq!(load_native(&path).bookmarks, vec![PathBuf::from("/ok")]);
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_settings_write_failure_is_returned() {
+    let blocker = tmp("blocker");
+    std::fs::write(&blocker, b"a file, not a folder").unwrap();
+    assert!(save_native(&blocker.join("slopgb.conf"), &Settings::default(), &[]).is_err());
+    let _ = std::fs::remove_file(&blocker);
+}
+
+#[test]
+fn unstorable_counts_the_paths_a_save_leaves_out() {
+    let paths = [
+        PathBuf::from("/ok"),
+        PathBuf::from("/a\nb"),
+        PathBuf::from(" /lead"),
+    ];
+    assert_eq!(unstorable(&paths), 2);
+    assert_eq!(unstorable(&paths[..1]), 0);
 }
 
 #[test]

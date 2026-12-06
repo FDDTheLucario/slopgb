@@ -140,7 +140,10 @@ impl FilePicker {
     }
 
     /// Route a left click at `(px, py)` to the first target under it;
-    /// `double` activates a listing row (open folder / pick file).
+    /// `double` activates a listing row (open folder / pick file). Once a
+    /// target is resolved the click targets are dropped until the next
+    /// render: the click may have closed a prompt or changed the listing, so
+    /// a second click before the redraw must not hit what used to be drawn.
     pub(crate) fn on_click(&mut self, px: i32, py: i32, double: bool) -> Outcome {
         let Some(hit) = self
             .hits
@@ -150,6 +153,7 @@ impl FilePicker {
         else {
             return Outcome::None;
         };
+        self.hits.clear();
         let p = &mut self.picker;
         match hit {
             Hit::Tool(key) => {

@@ -286,7 +286,7 @@ impl App {
                 o.working.key_map = self.settings.key_map.clone();
                 o.baseline.key_map = self.settings.key_map.clone();
             }
-            crate::settings_file::save(&self.settings, &self.recent);
+            self.persist_settings();
         }
     }
 }

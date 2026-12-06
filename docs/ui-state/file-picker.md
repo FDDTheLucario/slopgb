@@ -85,9 +85,10 @@ theme swap only recolours (pinned by
 
 Toolbar buttons do the same as their key with the listing focused, whatever
 had focus. While a prompt is open it takes every key, only its buttons are
-clickable, and auto-repeated keys are ignored. Every key drops the click
-targets of the last frame, so a click arriving before the redraw does
-nothing rather than hitting what used to be drawn there.
+clickable, and auto-repeated keys are ignored. Every key, and every click
+once it hits something, drops the click targets of the last frame, so a
+click arriving before the redraw does nothing rather than hitting what used
+to be drawn there.
 
 ## File operations
 
@@ -95,9 +96,13 @@ All go through `slopfp::source` and never replace an existing entry. The
 refusal is atomic, not a check followed by a write: every new name is claimed
 by a call that fails if it is taken (`create_dir`, `create_new`, `symlink`,
 `hard_link`; a folder rename claims the name with an empty folder the unix
-rename then replaces), so an entry appearing meanwhile survives. Operations
-use the entry's exact on-disk name, also when it is not UTF-8 (the list
-shows a lossy rendering).
+rename then replaces; a link is recreated, never hard-linked), so an entry
+appearing meanwhile survives. Renaming onto a name that already is the same
+entry (a case-only rename on a case-insensitive filesystem) is a plain
+rename. Copies are synced to disk, and a file copy that fails part-way is
+removed, before any source is deleted. Operations use the entry's exact
+on-disk name, also when it is not UTF-8 (the list shows a lossy rendering;
+path completion never offers one).
 
 - **New folder / Rename**: a name prompt; empty, `.`, `..`, or a name with a
   separator is refused and the prompt stays open. Renaming onto an existing
@@ -110,8 +115,8 @@ shows a lossy rendering).
   folder that can't be created or written, or Windows / macOS) a second
   prompt in red asks `Delete 'x' PERMANENTLY?`. Only a typed `y` (or the
   `Delete permanently` button, drawn at the far left, away from where Yes
-  was) deletes; Enter, `n` and Esc keep the file, so a double Enter can't
-  delete permanently. A failure moving the entry itself (permission denied)
+  was, and left out when it would not fit clear of Cancel) deletes; Enter,
+  `n` and Esc keep the file, so a double Enter can't delete permanently. A failure moving the entry itself (permission denied)
   is just reported.
 - **Copy / Cut / Paste**: one entry on the picker's own clipboard. A copy into
   a folder already holding the name becomes `name (copy).ext`,
@@ -126,8 +131,12 @@ Each prompt holds the full paths it was opened for, and navigating closes it.
 A delete prompt and a cut also record the entry's identity (device + inode
 on unix, size + mtime for files); confirming the delete or pasting the cut
 entry first re-checks it and does nothing if the path now names a
-replacement. Save asks before replacing a file even when it appeared after
-the listing was read (the disk is checked at submit).
+replacement — or if the identity could not be read either time (fails
+closed). The permanent delete re-checks once more right before deleting;
+std cannot delete "this inode", so an entry swapped in during that last
+instant (or inside a folder while it is being removed) is the remaining
+window. Save asks before replacing a file even when it appeared after the
+listing was read (the disk is checked at submit).
 
 ## Persistence
 
@@ -135,9 +144,11 @@ the listing was read (the disk is checked at submit).
   written on every change (`settings_file::save_bookmarks`, read into
   `App::bookmarks`). Not exported to `bgb.ini` (bgb has no equivalent).
   A path that would not read back as itself is not written (not UTF-8, a
-  line break, surrounding whitespace). If the existing `slopgb.conf` can't
-  be read (unreadable, not UTF-8) nothing is written and the picker's status
-  line says so; only a missing file starts empty.
+  line break, surrounding whitespace); the picker's status line says how
+  many were left out. If the existing `slopgb.conf` can't be read
+  (unreadable, not UTF-8) nothing is written and the status line says so;
+  only a missing file starts empty. The same rule holds for every settings
+  save, whose failure shows the `Settings not saved` error box.
 - Recent places: derived from the persisted recent-ROMs list.
 - Sort, hidden, tree toggle, history and clipboard are per picker session.
 
@@ -151,8 +162,12 @@ the listing was read (the disk is checked at submit).
 - Trash: home trash only — no per-volume `$topdir/.Trash-$uid` (std has no
   uid), so files on other filesystems go to the permanent-delete prompt.
   `DeletionDate` is UTC (std has no time zones).
-- Windows: a permanent delete of a directory symlink fails (it is removed as
-  a file); copying any symlink is refused there.
+- Windows (and other non-unix): std gives a folder no stable identity, so
+  deleting or cutting a folder is refused there (copy and rename work).
+  Folder and link renames have no atomic claim: the destination is checked
+  first, and an entry created in between could be replaced. A permanent
+  delete of a directory symlink fails (it is removed as a file); copying any
+  symlink is refused.
 - Text fields are append-only (no cursor movement); the font is ASCII, so
   non-ASCII names draw `?` glyphs.
 - The case-sensitive overwrite check in Save mode (see `slopfp` keys.rs).

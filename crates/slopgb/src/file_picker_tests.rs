@@ -238,6 +238,7 @@ fn double_click_on_a_row_picks_it_single_click_then_open_too() {
         click(&mut fp, &Hit::Row(2), true),
         Outcome::Picked(PathBuf::from("/x/c.txt"))
     );
+    render(&mut fp, W, H, &Theme::LIGHT);
     assert_eq!(click(&mut fp, &Hit::Row(1), false), Outcome::None);
     render(&mut fp, W, H, &Theme::LIGHT);
     assert_eq!(
@@ -355,6 +356,53 @@ fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
     );
     assert!(!fp.picker.prompt_open());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_second_click_before_the_redraw_hits_nothing() {
+    let mut fp = picker_with(Mode::Open, vec![file("a.gb")]);
+    assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
+    render(&mut fp, W, H, &Theme::LIGHT);
+    let yes = rect_of(&fp, &Hit::Prompt(Key::Enter));
+    assert_eq!(
+        click(&mut fp, &Hit::Prompt(Key::Cancel), false),
+        Outcome::None
+    );
+    // The prompt is gone but not yet redrawn: its Yes must not become an
+    // Enter that opens / picks the highlighted file.
+    assert_eq!(fp.on_click(yes.x + 2, yes.y + 2, false), Outcome::None);
+}
+
+/// No two prompt buttons may overlap (the first hit wins a click).
+fn prompt_hits_disjoint(fp: &FilePicker) -> bool {
+    let rects: Vec<Rect> = fp.hits.iter().map(|(r, _)| *r).collect();
+    rects.iter().enumerate().all(|(i, a)| {
+        rects[i + 1..].iter().all(|b| {
+            let o = a.intersect(b);
+            o.w == 0 || o.h == 0
+        })
+    })
+}
+
+#[test]
+fn a_narrow_permanent_delete_prompt_drops_the_delete_button_not_cancel() {
+    for (w, both) in [(W, true), (200, false)] {
+        let (dir, mut fp) = picker_trashing_with(no_trash);
+        assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
+        assert_eq!(fp.feed_key(Key::Enter), Outcome::None);
+        render(&mut fp, w, H, &Theme::CLASSIC);
+        assert!(prompt_hits_disjoint(&fp), "width {w}");
+        rect_of(&fp, &Hit::Prompt(Key::Cancel));
+        let delete = fp
+            .hits
+            .iter()
+            .any(|(_, h)| *h == Hit::Prompt(Key::Char('y')));
+        assert_eq!(
+            delete, both,
+            "width {w}: y still confirms from the keyboard"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

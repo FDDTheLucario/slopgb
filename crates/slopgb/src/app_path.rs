@@ -170,11 +170,7 @@ impl App {
                 self.picker_last_click = None;
             }
             Some(PickerOutcome::Bookmarks(list)) => {
-                if let Err(e) = crate::settings_file::save_bookmarks(&list) {
-                    if let Some(fp) = self.file_picker.as_mut() {
-                        fp.report_error(format!("bookmarks not saved: {e}"));
-                    }
-                }
+                self.persist_bookmarks(&list);
                 self.bookmarks = list;
             }
             Some(PickerOutcome::None) | None => {}
@@ -356,7 +352,34 @@ impl App {
         }
         push_recent_into(&mut self.recent, path);
         // Persist immediately so the list survives a crash (bgb saves on exit).
-        crate::settings_file::save(&self.settings, &self.recent);
+        self.persist_settings();
+    }
+
+    /// Save the settings + recent ROMs. A failure (an unreadable or
+    /// unwritable `slopgb.conf`) is shown, never just logged: a GUI user
+    /// would otherwise lose every change without knowing.
+    pub(crate) fn persist_settings(&mut self) {
+        if let Err(e) = crate::settings_file::save(&self.settings, &self.recent) {
+            let file = crate::settings_file::config_file_display();
+            self.show_error("Settings not saved", format!("{file}: {e}"));
+        }
+    }
+
+    /// Persist a bookmark list from the picker, reporting on its status line a
+    /// failed save or bookmarks the file cannot hold (left out of the file).
+    fn persist_bookmarks(&mut self, list: &[PathBuf]) {
+        let skipped = crate::settings_file::unstorable(list);
+        let msg = match crate::settings_file::save_bookmarks(list) {
+            Err(e) => Some(format!("bookmarks not saved: {e}")),
+            Ok(()) if skipped > 0 => Some(format!(
+                "{skipped} bookmark(s) not saved: the path has a line break, \
+                 surrounding spaces, or is not UTF-8"
+            )),
+            Ok(()) => None,
+        };
+        if let (Some(msg), Some(fp)) = (msg, self.file_picker.as_mut()) {
+            fp.report_error(msg);
+        }
     }
 }
 

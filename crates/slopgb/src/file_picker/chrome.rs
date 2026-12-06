@@ -284,12 +284,14 @@ fn prompt(c: &mut Canvas, band: Rect, p: &PromptView, theme: &Theme, hits: &mut 
     if p.danger {
         // The irreversible answer types `y` (the only key that confirms it)
         // and sits at the far left, away from where the trash prompt's Yes
-        // was, so a double-click on Yes lands on Cancel instead.
+        // was, so a double-click on Yes lands on Cancel instead. Cancel is
+        // always drawn; Delete only where it fits clear of Cancel (on a
+        // narrow band typing `y` is the way to confirm).
         let delete = Button::new("Delete permanently", Hit::Prompt(Key::Char('y')));
         let cancel = Button::new("Cancel", Hit::Prompt(Key::Cancel));
-        button_row(c, band, band.x, band.right(), &[delete], theme, hits);
-        let x = band.right() - button_w("Cancel");
-        button_row(c, band, x, band.right() + 1, &[cancel], theme, hits);
+        let cancel_x = band.right() - button_w("Cancel");
+        button_row(c, band, cancel_x, band.right() + 1, &[cancel], theme, hits);
+        button_row(c, band, band.x, cancel_x - 6, &[delete], theme, hits);
         return;
     }
     let (yes, no) = if p.input.is_some() {

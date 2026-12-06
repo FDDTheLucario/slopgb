@@ -75,7 +75,7 @@ impl App {
                 self.resync_pacing();
             }
             Action::Quit => {
-                crate::settings_file::save(&self.settings, &self.recent);
+                self.persist_settings();
                 event_loop.exit();
             }
             Action::ToggleTool(kind) => {
@@ -639,7 +639,7 @@ impl App {
     /// outcome) rather than cycling through every possible choice.
     fn toggle_theme(&mut self) {
         self.toggle_theme_no_persist();
-        crate::settings_file::save(&self.settings, &self.recent);
+        self.persist_settings();
     }
 
     /// The state-mutating half of [`Self::toggle_theme`] with persistence

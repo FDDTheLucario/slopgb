@@ -628,7 +628,7 @@ impl App {
         self.apply_settings_no_persist();
         // Persist the committed settings + recent ROMs (bgb.ini), preserving
         // unknown bgb keys.
-        crate::settings_file::save(&self.settings, &self.recent);
+        self.persist_settings();
     }
 
     /// The state-mutating half of [`Self::apply_settings`] with the on-disk

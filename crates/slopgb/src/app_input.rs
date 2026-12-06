@@ -103,7 +103,7 @@ impl App {
             o.working.gamepad_map = self.settings.gamepad_map.clone();
             o.baseline.gamepad_map = self.settings.gamepad_map.clone();
         }
-        crate::settings_file::save(&self.settings, &self.recent);
+        self.persist_settings();
     }
 
     /// Apply a controller button edge to the joypad, with the same SOCD filter as

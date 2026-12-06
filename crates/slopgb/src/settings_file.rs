@@ -77,19 +77,22 @@ pub fn load() -> Loaded {
 }
 
 /// Persist `settings` + `recent` to the native file (preserving unknown
-/// keys/sections), atomically. No-op without a config dir; errors are logged.
+/// keys/sections), atomically. No-op without a config dir. An error (the
+/// existing file could not be read, or the write failed) is returned for
+/// the caller to show; the file is then left untouched.
 ///
 /// Inert under `cfg(test)`: the frontend tests build real `App`s, and every load
 /// path calls `push_recent`, which persists. Against the ambient config that
 /// rewrites the developer's own `slopgb.conf` and evicts their recent ROMs with
 /// temp-dir fixture paths. The tests that cover the writer drive `to_doc` /
 /// `to_ini` on an in-memory `Doc`/`Ini` instead, so nothing here is under test.
-pub fn save(settings: &Settings, recent: &[PathBuf]) {
+pub fn save(settings: &Settings, recent: &[PathBuf]) -> io::Result<()> {
     if cfg!(test) {
-        return;
+        return Ok(());
     }
-    if let Some(path) = native_path() {
-        save_native(&path, settings, recent);
+    match native_path() {
+        Some(path) => save_native(&path, settings, recent),
+        None => Ok(()),
     }
 }
 
@@ -123,6 +126,13 @@ fn read_doc(path: &Path) -> io::Result<native::Doc> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(native::Doc::parse("")),
         Err(e) => Err(e),
     }
+}
+
+/// How many of `paths` a save leaves out (see [`path_strings`]), for the
+/// caller to report.
+#[must_use]
+pub fn unstorable(paths: &[PathBuf]) -> usize {
+    paths.len() - path_strings(paths).len()
 }
 
 /// The paths of a `[recent]` / `[bookmarks]` list as file values. A path
@@ -164,7 +174,10 @@ fn load_from_paths(native: Option<&Path>, bgb: Option<&Path>) -> Loaded {
         if let Some(bp) = bgb {
             if bp.exists() {
                 let loaded = load_bgb(bp);
-                save_native(np, &loaded.settings, &loaded.recent);
+                // Startup, before any window: the log is the only outlet.
+                if let Err(e) = save_native(np, &loaded.settings, &loaded.recent) {
+                    eprintln!("slopgb: bgb.ini migration not saved: {e}");
+                }
                 return loaded;
             }
         }
@@ -176,19 +189,10 @@ fn load_from_paths(native: Option<&Path>, bgb: Option<&Path>) -> Loaded {
     }
 }
 
-fn save_native(path: &Path, settings: &Settings, recent: &[PathBuf]) {
-    let mut doc = match read_doc(path) {
-        Ok(doc) => doc,
-        Err(e) => {
-            eprintln!(
-                "slopgb: settings not saved, cannot read {}: {e}",
-                path.display()
-            );
-            return;
-        }
-    };
+fn save_native(path: &Path, settings: &Settings, recent: &[PathBuf]) -> io::Result<()> {
+    let mut doc = read_doc(path)?;
     native::to_doc(settings, &path_strings(recent), &mut doc);
-    write_atomic(path, &doc.serialize());
+    crate::session::write_atomic(path, doc.serialize().as_bytes())
 }
 
 /// Export the current `settings` + `recent` to a bgb-format ini at `path`
