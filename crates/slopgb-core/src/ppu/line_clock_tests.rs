@@ -45,9 +45,13 @@ fn default_clock_is_derived() {
 
 #[test]
 fn ly_changes_at_p0_and_a_cgb_read_on_it_sees_old_and_new() {
-    // offset3_lyc98int_ly_count_1 (p = -1: old), lycint_ly_ds_2 (p = 1: new).
+    // offset3_lyc98int_ly_count_{1,2} (p = -1: old, 3: new).
     assert_eq!(ly_at(true, 6, -1), 5);
-    assert_eq!(ly_at(true, 6, 1), 6);
+    assert_eq!(ly_at(true, 6, 3), 6);
+    // age lcd-align-ly-cgbBC, three speed-switch round trips (p = 1):
+    // `old & new` again.
+    assert_eq!(ly_at(true, 6, 1), 5 & 6);
+    assert_eq!(ly_at(false, 6, 1), 6);
     // offset2_lyc98int_ly_count_2 compares LY against b & (b + 1) at p = 0.
     assert_eq!(ly_at(true, 6, 0), 5 & 6);
     assert_eq!(ly_at(true, 2, 0), 1 & 2);
@@ -59,8 +63,9 @@ fn ly_changes_at_p0_and_a_cgb_read_on_it_sees_old_and_new() {
 
 #[test]
 fn ly_reads_153_for_six_dots() {
-    // offset1_lyc98int_ly_count_1 (p = 5: $99), lycint152_ly153_3 (p = 6: 0).
-    assert_eq!(ly_at(true, 153, 1), 153);
+    // lycint152_ly153_2 (p = 2: $99), offset1_lyc98int_ly_count_1 (p = 5:
+    // $99), lycint152_ly153_3 (p = 6: 0).
+    assert_eq!(ly_at(true, 153, 2), 153);
     assert_eq!(ly_at(true, 153, 5), 153);
     assert_eq!(ly_at(true, 153, 6), 0);
     assert_eq!(ly_at(true, 153, 300), 0);

@@ -62,9 +62,10 @@ fn ly_changes_a_dot_later_than_on_cgb_c() {
         assert_eq!(ly_at(&mut ppu, 2, -2), 1, "{model:?}");
         assert_eq!(ly_at(&mut ppu, 2, 2), 2, "{model:?}");
     }
+    // lcd-align-ly-cgbBC reads `old & new` at both.
     let mut c = derived(Model::Cgb);
     assert_eq!(ly_at(&mut c, 2, 0), 1 & 2);
-    assert_eq!(ly_at(&mut c, 2, 1), 2);
+    assert_eq!(ly_at(&mut c, 2, 1), 1 & 2);
 }
 
 #[test]

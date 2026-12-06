@@ -84,6 +84,11 @@ pub(crate) fn ds_late(late: bool) -> u16 {
 /// (`lcd_offset/offset2_lyc98int_ly_count_2`,
 /// `offset1_lyc98int_ly_count_ds_2`). Both instants are one dot later in
 /// double speed and on the later revisions ([`ds_late`]).
+///
+/// Single-speed CPU CGB C reads `old & new` on the dot after its change
+/// as well, the dot the others change on: age `lcd-align-ly-cgbBC` reads
+/// it after two speed-switch round trips (`p = 0`) and after three
+/// (`p = 1`), `lcd-align-ly-cgbE` after three only.
 pub(crate) fn ly(cgb: bool, late: bool, line: u8, dot: u16) -> u8 {
     let change = LY_CHANGE_DOT + ds_late(late);
     let cur = if line == 153 && dot >= LY153_RESET_DOT + ds_late(late) {
@@ -95,7 +100,7 @@ pub(crate) fn ly(cgb: bool, late: bool, line: u8, dot: u16) -> u8 {
         return cur;
     }
     let next = if line == 153 { 0 } else { line + 1 };
-    if cgb && dot == change {
+    if cgb && (dot == change || (!late && dot == change + 1)) {
         cur & next
     } else {
         next

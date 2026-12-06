@@ -47,7 +47,7 @@ const SUITE_DIR: &str = "age-test-roms";
 ///
 /// * `spsw-interrupts` is class B (speed-switch sub-M-cycle seam; its
 ///   gambatte `speedchange/` siblings document the A/B trades);
-/// * the stat-mode/lcd-align ladders are class H: their failing rungs are
+/// * the stat-mode ladders are class H: their failing rungs are
 ///   one-dot STAT-event / access-edge / halt-wake-sampler cells whose
 ///   opposite side is pinned by gambatte and gbmicrotest rows that pass —
 ///   don't shift whole-dot anchors for a single ladder;
@@ -59,7 +59,6 @@ const SUITE_DIR: &str = "age-test-roms";
 ///   DIV reset (65 kHz and 16 kHz timers), `spsw-interrupts-cgbE` the
 ///   speed switch with an interrupt pending.
 const BASELINE: &[&str] = &[
-    "age-test-roms/lcd-align-ly/lcd-align-ly-cgbBC.gb [Cgb]",
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [CgbE]",
     "age-test-roms/m3-bg-bgp/m3-bg-bgp.gb [Dmg]",
     "age-test-roms/speed-switch/caution/spsw-interrupts-cgbBC.gb [Cgb]",

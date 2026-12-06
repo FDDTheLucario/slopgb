@@ -176,7 +176,7 @@ known only as "between the `p = 2 mod 4` samples that bracket the SS interval".
 
 | event | SS `p` | DS `p` | SameBoy (cross-check only) |
 |---|---|---|---|
-| LY register changes | `0` (reads `old & new` at exactly 0 on CGB) | `0` | — |
+| LY register changes | `0` (CGB reads `old & new` at 0 and, single speed, at 1) | `0` | — |
 | LYC flag of the previous line clears | `(1, 2]` | `(1, 2]` | — |
 | OAM (mode-2) interrupt rise, lines 1..143 and the CGB/DMG line-144 pulse | `(1, 2]` | `(0, 1]` | dot 3 of its own clock, 1 before LYC |
 | STAT reads mode 2 | `(2, 3]` | `(1, 2]` | — |
@@ -606,7 +606,7 @@ trips at `p = 3, 0, 1, 2 mod 4`.
 
 | event | CPU CGB C | CPU CGB E / AGB | rows (sample `p`: value) |
 |---|---|---|---|
-| FF44 changes | `p = 0`: `old & new` | `p = 1`: `old & new`; old at 0 | age `lcd-align-ly-cgbE` after two round trips (0: old, where `-cgbBC` reads `old & new`), after three (1: `old & new`), aligned (-2: old, 2: new) |
+| FF44 changes | `old & new` at `p = 0` and at 1 | `p = 1`: `old & new`; old at 0 | age `lcd-align-ly-cgbE` after two round trips (0: old, where `-cgbBC` reads `old & new`), after three (1: `old & new` in both builds), aligned (-2: old, 2: new) |
 | line 153: LY reads 0 | `(5, 6]` | `(6, 7]` | age `ly-cgbE`, `ly-ncmE` (2: `99`, 6: `99`, 10: `00`; `ly-dmgC-cgbBC` 6: `00`); `lcd-align-ly-cgbE` after one round trip (3: `99`, 7: `00`) and after two (4: `99`, 8: `00`); wilbertpol `ly_new_frame-C` (2, 6: `99`; 10: `00`) |
 | the previous line's LYC flag clears | `(1, 2]` | `(2, 6]` | wilbertpol `ly_lyc-C` rounds 7, 8 (LYC=2, line 3; 2: `C4`, 6: `C2`), `ly_lyc_144-C` rounds 7, 8 (line 145; 2: `C5`, 6: `C1`), `ly_lyc_0-C` rounds 10-12 (line 1; -2: `C4`, 2: `C4`, 6: `C2`); CPU CGB C: `lycint_lycflag/lycint_lycflag_4`, `ly0/lycint152_lyc0flag_4` (2: clear) |
 | line 153: the LYC=153 flag clears | `(6, 10]` | `(10, 14]` | wilbertpol `ly_lyc_153-C` rounds 4, 7, 8 (6: `C5`, 10: `C5`, 14: `C1`); CPU CGB C: `ly0/lycint152_lyc153flag_3` (10: clear) |
@@ -623,10 +623,20 @@ and of line 0: the rung sampling `p = 1` reads open in `oam-read-dmgC-cgbBC`
 and locked in `oam-read-cgbE` at every SCX; -1 is open and 3 locked in both.
 CPU CGB C locks in `(1, 2]`, CPU CGB E in `(-1, 1]`.
 
+**CPU CGB C reads `old & new` for two dots.** `lcd-align-ly-cgbBC` has the
+`LY & (LY + 1)` row after two round trips (`p = 0`, the gambatte
+`offset2_lyc98int_ly_count_2` sample) and again after three (`p = 1`); no
+gambatte row reads FF44 at `p = 1` in single speed (`offset1` reads it at 5
+and 9, `offset3` at -1 and 3). In PPU dots: every CGB reads `old & new` on dot
+455 and the new line from dot 0, and single-speed CPU CGB C alone already
+reads `old & new` on dot 454 (double speed reads the old line there:
+`lycint_ly/lycint_ly_ds_1`). `line_clock::ly`; this was the one undecoded rung
+of `lcd-align-ly-cgbBC`, which now passes.
+
 **One term for the LY class.** In PPU dots (`dot = p - 2` in single speed,
 `p - 1` in double speed) the first four rows put CPU CGB E's single-speed
 events on the dots CPU CGB C has them on in double speed: FF44 changes on dot
-455 (C single speed: 454), line 153 reads LY 0 from dot 5 (4), the previous
+455 (C single speed: from 454), line 153 reads LY 0 from dot 5 (4), the previous
 line's LYC flag clears on dot 1 (0), and line 153's LYC=153 flag clears on dot
 9 — inside E's `(10, 14]`, where C's single-speed bracket `(6, 10]` is dots
 5..8 and its double-speed one `(9, 11]` dot 9 or 10. So the later revisions
@@ -963,7 +973,7 @@ Interrupt-side rows still failing with the flag on (all fail on both clocks):
 | `m0enable/lycdisable_ff41_scx3_2`, `miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4`, `lycEnable/lcdoff_lycirqen_4` [Dmg] | DMG STAT writes around a mode-0 rise and with the LCD off (the write glitch); not decoded |
 | `lycEnable/lyc_ff45_trigger_delay_2` [Cgb] | a mid-line LYC write that starts a match; the comparator cadence above is applied to a match ending only |
 | `dma/hdma_late_m3halt_m2unhalt_inc_scx{1,2}_2`, `hdma_transition_*halt*` (4), `dma/hdma_*speedchange*` (8), mealybug `hdma_timing-C` | HBlank-DMA state across a halt or a switch pause |
-| age `lcd-align-ly-cgbBC`, `speed-switch/caution/spsw-interrupts-cgbBC` | one rung of 72 not decoded; the switch with an interrupt pending |
+| age `speed-switch/caution/spsw-interrupts-cgbBC` | the switch with an interrupt pending |
 | gbmicrotest `halt_op_dupe_delay`, `stat_write_glitch_l154_d`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | asset defects, not timing: `halt_op_dupe_delay` reads DIV 63 M-cycles after resetting it and expects `55` (DIV can only be 0 or 1 there; ours is 1); `stat_write_glitch_l154_d` expects FF0F = `E0` a frame after its only FF0F write, with IE 0 and no handler, so VBlank's bit is set on any machine that passes `vblank2_int_if_b` (its sibling `_c`, the same write on the same dot after an FF0F clear, expects and gets `E0`) |
 
 **CGB writes (pulled forward from stage 6).** A CGB write takes effect two
