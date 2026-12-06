@@ -63,8 +63,11 @@ mod freedesktop {
 
     /// Move `path` into the trash directory `trash`, returning where it went.
     /// The `.trashinfo` is created first with `create_new`, which reserves the
-    /// name atomically (`name`, then `name.2`, `name.3`, ...); it is removed
-    /// again if the move fails, so a failure leaves the trash as it was.
+    /// name atomically (`name`, then `name.2`, `name.3`, ...); the move into
+    /// `files/` is a no-replace rename, so an entry already there (or
+    /// appearing meanwhile) is never replaced — that slot is released and
+    /// the next one tried. A failed move removes the `.trashinfo` again, so a
+    /// failure leaves the trash as it was.
     /// Errors on the trash's side are `Unsupported`; an error moving `path`
     /// itself (other than crossing filesystems) is passed through.
     pub(crate) fn trash_into(path: &Path, trash: &Path, date: &str) -> io::Result<PathBuf> {
@@ -102,22 +105,18 @@ mod freedesktop {
                 "[Trash Info]\nPath={}\nDeletionDate={date}\n",
                 percent_encode(path.as_os_str().as_bytes())
             );
-            let moved = if dest.symlink_metadata().is_ok() {
-                None
-            } else {
-                Some(
-                    f.write_all(body.as_bytes())
-                        .map_err(trash_side)
-                        .and_then(|()| fs::rename(&path, &dest)),
-                )
-            };
+            let moved = f
+                .write_all(body.as_bytes())
+                .map_err(trash_side)
+                .and_then(|()| crate::source::ops::rename_no_replace(&path, &dest));
             drop(f);
             match moved {
-                Some(Ok(())) => return Ok(dest),
-                None => {
+                Ok(()) => return Ok(dest),
+                // `files/<slot>` is taken (an orphan without info): next slot.
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
                     let _ = fs::remove_file(&info_path);
                 }
-                Some(Err(e)) => {
+                Err(e) => {
                     let _ = fs::remove_file(&info_path);
                     return Err(if e.kind() == io::ErrorKind::CrossesDevices {
                         unsupported("the trash is on another filesystem")

@@ -6,6 +6,7 @@
 use super::*;
 use crate::source::tests::unique_temp_dir;
 use std::fs;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn rename_moves_and_refuses_to_overwrite() {
@@ -108,4 +109,135 @@ fn remove_on_a_dir_symlink_removes_only_the_link() {
     remove(&d.join("link")).unwrap();
     assert!(d.join("real/keep").exists());
     let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_refuses_a_symlinked_spelling_of_its_own_subtree() {
+    let d = unique_temp_dir("ops-alias");
+    fs::create_dir_all(d.join("src/sub")).unwrap();
+    std::os::unix::fs::symlink(d.join("src"), d.join("alias")).unwrap();
+    let err = copy(&d.join("src"), &d.join("alias/sub/inner")).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+    assert!(!d.join("src/sub/inner").exists(), "nothing was created");
+    let err = move_to(&d.join("src"), &d.join("alias/sub/inner")).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+    assert!(d.join("src/sub").is_dir());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_self_referencing_link_inside_the_tree_is_copied_as_a_link() {
+    let d = unique_temp_dir("ops-loop");
+    fs::create_dir(d.join("src")).unwrap();
+    std::os::unix::fs::symlink(d.join("src"), d.join("src/loop")).unwrap();
+    copy(&d.join("src"), &d.join("dst")).unwrap();
+    assert!(
+        fs::symlink_metadata(d.join("dst/loop"))
+            .unwrap()
+            .is_symlink()
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn copy_refuses_devices_and_sockets() {
+    let d = unique_temp_dir("ops-special");
+    let err = copy(Path::new("/dev/null"), &d.join("null")).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+    assert!(
+        fs::symlink_metadata(d.join("null")).is_err(),
+        "no file left"
+    );
+
+    let sock = d.join("tree/sock");
+    fs::create_dir(d.join("tree")).unwrap();
+    let _listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+    let err = copy(&sock, &d.join("sock2")).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+    let err = copy(&d.join("tree"), &d.join("tree2")).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "inside a tree too");
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn moving_a_folder_onto_an_empty_folder_is_refused() {
+    let d = unique_temp_dir("ops-emptydir");
+    fs::create_dir_all(d.join("a/inner")).unwrap();
+    fs::create_dir(d.join("b")).unwrap();
+    let err = move_to(&d.join("a"), &d.join("b")).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert!(d.join("a/inner").is_dir() && d.join("b").is_dir());
+    let err = rename(&d, "a", "b").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_destination_that_cannot_be_checked_is_not_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = unique_temp_dir("ops-stat");
+    let locked = d.join("locked");
+    fs::create_dir(&locked).unwrap();
+    fs::write(d.join("f"), b"x").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let is_root = fs::read_dir(&locked).is_ok();
+    let copied = copy(&d.join("f"), &locked.join("f"));
+    let moved = move_to(&d.join("f"), &locked.join("g"));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    if !is_root {
+        assert_eq!(copied.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(moved.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert!(d.join("f").exists());
+    }
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// Race a writer creating `dest` against `op` moving a file there: whenever
+/// the writer's file was created it must survive — the move may never
+/// replace it.
+fn race_never_replaces(tag: &str, op: impl Fn(&Path, &Path) -> io::Result<()>) {
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+    let d = unique_temp_dir(tag);
+    let (src, dest) = (d.join("src"), d.join("dest"));
+    for _ in 0..400 {
+        fs::write(&src, b"moved").unwrap();
+        let _ = fs::remove_file(&dest);
+        let go = Arc::new(Barrier::new(2));
+        let (go2, dest2) = (go.clone(), dest.clone());
+        let writer = thread::spawn(move || {
+            go2.wait();
+            (0..200).any(|_| {
+                use std::io::Write;
+                fs::File::create_new(&dest2).is_ok_and(|mut f| f.write_all(b"victim").is_ok())
+            })
+        });
+        go.wait();
+        let _ = op(&src, &dest);
+        if writer.join().unwrap() {
+            assert_eq!(
+                fs::read(&dest).unwrap(),
+                b"victim",
+                "a new file was replaced"
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_destination_appearing_mid_move_is_never_replaced() {
+    race_never_replaces("ops-race-move", move_to);
+    race_never_replaces("ops-race-rename", |s, t| {
+        rename(
+            s.parent().unwrap(),
+            "src",
+            &t.file_name().unwrap().to_string_lossy(),
+        )
+        .map(drop)
+    });
 }

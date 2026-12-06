@@ -55,6 +55,52 @@ fn a_failed_trash_leaves_no_stray_trashinfo() {
 }
 
 #[test]
+fn an_orphan_in_the_trash_slot_is_kept_and_the_next_slot_used() {
+    let d = unique_temp_dir("trash-orphan");
+    let trash = d.join("Trash");
+    fs::create_dir_all(trash.join("files")).unwrap();
+    fs::write(trash.join("files/a.gb"), b"orphan").unwrap();
+    fs::write(d.join("a.gb"), b"new").unwrap();
+    let dest = trash_into(&d.join("a.gb"), &trash, DATE).unwrap();
+    assert_eq!(dest, trash.join("files/a.gb.2"));
+    assert_eq!(fs::read(trash.join("files/a.gb")).unwrap(), b"orphan");
+    assert!(
+        !trash.join("info/a.gb.trashinfo").exists(),
+        "slot 1 released"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_file_appearing_in_the_trash_slot_mid_move_is_never_replaced() {
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+    let d = unique_temp_dir("trash-race");
+    let trash = d.join("Trash");
+    let slot = trash.join("files/v");
+    for _ in 0..400 {
+        let _ = fs::remove_dir_all(&trash);
+        fs::create_dir_all(trash.join("files")).unwrap();
+        fs::write(d.join("v"), b"trashed").unwrap();
+        let go = Arc::new(Barrier::new(2));
+        let (go2, slot2) = (go.clone(), slot.clone());
+        let writer = thread::spawn(move || {
+            go2.wait();
+            (0..200).any(|_| {
+                use std::io::Write;
+                fs::File::create_new(&slot2).is_ok_and(|mut f| f.write_all(b"victim").is_ok())
+            })
+        });
+        go.wait();
+        trash_into(&d.join("v"), &trash, DATE).unwrap();
+        if writer.join().unwrap() {
+            assert_eq!(fs::read(&slot).unwrap(), b"victim", "replaced");
+        }
+    }
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn an_unusable_trash_dir_is_unsupported_and_leaves_the_file() {
     let d = unique_temp_dir("trash-blocked");
     fs::write(d.join("not-a-dir"), b"x").unwrap();
