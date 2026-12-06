@@ -383,8 +383,9 @@ pub struct Crumb {
     pub path: PathBuf,
 }
 
-/// An open prompt: the question, the editable answer for a name prompt
-/// (`None` for a yes/no confirm), and `danger` for an irreversible action.
+/// An open prompt: the question, the editable answer (a name, or the word
+/// the permanent delete asks for; `None` for a yes/no confirm), and
+/// `danger` for an irreversible action.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptView {
     pub message: String,

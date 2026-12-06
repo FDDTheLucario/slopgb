@@ -279,7 +279,8 @@ pub(super) fn field(
 }
 
 /// An open prompt's answer row: the name box (name prompts) and OK/Cancel,
-/// or Yes/No for a confirmation. Its question shows on the status line.
+/// Yes/No for a confirmation, or the permanent delete's button, answer box
+/// and Cancel. Its question shows on the status line.
 fn prompt(c: &mut Canvas, band: Rect, p: &PromptView, theme: &Theme, hits: &mut Hits) {
     if p.danger {
         // The irreversible answer is Enter with the word typed into the
