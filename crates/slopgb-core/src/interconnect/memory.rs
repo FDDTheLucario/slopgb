@@ -95,7 +95,7 @@ impl Interconnect {
                 let lo = addr as u8;
                 (lo & 0xF0) | (lo >> 4)
             }
-            _ if self.ppu.mode_bits() >= 2 => 0xFF,
+            _ if self.ppu.prohibited_area_locked() => 0xFF,
             _ => 0x00,
         }
     }

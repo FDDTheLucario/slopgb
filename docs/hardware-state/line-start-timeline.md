@@ -1040,6 +1040,35 @@ late for it:
 | the LYC=153 match ends inside `p (6, 9]` | `lyc153_late_ff45_enable_{3,4}` [Cgb] | `line_clock::LYC153_END_DOT` |
 | line 0's OAM source stays up to dot 4 | `m2enable/late_enable_ly0_{1,2}` | `update_mode_for_interrupt` |
 
+### Legacy code still reached under `Derived`
+
+Measured by marking each legacy function and running the gbtr corpus on the
+default clock, then read against the call sites. This is what stands
+between the tree and deleting `LineClock::Legacy`.
+
+Not reached any more (legacy clock only): every release and window helper
+of `ppu/blocking.rs` (`eager_access_released`, `eager_offscreen_win_access`,
+`ds_lineend_open`, `cgb_linestart_oam_open`, `vram_lock_grace`, the bodies
+of the five `*_blocked` predicates) and with them the read-debt use of
+`Ppu::read_pos_hd` for accesses; the `m0_access_edge` half-cycle stamp
+(never set) and the `vram_wr_recent` readback hold behind it;
+`ff0f_cgb_ds_glitch_m0_mask`; the legacy LCD-on arm of
+`update_mode_for_interrupt`; `write_lyc_cgb`; `law_pos` / `law_shift` with a
+non-zero shift (`lcd_shift_dots` is not applied).
+
+Still reached:
+
+| legacy code | reached from | why it is still there |
+|---|---|---|
+| `Ppu::read(0xFF41)`: `vis_mode_read`, `vis_exit_hd`, `vis_mode`, `read_cmp`, `read_pos_hd`, `isr_read_carry_hd`, `halt_refetch_read_override` | `Interconnect::leading_edge_sample`, on every FF41 read; its value is used in two cases only | a CGB halt-woken stream's first FF41 read (`Ppu::halt_refetch_armed`: the wake is not yet one M-cycle late); a DMG line whose drawing window LCDC.5 switched off (`derived_stat` returns `None`: `window/late_disable_scx5_2` [dmg08] reads mode 3 a dot past our pipe's exit) |
+| `read_pos_hd` in `halt_refetch_crossed` and the HALT re-fetch override | the CGB halt-woken read | the same HALT term |
+| the level engine beside `StatUpdate`: `refresh_cmp` (every dot), `stat_line_level`, `compare_ly`, `compare_ly_irq`, the fields `cmp`, `cmp_irq`, `stat_line` | `stat_update_tick`, FF41 / FF45 / LCDC writes | `legacy_level_edge` raises the LCD-off and LCD-enable edges from it (the comparator that only an FF45 write or the enable evaluates); `cmp` is the LCD-off LYC flag FF41 shows. A derived LCD-off comparator with its own latch replaces all of it |
+| `stat_write_trigger_dmg`, `stat_write_trigger_cgb`, `lyc_period`, `lyc_cmp_held`, `write_lyc_dmg`, `ly_for_comparison{,_at}` on the FF45 write paths | FF41 and FF45 writes on every line, the LCD-on line included | the write-side rules (stage 6): which enable copy each rise evaluates is derived only for the ladders listed under "CGB writes" |
+| `vis_mode` in `stat_line_level`, in the LCDC.5 clear of `commit_eff` and in `stat_write_trigger_*` | those writes | the same |
+| `!derived()` arms that now run only with the LCD off: the FF4A / LCDC.5 compare scheduling of `Ppu::write`, the FF45 dot borrow of `Bus::write`, the acknowledge and HALT windows of `interconnect/{speed,tick}.rs` | LCD off | no PPU event exists there, so they decide nothing; they go with the legacy clock |
+| `Ppu::derived_leave_class`, `stop_leave_k`, `stop_anchor_*`, `sb_dsa8` bookkeeping | every `stop` | feeds `vis_exit_hd`'s post-switch table, which only the two FF41 cases above can still read |
+| `pal_access_flip` / `pal_access_edge` | set at the pipe's end on bare lines | never read on either clock |
+
 **Contradictions found while implementing.**
 
 - *The previous line's LYC flag on CGB at the aligned sample `p = 2`.*

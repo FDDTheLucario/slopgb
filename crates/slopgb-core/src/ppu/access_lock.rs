@@ -127,6 +127,17 @@ impl Ppu {
         self.line <= 143 && self.dot >= self.vram_lock_dot(read) && !self.m3_over(0)
     }
 
+    /// DMG family: FEA0-FEFF reads `$FF` while OAM is locked to reads, `$00`
+    /// otherwise (Pan Docs "FEA0-FEFF range"). The legacy clock keys it on
+    /// the mode bits FF41 would show.
+    pub(crate) fn prohibited_area_locked(&self) -> bool {
+        if self.derived_cpu() {
+            self.oam_read_blocked()
+        } else {
+            self.mode_bits() >= 2
+        }
+    }
+
     /// CGB palette RAM: locked from inside `p (85, 86]` in single speed and
     /// `(83, 84]` in double speed until the pixel pipe has ended, a dot
     /// longer in single speed.
