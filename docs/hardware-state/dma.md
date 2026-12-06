@@ -234,6 +234,9 @@ to the halt wake scores **+2/−0**.
 
 #### The remaining halt-family rows sit behind a halt→wake duration gap (2026-08-02)
 
+(Superseded 2026-12-05: both clusters were the block moving into the halt
+prefetch; see "The halt prefetch holds the block until after the wake".)
+
 Measured, not swept. Two `gambatte/dma` clusters are left whose blocks and reads
 were traced on both sides, and neither is a placement lever — both bottom out on
 our halt lasting longer than the reference's from the same halt dot.
@@ -548,7 +551,7 @@ fails).
 The halt-family note above ("behind a halt→wake duration gap") is superseded:
 the 32-dot rung-4 gap was the block moving into the prefetch, not the wake.
 
-## The STOP's own cycle keeps its block (2026-12-05, +6/−0)
+## The STOP's own cycle keeps its block (2026-12-05, +8/−0)
 
 SameBoy's `stop()` flushes the STOP opcode's own M-cycle, then calls
 `enter_stop_mode` (`stopped = true`), then reads the skipped byte. display.c
