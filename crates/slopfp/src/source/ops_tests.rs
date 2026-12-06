@@ -239,14 +239,53 @@ fn a_destination_appearing_mid_move_is_never_replaced() {
 
 #[cfg(unix)]
 #[test]
-fn renaming_onto_another_name_of_the_same_entry_is_not_refused() {
-    // On a case-insensitive filesystem `foo` and `Foo` are one entry; two
-    // hard links are the same situation on any unix filesystem.
-    let d = unique_temp_dir("ops-samefile");
+fn a_case_only_rename_the_filesystem_ignores_is_an_error() {
+    // `foo` -> `Foo` where `Foo` already is the same entry: a case-insensitive
+    // filesystem, or here two hard links. rename(2) then returns success
+    // without changing anything; that must not be reported as done.
+    let d = unique_temp_dir("ops-caseonly");
     fs::write(d.join("foo"), b"x").unwrap();
     fs::hard_link(d.join("foo"), d.join("Foo")).unwrap();
-    assert_eq!(rename(&d.join("foo"), "Foo").unwrap(), d.join("Foo"));
-    assert_eq!(fs::read(d.join("Foo")).unwrap(), b"x");
+    assert!(rename(&d.join("foo"), "Foo").is_err());
+    assert!(d.join("foo").exists() && d.join("Foo").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hard_link_under_another_name_is_refused_as_occupied() {
+    let d = unique_temp_dir("ops-hardlink");
+    fs::write(d.join("foo"), b"x").unwrap();
+    fs::hard_link(d.join("foo"), d.join("bar")).unwrap();
+    let err = rename(&d.join("foo"), "bar").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert!(d.join("foo").exists() && d.join("bar").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_move_whose_new_name_cannot_be_flushed_is_undone() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = unique_temp_dir("ops-noflush");
+    // Writable + searchable but not readable: entries can be made in it,
+    // but it cannot be opened to flush them.
+    let dir = d.join("write-only");
+    fs::create_dir(&dir).unwrap();
+    fs::write(d.join("f"), b"x").unwrap();
+    std::os::unix::fs::symlink("/nonexistent", d.join("l")).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o300)).unwrap();
+    let is_root = fs::File::open(&dir).is_ok();
+    let file = move_to(&d.join("f"), &dir.join("f"));
+    let link = move_to(&d.join("l"), &dir.join("l"));
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    if !is_root {
+        assert!(file.is_err() && link.is_err());
+        assert!(d.join("f").exists(), "the source stays");
+        assert!(fs::symlink_metadata(d.join("l")).is_ok());
+        assert!(!dir.join("f").exists(), "the unflushed new name is undone");
+        assert!(fs::symlink_metadata(dir.join("l")).is_err());
+    }
     let _ = fs::remove_dir_all(&d);
 }
 

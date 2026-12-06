@@ -147,17 +147,16 @@ fn permission_denied_is_graceful() {
 }
 
 #[test]
-fn a_folder_without_a_device_and_inode_has_no_identity() {
-    // A folder's size and mtime change with its contents; without a device +
-    // inode (non-unix) two folders would compare equal, so there is none.
+fn nothing_without_a_device_and_inode_has_an_identity() {
+    // Size + mtime alone can't tell two entries apart (two files can share
+    // them, a folder's change with its contents), so without a device +
+    // inode (non-unix) there is no identity and callers refuse.
     assert_eq!(file_id(true, None, None), None);
+    assert_eq!(file_id(false, None, Some((5, None))), None);
     let a = file_id(true, Some((1, 2)), None);
     assert!(a.is_some());
     assert_ne!(a, file_id(true, Some((1, 3)), None));
-    assert!(
-        file_id(false, None, Some((5, None))).is_some(),
-        "a file still has its size + mtime"
-    );
+    assert_eq!(VERIFIES_IDENTITY, cfg!(unix));
 }
 
 #[test]

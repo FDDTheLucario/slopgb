@@ -98,18 +98,19 @@ pub fn roots() -> Vec<PathBuf> {
 /// What an entry is, to tell later whether a path still names the same
 /// entry — checked before a delayed destructive step (a confirmed delete, a
 /// paste of a cut entry) so it never acts on a replacement. Unix compares
-/// the device + inode; a file's size and modification time are compared
-/// everywhere (a folder's are not: they change with every entry inside).
+/// the device + inode, plus a file's size and modification time (a folder's
+/// change with every entry inside). Only unix has one: see
+/// [`VERIFIES_IDENTITY`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileId {
     is_dir: bool,
-    dev_ino: Option<(u64, u64)>,
+    dev_ino: (u64, u64),
     len_mtime: Option<(u64, Option<std::time::SystemTime>)>,
 }
 
 /// The [`FileId`] of the entry at `path` (not following a final link);
-/// `None` when it cannot be read, or cannot be told apart from another
-/// entry (see [`file_id`]). Callers treat `None` as "not the same entry".
+/// `None` when it cannot be read, or on a platform without a device + inode
+/// (see [`file_id`]). Callers treat `None` as "not the same entry".
 #[must_use]
 pub fn identity(path: &Path) -> Option<FileId> {
     let md = path.symlink_metadata().ok()?;
@@ -124,15 +125,20 @@ pub fn identity(path: &Path) -> Option<FileId> {
     file_id(md.is_dir(), dev_ino, len_mtime)
 }
 
-/// A [`FileId`] from its parts; `None` for a folder without a device +
-/// inode (non-unix): nothing else of a folder's is stable, so any two would
-/// compare equal.
+/// A [`FileId`] from its parts; `None` without a device + inode (non-unix):
+/// size + mtime alone can't tell two entries apart (two files can share
+/// them; a folder's change with its contents).
+/// Whether [`identity`] can tell entries apart on this platform (it needs a
+/// device + inode, which std exposes on unix only). Where it can't, every
+/// step that re-checks an identity (delete, cut-and-paste) is refused.
+pub const VERIFIES_IDENTITY: bool = cfg!(unix);
+
 pub(crate) fn file_id(
     is_dir: bool,
     dev_ino: Option<(u64, u64)>,
     len_mtime: Option<(u64, Option<std::time::SystemTime>)>,
 ) -> Option<FileId> {
-    (dev_ino.is_some() || !is_dir).then_some(FileId {
+    dev_ino.map(|dev_ino| FileId {
         is_dir,
         dev_ino,
         len_mtime,

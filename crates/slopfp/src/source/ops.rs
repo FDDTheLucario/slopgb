@@ -45,24 +45,26 @@ pub fn rename(src: &Path, to: &str) -> io::Result<PathBuf> {
 /// Rename `src` to the new name `dest` (same filesystem), refusing with
 /// `AlreadyExists` when anything else is at `dest`:
 ///
-/// - `dest` already names this very entry (a case-only rename on a
-///   case-insensitive filesystem, or another hard link): a plain rename, the
-///   only way to change the spelling. An entry swapped in between that
-///   identity check and the rename would be replaced; the window is one
-///   `stat` long and exists only in this case.
-/// - A file is hard-linked to `dest` (atomic: fails if taken) and then
-///   unlinked from `src`; where hard links are unsupported (FAT, some FUSE)
-///   it is copied with `create_new`, synced, and then removed.
-/// - A link is recreated at `dest` (`symlink`, atomic) and then removed —
-///   never hard-linked, which follows the link on some platforms.
+/// - A case-only rename (`foo` -> `Foo`, same folder) where `dest` already
+///   is this very entry — a case-insensitive filesystem — is a plain rename,
+///   the only way to change the spelling, verified afterwards (see
+///   [`case_only_rename`]). It needs a real identity, so off unix it is
+///   refused like any taken name.
+/// - A file is hard-linked to `dest` (atomic: fails if taken), or where hard
+///   links are unsupported (FAT, some FUSE) copied with `create_new` and
+///   synced; then [`finish_move`].
+/// - A link is recreated at `dest` (`symlink`, atomic) — never hard-linked,
+///   which follows the link on some platforms; then [`finish_move`].
 /// - A folder: see [`rename_dir`].
 ///
 /// `CrossesDevices` is returned as-is for the caller to decide.
 pub(crate) fn rename_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
     let md = src.symlink_metadata()?;
-    let here = super::identity(src);
-    if here.is_some() && super::identity(dest) == here {
-        return fs::rename(src, dest);
+    if is_case_only(src, dest) {
+        let here = super::identity(src);
+        if here.is_some() && super::identity(dest) == here {
+            return case_only_rename(src, dest);
+        }
     }
     if md.is_dir() {
         return rename_dir(src, dest);
@@ -80,15 +82,52 @@ pub(crate) fn rename_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
         {
             return Err(e);
         }
-        Err(_) => {
-            copy_file(src, dest, &md)?;
-            sync_parent(dest)?;
-        }
+        Err(_) => copy_file(src, dest, &md)?,
     }
-    fs::remove_file(src).inspect_err(|_| {
-        // Undo: `dest` is our own new name (or copy) of the same file.
-        let _ = fs::remove_file(dest);
-    })
+    finish_move(src, dest)
+}
+
+/// `src` and `dest` are the same folder and names that differ only in case.
+fn is_case_only(src: &Path, dest: &Path) -> bool {
+    let names = src
+        .file_name()
+        .and_then(|n| n.to_str())
+        .zip(dest.file_name().and_then(|n| n.to_str()));
+    src.parent() == dest.parent()
+        && names.is_some_and(|(a, b)| a != b && a.to_lowercase() == b.to_lowercase())
+}
+
+/// Rename `src` to its case variant `dest`, which the filesystem already
+/// resolves to the same entry, then confirm from the folder listing that
+/// exactly `dest`'s spelling is there and `src`'s is gone: a filesystem may
+/// report success without changing anything (POSIX rename onto another
+/// link of the same file; a case-folding Linux mount). A lookup can't
+/// confirm it — a case-insensitive lookup still finds the old spelling.
+fn case_only_rename(src: &Path, dest: &Path) -> io::Result<()> {
+    fs::rename(src, dest)?;
+    let dir = src.parent().filter(|p| !p.as_os_str().is_empty());
+    let names: Vec<std::ffi::OsString> = fs::read_dir(dir.unwrap_or(Path::new(".")))?
+        .filter_map(|e| e.ok().map(|e| e.file_name()))
+        .collect();
+    let has = |p: &Path| p.file_name().is_some_and(|n| names.iter().any(|m| m == n));
+    if has(dest) && !has(src) {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "the filesystem did not change the name; rename it via another name first",
+        ))
+    }
+}
+
+/// Complete a move whose new name `dest` exists (a hard link, a recreated
+/// link, or a synced copy): flush that name to disk, then remove `src`. If
+/// either step fails, `dest` — ours — is removed again and `src` kept.
+fn finish_move(src: &Path, dest: &Path) -> io::Result<()> {
+    sync_parent(dest)
+        .and_then(|()| fs::remove_file(src))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(dest);
+        })
 }
 
 /// A folder rename. Unix: claim `dest` with an empty `create_dir` that the
@@ -96,7 +135,9 @@ pub(crate) fn rename_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
 /// rename fail instead). Elsewhere std offers no claim a folder rename can
 /// replace, so `dest` is checked first; an entry created between that check
 /// and the rename could be replaced (Windows' rename replaces files, not
-/// folders).
+/// folders). There a case-only rename is refused too: on a case-insensitive
+/// filesystem the check finds the folder itself, and without an identity
+/// that can't be told apart from another entry.
 fn rename_dir(src: &Path, dest: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -115,15 +156,13 @@ fn rename_dir(src: &Path, dest: &Path) -> io::Result<()> {
 }
 
 /// Move the link `src` to `dest` as a link. Unix: recreate it (atomic
-/// no-replace), then remove the original. Elsewhere: check, then rename,
-/// with the same residual window as [`rename_dir`].
+/// no-replace), then [`finish_move`]. Elsewhere: check, then rename, with
+/// the same residual window as [`rename_dir`].
 fn move_link(src: &Path, dest: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(fs::read_link(src)?, dest)?;
-        fs::remove_file(src).inspect_err(|_| {
-            let _ = fs::remove_file(dest);
-        })
+        finish_move(src, dest)
     }
     #[cfg(not(unix))]
     {
@@ -222,7 +261,10 @@ fn copy_file(src: &Path, dest: &Path, md: &fs::Metadata) -> io::Result<()> {
 
 /// Move `src` to the new path `dest`: a no-replace rename, or — across
 /// filesystems — a synced copy and then deleting the source, only after the
-/// whole copy succeeded.
+/// whole copy succeeded. Off unix only the copied files are synced, not the
+/// new folders' entries (std can't open a folder to flush it there), so a
+/// crash right after a cross-device folder move could lose names the copy
+/// made.
 pub fn move_to(src: &Path, dest: &Path) -> io::Result<()> {
     refuse_nesting(src, dest)?;
     match rename_no_replace(src, dest) {
