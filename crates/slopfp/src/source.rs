@@ -1,13 +1,27 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The **only** module that touches `std::fs` — the picker's filesystem source.
-//! Everything is std-only. Tested against a real temp directory (see
-//! `source_tests.rs`), platform-specific bits gated behind `#[cfg(unix)]` etc.
+//! The **only** module tree that touches `std::fs` — the picker's filesystem
+//! source. Everything is std-only. Tested against real temp directories (see
+//! `source_tests.rs` and the `source/*_tests.rs` siblings), platform-specific
+//! bits gated behind `#[cfg(unix)]` etc.
+//!
+//! - this file: directory listing, home, roots, make folder.
+//! - `places`: the places panel (user folders + mounts).
+//! - `ops`: rename / copy / move / delete, never overwriting.
+//! - `trash`: the freedesktop.org home trash.
 
 use super::Entry;
 use std::io;
 use std::path::{Path, PathBuf};
+
+mod ops;
+mod places;
+mod trash;
+
+pub use ops::{copy, move_to, remove, rename};
+pub use places::places;
+pub use trash::trash;
 
 /// Read `path` into a listing. Each child becomes an [`Entry`]: `is_dir`
 /// **follows** symlinks (a symlink to a directory reads as a directory); `size`
@@ -87,4 +101,4 @@ pub fn make_dir(parent: &Path, name: &str) -> io::Result<PathBuf> {
 
 #[cfg(test)]
 #[path = "source_tests.rs"]
-mod tests;
+pub(crate) mod tests;

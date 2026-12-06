@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 /// A fresh, unique temp dir under `std::env::temp_dir()` (pid + atomic counter,
 /// no rand/deps). Caller is responsible for best-effort cleanup.
-fn unique_temp_dir(tag: &str) -> PathBuf {
+pub(crate) fn unique_temp_dir(tag: &str) -> PathBuf {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("slopfp-test-{tag}-{}-{n}", std::process::id()));

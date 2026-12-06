@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Richard Moch
+
+//! The freedesktop trash against a temp trash dir (never the user's real one).
+use super::*;
+use crate::source::tests::unique_temp_dir;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+
+const DATE: &str = "2026-12-06T10:20:30";
+
+#[test]
+fn trash_moves_the_file_and_writes_its_trashinfo() {
+    let d = unique_temp_dir("trash-file");
+    let trash = d.join("Trash");
+    let victim = d.join("my rom.gb");
+    fs::write(&victim, b"rom").unwrap();
+
+    let dest = trash_into(&victim, &trash, DATE).unwrap();
+    assert_eq!(dest, trash.join("files/my rom.gb"));
+    assert!(!victim.exists());
+    assert_eq!(fs::read(&dest).unwrap(), b"rom");
+    let info = fs::read_to_string(trash.join("info/my rom.gb.trashinfo")).unwrap();
+    let expect_path = percent_encode(victim.as_os_str().as_bytes());
+    assert_eq!(
+        info,
+        format!("[Trash Info]\nPath={expect_path}\nDeletionDate={DATE}\n")
+    );
+    assert!(expect_path.ends_with("/my%20rom.gb"));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn trash_picks_a_free_name_on_a_clash_and_takes_dirs() {
+    let d = unique_temp_dir("trash-clash");
+    let trash = d.join("Trash");
+    for _ in 0..2 {
+        fs::create_dir(d.join("saves")).unwrap();
+        fs::write(d.join("saves/a.sav"), b"x").unwrap();
+        trash_into(&d.join("saves"), &trash, DATE).unwrap();
+    }
+    assert!(trash.join("files/saves/a.sav").exists());
+    assert!(trash.join("files/saves.2/a.sav").exists());
+    assert!(trash.join("info/saves.2.trashinfo").exists());
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_failed_trash_leaves_no_stray_trashinfo() {
+    let d = unique_temp_dir("trash-missing");
+    let trash = d.join("Trash");
+    assert!(trash_into(&d.join("missing"), &trash, DATE).is_err());
+    assert_eq!(fs::read_dir(trash.join("info")).unwrap().count(), 0);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn percent_encode_keeps_unreserved_and_slashes() {
+    assert_eq!(percent_encode(b"/a-b_c.d~e/F9"), "/a-b_c.d~e/F9");
+    assert_eq!(percent_encode(b"/x y%z"), "/x%20y%25z");
+    assert_eq!(percent_encode("/é".as_bytes()), "/%C3%A9");
+}
+
+#[test]
+fn deletion_date_is_iso_utc_seconds() {
+    let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    assert_eq!(deletion_date(t), "2023-11-14T22:13:20");
+}

@@ -538,3 +538,64 @@ fn directory_mode_picks_cwd_and_never_picks_a_file() {
         Outcome::Picked(PathBuf::from("/base/a.txt"))
     );
 }
+
+// ---- focus cycling ----------------------------------------------------------
+
+#[test]
+fn tab_cycles_places_tree_list_field_and_skips_panes_without_room() {
+    let mut p = Picker::with_entries(Mode::Open, "/x", vec![file("a", 1, 1)]);
+    p.set_panes(5, 5);
+    p.set_focus(Focus::Places);
+    let mut order = vec![p.focus];
+    for _ in 0..4 {
+        assert_eq!(p.on_key(Key::Tab), Outcome::None);
+        order.push(p.focus);
+    }
+    assert_eq!(
+        order,
+        [
+            Focus::Places,
+            Focus::Tree,
+            Focus::Browse,
+            Focus::PathBar,
+            Focus::Places
+        ],
+        "Tab in the path bar with nothing to complete moves on"
+    );
+    assert_eq!(p.on_key(Key::BackTab), Outcome::None);
+    assert_eq!(p.focus, Focus::PathBar);
+
+    p.set_panes(0, 0);
+    p.set_focus(Focus::Browse);
+    assert_eq!(p.on_key(Key::Tab), Outcome::None);
+    assert_eq!(p.on_key(Key::Tab), Outcome::None);
+    assert_eq!(p.focus, Focus::Browse, "list <-> path bar only");
+}
+
+#[test]
+fn save_mode_tab_reaches_the_name_field_keeping_its_text() {
+    let mut p = Picker::with_entries(Mode::Save, "/x", vec![]);
+    p.save_name = "slot1.state".to_string();
+    assert_eq!(p.on_key(Key::Tab), Outcome::None);
+    assert_eq!(p.focus, Focus::SaveName);
+    assert_eq!(p.save_name, "slot1.state");
+    assert_eq!(p.on_key(Key::Tab), Outcome::None);
+    assert_eq!(p.focus, Focus::Browse);
+}
+
+#[test]
+fn list_only_keys_do_nothing_in_the_save_name_field() {
+    let mut p = Picker::with_entries(Mode::Save, "/x", vec![file("a", 1, 1)]);
+    p.focus = Focus::SaveName;
+    for k in [
+        Key::Delete,
+        Key::Rename,
+        Key::Copy,
+        Key::Paste,
+        Key::NewFolder,
+    ] {
+        assert_eq!(p.on_key(k), Outcome::None);
+    }
+    assert!(p.prompt.is_none());
+    assert!(p.clipboard.is_none());
+}

@@ -1,7 +1,8 @@
 # slopfp
 
-Std-only, framework-agnostic file-picker state machine + view-model (no
-rendering, no deps). Keeps its own inline `#![forbid(unsafe_code)]` (lib.rs) on
+Std-only, framework-agnostic file-manager state machine + view-model (no
+rendering, no deps): listing, places panel, directory tree, history,
+clipboard, and the rename / new-folder / delete prompts. Keeps its own inline `#![forbid(unsafe_code)]` (lib.rs) on
 top of the workspace lint, so it stays safe standalone. Package metadata is
 concrete (non-inherited) so the crate directory is liftable into any project by
 copy-paste — keep it that way; `[lints] workspace = true` is the only inherited
@@ -9,9 +10,16 @@ line, and the inline `forbid` makes it droppable on a lift.
 
 ## Shape
 
-- `lib.rs` — shared types + the `Picker` state machine.
-- `model.rs` — pure navigation / selection model.
-- `source.rs` — the **only** module touching `std::fs` (directory listing).
+- `lib.rs` — shared types (`Key` / `Outcome` / `View` / `Place` ...) + the
+  `Picker` struct and constructors.
+- `model.rs` — the listing core (sort / filter / selection / type-ahead /
+  path completion), plus one submodule per concern in `model/`: `keys`
+  (dispatch + focus), `nav` (loading, history, toggles), `places`, `tree`,
+  `ops` (clipboard + prompts), `view`, `fmt`.
+- `source.rs` + `source/` — the **only** `std::fs` boundary: listing, home,
+  roots, make folder; `places` (user-dirs + mounts parsing, pure parsers);
+  `ops` (rename / copy / move / remove, never overwriting); `trash`
+  (freedesktop home trash).
 
 ## Test
 
@@ -22,5 +30,9 @@ cargo test -p slopfp     # units + tests/nav.rs
 ## Rules
 
 - Zero dependencies, forever. Zero rendering — the host draws the view-model.
-- Keep `source.rs` the sole `std::fs` boundary; everything else stays pure and
-  unit-testable without a filesystem.
+- Keep `source` (and `source/`) the sole `std::fs` boundary; everything else
+  stays pure and unit-testable without a filesystem (the tree takes its
+  lister as a closure; the trash's answer is injectable via `trashed`).
+- Tests never touch the user's real trash or files: disk tests use
+  `source::tests::unique_temp_dir`.
+- A destructive file effect only ever follows an explicit prompt answer.
