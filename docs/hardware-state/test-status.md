@@ -21,28 +21,26 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 533 baselined floor cases (per-suite below), all 218 suite tests green. The
-  harness emits no total case count, so re-derive one before citing it.
+- 238 baselined floor cases (per-suite below), all 222 suite tests green.
 
 ### Per-suite breakdown (cases/baselined)
 
-Baselined counts are the live entry counts in `tests/gbtr/baselines/*.txt` plus
-each suite's inline `BASELINE` const — one entry is one rom×model case, so they
-sum to the 533 above. The Cases column predates the current tree and is *not*
-verified; re-count it before citing.
+Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-05): one
+row is one rom×model case; 7061 cases, 238 baselined. Re-count after any lift
+(`awk` over the dump) rather than editing by hand.
 
-| Suite | Cases (unverified) | Baselined |
+| Suite | Cases | Baselined |
 |---|---|---|
-| acid | 4 | 1 |
-| age | 49 | 33 |
+| acid | 4 | 0 |
+| age | 49 | 10 |
 | blargg | 82 | 1 |
-| gambatte | 5330 | 427 |
-| gbmicrotest | 483 | 7 |
-| mealybug | 55 | 23 |
-| mooneye2022 | 439 | 1 |
-| same-suite | 72 | 3 |
-| smallsuites | 30 | 0 |
-| wilbertpol | 561 | 37 |
+| gambatte | 5272 | 210 |
+| gbmicrotest | 483 | 3 |
+| mealybug | 55 | 10 |
+| mooneye2022 | 439 | 0 |
+| same-suite | 92 | 0 |
+| smallsuites | 24 | 0 |
+| wilbertpol | 561 | 4 |
 
 - Floor classes A–C and E–H with lift conditions are indexed in
   `tests/gbtr/baselines/gambatte.txt`; class D (dot-serial OAM scan) was lifted.
