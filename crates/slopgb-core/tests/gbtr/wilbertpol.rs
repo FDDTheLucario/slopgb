@@ -277,9 +277,10 @@ fn run_madness_case(rom: &[u8], png_path: &Path) -> Result<(), String> {
         .map(|&rgb| madness_shade(rgb))
         .collect::<Result<Vec<u8>, String>>()
         .map_err(|e| format!("{}: {e}", png_path.display()))?;
-    let mut gb = harness::boot(rom, Model::Mgb);
-    harness::run_for_frames(&mut gb, 10);
-    common::compare_frame_exact_dmg(gb.frame(), &shades)
+    // Ten *completed* LCD frames, as `tests/mooneye.rs` counts them: ten
+    // frame periods end before this build has halted under the DMA.
+    let frame = common::run_for_frames(rom, Model::Mgb, 10)?;
+    common::compare_frame_exact_dmg(&frame, &shades)
 }
 
 /// Models a disposition produces cases for (used to attribute a ROM read

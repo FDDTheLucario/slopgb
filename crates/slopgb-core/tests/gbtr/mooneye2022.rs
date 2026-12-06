@@ -53,22 +53,10 @@ use crate::harness::{self, CaseResult};
 /// Collection-relative suite directory.
 const SUITE: &str = "mooneye-test-suite";
 
-/// Known-failure baseline (see `harness::assert_against_baseline`),
-/// derived by running the full matrix against the pinned v7.0 checkout:
-/// 438/439 pass — every breakpoint-protocol case scores exactly like the
-/// 439/439 the 2024 mts bundle posts in `tests/mooneye.rs`; only one
-/// frame-compare leg fails, with direct precedent in the wilbertpol
-/// suite's baseline:
-///
-/// * madness [Mgb]: this 2022 build renders an all-white frame under our
-///   MGB HALT-frozen OAM-scan model (all 11 523 non-white reference pixels
-///   differ), where the byte-different mts-20240926 build passes the
-///   identical reference in `tests/mooneye.rs` — the same build-sensitive
-///   divergence wilbertpol documents for its 2016 build (floor class F
-///   per the index in `baselines/gambatte.txt`: build defect, the glitch
-///   sprite's controlling bytes are undocumented DMA-driver residue —
-///   don't bend the MGB scan model at the one verified build's expense).
-const BASELINE: &[&str] = &["mooneye-test-suite/madness/mgb_oam_dma_halt_sprites.gb [Mgb]"];
+/// Known-failure baseline (see `harness::assert_against_baseline`): the
+/// full matrix passes on the pinned v7.0 checkout, 439/439 — the same score
+/// the 2024 mts bundle posts in `tests/mooneye.rs`.
+const BASELINE: &[&str] = &[];
 
 /// How one suite ROM is verified — or why it never runs.
 #[derive(Debug, PartialEq, Eq)]
@@ -142,9 +130,10 @@ fn run_sprite_priority_case(rom: &[u8], model: Model, png_path: &Path) -> Result
 /// for why this byte-distinct build is claimed despite `tests/mooneye.rs`
 /// frame-verifying the mts copy.
 fn run_madness_case(rom: &[u8]) -> Result<(), String> {
-    let mut gb = harness::boot(rom, Model::Mgb);
-    harness::run_for_frames(&mut gb, 10);
-    common::compare_frame_exact_dmg(gb.frame(), common::MGB_OAM_DMA_HALT_SPRITES_SHADES)
+    // Ten *completed* LCD frames, as `tests/mooneye.rs` counts them: this
+    // build spends its first ten frame periods in LCD-off setup.
+    let frame = common::run_for_frames(rom, Model::Mgb, 10)?;
+    common::compare_frame_exact_dmg(&frame, common::MGB_OAM_DMA_HALT_SPRITES_SHADES)
 }
 
 /// The full rom×model matrix, ratcheted against the known-failure baseline.

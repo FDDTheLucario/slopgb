@@ -11,8 +11,8 @@
 # Floor classes (letters per the index in baselines/gambatte.txt): the
 # whole file is class E (2016-era expectation chains rejected in favor of
 # the modern corpus — lift condition: a sub-dot IF-flop model, class H's
-# precondition, may reconcile both grids; re-probe every row then) except
-# the madness row (class F, build defect). Do not chase any -C or _nops
+# precondition, may reconcile both grids; re-probe every row then). Do
+# not chase any -C or _nops
 # row one-sidedly: each cluster below names the modern rows that pin the
 # opposite side of its trade.
 #
@@ -49,10 +49,6 @@
 #    46 gbmicrotest + 117 gambatte + 2 mealybug + 2 age rows; siding with
 #    these six builds instead would forfeit those — see the mode-0 grid
 #    notes in ppu/render.rs `m0_flip_events`).
-#  - madness (1): the 2016 build of mgb_oam_dma_halt_sprites renders no
-#    HALT-glitch sprite under our MGB OAM-scan model (its 18 sprite pixels
-#    come out as bare checkerboard), although the byte-different
-#    mts-20240926 build passes the identical reference in tests/mooneye.rs.
 
 # --- acceptance/gpu ---
 mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [Agb]
@@ -88,5 +84,3 @@ mooneye-test-suite-wilbertpol/acceptance/gpu/ly_new_frame-C.gb [Cgb]
 
 # --- acceptance/timer ---
 
-# --- frame-compare cases ---
-mooneye-test-suite-wilbertpol/madness/mgb_oam_dma_halt_sprites.gb [Mgb]

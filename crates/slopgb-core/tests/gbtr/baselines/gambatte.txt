@@ -84,8 +84,7 @@
 #    drop a test SameBoy passes): blargg oam_bug 7-timing_effect (defective
 #    single build; the howto-verified combined oam_bug.gb passes),
 #    gbmicrotest dma_basic (self-overwriting result block) and
-#    oam_int_if_level_d (real DMG-vs-AGS divergence), the madness 2016/2022
-#    builds [Mgb] (build-sensitive; the mts-20240926 build passes).
+#    oam_int_if_level_d (real DMG-vs-AGS divergence).
 #    (2) TOSSED 2026-06 (exempted/leg-dropped, no longer run — defective
 #    Hacktix suites + defective reference-PNG assets, not in SameBoy's
 #    pass-all set): bully ×2 (real DMG fails its own reference; CGB
