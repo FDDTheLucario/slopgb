@@ -19,6 +19,23 @@ instrument (`examples/probe_iotrace.rs`), and passing siblings as constraints.
 No row-fitted laws; every instant cites the rows that bracket it; the default
 census loses nothing; deleting a legacy compensation counts as progress.
 
+## Test ROM sources
+
+Read a failing row's source before deriving from it: it says what the kernel
+writes, when, and which rung reads what. Shallow clones live outside the repo
+in `~/.cache/slopgb-test-rom-src/` (re-clone with `git clone --depth 1` if
+missing):
+
+| suite | clone | sources |
+|---|---|---|
+| gambatte hwtests | `gambatte/` (pokemon-speedrunning/gambatte-core; the original sinamas repo is private) | `test/hwtests/<dir>/<name>.asm`, named like the ROMs |
+| age | `age-test-roms/` (c-sp/age-test-roms) | per-ROM `.asm` |
+| mealybug | `mealybug-tearoom-tests/` (mattcurrie) | `src/*.s` |
+| gbmicrotest | `gbmicrotest/` (aappleby) | `.s` per ROM |
+| same-suite | `SameSuite/` (LIJI32) | `.asm` |
+| mooneye | `mooneye-test-suite/` (Gekkio); also `test-roms-src/` in the repo | `.s` |
+| wilbertpol | `mooneye-gb/` (wilbertpol fork) | `tests/` |
+
 ## Workstreams
 
 ### A. APU event timing (21 rows)
