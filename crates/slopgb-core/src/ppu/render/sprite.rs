@@ -164,9 +164,15 @@ impl Ppu {
     /// own first tile, where the reference charges no alignment at all
     /// (m0enable/enable_wxA6_2x_spxA7). Whether a *later* tile of a mid-line
     /// window switches phase is unpinned by the corpus, so it does not.
+    ///
+    /// An OAM X 0 object is matched before the fine-scroll discard (SameBoy's
+    /// `x_for_object_match` reads 0 across the discard positions), with the
+    /// fetcher at the start of its tile, so SCX&7 does not enter its phase.
     pub(super) fn penalty_pos(&self, x: u8) -> u16 {
         if self.render.win_mode && self.eff.wx <= 7 {
             u16::from(x) + 255 - u16::from(self.eff.wx)
+        } else if x == 0 {
+            u16::from(self.eff.scx & !7)
         } else {
             u16::from(x) + u16::from(self.eff.scx)
         }

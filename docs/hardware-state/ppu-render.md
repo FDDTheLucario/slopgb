@@ -137,6 +137,7 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   at the pop; not ported. Unit test:
   `obj_enable_window_straddles_the_sprite_fetch_trigger`.
 - Sprites with OAM X 0-7 fetch during the pause-aware prefill walk (`prefill_pos`), freezing the SCX hunt (gambatte spx0/spx1); penalty math unchanged (mooneye tables frozen).
+- An OAM **X 0** object's alignment penalty ignores SCX&7: SameBoy's `x_for_object_match` reads 0 across the whole fine-scroll discard (positions -16..-9), so the object is matched at the first mode-3 slot, with the fetcher at the start of its tile, and the SCX&7 discard follows — the line grows by exactly SCX&7. X 1-7 objects match after the discard and keep the `X + SCX` phase. Measured on age `stat-mode-sprites-dmgC-cgbBCE` (lines 8-15 carry an X 0 object and SCX = LY: SameBoy's flip moves one dot per line, ours sat flat at the old `5 - SCX` penalty); it also lifts wilbertpol `intr_2_mode0_timing_sprites_scx1/scx4_nops` (6 models each) and moves gbmicrotest `ppu_spritex_vs_scx` from 2122 to 764 pixels off SameBoy's frame. Unit test: `x0_sprite_penalty_ignores_fine_scroll`.
 - The OBJ **alignment** penalty is measured off whichever tile grid the fetcher
   is on (`Ppu::penalty_pos`). Normally that is the BG's `x + SCX`; a **WX 0-7**
   window owns the fetcher from before the first pixel pops, so its own column

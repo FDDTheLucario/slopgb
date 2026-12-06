@@ -38,8 +38,10 @@
 #    m3StartLineCycle is 83+cgb) with the half-cycle halt law shifted
 #    one dot with it — that lead change lives in render.rs
 #    `m0_flip_events` (the fetcher track owns the file).
-#  - acceptance/gpu, intr_2_mode0 family: the scx*/sprites*_nops variants
-#    on their full 6-model matrices. These 2016-era chains measure the
+#  - acceptance/gpu, intr_2_mode0 family: the sprites_scx2/scx3_nops
+#    variants on their full 6-model matrices (scx1/scx4 pass since an OAM
+#    X 0 object's alignment penalty stopped taking SCX&7 —
+#    docs/hardware-state/ppu-render.md). These 2016-era chains measure the
 #    visible mode-0 flip through wait_mode-poll-quantized multi-line
 #    state, and no single flip assignment satisfies them together with
 #    the modern grids: the scx4/scx8 builds rejected the old end-anchored
@@ -53,12 +55,6 @@
 # --- acceptance/gpu ---
 mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [Agb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/hblank_ly_scx_timing-C.gb [Cgb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx1_nops.gb [Agb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx1_nops.gb [Cgb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx1_nops.gb [Dmg]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx1_nops.gb [Mgb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx1_nops.gb [Sgb2]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx1_nops.gb [Sgb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx2_nops.gb [Agb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx2_nops.gb [Cgb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx2_nops.gb [Dmg]
@@ -71,12 +67,6 @@ mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx3_no
 mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx3_nops.gb [Mgb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx3_nops.gb [Sgb2]
 mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx3_nops.gb [Sgb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx4_nops.gb [Agb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx4_nops.gb [Cgb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx4_nops.gb [Dmg]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx4_nops.gb [Mgb]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx4_nops.gb [Sgb2]
-mooneye-test-suite-wilbertpol/acceptance/gpu/intr_2_mode0_timing_sprites_scx4_nops.gb [Sgb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_0-C.gb [Agb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/ly_lyc_0-C.gb [Cgb]
 mooneye-test-suite-wilbertpol/acceptance/gpu/ly_new_frame-C.gb [Agb]

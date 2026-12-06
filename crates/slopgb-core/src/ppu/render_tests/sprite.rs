@@ -89,6 +89,31 @@ fn sprite_penalty_table() {
     assert_eq!(e(penalty(&[72, 64, 56, 48, 40, 32, 24, 16, 8, 0])), 27);
 }
 
+/// An OAM X 0 object is fetched before the fine-scroll discard: SameBoy's
+/// `x_for_object_match` reads 0 throughout the discard positions, so the
+/// object matches at the very first mode-3 slot, with the fetcher at the start
+/// of its tile whatever SCX is, and the SCX&7 pixels drop afterwards. Its
+/// alignment penalty is therefore SCX-independent and the line grows by
+/// exactly SCX&7 (age stat-mode-sprites-dmgC-cgbBCE, lines 8-15). An X 1-7
+/// object matches after the discard and keeps the `X + SCX` phase.
+#[test]
+fn x0_sprite_penalty_ignores_fine_scroll() {
+    let flip = |scx: u8, x: u8| {
+        let mut p = dmg_on(0x93);
+        p.write(0xFF43, scx);
+        sprite(&mut p, 0, 19, x, 0, 0); // row 0 on line 3
+        i32::from(render_line(&mut p, 3))
+    };
+    for scx in 0..8 {
+        assert_eq!(flip(scx, 0) - flip(0, 0), i32::from(scx), "X 0, SCX {scx}");
+    }
+    assert_eq!(
+        flip(4, 1),
+        flip(0, 1),
+        "X 1: SCX 4 trades discard for penalty"
+    );
+}
+
 #[test]
 fn sprites_disabled_no_penalty() {
     let mut p = dmg_on(0x91); // OBJ off
@@ -629,32 +654,31 @@ fn dmg_sprite_stall_shifts_palette_boundary_one_pixel() {
 /// (positions 0-7, before any pixel pops), and the fetch pauses the
 /// SCX comparator hunt: an SCX rewrite landing inside the sprite
 /// stall is seen by the *paused* comparator when it resumes, not
-/// missed (gambatte scx_during_m3 spx0/spx1; the mode-3 length
-/// tables of intr_2_mode0_timing_sprites are unchanged because the
-/// stall and discard counts are additive either way).
+/// missed (gambatte scx_during_m3 spx0/spx1).
 #[test]
 fn prefill_sprite_fetch_pauses_scx_hunt() {
-    // Baseline: scx=3 + one sprite at X=0 -> discard 3 + stall
-    // 3 + (5 - (0+3)) = 5 (Pan Docs OBJ penalty with the
-    // first-fetch discount).
+    // Baseline: scx=3 + one sprite at X=0 -> the SCX-independent X 0
+    // stall plus a discard of 3 (`x0_sprite_penalty_ignores_fine_scroll`).
     let mut p = dmg_on(0x93);
     p.write(0xFF43, 3);
     sprite(&mut p, 0, 19, 0, 0, 0);
     let v0 = render_line(&mut p, 3);
-    assert_eq!(v0, 264, "discard 3 + first-sprite stall 7, flip at end - 2");
-    // SCX rewritten from 7 to 2 during the sprite stall (X=0 with
-    // SCX=7: stall 3 over dots 89-91, the hunt frozen at position
-    // 0): the resumed hunt walks positions 1, 2 against the
-    // committed SCX=2 and matches at position 2 -> discard 2. An
-    // unpaused hunt would have walked past index 2 before the
-    // commit, wrapped, and re-hunted through the pops.
+    assert_eq!(v0, 267, "X 0 stall + discard 3, flip at end - 2");
+    // SCX rewritten from 7 to 2 during the sprite stall (the hunt frozen
+    // at position 0): the resumed hunt walks positions 1, 2 against the
+    // committed SCX=2 and matches at position 2 -> discard 2, one dot
+    // short of the baseline's 3. An unpaused hunt would have walked past
+    // index 2 before the commit, wrapped, and re-hunted through the pops.
     let mut p = dmg_on(0x93);
     p.write(0xFF43, 7);
     sprite(&mut p, 0, 19, 0, 0, 0);
     run_to(&mut p, 3, 88);
     mcycle_write(&mut p, 0xFF43, 2);
     let v0 = finish_line(&mut p);
-    assert_eq!(v0, 269, "paused hunt: discard 2 + stall 5, flip at end - 2");
+    assert_eq!(
+        v0, 266,
+        "paused hunt: X 0 stall + discard 2, flip at end - 2"
+    );
 }
 
 #[test]
