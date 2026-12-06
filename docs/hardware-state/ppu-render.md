@@ -373,6 +373,18 @@ what makes this a law rather than a fit. Unit test
 
 Parked: the rising-late CGB LCDC fetch view — tried and rejected. See the mealybug note below: it fits most `_cgb_c` photo columns but contradicts hardware-captured gambatte bgtiledata spx0B rows. Current law samples `eff` clean at the read dot on both families instead.
 
+### Objects at X >= 168 leave the line bare (2026-12-05, +12/−0)
+
+An object at X >= 168 is selected by the OAM scan (it takes one of the ten
+slots) but never matches a pixel position: SameBoy's `x_for_object_match`
+peaks at 167, so it is never fetched and costs nothing. Every timing law that
+asked "does this line carry objects" keyed on `n_sprites` (selected), so such
+a line took the sprite arms of the FF41 exit, the access-release and window
+laws. They now ask `Render::has_line_objects` (an object with X < 168). Lifts
+wilbertpol `intr_2_mode0_timing_sprites_scx{2,3}_nops` on all six models
+(their case `$4C`: ten objects at X 168 under SCX 2/3, expecting no extra
+cycles). Unit test `offscreen_x168_objects_leave_the_line_bare`.
+
 ### The CGB `tile_sel` glitch (single speed, 2026-12-05, +2/−0)
 
 An LCDC.4 1→0 write turns the BG/window tile-data read in the very next

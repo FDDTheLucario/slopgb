@@ -616,7 +616,7 @@ fn map_scx_formed(r: &Render, cgb: bool) -> u8 {
     //
     // Neither arm below is line-dependent: line 0's double-speed shift lives
     // in the FF43 commit debt instead (`stage_write_dots`), not here.
-    let d = if r.n_sprites > 0 {
+    let d = if r.has_line_objects() {
         0
     } else if r.lx == 0 && !cgb {
         3

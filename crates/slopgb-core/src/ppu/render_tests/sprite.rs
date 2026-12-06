@@ -763,3 +763,34 @@ fn sprite_planes_read_the_object_size_on_their_own_dots() {
     assert_eq!(shade(116), WHITE, "high plane still reads 8x8");
     assert_eq!(shade(117), DARK, "both planes read 8x16");
 }
+
+/// Objects at X >= 168 still take OAM-scan slots but never match a pixel
+/// position (SameBoy's `x_for_object_match` peaks at 167, display.c), so a
+/// line holding only such objects is a bare line: same mode-3 length and the
+/// same FF41 reads, dot for dot (wilbertpol intr_2_mode0_timing_sprites
+/// `_scx2/_scx3_nops`, ten objects at X 168).
+#[test]
+fn offscreen_x168_objects_leave_the_line_bare() {
+    for model in [Model::Dmg, Model::Cgb] {
+        let trace = |objects: bool| -> Vec<u8> {
+            let mut p = Ppu::new(model);
+            p.write(0xFF47, 0xE4);
+            p.write(0xFF43, 2);
+            p.write(0xFF40, 0x93);
+            if objects {
+                for i in 0..10 {
+                    sprite(&mut p, i, 19, 168, 0, 0);
+                }
+            }
+            run_to(&mut p, 3, 80);
+            (80..300)
+                .map(|_| {
+                    let s = p.read(0xFF41) & 3;
+                    p.tick();
+                    s
+                })
+                .collect()
+        };
+        assert_eq!(trace(true), trace(false), "{model:?}");
+    }
+}

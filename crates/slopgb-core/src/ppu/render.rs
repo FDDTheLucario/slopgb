@@ -327,6 +327,16 @@ impl Render {
     pub(in crate::ppu) fn lx_add(&mut self, n: u8) {
         self.lx = self.lx.saturating_add(n);
     }
+    /// Whether the OAM scan selected an object that can match a pixel
+    /// position. Objects at X >= 168 still take a scan slot but never match
+    /// (SameBoy's `x_for_object_match` peaks at 167), so a line holding only
+    /// those renders and times as a bare line.
+    pub(in crate::ppu) fn has_line_objects(&self) -> bool {
+        self.sprites[..usize::from(self.n_sprites)]
+            .iter()
+            .any(|s| s.x < 168)
+    }
+
     pub(in crate::ppu) fn phase_of(&self) -> FetchPhase {
         self.phase
     }

@@ -37,7 +37,7 @@ impl Ppu {
     /// A non-glitch, sprite-free line, for arms that supply their own
     /// mode/line guards.
     fn bare_sprite_free(&self) -> bool {
-        !self.glitch_line && self.render.n_sprites == 0
+        !self.glitch_line && !self.render.has_line_objects()
     }
     /// The per-config CPU-visible mode-3→0 exit for the current FF41
     /// read, in 8 MHz half-dots on slopgb's line frame, with the read's own
@@ -102,8 +102,8 @@ impl Ppu {
             && self.model.is_cgb()
             && self.line >= 1
             && self.eff.wx <= 0xA6
-            && (self.eff.wx < 0xA0 || self.render.n_sprites == 0)
-            && (!self.ds || self.render.n_sprites == 0)
+            && (self.eff.wx < 0xA0 || !self.render.has_line_objects())
+            && (!self.ds || !self.render.has_line_objects())
             && !self.render.win_aborted
             && self.wy <= 143
             && m == 3
@@ -184,7 +184,7 @@ impl Ppu {
         }
         // Arm 8-spr — the DS WINDOW+SPRITE mode-3 exit (CGB). Arm 1 (the
         // triggering-window length law) EXCLUDES sprite-laden DS lines
-        // (`!ds || n_sprites == 0`) because its closed-form `259 + SCX&7` exit
+        // (`!ds || !has_line_objects()`) because its closed-form `259 + SCX&7` exit
         // cannot carry the per-line sprite penalty; a NON-window sprite DS line
         // falls to arm 8's own sprite-free scope but its raw native mode already
         // verdicts correctly, so ONLY the window+sprite DS line (arm-1-excluded,
@@ -208,7 +208,7 @@ impl Ppu {
             && self.ds
             && exit.is_none()
             && m == 3
-            && self.render.n_sprites > 0
+            && self.render.has_line_objects()
             && self.render.win_active
             && !self.render.win_aborted
             && !self.glitch_line
@@ -225,7 +225,7 @@ impl Ppu {
         }
         // Arm 8-spr-SS — the single-speed twin of the DS window+sprite arm
         // above. A WX >= 0xA0 window with sprites falls through every other
-        // arm: arm 1 excludes it (`wx < 0xA0 || n_sprites == 0`), the bare arm
+        // arm: arm 1 excludes it (`wx < 0xA0 || !has_line_objects()`), the bare arm
         // needs `bare_sprite_free`, and arm 8-spr is DS-only — so the read took
         // the raw native mode and read 0 four dots before the flip
         // (`m2int_wxA6_spxA7_m3stat_4` [Cgb]: carried ISR read at line 1 dot
@@ -241,7 +241,7 @@ impl Ppu {
             && !self.ds
             && exit.is_none()
             && m == 3
-            && self.render.n_sprites > 0
+            && self.render.has_line_objects()
             && self.render.win_active
             && !self.render.win_aborted
             && !self.glitch_line
