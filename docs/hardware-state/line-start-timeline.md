@@ -686,8 +686,8 @@ either clock):
 
 | population | rows | failing, off | failing, on | gained / lost |
 |---|---|---|---|---|
-| A | 5653 | 93 | 77 | +16 / 0 |
-| B | 873 | 77 | 14 | +63 / 0 |
+| A | 5653 | 93 | 58 | +35 / 0 |
+| B | 873 | 77 | 9 | +68 / 0 |
 | C | 537 | 65 | 20 | +45 / 0 |
 
 No row that passes with the flag off fails with it on.
@@ -756,7 +756,7 @@ The write instants those rungs resolve are in
 [Render-register writes](#render-register-writes).
 
 Still failing with the flag on (every row fails on both clocks).
-Population B, 14:
+Population B, 9:
 
 | rows | count | needs |
 |---|---|---|
@@ -787,6 +787,8 @@ now pass):
 | line 0's mode-1 source is over for a CGB enable landing on the line's OAM dot | `m1/m1irq_late_enable_{1,2,3}` (sampled at `p = -2` fires; 2 and 6 do not; DMG fires at 2), `m1irq_late_enable_lcdoffset1_{1,2}` (1 fires, 5 not) | `stat_write_trigger_cgb` (the staged write decides at either speed) |
 | double speed: the ending line's LYC match holds the STAT line for a write sampled at `p = 1`, not for one at 3 | `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}` | `stat_write_trigger_cgb` |
 | the LCD-on line: FF41 reads mode 0 from `k = 251 + SCX` dots after the enabling M-cycle starts (single speed) and `252 + SCX` (double speed); the mode-0 interrupt is at `252 + SCX` at both speeds | age `stat-mode-dmgC-cgbBC` (first mode-0 read at `k` = 252 for SCX 0-1, 256 for SCX 2-5), `stat-mode-ds-cgbBCE` (252, 254, 254, 256, 256, 258, 258 for SCX 0-6); `enable_display/ly0_m0irq_scx{0,1}{,_ds}_{1,2}`; gbmicrotest `lcdon_to_stat0_{a,b}` | `Ppu::derived_lcd_on_stat` |
+| a HALT that does not hold (IME clear, IE & IF set) still gates the HBlank-DMA trigger off for the M-cycle after its prefetch | `dma/hdma_late_if_and_ie_halt_{1,2}`: HALT around the mode-0 start (SCX 1, `p (255, 256]`), then `ld a,(nn)` run with its opcode read twice, reading the block's eleventh byte. Prefetch sampling at 258: copied (`02`); at 254, the HBlank starting one M-cycle after it: not (`00`) | `Interconnect::halt_exit_gate`, `fold_ppu_events` |
+| single-speed CGB: a match a LYC write ends keeps the STAT line up until the comparator's next dot, every fourth from the line's own compare (`p = 0 mod 4`, the window-Y compare's cadence); the write is seen from three dots after its sample | `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1,2,3}` [Cgb], LYC=`FF` under a held match before the mode-0 rise at `p (255, 256] + SCX`: sampled at 246 the rise finds a gap at SCX 0; at 250 not at SCX 0 (the fall at 256 is the rise's dot) and at SCX 1, 2, 3 it does; at 254 at none. `dmg08` needs only (1, 2] dots (SCX 3: 254 gap, 258 none); `lycdisable_ff45{,_scx1}_ds_{1,2}` fit the same PPU dots (`p = 3 mod 4`) and pass unchanged | `Ppu::lyc_fall_waits`, `stat_update_tick` |
 | the LCD-on line: a CGB SCX write reaches the fine-scroll compare one dot after a DMG one | `enable_display/ly0_late_scx7_m3stat_scx{0,1,3}_*`: SCX=7 written 80 / 84 / 88 dots after the enable extends the line from SCX 0 at 84 on `dmg08` and only at 80 on `cgb04c`, from SCX 1 and 3 at 84 and not at 88 on both. With the compare `c + SCX` dots in, a DMG write effective `d` dots after its M-cycle starts and a CGB one `g` later: `84 + d < c <= 85 + d` from the SCX 0 and SCX 3 rows and `g = 1` from the SCX 0 and SCX 1 rows | `Ppu::stage_write` |
 
 Rows these recovered: `halt/late_m0int_halt_m0stat_scx3_2b`,
@@ -797,7 +799,20 @@ Rows these recovered: `halt/late_m0int_halt_m0stat_scx3_2b`,
 `m1irq_m2disable_lycdisable_ds_2`, `m1irq_m2enable_lyc_ds_1`,
 `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_1`;
 `enable_display/ly0_late_scx7_m3stat_scx1_2` [Dmg, Cgb]; age
-`stat-mode-dmgC-cgbBC` [Dmg], `stat-mode-ds-cgbBCE`.
+`stat-mode-dmgC-cgbBC` [Dmg], `stat-mode-ds-cgbBCE`;
+`dma/hdma_late_if_and_ie_halt_1`; `m0enable/lycdisable_ff45_2`,
+`lycdisable_ff45_scx2_2`, `lycdisable_ff45_scx3_2` [Cgb].
+
+Interrupt-side rows still failing with the flag on (all fail on both clocks):
+
+| rows | needs |
+|---|---|
+| `ly0/lycint152_ly0stat_2`, `enable_display/frame1_m2stat_count_1`, age `stat-mode-dmgC-cgbBC`, `stat-mode-ncmBC` [Cgb] | line 0's dot before mode 2 on CPU CGB C (see "Contradictions found while implementing") |
+| `m0enable/lycdisable_ff41_scx3_2`, `miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4`, `lycEnable/lcdoff_lycirqen_4`, gbmicrotest `stat_write_glitch_l154_d` [Dmg] | DMG STAT writes around a mode-0 rise and with the LCD off (the write glitch); not decoded |
+| `lycEnable/lyc_ff45_trigger_delay_2` [Cgb] | a mid-line LYC write that starts a match; the comparator cadence above is applied to a match ending only |
+| `dma/hdma_late_m3halt_m2unhalt_inc_scx{1,2}_2`, `hdma_transition_*halt*` (4), `dma/hdma_*speedchange*` (8), mealybug `hdma_timing-C` | HBlank-DMA state across a halt or a switch pause |
+| age `lcd-align-ly-cgbBC`, `speed-switch/caution/spsw-interrupts-cgbBC` | one rung of 72 not decoded; the switch with an interrupt pending |
+| gbmicrotest `halt_op_dupe_delay`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | not line timing |
 
 **CGB writes (pulled forward from stage 6).** A CGB write takes effect two
 dots after its sample, a DMG one on it, and a write landing on an event is too
