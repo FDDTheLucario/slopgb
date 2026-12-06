@@ -77,6 +77,15 @@ impl Envelope {
         self.locked = false;
     }
 
+    /// Drop an armed tick and the rail lock without reloading anything — the
+    /// part of an NRx4 trigger that lands at once even when the noise start
+    /// itself is deferred (SameBoy NR44: `envelope_clock.locked = false;
+    /// envelope_clock.clock = false` ahead of `dmg_delayed_start`).
+    pub(super) fn release(&mut self) {
+        self.clock = false;
+        self.locked = false;
+    }
+
     /// SameBoy `set_envelope_clock`: arming records whether the volume sits
     /// at the direction's rail; disarming merges that into the lock.
     fn set_clock(&mut self, value: bool) {
@@ -95,19 +104,28 @@ impl Envelope {
 
     /// NRx2 write while the channel is active — envelope "zombie mode".
     ///
-    /// Port of SameBoy apu.c `_nrx2_glitch` (hardware-verified): the
-    /// envelope's counter wiring reacts to the written value immediately —
+    /// Port of SameBoy apu.c `nrx2_glitch`/`_nrx2_glitch` (hardware-verified):
+    /// the envelope's counter wiring reacts to the written value immediately —
     /// conditional ±1 ticks, two inversion forms (`v ^ 0xF` / `0xE - v`)
     /// keyed on direction-bit changes, and an armed-clock countdown reload.
-    /// Applied ONCE: the SameSuite channel_1_volume expectation table
-    /// (CGB-E-verified, run on `Model::Cgb` per docs/ARCHITECTURE.md §CGB
-    /// revision policy) matches SameBoy's single-application (D/E) branch;
-    /// its ≤C double-application through an intermediate $FF write does
-    /// not, and pre-CGB $x0 writes are per-unit non-deterministic upstream
-    /// (apu.c comment), so the deterministic single form is used for every
-    /// model.
-    pub(super) fn write_active(&mut self, value: u8) {
+    /// CPU CGB C (`through_ff`) applies it twice, old -> $FF -> value
+    /// (`model <= GB_MODEL_CGB_C`); CGB D/E apply it once (the SameSuite
+    /// channel_1_volume table, CGB-E-verified). SameBoy also routes the DMG
+    /// family through $FF; pre-CGB $x0 writes are per-unit non-deterministic
+    /// upstream (apu.c comment), so the DMG family keeps the single form.
+    pub(super) fn write_active(&mut self, value: u8, through_ff: bool) {
         let old = self.read();
+        if through_ff {
+            self.glitch(0xFF, old);
+            self.glitch(value, 0xFF);
+        } else {
+            self.glitch(value, old);
+        }
+        self.write(value);
+    }
+
+    /// One `_nrx2_glitch` application of `old` -> `value`.
+    fn glitch(&mut self, value: u8, old: u8) {
         if self.clock {
             self.countdown = value & 7;
         }
@@ -139,7 +157,6 @@ impl Envelope {
         } else if value & 7 == 0 && self.clock {
             self.set_clock(false);
         }
-        self.write(value);
     }
 
     /// DIV event with `(div_divider & 7) == 7`: the countdown decrements
@@ -164,19 +181,23 @@ impl Envelope {
     /// DIV event: consume an armed tick — volume moves one step in the
     /// NRx2 direction unless the envelope is locked at a rail (SameBoy
     /// `tick_square_envelope` / `tick_noise_envelope`).
-    pub(super) fn tick_event(&mut self) {
+    /// A frame-sequencer envelope event; returns the pre-step volume when the
+    /// volume actually steps.
+    pub(super) fn tick_event(&mut self) -> Option<u8> {
         if !self.clock {
-            return;
+            return None;
         }
         self.set_clock(false);
         if self.locked || self.period == 0 {
-            return;
+            return None;
         }
+        let old = self.volume;
         if self.add_mode {
             self.volume = (self.volume + 1) & 0xF;
         } else {
             self.volume = self.volume.wrapping_sub(1) & 0xF;
         }
+        Some(old)
     }
 
     pub(super) fn power_off(&mut self) {
@@ -359,13 +380,30 @@ mod tests {
                 e.write(old);
                 e.trigger();
                 assert_eq!(e.volume, v);
-                e.write_active(value);
+                e.write_active(value, false);
                 assert_eq!(
                     e.volume,
                     want(v),
                     "old {old:02X} write {value:02X} from volume {v}"
                 );
                 assert_eq!(e.read(), value, "register stores the new value");
+            }
+        }
+    }
+
+    /// CPU CGB C applies the zombie write twice, through an intermediate $FF
+    /// (SameBoy apu.c `nrx2_glitch`, `model <= GB_MODEL_CGB_C`): old -> $FF,
+    /// then $FF -> value. Volume 15 throughout.
+    #[test]
+    fn zombie_nrx2_write_cgb_c_goes_through_ff() {
+        for (old, value, single, double) in [(0xF8, 0xF0, 1, 0), (0xF0, 0xF1, 14, 0)] {
+            for (through_ff, want) in [(false, single), (true, double)] {
+                let mut e = Envelope::new();
+                e.write(old);
+                e.trigger();
+                e.write_active(value, through_ff);
+                assert_eq!(e.volume, want, "{old:02X} -> {value:02X} C={through_ff}");
+                assert_eq!(e.read(), value);
             }
         }
     }

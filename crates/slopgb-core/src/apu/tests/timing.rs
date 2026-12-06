@@ -35,7 +35,7 @@ fn div_write_with_div_apu_bit_high_clocks_sequencer_now() {
 
 #[test]
 fn fs_edge_uses_div_bit_13_in_double_speed() {
-    let mut apu = Apu::new(true);
+    let mut apu = Apu::new(Model::Cgb);
     let mut div = 0u16;
     for _ in 0..4095 {
         div = div.wrapping_add(4);
@@ -51,7 +51,7 @@ fn fs_edge_uses_div_bit_13_in_double_speed() {
 fn fs_handles_div_reset_via_stored_previous() {
     // A DIV write resets the counter; if bit 12 was high that is a
     // falling edge, detected by comparing with the stored previous value.
-    let mut apu = Apu::new(false);
+    let mut apu = Apu::new(Model::Dmg);
     apu.tick(0x1000, false); // bit 12 high
     assert_eq!(apu.div_divider, 0);
     apu.tick(0x0004, false); // counter restarted: falling edge
@@ -142,7 +142,7 @@ fn power_on_with_div_bit_low_keeps_plain_event_sequence() {
 fn power_on_skip_uses_bit_13_in_double_speed() {
     // Same glitch in double speed: the DIV-APU input is DIV bit 5,
     // internal counter bit 13 (SameBoy apu.c: "or 5 in double speed").
-    let mut apu = Apu::new(true);
+    let mut apu = Apu::new(Model::Cgb);
     let mut div = 0u16;
     let tick = |apu: &mut Apu, div: &mut u16, n: u32| {
         for _ in 0..n {
@@ -386,7 +386,7 @@ fn wave_length_reloads_256_or_255() {
 #[test]
 fn double_speed_ticks_advance_two_dots() {
     // 4096 ticks at double speed = 8192 dots = 8192/87.38 samples.
-    let mut apu = Apu::new(true);
+    let mut apu = Apu::new(Model::Cgb);
     let mut div = 0u16;
     for _ in 0..524_288 {
         div = div.wrapping_add(4);
@@ -533,8 +533,8 @@ fn clearing_shift_after_a_fire_averts_the_pending_kill() {
     // SameSuite channel_1_sweep_restart round 3 ($17/$7f0 -> NR10=0):
     // clearing the shift bits pauses the armed calculation — the kill
     // never lands — and the negate-clear check sums exactly $7f0 +
-    // $f + 0 = $7ff (E form of the old-negate bit; ARCHITECTURE.md
-    // §CGB revision policy companion rule).
+    // $f + 0 = $7ff (CPU CGB E: the written old-negate bit; CPU CGB C
+    // forces it to 1 and kills here — SameBoy apu.c NR10).
     let mut h = H::cgb();
     h.w(0xFF10, 0x17); // period 1, shift 7
     h.w(0xFF12, 0x80);
@@ -575,4 +575,35 @@ fn noise_length_works_via_nr44() {
     assert!(h.ch_on(4));
     h.fs_edge();
     assert!(!h.ch_on(4));
+}
+
+#[test]
+fn cgb_c_pcm_read_misses_a_rising_step_in_its_own_cycle() {
+    // CGB 0-C PCM read glitch (SameBoy apu.c/memory.c `pcm_mask`): a channel
+    // whose duty step lands on the last 2 MHz cycle before a PCM12 read, from a
+    // 0 sample, reads 0 for that nibble; the next machine cycle reads the new
+    // sample. Same timeline as `pulse_trigger_delay_lands_on_the_machine_grid`:
+    // the first expiry (0 -> 15) is the third tick's last 2 MHz cycle.
+    let mut h = H::cgb_c();
+    h.w(0xFF12, 0xF0);
+    h.w(0xFF11, 0xC0);
+    h.w(0xFF13, 0xFF);
+    h.w(0xFF14, 0x87);
+    h.ticks(3);
+    assert_eq!(h.apu.pcm12() & 0x0F, 0, "rising step on the read's cycle");
+    h.tick();
+    assert_eq!(h.apu.pcm12() & 0x0F, 15, "high from the next cycle on");
+    // A falling step is not masked: it reads the new 0 either way.
+    h.ticks(4);
+    assert_eq!(h.apu.pcm12() & 0x0F, 15, "position 6");
+    h.tick();
+    assert_eq!(h.apu.pcm12() & 0x0F, 0, "position 7");
+    // CGB D/E and the AGB read the new sample at once.
+    let mut h = H::cgb();
+    h.w(0xFF12, 0xF0);
+    h.w(0xFF11, 0xC0);
+    h.w(0xFF13, 0xFF);
+    h.w(0xFF14, 0x87);
+    h.ticks(3);
+    assert_eq!(h.apu.pcm12() & 0x0F, 15, "no glitch past CGB C");
 }

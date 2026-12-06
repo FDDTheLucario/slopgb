@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Noise channel (channel 4): 15-bit LFSR clocked from a free-running
-//! counter.
+//! Noise channel (channel 4): 15-bit LFSR clocked from a 14-bit counter.
 //!
-//! Hardware model (SameBoy apu.c, hardware-verified): the LFSR does NOT
-//! have a private period timer — a FREE-RUNNING 14-bit counter increments
-//! every `divisor` 2 MHz cycles (divisor = (NR43 & 7) * 4, or 2 for code
-//! 0), and the LFSR steps on each RISING edge of counter bit `NR43 >> 4`.
-//! A trigger resets the LFSR but NOT the counter (SameSuite
-//! channel_4_equivalent_frequencies / channel_4_frequency_alignment: equal
-//! effective rates stay phase-identical across NR43 writes), so once the
-//! channel has been started the noise phase is a machine-global property.
-//! The LFSR itself is SameBoy's polarity: seeded 0, inverted feedback
-//! `(lfsr ^ lfsr>>1 ^ 1) & 1` into bit 14 (and bit 6 in 7-bit mode), output
-//! is bit 0 (set = volume).
+//! Port of SameBoy 1.0.2 apu.c (hardware-verified): the LFSR has no private
+//! period timer — a 14-bit counter increments every `divisor` 2 MHz cycles
+//! (divisor = (NR43 & 7) * 4, or 2 for code 0) and the LFSR steps on each
+//! RISING edge of counter bit `NR43 >> 4`. A trigger resets the LFSR but NOT
+//! the counter (SameSuite channel_4_equivalent_frequencies /
+//! channel_4_frequency_alignment). On CGB the counter only runs while the
+//! channel is on; on the DMG family it always runs ("The noise channel can
+//! step even if inactive on the DMG"). The LFSR is SameBoy's polarity:
+//! seeded 0, inverted feedback `(lfsr ^ lfsr>>1 ^ 1) & 1` into bit 14 (and
+//! bit 6 in 7-bit mode), output bit 0 (set = volume).
+//!
+//! The NR43/NR44 handlers split on the CGB revision ([`le_cgb_c`]); see the
+//! table in docs/hardware-state/apu.md.
 
 use super::envelope::Envelope;
+use super::le_cgb_c;
 use super::length::LengthCounter;
+use crate::Model;
 
 #[derive(Clone)]
 pub(super) struct Noise {
@@ -31,24 +34,16 @@ pub(super) struct Noise {
     pub(super) width7: bool,
     /// NR43 bits 2-0.
     pub(super) divisor_code: u8,
-    /// Free-running 14-bit counter (SameBoy `noise_channel.counter`).
+    /// 14-bit counter (SameBoy `noise_channel.counter`).
     pub(super) counter: u16,
-    /// 2 MHz cycles until the next counter increment.
+    /// 2 MHz cycles until the next counter increment (the increment lands on
+    /// the cycle that counts this down from 1).
     pub(super) counter_countdown: u16,
-    /// The counter runs from the first trigger after APU power-on even
-    /// while the channel itself is silent (SameBoy
-    /// `noise_background_counter_active`).
-    pub(super) background_counting: bool,
-    /// NR42's DAC bits were non-zero at the last trigger (SameBoy
-    /// `noise_counter_active`; reset by power-off and DAC-off).
-    pub(super) counter_active: bool,
-    /// The last trigger happened with the DAC disabled (SameBoy
-    /// `noise_started_with_dac_disabled`).
-    started_with_dac_disabled: bool,
-    /// The counter incremented at least once since the last trigger.
-    pub(super) did_step_counter: bool,
-    /// The last 2 MHz cycle processed reloaded the countdown (a counter
-    /// increment happened on it).
+    /// Extra 2 MHz cycles the counter period after the next increment runs
+    /// (SameBoy `noise_channel.delta`: a divisor-code-1 trigger early in the
+    /// 4-cycle alignment splits its correction across two periods).
+    delta: u8,
+    /// The last 2 MHz cycle processed incremented the counter.
     pub(super) countdown_reloaded: bool,
     /// Free-running 2 MHz cycle counter, low bits only (SameBoy
     /// `noise_channel.alignment`); the trigger corrections key on it.
@@ -73,10 +68,7 @@ impl Noise {
             divisor_code: 0,
             counter: 0,
             counter_countdown: 0,
-            background_counting: false,
-            counter_active: false,
-            started_with_dac_disabled: false,
-            did_step_counter: false,
+            delta: 0,
             countdown_reloaded: false,
             alignment: 0,
             dmg_delayed_start: 0,
@@ -92,47 +84,85 @@ impl Noise {
         if d == 0 { 2 } else { d }
     }
 
-    pub(super) fn write_nr43(&mut self, value: u8) {
-        // A write landing on a counter-increment cycle reloads the
-        // countdown from the new divisor with an alignment-dependent
-        // offset — {2,1,4,3}[alignment & 3] on CGB ≤ C and DMG (SameBoy
-        // GB_IO_NR43 handler; the > C table is {2,1,0,3}; `Model::Cgb` is
-        // CPU CGB C per docs/ARCHITECTURE.md §CGB revision policy).
+    /// The counter as the NR43 write's bit select sees it (SameBoy
+    /// `effective_channel4_counter`, "the holy grail glitch of revision
+    /// detection"): set counter bits smear into lower ones, per revision. The
+    /// DMG family takes the CGB-C table (upstream: pre-CGB revisions "are
+    /// assumed to be like CGB-C"). Reads the OLD NR43 width bit.
+    fn effective_counter(&self, model: Model) -> u16 {
+        let mut c = self.counter;
+        match model {
+            Model::CgbE => {
+                if c & (if self.width7 { 0x40 } else { 0x80 }) != 0 {
+                    c |= 0xFF;
+                }
+                if c & 0x1000 != 0 {
+                    c |= 0x10;
+                }
+            }
+            Model::Agb => {}
+            _ => {
+                if c & 8 != 0 {
+                    c |= 0xE;
+                }
+                if c & 0x80 != 0 {
+                    c |= 0xFF;
+                }
+                for (bit, smear) in [(0x100, 1), (0x200, 2), (0x400, 4)] {
+                    if c & bit != 0 {
+                        c |= smear;
+                    }
+                }
+                if c & 0x800 != 0 {
+                    if self.width7 {
+                        c |= 0x400;
+                    }
+                    c |= 8;
+                }
+                if c & 0x1000 != 0 {
+                    c |= 0x10;
+                }
+                if c & 0x2000 != 0 {
+                    c |= 0x20;
+                }
+            }
+        }
+        c
+    }
+
+    /// NR43 write (SameBoy GB_IO_NR43): the bit select moves under the
+    /// effective counter, and a select that now reads 1 steps the LFSR — on
+    /// CGB-C and older even when it already read 1, as a 7-bit step. A write
+    /// landing on a counter-increment cycle reloads the countdown from the
+    /// new divisor plus an alignment term.
+    pub(super) fn write_nr43(&mut self, value: u8, model: Model) {
+        let le_c = le_cgb_c(model);
+        let eff = self.effective_counter(model);
+        let old_bit = (eff >> self.clock_shift) & 1 != 0;
+        self.clock_shift = value >> 4;
+        self.width7 = value & 0x08 != 0;
+        self.divisor_code = value & 0x07;
+        let new_bit = (eff >> self.clock_shift) & 1 != 0;
         if self.countdown_reloaded {
-            let d = u16::from(value & 7) << 2;
-            let divisor = if d == 0 { 2 } else { d };
+            let divisor = self.divisor_2mhz();
+            let table = if le_c { [2, 1, 4, 3] } else { [2, 1, 0, 3] };
             self.counter_countdown = divisor
                 + if divisor == 2 {
                     0
                 } else {
-                    [2, 1, 4, 3][usize::from(self.alignment & 3)]
+                    table[usize::from(self.alignment & 3)]
                 };
+            self.delta = 0;
         }
-        // ≤C: a same-cycle write whose shift change makes the tapped bit
-        // rise while counter bit 7 is set steps the LFSR once more if the
-        // previous counter value shows a matching falling edge (SameBoy
-        // GB_IO_NR43 handler, ≤C branch).
-        if self.countdown_reloaded {
-            let old_bit = (self.counter >> self.clock_shift) & 1 != 0;
-            let glitch_bit = (self.counter >> 7) & 1 != 0;
-            let new_bit = (self.counter >> (value >> 4)) & 1 != 0;
-            if !old_bit && new_bit && glitch_bit {
-                let prev = self.counter.wrapping_sub(1) & 0x3FFF;
-                let old_bit = (prev >> self.clock_shift) & 1 != 0;
-                let glitch_bit = (prev >> 7) & 1 != 0;
-                let new_bit = (prev >> (value >> 4)) & 1 != 0;
-                if old_bit && !new_bit && glitch_bit {
-                    self.step_lfsr();
-                }
+        if new_bit && (!old_bit || le_c) {
+            if le_c {
+                let width7 = std::mem::replace(&mut self.width7, true);
+                self.step_lfsr();
+                self.width7 = width7;
+            } else {
+                self.step_lfsr();
             }
         }
-        // The ≤C double-write-through-$FF LFSR corruption tables (SameBoy
-        // nr43_write) are explicitly documented upstream as revision- and
-        // unit-specific with non-deterministic variants; only the
-        // deterministic paths above are modelled.
-        self.clock_shift = value >> 4;
-        self.width7 = value & 0x08 != 0;
-        self.divisor_code = value & 0x07;
     }
 
     pub(super) fn read_nr43(&self) -> u8 {
@@ -154,39 +184,44 @@ impl Noise {
         self.current_sample = (self.lfsr & 1) as u8;
     }
 
-    /// Advance one 2 MHz cycle.
-    pub(super) fn step(&mut self) {
-        self.alignment = self.alignment.wrapping_add(1);
-        if self.dmg_delayed_start > 0 {
+    /// Advance one 2 MHz cycle; returns whether the LFSR stepped. On CGB the
+    /// counter only runs while the channel is on.
+    pub(super) fn step(&mut self, model: Model) -> bool {
+        let start = self.dmg_delayed_start != 0 && {
             self.dmg_delayed_start -= 1;
-            if self.dmg_delayed_start == 0 {
-                self.start();
+            self.dmg_delayed_start == 0
+        };
+        self.alignment = self.alignment.wrapping_add(1);
+        let mut stepped = false;
+        if self.enabled || !model.is_cgb() {
+            let divisor = self.divisor_2mhz();
+            if self.counter_countdown == 0 {
+                self.counter_countdown = divisor;
+            }
+            if self.counter_countdown == 1 {
+                self.counter_countdown = divisor + u16::from(std::mem::take(&mut self.delta));
+                // Clock shifts 14/15 tap above the 14-bit counter: no edges,
+                // the LFSR freezes (Pan Docs: "no clocks").
+                let old_bit = (self.counter >> self.clock_shift) & 1 != 0;
+                self.counter = (self.counter + 1) & 0x3FFF;
+                let new_bit = (self.counter >> self.clock_shift) & 1 != 0;
+                if new_bit && !old_bit {
+                    self.step_lfsr();
+                    stepped = true;
+                }
+                self.countdown_reloaded = true;
+            } else {
+                self.counter_countdown -= 1;
+                self.countdown_reloaded = false;
             }
         }
-        if !(self.counter_active || self.background_counting) {
-            return;
+        if start {
+            // The deferred NR44 write lands after this cycle (SameBoy
+            // `start_ch4`); the DMG never leaves single speed, where `lf_div`
+            // reads 1.
+            self.trigger(model, 1, false);
         }
-        let divisor = self.divisor_2mhz();
-        if self.counter_countdown == 0 {
-            self.counter_countdown = divisor;
-        }
-        if self.counter_countdown == 1 {
-            self.counter_countdown = divisor;
-            let mask = 1u16 << self.clock_shift;
-            let old_bit = self.counter & mask != 0;
-            self.counter = (self.counter + 1) & 0x3FFF;
-            self.did_step_counter = true;
-            let new_bit = self.counter & mask != 0;
-            // Clock shifts 14/15 tap above the 14-bit counter: no edges,
-            // the LFSR freezes (Pan Docs: "no clocks").
-            if new_bit && !old_bit && self.enabled {
-                self.step_lfsr();
-            }
-            self.countdown_reloaded = true;
-        } else {
-            self.counter_countdown -= 1;
-            self.countdown_reloaded = false;
-        }
+        stepped
     }
 
     /// Current digital output, 0-15: the latched LFSR bit times the live
@@ -199,139 +234,59 @@ impl Noise {
         }
     }
 
-    /// NR44 trigger. On DMG a trigger at `alignment & 3 != 0` is deferred
-    /// by 6 2 MHz cycles (SameBoy GB_IO_NR44 handler `dmg_delayed_start`);
-    /// everything else starts immediately.
-    pub(super) fn trigger(&mut self, dmg: bool, double_speed: bool) {
-        if dmg && self.alignment & 3 != 0 {
+    /// NR44 trigger (SameBoy GB_IO_NR44). `lf_div` is the APU's 2 MHz phase
+    /// bit, `ds` double speed. On the DMG family a trigger at `alignment & 3
+    /// != 0` releases the envelope now and defers the rest 6 2 MHz cycles;
+    /// otherwise the LFSR resets (NOT the counter) and the countdown reloads
+    /// with the alignment corrections measured on hardware, which differ
+    /// between CGB-C-and-older and CGB-D-and-newer.
+    pub(super) fn trigger(&mut self, model: Model, lf_div: u16, ds: bool) {
+        self.envelope.release();
+        if !model.is_cgb() && self.alignment & 3 != 0 {
             self.dmg_delayed_start = 6;
-        } else {
-            self.start_with_speed(double_speed);
+            return;
         }
-    }
-
-    /// The deferred DMG start path never runs in double speed (KEY1 is
-    /// CGB-only), so the plain start uses single-speed corrections.
-    fn start(&mut self) {
-        self.start_with_speed(false);
-    }
-
-    /// Port of SameBoy `prepare_noise_start` (+ the NR44 trigger body), ≤C
-    /// deterministic paths: reset the LFSR (NOT the counter) and reload the
-    /// countdown with the alignment corrections measured on hardware.
-    fn start_with_speed(&mut self, ds: bool) {
-        let was_active = self.enabled;
-        self.enabled = self.dac;
+        let le_c = le_cgb_c(model);
+        let divisor = self.divisor_2mhz();
+        self.delta = 0;
+        let mut cd = divisor + 4;
+        if divisor == 2 {
+            if le_c {
+                cd += lf_div;
+                if !ds {
+                    cd -= 1;
+                }
+            } else {
+                cd += 1 - lf_div;
+            }
+        } else {
+            let table = if le_c { [2, 1, 4, 3] } else { [2, 1, 0, 3] };
+            cd += table[usize::from(self.alignment & 3)];
+            if (self.alignment.wrapping_add(1) & 3) < 2 {
+                if self.divisor_code == 1 {
+                    cd -= 2;
+                    self.delta = 2;
+                } else {
+                    cd -= 4;
+                }
+            }
+        }
+        if le_c {
+            if ds {
+                if self.clock_shift == 0 && self.divisor_code != 0 {
+                    cd -= 1;
+                } else if self.clock_shift != 0 && self.divisor_code == 0 {
+                    cd += 1;
+                }
+            } else {
+                cd -= 2;
+            }
+        }
+        self.counter_countdown = cd;
         self.envelope.trigger();
-
-        self.counter_active = self.dac;
-        let was_started_with_dac_disabled = self.started_with_dac_disabled;
-        self.started_with_dac_disabled = !self.counter_active;
-        let was_background = self.background_counting;
-        self.background_counting = true;
-        let mut divisor = u16::from(self.divisor_code);
-        let mut instant_step = false;
-        let mut div_1_glitch = false;
-
-        if divisor > 1 && self.counter_countdown == 1 {
-            self.counter = (self.counter + 1) & 0x3FFF;
-        } else if divisor > 1 && self.counter_countdown == 2 && was_active && ds {
-            // ≤C double-speed restart quirk.
-            self.counter = (self.counter + 1) & 0x3FFF;
-        } else if self.counter_countdown == 2 && self.alignment & 3 == 0 && was_active {
-            if divisor == 0 {
-                divisor = 8;
-            } else if divisor == 1 {
-                if !self.did_step_counter {
-                    div_1_glitch = true;
-                }
-                let mask = 1u16 << self.clock_shift;
-                let old_bit = self.counter & mask != 0;
-                self.counter = (self.counter + 1) & 0x3FFF;
-                let new_bit = self.counter & mask != 0;
-                if new_bit && !old_bit {
-                    instant_step = true;
-                }
-            }
-        }
-        self.counter_countdown = if divisor == 0 { 6 } else { divisor * 4 + 6 };
-        if self.alignment & 1 == 1 {
-            if divisor == 0 {
-                // ≤C takes the +1 branch unconditionally.
-                self.counter_countdown += 1;
-            } else if self.alignment & 2 != 0 {
-                if divisor == 1 && !was_active {
-                    self.counter_countdown += 1;
-                } else {
-                    self.counter_countdown = self.counter_countdown.wrapping_sub(3);
-                }
-            } else {
-                self.counter_countdown = self.counter_countdown.wrapping_sub(1);
-                if divisor == 1 && was_active {
-                    self.counter_countdown = self.counter_countdown.wrapping_sub(4);
-                }
-            }
-        } else if divisor != 0 {
-            if self.alignment & 2 != 0 {
-                if ds && divisor == 1 {
-                    // ≤C double-speed sign flip.
-                    self.counter_countdown += 2;
-                } else {
-                    self.counter_countdown = self.counter_countdown.wrapping_sub(2);
-                }
-            } else if (divisor > 1 && !ds) || (divisor == 1 && was_active && self.clock_shift == 0)
-            {
-                // Two distinct hardware conditions upstream (SameBoy keeps
-                // them apart with a "way too specific" note), same -4.
-                self.counter_countdown = self.counter_countdown.wrapping_sub(4);
-            }
-        } else if ds {
-            // ≤C double-speed, divisor 0.
-            self.counter_countdown += 2;
-        }
-
-        // Background counting glitches.
-        if divisor > 1 {
-            if !self.counter_active && self.alignment & 3 == 0 {
-                self.counter_countdown += 4;
-            }
-        } else if was_background && !was_active && self.alignment & 3 == 0 {
-            if divisor == 0 {
-                if was_started_with_dac_disabled {
-                    self.counter_countdown += 28;
-                }
-            } else {
-                self.counter_countdown = self.counter_countdown.wrapping_sub(4);
-            }
-        }
-        // ≤C double-speed background-counting drift.
-        if divisor == 0 && was_background && !was_active && ds {
-            self.counter_countdown = self.counter_countdown.wrapping_sub(1);
-        }
-        if div_1_glitch {
-            self.counter_countdown = self.counter_countdown.wrapping_sub(4);
-        }
-        // The correction branches above are mutually exclusive in ways
-        // that keep the countdown non-negative (`wrapping_sub` mirrors
-        // SameBoy's uint16 arithmetic); catch an unreachable combination
-        // early instead of free-running for ~65k cycles.
-        debug_assert!(
-            self.counter_countdown < 0x8000,
-            "noise trigger corrections underflowed the countdown"
-        );
-
-        if divisor == 0 && was_active && self.alignment & 3 == 3 {
-            // SameBoy: "no clue where this number comes from, but ...
-            // confirmed for this edge case".
-            self.lfsr = 0x0055;
-        } else {
-            self.lfsr = 0;
-        }
+        self.lfsr = 0;
         self.current_sample = 0;
-        self.did_step_counter = self.alignment & 3 == 2;
-        if instant_step {
-            self.step_lfsr();
-        }
+        self.enabled = self.dac;
     }
 
     pub(super) fn power_off(&mut self, clear_length_counter: bool) {
@@ -354,10 +309,7 @@ impl Noise {
         w.u8(self.divisor_code);
         w.u16(self.counter);
         w.u16(self.counter_countdown);
-        w.bool(self.background_counting);
-        w.bool(self.counter_active);
-        w.bool(self.started_with_dac_disabled);
-        w.bool(self.did_step_counter);
+        w.u8(self.delta);
         w.bool(self.countdown_reloaded);
         w.u8(self.alignment);
         w.u8(self.dmg_delayed_start);
@@ -377,10 +329,7 @@ impl Noise {
         self.divisor_code = r.u8()?;
         self.counter = r.u16()?;
         self.counter_countdown = r.u16()?;
-        self.background_counting = r.bool()?;
-        self.counter_active = r.bool()?;
-        self.started_with_dac_disabled = r.bool()?;
-        self.did_step_counter = r.bool()?;
+        self.delta = r.u8()?;
         self.countdown_reloaded = r.bool()?;
         self.alignment = r.u8()?;
         self.dmg_delayed_start = r.u8()?;
@@ -398,8 +347,8 @@ mod tests {
         let mut n = Noise::new();
         n.envelope.write(0xF0); // volume 15
         n.dac = true;
-        n.write_nr43(nr43);
-        n.trigger(false, false);
+        n.write_nr43(nr43, Model::Cgb);
+        n.trigger(Model::Cgb, 1, false);
         n
     }
 
@@ -408,7 +357,7 @@ mod tests {
         let lfsr = n.lfsr;
         let mut c = 0;
         while n.lfsr == lfsr {
-            n.step();
+            n.step(Model::Cgb);
             c += 1;
             assert!(c < 100_000, "LFSR never stepped");
         }
@@ -418,7 +367,7 @@ mod tests {
     #[test]
     fn nr43_round_trips() {
         let mut n = Noise::new();
-        n.write_nr43(0xAD);
+        n.write_nr43(0xAD, Model::Cgb);
         assert_eq!(n.read_nr43(), 0xAD);
         assert_eq!(n.clock_shift, 0xA);
         assert!(n.width7);
@@ -432,6 +381,9 @@ mod tests {
         // steps every 8 cycles in steady state.
         let mut n = playing_noise(0x01);
         cycles_to_lfsr_step(&mut n); // consume the trigger-time alignment
+        // ...and the trigger's split correction: a code-1 trigger early in
+        // the alignment lengthens the second counter period by 2 (`delta`).
+        assert_eq!(cycles_to_lfsr_step(&mut n), 10);
         assert_eq!(cycles_to_lfsr_step(&mut n), 8);
         assert_eq!(cycles_to_lfsr_step(&mut n), 8);
         // Effective LFSR rate: divisor * 2^(shift+1) cycles. Shift 1
@@ -439,6 +391,52 @@ mod tests {
         let mut n = playing_noise(0x11);
         cycles_to_lfsr_step(&mut n);
         assert_eq!(cycles_to_lfsr_step(&mut n), 16);
+    }
+
+    /// The trigger's first counter increment, from a fresh APU (alignment 0,
+    /// single speed, `lf_div` 1), for divisor code 0: CGB-C and older run 4
+    /// 2 MHz cycles, CGB-D and newer 6 (SameBoy apu.c GB_IO_NR44; a SameBoy
+    /// 1.0.2 trace of SameSuite channel_4_lfsr shows the same 4 vs 6).
+    #[test]
+    fn trigger_countdown_splits_on_the_cgb_revision() {
+        for (model, want) in [(Model::Cgb, 4), (Model::CgbE, 6), (Model::Agb, 6)] {
+            let mut n = Noise::new();
+            n.dac = true;
+            n.write_nr43(0x08, model);
+            n.trigger(model, 1, false);
+            assert_eq!(n.counter_countdown, want, "{model:?}");
+        }
+    }
+
+    /// An NR43 write whose new bit select already reads 1 steps the LFSR on
+    /// CGB-C and older (as a 7-bit step) but not on CGB-E (SameBoy GB_IO_NR43,
+    /// `new_bit && (!old_bit || model <= GB_MODEL_CGB_C)`).
+    #[test]
+    fn nr43_write_onto_a_set_bit_steps_the_lfsr_on_cgb_c_only() {
+        for (model, steps) in [(Model::Cgb, true), (Model::CgbE, false)] {
+            let mut n = Noise::new();
+            n.counter = 0x0002; // bit 1 set, nothing for the tables to smear
+            n.write_nr43(0x10, model); // select bit 1: 0 -> 1 below
+            n.lfsr = 0;
+            n.write_nr43(0x10, model); // select stays on the set bit
+            assert_eq!(n.lfsr != 0, steps, "{model:?}");
+        }
+    }
+
+    /// The bit select reads a smeared counter (SameBoy
+    /// `effective_channel4_counter`): on CGB-C counter bit 7 sets every lower
+    /// bit, on CGB-E only in 15-bit mode (7-bit mode keys on bit 6).
+    #[test]
+    fn nr43_bit_select_reads_the_revision_smeared_counter() {
+        let mut c = Noise::new();
+        c.counter = 0x0080;
+        assert_eq!(c.effective_counter(Model::Cgb), 0x00FF);
+        assert_eq!(c.effective_counter(Model::CgbE), 0x00FF);
+        c.width7 = true;
+        assert_eq!(c.effective_counter(Model::CgbE), 0x0080);
+        c.counter = 0x0040;
+        assert_eq!(c.effective_counter(Model::CgbE), 0x00FF);
+        assert_eq!(c.effective_counter(Model::Agb), 0x0040);
     }
 
     #[test]
@@ -520,7 +518,7 @@ mod tests {
         for shift in [14u8, 15] {
             let mut n = playing_noise(shift << 4);
             for _ in 0..(8u32 << 15) + 16 {
-                n.step();
+                n.step(Model::Cgb);
             }
             assert_eq!(n.lfsr, 0, "shift {shift}");
         }
@@ -529,41 +527,37 @@ mod tests {
     #[test]
     fn trigger_resets_lfsr_but_not_the_counter() {
         // SameSuite channel_4_equivalent_frequencies /
-        // channel_4_frequency_alignment: the 14-bit counter free-runs
+        // channel_4_frequency_alignment: the 14-bit counter keeps its value
         // through triggers — only the LFSR restarts.
-        // 99 steps leaves the countdown mid-period so none of the
-        // countdown-boundary retrigger quirks fire.
         let mut n = playing_noise(0x01);
         for _ in 0..99 {
-            n.step();
+            n.step(Model::Cgb);
         }
         let counter = n.counter;
         assert_ne!(n.lfsr, 0);
         assert!(counter > 0);
-        n.trigger(false, false);
+        n.trigger(Model::Cgb, 1, false);
         assert_eq!(n.lfsr, 0);
-        assert_eq!(n.counter, counter, "counter must keep free-running");
+        assert_eq!(n.counter, counter, "counter must keep its value");
     }
 
     #[test]
-    fn counter_keeps_running_while_channel_is_silent() {
-        // Once started, the counter runs in the background even after the
-        // channel dies (SameBoy noise_background_counter_active).
-        let mut n = playing_noise(0x01);
-        for _ in 0..50 {
-            n.step();
+    fn counter_stops_with_the_channel_on_cgb_but_not_on_dmg() {
+        // SameBoy GB_apu_run: "The noise channel can step even if inactive
+        // on the DMG" — counter and LFSR both.
+        for (model, runs) in [(Model::Cgb, false), (Model::Dmg, true)] {
+            let mut n = playing_noise(0x00);
+            for _ in 0..50 {
+                n.step(model);
+            }
+            n.enabled = false; // e.g. length expiry
+            let (counter, lfsr) = (n.counter, n.lfsr);
+            for _ in 0..64 {
+                n.step(model);
+            }
+            assert_eq!(n.counter != counter, runs, "{model:?} counter");
+            assert_eq!(n.lfsr != lfsr, runs, "{model:?} LFSR");
         }
-        n.enabled = false; // e.g. length expiry
-        let counter = n.counter;
-        for _ in 0..64 {
-            n.step();
-        }
-        assert!(n.counter != counter, "background counting continues");
-        let lfsr = n.lfsr;
-        for _ in 0..64 {
-            n.step();
-        }
-        assert_eq!(n.lfsr, lfsr, "but the LFSR only steps while enabled");
     }
 
     #[test]
@@ -573,17 +567,17 @@ mod tests {
         let mut n = Noise::new();
         n.envelope.write(0xF0);
         n.dac = true;
-        n.write_nr43(0x01);
-        n.step();
-        n.step(); // alignment = 2
-        n.trigger(true, false);
-        assert!(!n.background_counting, "start deferred");
+        n.write_nr43(0x01, Model::Dmg);
+        n.step(Model::Dmg);
+        n.step(Model::Dmg); // alignment = 2
+        n.trigger(Model::Dmg, 1, false);
+        assert!(!n.enabled, "start deferred");
         for _ in 0..5 {
-            n.step();
+            n.step(Model::Dmg);
         }
-        assert!(!n.background_counting, "still deferred");
-        n.step();
-        assert!(n.background_counting, "started after 6 cycles");
+        assert!(!n.enabled, "still deferred");
+        n.step(Model::Dmg);
+        assert!(n.enabled, "started after 6 cycles");
     }
 
     #[test]
@@ -591,11 +585,10 @@ mod tests {
         let mut n = playing_noise(0x35);
         n.length.load(64 - 12);
         for _ in 0..100 {
-            n.step();
+            n.step(Model::Cgb);
         }
         n.power_off(false);
         assert!(!n.enabled);
-        assert!(!n.background_counting);
         assert_eq!(n.counter, 0);
         assert_eq!(n.alignment, 0);
         assert_eq!(n.read_nr43(), 0);

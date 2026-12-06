@@ -120,43 +120,85 @@ mode — not by the frame-sequencer step. Start there, not on the divider.
 
 ## SameBoy countdown model
 
-The APU follows SameBoy's countdown model (`src/apu/`):
+The APU follows SameBoy 1.0.2's countdown model (`src/apu/`):
 
 - Pulse/noise step on a machine 2 MHz grid (`Apu::phase`, bit 1 = `lf_div`); triggers anchor to that grid.
 - The duty bit / LFSR sample is LATCHED at expiries.
 - NR52 power-on resets the divider chain (with the DIV-event skip glitch when the DIV-APU bit is high).
 - Envelopes use the countdown + rising-edge-arming + lock scheme.
-- Noise runs a free-running 14-bit counter that triggers do NOT reset.
+- Noise runs a 14-bit counter that triggers do NOT reset; on CGB it only counts while the channel is on, on the DMG family always (and the LFSR steps with it).
+
+## CGB revisions: CPU CGB C (`Model::Cgb`) vs CPU CGB E (`Model::CgbE`) (2026-12-05)
+
+Every `CGB_C`/`CGB_D`/`CGB_E` split in SameBoy 1.0.2's `apu.c` and the APU
+sites in `memory.c`/`sm83_cpu.c`, and which branch each model takes. `<= C` in
+SameBoy includes the DMG family; `Model::Agb` takes SameBoy's AGB side unless
+noted.
+
+| SameBoy site | Split | `Cgb` | `CgbE` | Notes |
+|---|---|---|---|---|
+| memory.c:647/652 PCM12/PCM34 `& pcm_mask` | `<= C` | masked | unmasked | the glitch below |
+| apu.c:892/973 square/noise step on the batch's last 2 MHz cycle from a 0 sample | (mask source) | ported | — | `Apu::run_granule`, the tick's last granule |
+| apu.c:517/520/547 double-speed envelope step masks PCM12 by the pre-step volume | (mask source) | ported | — | noise masks PCM12 too, as upstream |
+| timing.c:458 mask reset per `GB_advance_cycles` | — | per `Apu::tick` | — | |
+| apu.c:499 `nrx2_glitch` | `<= C`: old→$FF→value | twice | once | DMG family keeps once (pre-CGB $x0 writes are per-unit non-deterministic upstream) |
+| apu.c:1187 `nr10_write_glitch` | `<= C` / `> C` branch | C branch (its double-speed corruption-table cell, instance-specific upstream, unmodelled) | D/E branch | DMG: C branch |
+| apu.c:1327 NR10 `old_negate = true` | `<= C` | forced | written bit | DMG keeps the written bit |
+| apu.c:1389 NRx4 freq-high step-back | `== D/E \|\| countdown & 1` | odd countdown | always | Agb: odd countdown |
+| apu.c:1413 inactive trigger: position +1, unsuppressed | `== D/E` | no | yes | needs `Pulse::delay`; power-on countdown -1 |
+| apu.c:1425 active trigger: position +1, or +2 start delay onto $7FF | `== D/E` | no | yes | |
+| apu.c:1469 sweep reload timer 3 | `<= C` | yes | no | |
+| apu.c:1485 restart hold `+2` | `!= D` | +2 | +2 | C = E |
+| apu.c:1063 `effective_channel4_counter` | per revision | C table | E table | DMG: C table; Agb: none |
+| apu.c:1656 NR43 countdown reload `{2,1,4,3}` / `{2,1,0,3}` | `> C` | `{2,1,4,3}` | `{2,1,0,3}` | |
+| apu.c:1667 NR43 LFSR step | `!old_bit \|\| <= C` (7-bit on C) | ported | ported | |
+| apu.c:1694-1723 NR44 countdown corrections | `<= C` / `> C` | ported | ported | |
+| apu.c:1517 NR30 stale byte from `pc & 0xF` | `<= E` | — | — | C = E; unported (the wave engine is the gbdev-wiki one, no `wave_form_just_read`) |
+| apu.c:1520 NR30 stale byte from wave RAM $3A | `<= C` | unported | — | no test pins it |
+| apu.c:1491/1595 length-enable glitch | `<= B` | — | — | C = E |
+| apu.c:126/172/258/267/279/299/408/662/753/931/1055/1269 | `<= E` / `> E` | — | — | AGB vs CGB (digital mixing, wave RAM reads $FF, ...); unported for Agb |
+| sm83_cpu.c:310 NR10 double-speed `square_sweep_disable_stepping` | `<= C` | — | — | set, never read in 1.0.2 |
+
+**The PCM12/PCM34 read glitch** (same-suite apu/README "To Do": PCM12/PCM34
+report a glitched amplitude for channels 1, 2 and 4 when read in the M-cycle
+they change, CGB C and older). SameBoy's model: `pcm_mask` resets to $FF at
+every `GB_advance_cycles`; a square or noise step that lands on the last 2 MHz
+cycle of that advance, from a 0 sample, clears the channel's nibble; a
+double-speed envelope step clears volume bits. A read in the same M-cycle ANDs
+the mask in. Under tick-then-access a read's advance is the read's own
+`Apu::tick`, whose last granule holds the last 2 MHz cycle.
+
+**The noise channel is a port of SameBoy 1.0.2** (counter, `delta`, NR43
+effective counter, NR44 corrections), replacing a port of a later SameBoy whose
+trigger corrections land the first counter increment 2 MHz cycles away from
+1.0.2's (a divisor-2 trigger: 1.0.2-C 4 cycles, 1.0.2-E 6, the later port 6 on
+every revision). Without the read glitch the two are indistinguishable on the
+CGB-E rows (the LFSR state at each read matches); with it, the step lands on
+the read's own M-cycle in one and the M-cycle before in the other. Measured
+with a SameBoy 1.0.2 PCM-read tracer (the read's raw value, mask, countdown,
+counter, LFSR) against ours.
 
 ### Test status (same-suite apu)
 
-Same-suite apu is green except for these known-exempt rows — read the baseline comments before touching:
-
-| Row(s) | Reason exempt |
-|---|---|
-| `channel_1_freq_change_timing-cgb0BC` | revision-dependent (the model-specific APU 2 MHz write phase) |
-| ch4 `align` / `freq_change` (NR43 corruption tables) | upstream-documented non-deterministic |
+All 70 APU ROMs match SameBoy 1.0.2's verdict at both revisions (`mooneyerun
+--cgbc` / `--cgb`): `Cgb` passes channel 3, the top-level tests and
+`-cgb0BC`, plus 11 unsuffixed channel 1/2/4 rows, and fails the other 32 (and
+`-cgbDE`) like SameBoy-C
+(`same_suite_cgb_c_matches_sameboy` pins it); `CgbE` passes every unsuffixed
+ROM and `-cgbDE`, including `channel_4_align`/`channel_4_freq_change` (the
+NR43 effective-counter tables) and `channel_1_sweep_restart_2`.
 
 ## Ch1 sweep (`pulse.rs`)
 
 Ch1 sweep is SameBoy's calculation-countdown machinery:
 
 - The 128 Hz fire writes the frequency at once, but the shadow/addend refresh + overflow check complete only `reload_timer + shift` 1 MHz cycles later (this kills trail fires/triggers by several M-cycles).
-- NR10 writes hit the live machinery: zombie step, cleared-shift pause, and the completed-addend negate-clear kill.
+- NR10 writes hit the live machinery: zombie step, cleared-shift pause, and the completed-addend negate-clear kill (CGB C forces the old negate bit — see the revision table).
 - Triggers hold shadow refreshes for `channel_1_restart_hold` 2 MHz cycles.
-
-### old-negate bit: CGB-revision policy
-
-The completed-addend negate-clear kill uses the **E form** of the old-negate bit (per the §CGB-revision-policy companion rule), NOT SameBoy's ≤C behavior:
-
-| Revision | old-negate bit behavior |
-|---|---|
-| E form (slopgb) | negate-clear kill |
-| SameBoy ≤C | forced-true |
 
 ### Test status / residual
 
-- Same-suite `channel_1_sweep` + `restart` + `restart_2` (the README's "even SameBoy-E fails it" ROM) all pass.
+- Same-suite `channel_1_sweep` + `restart` + `restart_2` (the README's "even SameBoy-E fails it" ROM) pass on `CgbE`; on `Cgb` they fail, as on SameBoy-C.
 - Residual: gambatte `ch1_init_reset_sweep_counter_timing` rows need the 128 Hz grid phase pinned <4 dots against the instruction stream per model — see the baseline comment.
 - Parked: whole-M-cycle ordering tweaks — they break same-suite.
 
@@ -280,7 +322,7 @@ whole extra granule of `Apu::set_double_speed_lag` (above). With both re-anchors
 disabled the whole model is byte-identical to the eager clock — that is how it
 was verified, by running the gambatte matrix with the grid pinned in step.
 
-Save state carries `lag` and the pending edge; `STATE_VERSION` is 21.
+Save state carries `lag` and the pending edge; `STATE_VERSION` is 22.
 
 ### Residual: the twelve `ch1_duty0_pos6_to_pos7_timing` rows
 

@@ -4,6 +4,7 @@
 //! `tests` — output tests (split for file size).
 
 use super::*;
+use crate::apu::output::high_pass;
 
 #[test]
 fn default_sample_rate_produces_48000_per_second() {

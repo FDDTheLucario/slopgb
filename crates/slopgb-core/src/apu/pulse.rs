@@ -68,6 +68,10 @@ pub(super) struct Pulse {
     /// freshly reloaded period (SameBoy `just_reloaded`); frequency writes
     /// landing here take effect immediately.
     pub(super) just_reloaded: bool,
+    /// The trigger's start delay still to run, in 2 MHz cycles (SameBoy
+    /// `square_channels[].delay`): CGB-E retriggers subtract it from the
+    /// countdown to tell where in the period the channel is.
+    pub(super) delay: u16,
     // Sweep unit (channel 1 only). Field-by-field port of SameBoy apu.c's
     // sweep machinery (see the module docs).
     pub(super) sweep_period: u8,
@@ -126,6 +130,7 @@ impl Pulse {
             suppressed: false,
             did_tick: false,
             just_reloaded: false,
+            delay: 0,
             sweep_period: 0,
             sweep_negate: false,
             sweep_shift: 0,
@@ -151,10 +156,12 @@ impl Pulse {
     /// channel is on (SameBoy apu.c steps square channels under
     /// `is_active`); a disabled channel's countdown and duty position
     /// freeze until the next trigger re-anchors them.
-    pub(super) fn step(&mut self) {
+    /// One 2 MHz cycle; returns whether the duty position stepped.
+    pub(super) fn step(&mut self) -> bool {
         if !self.enabled {
-            return;
+            return false;
         }
+        self.delay = self.delay.saturating_sub(1);
         if self.sample_countdown == 0 {
             self.sample_countdown = self.countdown_reload();
             self.duty_pos = (self.duty_pos + 1) & 7;
@@ -162,9 +169,11 @@ impl Pulse {
             self.suppressed = false;
             self.did_tick = true;
             self.just_reloaded = true;
+            true
         } else {
             self.sample_countdown -= 1;
             self.just_reloaded = false;
+            false
         }
     }
 
@@ -182,16 +191,14 @@ impl Pulse {
     /// already-ticked channel whose countdown holds a freshly reloaded
     /// period steps the sample index BACKWARDS (upstream models its
     /// T-cycle-imprecise write timing that way) and lifts suppression. On
-    /// CGB-D/E the glitch is unconditional; on every other model it only
-    /// fires with an odd countdown — `Model::Cgb` is CPU CGB C
-    /// (docs/ARCHITECTURE.md §CGB revision policy), so the odd-countdown
-    /// form is used here.
-    pub(super) fn write_nrx4_freq(&mut self, value: u8) {
+    /// CGB-D/E (`cgb_e`) the glitch is unconditional; on every other model it
+    /// only fires with an odd countdown.
+    pub(super) fn write_nrx4_freq(&mut self, value: u8, cgb_e: bool) {
         if value & 0x80 == 0
             && self.enabled
             && (self.freq >> 8) & 7 == 7
             && value & 7 != 7
-            && self.sample_countdown & 1 == 1
+            && (cgb_e || self.sample_countdown & 1 == 1)
             && self.did_tick
             && self.sample_countdown >> 1 == (self.freq ^ 0x7FF)
         {
@@ -221,12 +228,25 @@ impl Pulse {
     /// glitch the live machinery with the OLD register, commit the new
     /// value, run the negate-clear kill check, then let the write itself
     /// fire the sweep if the 128 Hz counter is parked at 7.
-    pub(super) fn write_nr10(&mut self, value: u8, lf_div: u16, double_speed: bool) {
+    /// `le_c` is SameBoy's `model <= GB_MODEL_CGB_C` (the machinery glitch);
+    /// `cgb_c` forces the old negate bit on (CPU CGB C).
+    pub(super) fn write_nr10(
+        &mut self,
+        value: u8,
+        lf_div: u16,
+        double_speed: bool,
+        le_c: bool,
+        cgb_c: bool,
+    ) {
         debug_assert!(lf_div <= 1, "lf_div is the 2 MHz phase BIT");
         if self.sweep_calc_countdown != 0 || self.sweep_reload_timer != 0 {
-            self.nr10_write_glitch(value, lf_div, double_speed);
+            if le_c {
+                self.nr10_write_glitch(value, lf_div, double_speed);
+            } else {
+                self.nr10_write_glitch_cgb_d(value, lf_div);
+            }
         }
-        let old_negate = self.sweep_negate;
+        let old_negate = self.sweep_negate || cgb_c;
         self.sweep_period = (value >> 4) & 7;
         self.sweep_negate = value & 0x08 != 0;
         self.sweep_shift = value & 7;
@@ -236,13 +256,11 @@ impl Pulse {
         // one's complement, so the sum always crosses 0x7FF: this is the
         // documented "negate calculation followed by negate-clear kills
         // the channel" rule (SameBoy apu.c NR10 write; Blargg dmg_sound
-        // 05-sweep details). SameBoy forces `old_negate` to 1 on CGB-C
-        // and older; that C-only variant flips the exact-0x7FF boundary
-        // (SameSuite channel_1_sweep_restart round 3: $7f0 + $f survives
-        // on the E-verified table, dies with the forced bit), so per
-        // docs/ARCHITECTURE.md §CGB revision policy (companion rule, the
-        // PCM12/34-glitch shape) the E form is used until a revision
-        // split.
+        // 05-sweep details). SameBoy forces `old_negate` to 1 on CGB-C and
+        // older, which flips the exact-0x7FF boundary (SameSuite
+        // channel_1_sweep_restart round 3: $7f0 + $f survives on the
+        // E-verified table, dies with the forced bit). The DMG family keeps
+        // the unforced bit.
         if self.sweep_shadow + self.sweep_completed_addend + u16::from(old_negate) > 0x7FF
             && value & 0x08 == 0
         {
@@ -257,9 +275,7 @@ impl Pulse {
 
     /// NR10 write landing while the calculation machinery is in flight
     /// (SameBoy apu.c `nr10_write_glitch`, the `model <= GB_MODEL_CGB_C`
-    /// branch — `Model::Cgb` is CPU CGB C and the DMG family shares the
-    /// branch upstream; the CGB-D/E/AGB variant stays unmodelled because
-    /// no AGB-routed reference writes NR10 mid-sweep). Reads the OLD
+    /// branch, which the DMG family shares upstream). Reads the OLD
     /// register fields (the caller commits `value` afterwards).
     fn nr10_write_glitch(&mut self, value: u8, lf_div: u16, double_speed: bool) {
         if self.sweep_reload_timer == 1 && lf_div == 0 {
@@ -285,6 +301,26 @@ impl Pulse {
                     self.sweep_calc_countdown = 0;
                     self.sweep_calculation_done();
                 }
+            }
+        }
+    }
+
+    /// The CGB-D-and-newer form of [`Self::nr10_write_glitch`] (SameBoy
+    /// apu.c `nr10_write_glitch`, `model > GB_MODEL_CGB_C` branch): a write
+    /// in the cycle the countdown just reloaded re-reloads it from the new
+    /// shift, and setting the shift from 0 off the 1 MHz edge steps a
+    /// running calculation once.
+    fn nr10_write_glitch_cgb_d(&mut self, value: u8, lf_div: u16) {
+        if self.sweep_reload_timer == 2 {
+            self.sweep_calc_countdown = value & 7;
+            if self.sweep_calc_countdown == 0 {
+                self.sweep_reload_timer = 0;
+            }
+        }
+        if value & 7 != 0 && self.sweep_shift == 0 && lf_div == 0 && self.sweep_calc_countdown > 1 {
+            self.sweep_calc_countdown -= 1;
+            if self.sweep_calc_countdown == 0 {
+                self.sweep_calculation_done();
             }
         }
     }
@@ -386,6 +422,7 @@ impl Pulse {
         was_active: bool,
         cgb: bool,
         double_speed: bool,
+        le_c: bool,
     ) {
         debug_assert!(lf_div <= 1, "lf_div is the 2 MHz phase BIT");
         self.sweep_instant_done = false;
@@ -396,10 +433,14 @@ impl Pulse {
             // on trigger" — armed as a delayed calculation, so the kill
             // trails the trigger by `reload + shift` M-cycles (SameSuite
             // channel_1_sweep boundaries). The lead is 3 on CGB-C and
-            // older when `lf_div ^ !double_speed` is set (upstream), 2
-            // otherwise, plus 1 when the channel was inactive.
+            // older (`le_c`) when `lf_div ^ !double_speed` is set (upstream),
+            // 2 otherwise, plus 1 when the channel was inactive.
             self.sweep_calc_countdown = self.sweep_shift;
-            self.sweep_reload_timer = if (lf_div == 1) == double_speed { 3 } else { 2 };
+            self.sweep_reload_timer = if le_c && (lf_div == 1) == double_speed {
+                3
+            } else {
+                2
+            };
             self.sweep_unshifted = false;
             if !was_active {
                 self.sweep_reload_timer += 1;
@@ -415,7 +456,8 @@ impl Pulse {
         self.sweep_countdown = self.sweep_period ^ 7;
     }
 
-    /// NRx4 trigger. `lf_div` is the APU's machine-global 2 MHz phase bit.
+    /// NRx4 trigger. `lf_div` is the APU's machine-global 2 MHz phase bit,
+    /// `value` the NRx4 byte and `old_freq` the frequency before it.
     ///
     /// SameBoy apu.c (NR14/NR24 trigger), hardware-verified:
     /// - inactive channel: `sample_countdown = (freq ^ 0x7FF) * 2 + 6 -
@@ -423,29 +465,56 @@ impl Pulse {
     /// - active channel: "sound starts 2 (2MHz) ticks earlier" —
     ///   `sample_countdown = (freq ^ 0x7FF) * 2 + 4 - lf_div`, with the
     ///   current duty cell left audible (no suppression);
-    /// - the duty position itself is preserved in both cases (it is only
-    ///   reset by APU power-off).
-    ///
-    /// SameBoy additionally flips the lf_div sign on CGB ≤ C in double
-    /// speed; under this core's tick-then-access conventions (writes land
-    /// after the full M-cycle) the plain `6 - lf_div` form is what matches
-    /// the CGB-C-verified SameSuite channel_1/2_align and channel_1/2_duty
-    /// double-speed expectation tables cycle-for-cycle — the upstream sign
-    /// flip is an artifact of SameBoy's mid-cycle write timing.
-    pub(super) fn trigger(&mut self, lf_div: u16) {
+    /// - the duty position is preserved (only APU power-off resets it) —
+    ///   except on CGB-D/E (`cgb_e`), where a trigger with NRx4 bit 2 clear,
+    ///   while the period position (countdown less the pending start delay,
+    ///   halved) has bit 10 clear, advances it by one: an inactive channel
+    ///   then starts unsuppressed; an active one that does not advance,
+    ///   retriggered onto frequency $7FF while still suppressed, starts 2
+    ///   cycles later.
+    pub(super) fn trigger(&mut self, lf_div: u16, cgb_e: bool, value: u8, old_freq: u16) {
         let was_active = self.enabled;
         self.enabled = self.dac;
         let base = (self.freq ^ 0x7FF) * 2;
-        self.sample_countdown = if was_active {
-            base + 4 - lf_div
+        let early = |countdown: u16, sub: i32| ((i32::from(countdown) - sub) / 2) & 0x400 == 0;
+        if was_active {
+            let mut extra = 0;
+            if cgb_e {
+                if !self.just_reloaded
+                    && value & 4 == 0
+                    && early(self.sample_countdown, 1 + i32::from(self.delay))
+                {
+                    self.advance_on_trigger();
+                } else if self.freq == 0x7FF && old_freq != 0x7FF && self.suppressed {
+                    extra = 2;
+                }
+            }
+            self.delay = 4 - lf_div + extra;
         } else {
             self.suppressed = true;
-            base + 6 - lf_div
-        };
+            if cgb_e && value & 4 == 0 && early(self.sample_countdown, i32::from(self.delay)) {
+                self.advance_on_trigger();
+                // Unsuppressed but silent: the sample stays 0 until the
+                // channel's next update (SameBoy `update_sample(gb, index, 0,
+                // 0)` on activation).
+                self.current_sample = 0;
+            }
+            self.delay = 6 - lf_div;
+        }
+        self.sample_countdown = base + self.delay;
         self.did_tick = false;
         self.envelope.trigger();
         // Channel 1's sweep-unit trigger tail lives in
         // [`Self::trigger_sweep`], invoked by the APU's NR14 handler only.
+    }
+
+    /// The CGB-D/E trigger-time position advance, re-deriving the output
+    /// sample from the new position (SameBoy `update_square_sample` after an
+    /// active trigger).
+    fn advance_on_trigger(&mut self) {
+        self.duty_pos = (self.duty_pos + 1) & 7;
+        self.suppressed = false;
+        self.current_sample = DUTY_TABLE[usize::from(self.duty)][usize::from(self.duty_pos)];
     }
 
     pub(super) fn power_off(&mut self, clear_length_counter: bool) {
@@ -460,6 +529,7 @@ impl Pulse {
         self.suppressed = false;
         self.did_tick = false;
         self.just_reloaded = false;
+        self.delay = 0;
         self.sweep_period = 0;
         self.sweep_negate = false;
         self.sweep_shift = 0;
@@ -490,6 +560,7 @@ impl Pulse {
         w.bool(self.suppressed);
         w.bool(self.did_tick);
         w.bool(self.just_reloaded);
+        w.u16(self.delay);
         w.u8(self.sweep_period);
         w.bool(self.sweep_negate);
         w.u8(self.sweep_shift);
@@ -519,6 +590,7 @@ impl Pulse {
         self.suppressed = r.bool()?;
         self.did_tick = r.bool()?;
         self.just_reloaded = r.bool()?;
+        self.delay = r.u16()?;
         self.sweep_period = r.u8()?;
         self.sweep_negate = r.bool()?;
         self.sweep_shift = r.u8()?;

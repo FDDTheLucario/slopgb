@@ -15,6 +15,7 @@
 mod envelope;
 mod length;
 mod noise;
+mod output;
 mod pulse;
 mod wave;
 
@@ -23,6 +24,14 @@ use length::LengthCounter;
 use noise::Noise;
 use pulse::Pulse;
 use wave::Wave;
+
+use crate::Model;
+
+/// SameBoy's `model <= GB_MODEL_CGB_C`: the DMG family and CPU CGB C, not
+/// CPU CGB E or the AGB — the side most revision splits in apu.c key on.
+fn le_cgb_c(model: Model) -> bool {
+    !matches!(model, Model::CgbE | Model::Agb)
+}
 
 /// Default output sample rate in Hz for [`GameBoy::drain_audio`], in effect
 /// until a frontend overrides it via [`GameBoy::set_sample_rate`]. Exported
@@ -62,6 +71,16 @@ enum DivEdge {
 #[derive(Clone)]
 pub struct Apu {
     cgb: bool,
+    /// The machine, for the CGB-revision splits (CPU CGB C vs E — SameBoy
+    /// apu.c `model <= GB_MODEL_CGB_C` / `== GB_MODEL_CGB_E`; see the table in
+    /// docs/hardware-state/apu.md). Not serialized: a state loads into a
+    /// same-model machine, like `Interconnect::model`.
+    model: Model,
+    /// Bits a PCM12/PCM34 read drops this machine cycle (CGB 0-C, SameBoy
+    /// `apu.pcm_mask`): reset every [`Self::tick`]; a channel that steps on the
+    /// cycle's last 2 MHz edge from a 0 sample hides its new sample from a read
+    /// in that cycle, and a double-speed envelope step masks the volume bits.
+    pcm_mask: [u8; 2],
     /// NR52 bit 7.
     power: bool,
     ch1: Pulse,
@@ -150,13 +169,6 @@ pub struct Apu {
 /// window it cares about — and headless runs never drain at all.
 const RAW_SAMPLE_CAP: usize = 2 * crate::CYCLES_PER_FRAME as usize;
 
-/// Blargg-style single-pole high-pass ("the output capacitor").
-fn high_pass(cap: &mut f32, input: f32, charge: f32) -> f32 {
-    let out = input - *cap;
-    *cap = input - out * charge;
-    out
-}
-
 // Per-channel register-write plumbing, shared by all four channels. These
 // take the individual fields (not the channel structs) because pulse, wave
 // and noise are distinct types whose step/trigger/digital logic differs
@@ -178,15 +190,22 @@ fn write_pulse_nrx1(ch: &mut Pulse, value: u8) {
 /// NRx2: store the envelope parameters and refresh the DAC flag; a channel
 /// whose DAC turns off (bits 7-3 all zero) is disabled immediately, and a
 /// write to an *active* channel goes through the envelope "zombie mode"
-/// glitch ([`Envelope::write_active`], SameBoy `_nrx2_glitch`).
-fn write_nrx2(envelope: &mut Envelope, dac: &mut bool, enabled: &mut bool, value: u8) {
+/// glitch ([`Envelope::write_active`], SameBoy `nrx2_glitch`; `through_ff`
+/// on CPU CGB C).
+fn write_nrx2(
+    envelope: &mut Envelope,
+    dac: &mut bool,
+    enabled: &mut bool,
+    value: u8,
+    through_ff: bool,
+) {
     if value & 0xF8 == 0 {
         envelope.write(value);
         *dac = false;
         *enabled = false;
     } else {
         if *enabled {
-            envelope.write_active(value);
+            envelope.write_active(value, through_ff);
         } else {
             envelope.write(value);
         }
@@ -222,9 +241,12 @@ fn write_nrx4(
 }
 
 impl Apu {
-    pub fn new(cgb: bool) -> Self {
+    pub fn new(model: Model) -> Self {
+        let cgb = model.is_cgb();
         let mut apu = Self {
             cgb,
+            model,
+            pcm_mask: [0xFF; 2],
             // The boot ROM leaves the APU powered on; the interconnect's
             // post-boot writes assume it is already accepting writes.
             power: true,
@@ -297,6 +319,7 @@ impl Apu {
     /// timer's internal DIV counter after this cycle; `double_speed` selects
     /// the DIV-APU bit and the granule width.
     pub fn tick(&mut self, div: u16, double_speed: bool) {
+        self.pcm_mask = [0xFF; 2];
         // DIV-APU: falling edge of DIV register bit 4 (bit 5 in double
         // speed). DIV is the top byte of the internal counter, so that is
         // bit 12 (13) here — a 512 Hz edge in real time either way.
@@ -324,8 +347,9 @@ impl Apu {
         let granule = if double_speed && !single_pace { 4 } else { 2 };
         let available = self.lag + 4;
         self.lag = available % granule;
-        for _ in 0..available / granule {
-            self.run_granule(granule);
+        let n = available / granule;
+        for i in 0..n {
+            self.run_granule(granule, i + 1 == n);
         }
     }
 
@@ -347,7 +371,7 @@ impl Apu {
     /// One 2 MHz granule: the DIV-APU edge it has reached, if any, then the
     /// two dots of channel time the granule covers. `granule` is its width in
     /// CPU cycles, which is how far it carries a pending edge's countdown.
-    fn run_granule(&mut self, granule: u8) {
+    fn run_granule(&mut self, granule: u8, last: bool) {
         if let Some((offset, edge)) = self.pending_edge {
             if offset <= 0 {
                 self.pending_edge = None;
@@ -378,9 +402,18 @@ impl Apu {
                         self.ch1.sweep_machine_step();
                     }
                     self.ch1.sweep_hold_step();
-                    self.ch1.step();
-                    self.ch2.step();
-                    self.ch4.step();
+                    let silent = [self.ch1.digital(), self.ch2.digital(), self.ch4.digital()];
+                    let stepped = [self.ch1.step(), self.ch2.step(), self.ch4.step(self.model)];
+                    // The 2 MHz edge ending the granule is the last one before a
+                    // read in this machine cycle (the half-granule after it is
+                    // the 4 MHz tail of the same edge).
+                    if last {
+                        for (k, mask) in [(0, 0xF0), (1, 0x0F), (2, 0x0F)] {
+                            if stepped[k] && silent[k] == 0 {
+                                self.pcm_mask[k / 2] &= mask;
+                            }
+                        }
+                    }
                 }
                 self.ch3.step();
             }
@@ -457,9 +490,20 @@ impl Apu {
             self.ch2.envelope.countdown_event();
             self.ch4.envelope.countdown_event();
         }
-        self.ch1.envelope.tick_event();
-        self.ch2.envelope.tick_event();
-        self.ch4.envelope.tick_event();
+        let volumes = [
+            self.ch1.envelope.tick_event(),
+            self.ch2.envelope.tick_event(),
+            self.ch4.envelope.tick_event(),
+        ];
+        // Double speed: a stepping envelope also masks PCM12 bits by its
+        // pre-step volume (SameBoy `tick_square_envelope`/`tick_noise_envelope`).
+        if self.last_double_speed {
+            for (k, v) in volumes.into_iter().enumerate() {
+                if let Some(v) = v {
+                    self.pcm_mask[0] &= if k == 0 { v | 0xF1 } else { (v << 2) | 0x1F };
+                }
+            }
+        }
         if self.div_divider & 1 == 1 {
             self.clock_lengths();
         }
@@ -553,7 +597,8 @@ impl Apu {
             0xFF10 => {
                 let lf_div = self.lf_div();
                 let ds = self.last_double_speed;
-                self.ch1.write_nr10(value, lf_div, ds);
+                let (le_c, cgb_c) = (le_cgb_c(self.model), self.model == Model::Cgb);
+                self.ch1.write_nr10(value, lf_div, ds, le_c, cgb_c);
             }
             0xFF11 => write_pulse_nrx1(&mut self.ch1, value),
             0xFF12 => write_nrx2(
@@ -561,6 +606,7 @@ impl Apu {
                 &mut self.ch1.dac,
                 &mut self.ch1.enabled,
                 value,
+                self.model == Model::Cgb,
             ),
             0xFF13 => self.ch1.write_nrx3(value),
             0xFF14 => {
@@ -570,7 +616,9 @@ impl Apu {
                 // trigger bit is set, so capturing before `write_nrx4`
                 // matches).
                 let was_active = self.ch1.enabled;
-                self.ch1.write_nrx4_freq(value);
+                let old_freq = self.ch1.freq;
+                let cgb_e = self.model == Model::CgbE;
+                self.ch1.write_nrx4_freq(value, cgb_e);
                 if write_nrx4(
                     &mut self.ch1.length,
                     &mut self.ch1.enabled,
@@ -578,9 +626,14 @@ impl Apu {
                     next_clocks,
                 ) {
                     let lf_div = self.lf_div();
-                    self.ch1.trigger(lf_div);
-                    self.ch1
-                        .trigger_sweep(lf_div, was_active, self.cgb, self.last_double_speed);
+                    self.ch1.trigger(lf_div, cgb_e, value, old_freq);
+                    self.ch1.trigger_sweep(
+                        lf_div,
+                        was_active,
+                        self.cgb,
+                        self.last_double_speed,
+                        le_cgb_c(self.model),
+                    );
                 }
             }
             0xFF16 => write_pulse_nrx1(&mut self.ch2, value),
@@ -589,17 +642,20 @@ impl Apu {
                 &mut self.ch2.dac,
                 &mut self.ch2.enabled,
                 value,
+                self.model == Model::Cgb,
             ),
             0xFF18 => self.ch2.write_nrx3(value),
             0xFF19 => {
-                self.ch2.write_nrx4_freq(value);
+                let old_freq = self.ch2.freq;
+                let cgb_e = self.model == Model::CgbE;
+                self.ch2.write_nrx4_freq(value, cgb_e);
                 if write_nrx4(
                     &mut self.ch2.length,
                     &mut self.ch2.enabled,
                     value,
                     next_clocks,
                 ) {
-                    self.ch2.trigger(self.lf_div());
+                    self.ch2.trigger(self.lf_div(), cgb_e, value, old_freq);
                 }
             }
             0xFF1A => {
@@ -628,8 +684,9 @@ impl Apu {
                 &mut self.ch4.dac,
                 &mut self.ch4.enabled,
                 value,
+                self.model == Model::Cgb,
             ),
-            0xFF22 => self.ch4.write_nr43(value),
+            0xFF22 => self.ch4.write_nr43(value, self.model),
             // Channel 4 has no frequency; NR44 is trigger/length only.
             0xFF23 => {
                 if write_nrx4(
@@ -638,7 +695,8 @@ impl Apu {
                     value,
                     next_clocks,
                 ) {
-                    self.ch4.trigger(!self.cgb, self.last_double_speed);
+                    let lf_div = self.lf_div();
+                    self.ch4.trigger(self.model, lf_div, self.last_double_speed);
                 }
             }
             0xFF24 => self.nr50 = value,
@@ -703,6 +761,10 @@ impl Apu {
         }
         self.ch1.duty_pos = 0;
         self.ch2.duty_pos = 0;
+        // SameBoy `GB_apu_init`: both square countdowns start at -1, which the
+        // CGB-D/E trigger reads as a position with bit 10 set.
+        self.ch1.sample_countdown = 0xFFFF;
+        self.ch2.sample_countdown = 0xFFFF;
         self.ch3.sample_byte = 0;
     }
 
@@ -754,201 +816,30 @@ impl Apu {
         self.ch3.ram()
     }
 
-    /// Output sample rate for [`Self::drain_samples`]. Default
-    /// [`DEFAULT_SAMPLE_RATE`].
-    pub fn set_sample_rate(&mut self, hz: u32) {
-        let hz = hz.max(1);
-        self.cycles_per_sample = f64::from(crate::CLOCK_HZ) / f64::from(hz);
-        self.max_samples = hz as usize;
-        // Blargg measured the DMG output capacitor as a charge factor of
-        // ~0.999958 per T-cycle; scale it to one factor per output sample.
-        self.hp_charge = 0.999_958_f64.powf(self.cycles_per_sample) as f32;
-        self.sample_frac = 0.0;
-        self.sum_l = 0.0;
-        self.sum_r = 0.0;
-        self.sum_count = 0;
-        // Restart the output stage cleanly: samples already queued at the
-        // old rate and the capacitor charge (scaled per-sample, so wrong
-        // for the new rate) must not leak into the new stream.
-        self.hp_cap_l = 0.0;
-        self.hp_cap_r = 0.0;
-        self.samples.clear();
-    }
-
-    /// Move all accumulated stereo samples into `out`.
-    pub fn drain_samples(&mut self, out: &mut Vec<(f32, f32)>) {
-        out.append(&mut self.samples);
-    }
-
-    /// Move the raw audio tap into `out`: one stereo sample per dot,
-    /// captured in [`Self::output_cycle`] straight off the channel mixer
-    /// *before* the box-average resampler and the high-pass "output
-    /// capacitor". This is the stream gambatte's testrunner inspects for
-    /// its `_outaudio` sample-equality verdicts — equality there must not
-    /// be broken by a decaying high-pass tail (false "sound") or created
-    /// by the filter flattening distinct inputs (false "silence"). Capped
-    /// at [`RAW_SAMPLE_CAP`]; drain right before the frame under test.
-    pub fn drain_raw_samples(&mut self, out: &mut Vec<(f32, f32)>) {
-        out.append(&mut self.raw_samples);
-    }
-
-    /// Arm/disarm the per-channel recording tap (Joypad → "Audio channels").
-    /// Off (the default) leaves [`Self::output_cycle`] byte-identical to golden;
-    /// disarming also drops any buffered per-channel samples.
-    pub fn set_record_channels(&mut self, on: bool) {
-        self.record_channels = on;
-        if !on {
-            for b in &mut self.channel_samples {
-                b.clear();
-            }
-        }
-        self.ch_sum = [0.0; 4];
-        self.ch_count = 0;
-    }
-
-    /// Move each channel's accumulated mono samples into `out[i]`. Same rate
-    /// and length as the mixed [`Self::drain_samples`] stream (shared window).
-    pub fn drain_audio_channels(&mut self, out: &mut [Vec<f32>; 4]) {
-        for (o, b) in out.iter_mut().zip(self.channel_samples.iter_mut()) {
-            o.append(b);
-        }
-    }
-
-    /// Accumulate one T-cycle of output; emit an averaged sample whenever
-    /// `CLOCK_HZ / sample_rate` cycles have been gathered.
-    fn output_cycle(&mut self) {
-        let (l, r) = self.mix();
-        if self.raw_samples.len() < RAW_SAMPLE_CAP {
-            self.raw_samples.push((l, r));
-        }
-        // Per-channel recording tap: accumulate each channel's isolated analog
-        // into the same resampling window the mix uses. Gated off by default,
-        // so the golden path skips this entirely (byte-identical).
-        if self.record_channels {
-            for ch in 0..4 {
-                self.ch_sum[ch] += self.channel_analog(ch);
-            }
-            self.ch_count += 1;
-        }
-        if let Some(sample) = self.accumulate_output(l, r) {
-            // Drop new samples once one second of audio has piled up: a
-            // consumer that far behind has lost real-time anyway, and
-            // headless runs (e.g. the mooneye harness) never drain at all.
-            if self.samples.len() < self.max_samples {
-                self.samples.push(sample);
-            }
-            // The mix window just closed; emit each channel's mean over the
-            // same dot count, then reset. `ch_count` matches the mix's
-            // `sum_count` since both advance once per `output_cycle` dot.
-            if self.record_channels && self.ch_count > 0 {
-                let n = self.ch_count as f32;
-                for ch in 0..4 {
-                    if self.channel_samples[ch].len() < self.max_samples {
-                        self.channel_samples[ch].push(self.ch_sum[ch] / n);
-                    }
-                    self.ch_sum[ch] = 0.0;
-                }
-                self.ch_count = 0;
-            }
-        }
-    }
-
-    /// The audible output stage: box-average resampler + high-pass "output
-    /// capacitor". Split out of [`Self::output_cycle`] so a test can push a
-    /// known per-dot `(l, r)` sequence and read back the exact averaged,
-    /// filtered sample. Accumulates one dot and, on the T-cycle a resampling
-    /// window closes (`cycles_per_sample` dots gathered), divides the sum by
-    /// the dot count (arithmetic mean) and runs it through the capacitor,
-    /// returning the emitted stereo sample; otherwise `None`.
-    fn accumulate_output(&mut self, l: f32, r: f32) -> Option<(f32, f32)> {
-        self.sum_l += l;
-        self.sum_r += r;
-        self.sum_count += 1;
-        self.sample_frac += 1.0;
-        if self.sample_frac < self.cycles_per_sample {
-            return None;
-        }
-        self.sample_frac -= self.cycles_per_sample;
-        let n = self.sum_count as f32;
-        let l = self.sum_l / n;
-        let r = self.sum_r / n;
-        self.sum_l = 0.0;
-        self.sum_r = 0.0;
-        self.sum_count = 0;
-        let l = high_pass(&mut self.hp_cap_l, l, self.hp_charge);
-        let r = high_pass(&mut self.hp_cap_r, r, self.hp_charge);
-        Some((l, r))
-    }
-
     /// CGB PCM12 (FF76): channel 1 digital output in the low nibble,
     /// channel 2 in the high nibble (Pan Docs "PCM amplitude readouts").
     /// A channel with its DAC off reads 0.
     pub fn pcm12(&self) -> u8 {
         let c1 = if self.ch1.dac { self.ch1.digital() } else { 0 };
         let c2 = if self.ch2.dac { self.ch2.digital() } else { 0 };
-        c1 | (c2 << 4)
+        (c1 | (c2 << 4)) & self.read_mask(0)
+    }
+
+    /// The [`Self::pcm_mask`] a PCM read applies: CPU CGB C only (SameBoy
+    /// memory.c PCM12/PCM34, `model <= GB_MODEL_CGB_C ? pcm_mask : 0xFF`).
+    fn read_mask(&self, i: usize) -> u8 {
+        if self.model == Model::Cgb {
+            self.pcm_mask[i]
+        } else {
+            0xFF
+        }
     }
 
     /// CGB PCM34 (FF77): channel 3 low nibble, channel 4 high nibble.
     pub fn pcm34(&self) -> u8 {
         let c3 = if self.ch3.dac { self.ch3.digital() } else { 0 };
         let c4 = if self.ch4.dac { self.ch4.digital() } else { 0 };
-        c3 | (c4 << 4)
-    }
-
-    /// Sum one channel into the stereo accumulators per NR51 routing.
-    /// `ch` is the channel index 0-3 selecting the NR51 bits.
-    fn mix_channel(&self, dac: bool, digital: u8, ch: u8, left: &mut f32, right: &mut f32) {
-        if !dac || self.mute_mask & (1 << ch) != 0 {
-            // DAC off, or muted by the frontend ([`Self::mute_mask`]): the
-            // channel contributes nothing at all.
-            return;
-        }
-        // DAC: digital 0-15 to analog with a *negative* slope — Pan
-        // Docs "Audio Details" (DACs): digital 0 maps to analog +1,
-        // digital 15 to analog -1. (A disabled channel with a live DAC
-        // outputs digital 0, i.e. a DC offset — that is hardware.)
-        let analog = 1.0 - f32::from(digital) / 7.5;
-        if self.nr51 & (0x10 << ch) != 0 {
-            *left += analog;
-        }
-        if self.nr51 & (0x01 << ch) != 0 {
-            *right += analog;
-        }
-    }
-
-    /// Isolated mono analog output of channel `ch` (0-3) for the recording
-    /// tap: the DAC contribution alone, with no NR51 routing or NR50 master
-    /// volume, so each recorded track is that one channel by itself. A DAC-off
-    /// or frontend-muted channel reads 0, matching [`Self::mix_channel`].
-    fn channel_analog(&self, ch: usize) -> f32 {
-        let (dac, digital) = match ch {
-            0 => (self.ch1.dac, self.ch1.digital()),
-            1 => (self.ch2.dac, self.ch2.digital()),
-            2 => (self.ch3.dac, self.ch3.digital()),
-            _ => (self.ch4.dac, self.ch4.digital()),
-        };
-        if !dac || self.mute_mask & (1 << ch) != 0 {
-            return 0.0;
-        }
-        1.0 - f32::from(digital) / 7.5
-    }
-
-    /// Instantaneous analog output of both terminals, each in [-1, 1].
-    /// Runs every T-cycle, hence the straight per-channel calls instead of
-    /// building per-call channel arrays.
-    fn mix(&self) -> (f32, f32) {
-        let mut left = 0.0f32;
-        let mut right = 0.0f32;
-        self.mix_channel(self.ch1.dac, self.ch1.digital(), 0, &mut left, &mut right);
-        self.mix_channel(self.ch2.dac, self.ch2.digital(), 1, &mut left, &mut right);
-        self.mix_channel(self.ch3.dac, self.ch3.digital(), 2, &mut left, &mut right);
-        self.mix_channel(self.ch4.dac, self.ch4.digital(), 3, &mut left, &mut right);
-        // NR50 master volume scales by (vol+1)/8 — it never mutes. The
-        // extra /4 normalises the 4-channel sum into [-1, 1].
-        let lvol = f32::from((self.nr50 >> 4) & 7) + 1.0;
-        let rvol = f32::from(self.nr50 & 7) + 1.0;
-        (left * lvol / 32.0, right * rvol / 32.0)
+        (c3 | (c4 << 4)) & self.read_mask(1)
     }
 }
 

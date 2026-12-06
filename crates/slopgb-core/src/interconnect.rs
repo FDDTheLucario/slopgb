@@ -440,7 +440,7 @@ impl Interconnect {
             model,
             cart,
             ppu,
-            apu: Apu::new(model.is_cgb()),
+            apu: Apu::new(model),
             timer: Timer::new(),
             // The serial fast-clock bit (SC bit 1) exists in CGB mode only;
             // in DMG compatibility mode SC reads $7E (misc/boot_hwio-C).

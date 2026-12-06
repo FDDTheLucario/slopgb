@@ -136,6 +136,22 @@ fn cgb_ly153_loads_two_dots_early() {
     assert_eq!(d.read(0xFF44), 152, "DMG keeps LY=152 to the line end");
 }
 
+/// CPU CGB E holds LY=153 two dots longer in single speed: SameBoy
+/// display.c line 153 sleeps 2 then 4 dots before `LY = 0` on `model >
+/// CGB_C` (4 then the C-only early `LY = 0`, 2 dots in, on CGB-C) — the
+/// double-speed timing.
+#[test]
+fn cgb_e_ly153_wraps_at_dot_6() {
+    let mut p = Ppu::new(Model::CgbE);
+    p.write(0xFF40, 0x81);
+    run_to(&mut p, 152, 454);
+    assert_eq!(p.read(0xFF44), 153, "LY=153 from (152,454)");
+    run_to(&mut p, 153, 5);
+    assert_eq!(p.read(0xFF44), 153);
+    p.tick();
+    assert_eq!(p.read(0xFF44), 0, "LY=0 from (153,6)");
+}
+
 /// The emergent-flip accessibility release (`Ppu::eager_access_released`)
 /// unblocks OAM/VRAM reads + writes at the render's OWN projected flip — where
 /// the `vis_early` boolean (`early_lead = 3`, 2 dots early) over-releases

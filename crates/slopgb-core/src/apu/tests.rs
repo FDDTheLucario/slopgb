@@ -17,14 +17,23 @@ struct H {
 impl H {
     fn dmg() -> Self {
         H {
-            apu: Apu::new(false),
+            apu: Apu::new(Model::Dmg),
             div: 0,
         }
     }
 
+    /// CPU CGB E.
     fn cgb() -> Self {
         H {
-            apu: Apu::new(true),
+            apu: Apu::new(Model::CgbE),
+            div: 0,
+        }
+    }
+
+    /// CPU CGB C.
+    fn cgb_c() -> Self {
+        H {
+            apu: Apu::new(Model::Cgb),
             div: 0,
         }
     }
@@ -131,7 +140,7 @@ mod timing;
 #[test]
 fn leaving_double_speed_restarts_div_without_a_frame_event() {
     for prev in [0x1FFCu16, 0x2000] {
-        let mut a = Apu::new(true);
+        let mut a = Apu::new(Model::Cgb);
         a.write(0xFF26, 0x80); // power on
         a.tick(prev, true);
         let before = a.div_divider;
@@ -150,7 +159,7 @@ fn leaving_double_speed_restarts_div_without_a_frame_event() {
 #[test]
 fn a_trailing_granule_grid_defers_the_frame_sequencer_step_one_cycle() {
     for trailing in [false, true] {
-        let mut a = Apu::new(true);
+        let mut a = Apu::new(Model::Cgb);
         a.write(0xFF26, 0x00); // power off
         // The power-on anchors the grid against the speed it lands in: single
         // speed leaves it a cycle short of the machine-cycle grid.
@@ -176,7 +185,7 @@ fn a_trailing_granule_grid_defers_the_frame_sequencer_step_one_cycle() {
 /// machine cycle either side of the switch.
 #[test]
 fn leaving_double_speed_flips_the_granule_grid_without_owing_a_granule() {
-    let mut a = Apu::new(true);
+    let mut a = Apu::new(Model::Cgb);
     a.write(0xFF26, 0x00);
     a.tick(0, false);
     a.write(0xFF26, 0x80); // power on in single speed: the grid trails by one
@@ -203,7 +212,7 @@ fn leaving_double_speed_flips_the_granule_grid_without_owing_a_granule() {
 #[test]
 fn entering_double_speed_lags_the_frequency_units_one_machine_cycle() {
     for (lag, want) in [(false, 1u16), (true, 2)] {
-        let mut a = Apu::new(true);
+        let mut a = Apu::new(Model::Cgb);
         a.write(0xFF26, 0x80); // power on
         a.write(0xFF12, 0xF0); // NR12: DAC on
         a.write(0xFF14, 0x80); // NR14: trigger, frequency 0 (longest period)

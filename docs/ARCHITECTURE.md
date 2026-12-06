@@ -290,12 +290,12 @@ B/C and E silicon — pinning E (SameBoy's default) would put gambatte's
 ~1,000+ dot-timing ROMs at legitimate-fail risk with no way to tell a real
 bug from revision skew.
 
-**Companion rule (load-bearing):** do **not** implement C-only quirks whose
-behavior upstream documents as not-understood — canonically the CGB≤C
-PCM12/PCM34 same-M-cycle read glitch (same-suite apu/README "To Do"). With
-clean PCM reads, same-suite's E-verified channel tests pass on this model;
-implementing the glitch would break them and therefore requires the revision
-split first (trigger T1 below).
+**Revision-split rule:** a C-only quirk that breaks an E-verified
+expectation goes in only together with the route that sends that
+expectation to `Model::CgbE`. The CGB≤C PCM12/PCM34 same-M-cycle read glitch
+(same-suite apu/README "To Do") is the case that forced the split (trigger T1
+below): it is modelled on `Model::Cgb` after SameBoy 1.0.2, and the channel
+1/2/4 same-suite ROMs, verified on CGB-E only, run on `Model::CgbE`.
 
 ### DMG revision
 
@@ -316,19 +316,17 @@ same upgrade shape as the CGB one below.
 |---|---|---|
 | mooneye | `-C`/`-cgb`/`-cgbABCDE` (C ∈ every set — matrix unchanged) | `-cgb0` (pre-existing) |
 | gambatte | ROMs with a `cgb04c` name segment; that tag's `_out<hex>`/`_outaudio`/PNG expectation | none (suite is CGB-C); `dmg08`-only → Dmg; `*_dumper.gbc` manual |
-| same-suite | unsuffixed (E-verified, pass via the no-PCM-glitch rule) + `-cgb0BC` | `-cgb0`, `-cgb0B`, `-cgbB`, `-cgbDE`; `-A` → Agb. extra_length_clocking has **no** C-compatible variant: known hole |
+| same-suite | `apu/channel_3/*` and top-level `apu/*.gb` (README: C passes them) + `-cgb0BC` + non-APU dirs; CgbE: every unsuffixed `apu/` ROM + `-cgbDE`. The channel 1/2/4 ROMs are also run on Cgb against SameBoy 1.0.2's CGB-C verdicts (`same_suite_cgb_c_matches_sameboy`) | `-cgb0`, `-cgb0B`, `-cgbB` (no C, no E: the extra_length_clocking hole); `-A` → Agb |
 | mealybug ppu | the 27 ROMs with `*_cgb_c.png` | `_cgb_d.png` parked (future CgbE/D); DMG-ref-only ROMs (`m3_wx_4/5/6_change`, `…multiple_wx`) → Dmg only; `win_without_bg` has no ref: never run |
 | mealybug dma | `hdma_during_halt-C`, `hdma_timing-C` | none |
-| age | `-cgbBC(E)`, `-dmgC-cgbBC(E)` CGB leg, `-ncmBC(E)`, unsuffixed `m3-bg-*`, `-ds` | `-cgbE` ×6, `-ncmE` ×3 (each has a running `-cgbBC` sibling); `-nocgb`/`-dmgC` → Dmg |
+| age | `-cgbBC(E)`, `-dmgC-cgbBC(E)` CGB leg, `-ncmBC(E)`, unsuffixed `m3-bg-*`, `-ds` | `-cgbE` ×6, `-ncmE` ×3 (each has a running `-cgbBC` sibling; on `Model::CgbE` `ly-cgbE`/`ly-ncmE` pass, the other five SameBoy-E passes need the unported PPU deltas below, so the set stays skipped); `-nocgb`/`-dmgC` → Dmg |
 | blargg | `cgb_sound` (real C passes; only B fails case 3) | none |
 | cgb-acid2 / acid-hell | single upstream reference (revision-agnostic) | none |
 
-Failures that triage to genuine C-vs-E silicon divergence go on a
-*documented expected-fail list* (asserted, never silently skipped). The
-one-time first candidate, same-suite `channel_1_sweep_restart_2` (passes
-only on real CGB-E; even SameBoy-E fails it), in fact passes here via the
-SameBoy sweep-calculation machinery under this core's tick-then-access
-write conventions — the list is currently empty.
+Failures that triage to genuine C-vs-E silicon divergence route the ROM to
+the revision its reference names; where no per-ROM hardware verdict exists
+for C (same-suite channel 1/2/4), the C leg is asserted against SameBoy
+1.0.2's CGB-C verdict instead of being baselined.
 
 ### Escalation triggers (when to parameterize the revision)
 
@@ -344,11 +342,36 @@ speculative per-revision behavior tables for unbaselined behaviors.
 
 ### CgbE deltas
 
-Ported (SameBoy 1.0.2 branch named): FEA0-FEFF reads echo the high nibble and
-drop writes, no extra OAM RAM (`memory.c` `GB_read_oam`/`write_oam`, `CGB_E`
-case); FF56 RP bit 4 reads 0 (`memory.c` GB_IO_RP, `model != CGB_E`); CGB
-palette writes take the `>= CGB_D` conflict class (`sm83_cpu.c:206`); line
-153's `ly_for_comparison` takes the `model > CGB_C` schedule (`display.c:2272`).
+Ported (SameBoy 1.0.2 branch named): every APU split (table in
+docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
+writes, no extra OAM RAM (`memory.c` `GB_read_oam`/`write_oam`, `CGB_E` case);
+FF56 RP bit 4 reads 0 (`memory.c` GB_IO_RP, `model != CGB_E`); CGB palette
+writes take the `>= CGB_D` conflict class (`sm83_cpu.c:206`; `Bus::write`
+does not consume the class yet); line 153's `ly_for_comparison` and LY wrap
+take the `model > CGB_C` schedule (`display.c:2272-2282`).
+
+**Not ported** — `Model::CgbE` behaves as CGB C at these SameBoy splits, so
+its PPU/DMA timing is CGB C's:
+
+- `display.c:543` — while `ly_for_comparison` is -1, `<= C` single speed
+  clears the readable LY=LYC flag (STAT bit 2); E keeps it (the IRQ line holds
+  on both);
+- `display.c:971/1000/1049` — the BG fetcher caches `fetcher_y` on `> C`
+  (no mid-line SCY tile mixing);
+- `display.c:1802/2126` — OAM reads stay blocked in double-speed mode 2 and
+  across the mode-3 exit on `>= D`;
+- `display.c:648` — a halted OAM DMA blocks the mode-2 scan on `< E`;
+- `memory.c:318-327` — CPU VRAM reads in the fetcher's state 22 (C: 0 or the
+  last tile address; E: the VRAM bus latch);
+- `memory.c:1910-1913` — a CPU write that conflicts with OAM DMA also
+  performs the write on E (our DMA conflict engine is gambatte's);
+- `memory.c:2008` — the single-speed HDMA address-conflict corruption,
+  E-only ("unit specific" upstream);
+- `gb.c` `reset_ram` — per-revision power-on RAM patterns (no random RAM
+  init is modelled for any model).
+
+The remaining `display.c`/`memory.c`/`timing.c`/`gb.c` splits (`<= E` /
+`> E`, `!= D`) separate the AGB or CGB-D from C and E alike.
 
 ## Mooneye test protocol (harness)
 
@@ -407,7 +430,7 @@ baselined behavior: every cluster is an A/B-swept trade whose one-sided
 | Timer/serial/joypad | `src/timer.rs`, `src/serial.rs`, `src/joypad.rs` |
 | Cartridge | `src/cartridge.rs` + `src/cartridge/` (`banking`/`header`/`mbc6`/`rtc`/`save`/`state`) |
 | PPU | `src/ppu/mod.rs` (struct + driver) + submodules below, `src/stat_update.rs`, `src/mode_timeline.rs` |
-| APU | `src/apu/mod.rs` + `envelope`/`length`/`noise`/`pulse`/`wave` |
+| APU | `src/apu/mod.rs` + `envelope`/`length`/`noise`/`output`/`pulse`/`wave` |
 | Interconnect | `src/interconnect.rs` (struct + sub-dot machinery) + submodules below, `src/model.rs`, `src/lib.rs` + `src/lib/`, `tests/` |
 | SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`commands`/`transfer`/`border`/`defaults`/`bios`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
 

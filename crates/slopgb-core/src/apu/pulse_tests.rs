@@ -12,7 +12,7 @@ fn playing_pulse(duty: u8, freq: u16) -> Pulse {
     p.freq = freq;
     p.envelope.write(0xF0); // volume 15
     p.dac = true;
-    p.trigger(0);
+    p.trigger(0, false, 0x80, p.freq);
     p
 }
 
@@ -121,13 +121,13 @@ fn trigger_delay_depends_on_lf_div() {
     p.envelope.write(0xF0);
     p.dac = true;
     p.freq = 2047;
-    p.trigger(1);
+    p.trigger(1, false, 0x80, p.freq);
     assert_eq!(p.sample_countdown, 5);
     let mut p = Pulse::new();
     p.envelope.write(0xF0);
     p.dac = true;
     p.freq = 2047;
-    p.trigger(0);
+    p.trigger(0, false, 0x80, p.freq);
     assert_eq!(p.sample_countdown, 6);
 }
 
@@ -143,7 +143,7 @@ fn retrigger_while_active_is_two_cycles_earlier_and_not_suppressed() {
     }
     assert_eq!(p.duty_pos, 5);
     assert_eq!(p.digital(), 15);
-    p.trigger(0);
+    p.trigger(0, false, 0x80, p.freq);
     assert_eq!(p.sample_countdown, 4); // (2047^0x7FF)*2 + 4 - 0
     assert_eq!(p.duty_pos, 5, "duty position preserved");
     assert_eq!(p.digital(), 15, "no suppression on retrigger");
@@ -180,9 +180,9 @@ fn sweep_pulse(nr10: u8, freq: u16) -> Pulse {
     p.envelope.write(0xF0);
     p.dac = true;
     p.freq = freq;
-    p.write_nr10(nr10, 1, false);
-    p.trigger(1);
-    p.trigger_sweep(1, false, false, false);
+    p.write_nr10(nr10, 1, false, true, false);
+    p.trigger(1, false, 0x80, p.freq);
+    p.trigger_sweep(1, false, false, false, true);
     p
 }
 
@@ -284,7 +284,7 @@ fn clearing_negate_after_negate_calc_disables_channel() {
         sweep_mcycle(&mut p); // let the calculation complete
     }
     assert!(p.enabled);
-    p.write_nr10(0x11, 1, false); // clear negate
+    p.write_nr10(0x11, 1, false, true, false); // clear negate
     assert!(!p.enabled);
 }
 
@@ -296,7 +296,7 @@ fn clearing_negate_without_any_calc_keeps_channel() {
     for _ in 0..4 {
         sweep_mcycle(&mut p);
     }
-    p.write_nr10(0x10, 1, false);
+    p.write_nr10(0x10, 1, false, true, false);
     assert!(p.enabled);
 }
 
@@ -314,7 +314,7 @@ fn negate_calc_on_shift_zero_fire_counts_for_the_negate_clear_kill() {
     sweep_mcycle(&mut p);
     sweep_mcycle(&mut p); // reload expires: instant calculation done
     assert!(p.enabled);
-    p.write_nr10(0x10, 1, false); // clear negate
+    p.write_nr10(0x10, 1, false, true, false); // clear negate
     assert!(!p.enabled);
 }
 
@@ -342,7 +342,7 @@ fn nr10_write_fires_sweep_when_counter_parked_at_7() {
     // freq = 512 >> 1 = 256.
     let mut p = sweep_pulse(0x01, 512); // period 0, shift 1
     assert_eq!(p.sweep_countdown, 7);
-    p.write_nr10(0x11, 1, false); // period 1, shift 1: fires NOW
+    p.write_nr10(0x11, 1, false, true, false); // period 1, shift 1: fires NOW
     assert_eq!(p.freq, 256);
     assert_eq!(p.sweep_countdown, 1 ^ 7, "counter reset by the fire");
     assert!(p.enabled);
@@ -364,7 +364,7 @@ fn cleared_shift_pauses_a_pending_calculation() {
     assert!(p.enabled);
     p.sweep_clock(2); // fire: freq $7ff, kill armed 9 cycles out
     assert_eq!(p.freq, 0x7FF);
-    p.write_nr10(0x00, 1, false); // disable sweep before it lands
+    p.write_nr10(0x00, 1, false, true, false); // disable sweep before it lands
     assert!(p.enabled, "negate-clear check reads exactly 0x7FF");
     for _ in 0..100 {
         sweep_mcycle(&mut p);
@@ -403,13 +403,59 @@ fn nrx4_freq_high_7_to_other_steps_sample_back() {
     let mut p = playing_pulse(2, 0x7FF);
     cycles_to_next_duty_step(&mut p); // pos 1, countdown = 1, did_tick
     assert_eq!(p.duty_pos, 1);
-    p.write_nrx4_freq(0x00); // freq high 7 -> 0, no trigger
+    p.write_nrx4_freq(0x00, false); // freq high 7 -> 0, no trigger
     assert_eq!(p.duty_pos, 0, "sample index stepped back");
     // Without a tick since the trigger the glitch does not fire.
     let mut p = playing_pulse(2, 0x7FF);
     p.sample_countdown = 1; // same countdown state, but did_tick false
-    p.write_nrx4_freq(0x00);
+    p.write_nrx4_freq(0x00, false);
     assert_eq!(p.duty_pos, 0, "no backward step before the first tick");
+}
+
+/// CGB-D/E fire the frequency-high glitch without the odd-countdown
+/// condition (SameBoy apu.c NR14/NR24, `model == GB_MODEL_CGB_E ||
+/// GB_MODEL_CGB_D || sample_countdown & 1`).
+#[test]
+fn cgb_e_freq_high_glitch_needs_no_odd_countdown() {
+    for (cgb_e, pos) in [(false, 1), (true, 0)] {
+        let mut p = playing_pulse(2, 0x7FF);
+        cycles_to_next_duty_step(&mut p); // pos 1, did_tick
+        p.sample_countdown = 0; // even, still `countdown >> 1 == freq ^ 0x7FF`
+        p.write_nrx4_freq(0x00, cgb_e);
+        assert_eq!(p.duty_pos, pos, "cgb_e={cgb_e}");
+    }
+}
+
+/// CGB-D/E: triggering an inactive channel with NRx4 bit 2 clear, stopped
+/// at a period position with bit 10 clear, advances the duty position and
+/// starts unsuppressed (SameBoy NRx4 `force_unsurpressed`); the countdown
+/// APU power-on leaves (-1) has bit 10 set, so a first trigger does not.
+#[test]
+fn cgb_e_inactive_trigger_advances_mid_period() {
+    for (cgb_e, countdown, pos) in [(false, 0x10, 0), (true, 0x10, 1), (true, 0xFFFF, 0)] {
+        let mut p = Pulse::new();
+        p.envelope.write(0xF0);
+        p.dac = true;
+        p.sample_countdown = countdown;
+        p.trigger(1, cgb_e, 0x80, p.freq);
+        assert_eq!(p.duty_pos, pos, "cgb_e={cgb_e} countdown={countdown:#x}");
+        assert_eq!(p.suppressed, pos == 0);
+    }
+}
+
+/// CPU CGB C forces the old negate bit into the negate-clear kill check
+/// (SameBoy apu.c NR10, `model <= GB_MODEL_CGB_C`): a sum of exactly $7FF
+/// dies there and survives elsewhere (SameSuite channel_1_sweep_restart
+/// round 3, $7F0 + $F).
+#[test]
+fn cgb_c_negate_clear_check_forces_the_old_negate_bit() {
+    for (cgb_c, alive) in [(false, true), (true, false)] {
+        let mut p = playing_pulse(2, 0x100);
+        p.sweep_shadow = 0x7F0;
+        p.sweep_completed_addend = 0xF;
+        p.write_nr10(0x00, 1, false, true, cgb_c);
+        assert_eq!(p.enabled, alive, "cgb_c={cgb_c}");
+    }
 }
 
 #[test]
@@ -417,6 +463,6 @@ fn trigger_with_dac_off_leaves_channel_disabled() {
     let mut p = Pulse::new();
     p.envelope.write(0x00);
     p.dac = p.envelope.dac_enabled();
-    p.trigger(0);
+    p.trigger(0, false, 0x80, p.freq);
     assert!(!p.enabled);
 }

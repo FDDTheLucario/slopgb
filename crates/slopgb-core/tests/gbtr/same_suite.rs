@@ -8,20 +8,23 @@
 //! mooneye Fibonacci signature. Standard mooneye timeout applies
 //! (120 emulated seconds, `common::TIMEOUT_TCYCLES`).
 //!
-//! Model routing is fixed by docs/ARCHITECTURE.md §CGB revision policy
-//! ("same-suite" row, binding):
+//! Model routing follows the revisions each ROM is verified on
+//! (docs/ARCHITECTURE.md §CGB revision policy, "same-suite" row):
 //!
-//! * unsuffixed ROMs → [`Model::Cgb`] — the APU tests are CGB-E-verified
-//!   (same-suite/apu/README.md "Results") and expected to pass on our
-//!   glitch-free CGB-C core via the policy's no-PCM-glitch companion rule;
-//! * `-cgb<revs>` names the CGB revision set a ROM passes on; `Model::Cgb`
-//!   models exactly CPU CGB C, so the ROM runs iff `C` is in the set
-//!   (`-cgb0BC` runs; `-cgb0`, `-cgb0B`, `-cgbB`, `-cgbDE` are
-//!   revision-skips with a loud note — the policy's documented
-//!   extra_length_clocking hole);
+//! * unsuffixed `apu/` ROMs: same-suite/apu/README.md "Results" verifies
+//!   every one on CPU-CGB-E → [`Model::CgbE`]; CPU-CGB-C only "passes the
+//!   channel 3 tests and non-channel-specific tests", so `apu/channel_3/`
+//!   and the top-level `apu/*.gb` also run on [`Model::Cgb`]. The channel
+//!   1/2/4 ones fail on CPU-CGB-C through its PCM12/PCM34 read glitch;
+//!   `same_suite_cgb_c_matches_sameboy` pins that leg against SameBoy;
+//! * `-cgb<revs>` names the CGB revision set a ROM passes on: `C` in the set
+//!   runs on [`Model::Cgb`], else `E` on [`Model::CgbE`]; a set with neither
+//!   (`-cgb0`, `-cgb0B`, `-cgbB` — the extra_length_clocking hole) is a
+//!   revision-skip with a loud note;
 //! * `-A` → [`Model::Agb`];
 //! * `sgb/` (the MLT_REQ command tests — MLT_REQ is a Super Game Boy
-//!   command, Pan Docs "SGB Command MLT_REQ") → [`Model::Sgb`].
+//!   command, Pan Docs "SGB Command MLT_REQ") → [`Model::Sgb`];
+//! * everything else (`dma/`, `interrupt/`, `ppu/`) → [`Model::Cgb`].
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -37,11 +40,10 @@ const SUITE_DIR: &str = "same-suite";
 /// Where one ROM runs, decided purely from its collection-relative path.
 #[derive(Debug, PartialEq, Eq)]
 enum Route<'a> {
-    /// Run on this model (every same-suite ROM maps to exactly one model).
-    Run(Model),
+    /// Run on each of these models.
+    Run(&'static [Model]),
     /// ARCHITECTURE.md §CGB revision policy skip: the ROM's CGB revision
-    /// set (carried here, e.g. `"0B"`) excludes C, the one revision
-    /// `Model::Cgb` models.
+    /// set (carried here, e.g. `"0B"`) has neither C nor E.
     RevisionSkip(&'a str),
 }
 
@@ -58,13 +60,11 @@ fn cgb_revision_set(sfx: &str) -> Option<&str> {
 }
 
 /// Model routing for one same-suite ROM (collection-relative, forward
-/// slashes) per the policy table quoted in the module docs.
+/// slashes) per the module docs.
 fn route(rel: &str) -> Route<'_> {
-    let in_sgb_dir = rel
-        .strip_prefix(SUITE_DIR)
-        .is_some_and(|r| r.starts_with("/sgb/"));
-    if in_sgb_dir {
-        return Route::Run(Model::Sgb);
+    let sub = rel.strip_prefix(SUITE_DIR).unwrap_or(rel);
+    if sub.starts_with("/sgb/") {
+        return Route::Run(&[Model::Sgb]);
     }
     let stem = Path::new(rel)
         .file_stem()
@@ -72,19 +72,27 @@ fn route(rel: &str) -> Route<'_> {
         .unwrap_or("");
     if let Some((_, sfx)) = stem.rsplit_once('-') {
         if sfx == "A" {
-            return Route::Run(Model::Agb);
+            return Route::Run(&[Model::Agb]);
         }
         if let Some(revs) = cgb_revision_set(sfx) {
-            // Model::Cgb models exactly CPU CGB C, so membership of C in
-            // the suffix's revision set decides run-vs-skip.
             return if revs.contains('C') {
-                Route::Run(Model::Cgb)
+                Route::Run(&[Model::Cgb])
+            } else if revs.contains('E') {
+                Route::Run(&[Model::CgbE])
             } else {
                 Route::RevisionSkip(revs)
             };
         }
     }
-    Route::Run(Model::Cgb)
+    match sub.strip_prefix("/apu/") {
+        // README "Results": CPU-CGB-C passes channel 3 and the
+        // non-channel-specific tests; CPU-CGB-E passes all.
+        Some(apu) if apu.starts_with("channel_3/") || !apu.contains('/') => {
+            Route::Run(&[Model::Cgb, Model::CgbE])
+        }
+        Some(_) => Route::Run(&[Model::CgbE]),
+        None => Route::Run(&[Model::Cgb]),
+    }
 }
 
 /// Every ROM of the suite as (absolute path, collection-relative key),
@@ -109,60 +117,30 @@ fn suite_roms(root: &Path) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
+/// One ROM on one model through the breakpoint protocol. Per-case panics (a
+/// core regression mid-suite) are caught so one broken ROM cannot mask the
+/// other cases' results — same rationale as the mooneye harness's run_group.
+fn run_case(path: &Path, model: Model) -> Result<(), String> {
+    let rom = std::fs::read(path)
+        .unwrap_or_else(|e| panic!("same-suite: cannot read {}: {e}", path.display()));
+    harness::catch_case(|| {
+        let mut gb = harness::boot(&rom, model);
+        harness::run_until_breakpoint(&mut gb, common::TIMEOUT_TCYCLES)
+            .and_then(|()| harness::check_fib(&gb))
+    })
+}
+
 /// Known-failure baseline (see `harness::assert_against_baseline`),
 /// discovered by running the full matrix; shrinking it is progress,
-/// growing it a regression. Every entry reaches `LD B,B` with the all-$42
-/// fail registers (no timeouts). Floor classes per the index in
-/// `baselines/gambatte.txt`: freq_change_timing-cgb0BC is class C.
-/// (ei_delay_halt is no longer baselined — it passes; see the interrupt note
-/// below.)
+/// growing it a regression. Empty: every routed case passes.
 ///
-/// `channel_4_align`/`channel_4_freq_change` were class G — "lift on upstream
-/// evidence". That evidence now exists and points the other way: SameBoy 1.0.2
-/// PASSES both (verified with `docs/sameboy-port/tools/mooneyerun.c`), so they
-/// are deterministic, chaseable rows rather than an upstream tie-break.
-const BASELINE: &[&str] = &[
-    // apu/channel_1: 1 of 19 claimed cases. The trigger/duty/alignment/
-    // envelope/zombie/freq-change families pass via the SameBoy-style
-    // countdown model (src/apu/; the -A variant passes through the same
-    // `just_reloaded` + NRx4 freq-high glitch path); the sweep family —
-    // channel_1_sweep, channel_1_sweep_restart AND
-    // channel_1_sweep_restart_2 (apu/README.md: passes
-    // only on real CGB-E; even SameBoy emulating CGB-E fails it) —
-    // passes via the SameBoy sweep-calculation countdown machinery in
-    // src/apu/pulse.rs. What remains is the CGB-C-suffixed
-    // freq_change_timing variant (class C: the model-specific APU 2 MHz
-    // write phase, gambatte cc+2+cgb_*2 — whole-M-cycle ordering tweaks
-    // break the channel_1_sweep* DIV-event schedule above, so don't
-    // chase it without per-model <4-dot write-phase modeling).
-    "same-suite/apu/channel_1/channel_1_freq_change_timing-cgb0BC.gb [Cgb]",
-    // apu/channel_2: none — all 14 claimed cases pass.
-    // apu/channel_3: none — all 14 claimed cases pass, matching
-    // apu/README.md ("CPU-CGB-C passes the channel 3 tests").
-    // apu/channel_4: 2 of 12 claimed cases. The free-running-counter noise
-    // model (src/apu/noise.rs) covers the alignment/restart family; what
-    // remains needs SameBoy's NR43-write LFSR-corruption tables, which
-    // upstream documents as revision- and unit-specific with
-    // non-deterministic variants (apu.c nr43_write) — only the
-    // deterministic paths are modelled here. NOT class G any more: SameBoy
-    // 1.0.2 passes both of these rows (and `channel_4_delay` /
-    // `channel_4_frequency_alignment`), so the behaviour they need is
-    // reproducible and these are ordinary chaseable floor rows — porting
-    // those tables is the work.
-    "same-suite/apu/channel_4/channel_4_align.gb [Cgb]",
-    "same-suite/apu/channel_4/channel_4_freq_change.gb [Cgb]",
-    // apu top level: none — the plain DIV-event tests and the *_10
-    // variants (which phase-lock DIV == $10, i.e. the DIV-APU bit HIGH,
-    // before each NR52 power-on / DIV write — they never touch KEY1) all
-    // pass via the power-on DIV-event skip glitch (SameBoy GB_apu_init).
-    // dma: none — hdma_mode0 passes via the CGB-C mode-0/OAM timeline;
-    // gbc_dma_cont, gdma_addr_mask, hdma_lcd_off all pass.
-    // interrupt: none — ei_delay_halt (the EI one-instruction IME delay
-    // chained into a HALT wake) passes: the dispatch frame resolves its
-    // halt-wake intra-cycle IF view.
-    // sgb: none — both MLT_REQ command tests pass via the joypad's SGB
-    // packet receiver + MLT_REQ multiplexer (src/joypad.rs `Sgb`).
-];
+/// The APU legs pass through SameBoy 1.0.2's countdown machinery (src/apu/)
+/// with its CGB-revision splits — CPU CGB C and E differ in the noise
+/// trigger/NR43 tables, the NRx2 zombie write, the sweep and NRx4 trigger
+/// paths and the PCM12/PCM34 read glitch (docs/hardware-state/apu.md has the
+/// table). `channel_1_sweep_restart_2` passes on CgbE although the README
+/// says even SameBoy-E fails it (SameBoy 1.0.2 passes it).
+const BASELINE: &[&str] = &[];
 
 /// Full breakpoint-protocol matrix: every routed rom×model case runs to
 /// `LD B,B` (or the 120-emulated-second mooneye timeout) and is checked for
@@ -179,40 +157,86 @@ fn same_suite_breakpoint_matrix() {
     };
     let mut results: Vec<CaseResult> = Vec::new();
     for (path, rel) in suite_roms(&root) {
-        let model = match route(&rel) {
-            Route::Run(model) => model,
+        let models = match route(&rel) {
+            Route::Run(models) => models,
             Route::RevisionSkip(revs) => {
                 println!(
-                    "note: {rel} skipped — passes only on CGB revision(s) {revs}, and \
-                     Model::Cgb models CPU CGB C (ARCHITECTURE.md §CGB revision policy)"
+                    "note: {rel} skipped — passes only on CGB revision(s) {revs}; \
+                     Model::Cgb models CPU CGB C and Model::CgbE CPU CGB E \
+                     (ARCHITECTURE.md §CGB revision policy)"
                 );
                 continue;
             }
         };
-        let rom = std::fs::read(&path)
-            .unwrap_or_else(|e| panic!("same-suite: cannot read {}: {e}", path.display()));
-        // Catch per-case panics (a core regression mid-suite) so one broken
-        // ROM cannot mask the other cases' results — same rationale as the
-        // mooneye harness's run_group.
-        let result = harness::catch_case(|| {
-            let mut gb = harness::boot(&rom, model);
-            harness::run_until_breakpoint(&mut gb, common::TIMEOUT_TCYCLES)
-                .and_then(|()| harness::check_fib(&gb))
-        });
-        results.push(CaseResult {
-            key: harness::case_key(&rel, model),
-            result,
-        });
+        for &model in models {
+            results.push(CaseResult {
+                key: harness::case_key(&rel, model),
+                result: run_case(&path, model),
+            });
+        }
     }
     harness::assert_against_baseline("same-suite", &results, BASELINE);
 }
 
+/// The unsuffixed channel 1/2/4 ROMs SameBoy 1.0.2 passes at CPU CGB C
+/// (`mooneyerun --cgbc`); it fails the other 32. Real CPU-CGB-C fails "most"
+/// of them (apu/README.md) through the PCM12/PCM34 read glitch.
+const SAMEBOY_CGB_C_PASSES: &[&str] = &[
+    "same-suite/apu/channel_1/channel_1_nrx2_speed_change.gb",
+    "same-suite/apu/channel_1/channel_1_restart_nrx2_glitch.gb",
+    "same-suite/apu/channel_1/channel_1_sweep_restart_2.gb",
+    "same-suite/apu/channel_1/channel_1_volume_div.gb",
+    "same-suite/apu/channel_2/channel_2_nrx2_speed_change.gb",
+    "same-suite/apu/channel_2/channel_2_restart_nrx2_glitch.gb",
+    "same-suite/apu/channel_2/channel_2_volume_div.gb",
+    "same-suite/apu/channel_4/channel_4_delay.gb",
+    "same-suite/apu/channel_4/channel_4_lfsr.gb",
+    "same-suite/apu/channel_4/channel_4_lfsr15.gb",
+    "same-suite/apu/channel_4/channel_4_volume_div.gb",
+];
+
+/// CPU CGB C on the channel 1/2/4 ROMs the README verifies only on CGB-E:
+/// no hardware verdict exists per ROM, so `Model::Cgb` is pinned to SameBoy
+/// 1.0.2's CGB-C verdict on every one of them, passes and failures alike —
+/// the check that the CGB-C revision splits (above all the PCM read glitch)
+/// land on the same 2 MHz cycles as SameBoy's.
+#[test]
+fn same_suite_cgb_c_matches_sameboy() {
+    let Some(root) = common::gbtr_root() else {
+        common::skip_or_fail_gbtr(
+            "same_suite_cgb_c_matches_sameboy",
+            "test-roms/game-boy-test-roms-v7.0 not present",
+        );
+        return;
+    };
+    let mut mismatches = Vec::new();
+    let mut checked = 0;
+    for (path, rel) in suite_roms(&root) {
+        let suffixed = Path::new(&rel)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.contains('-'));
+        if route(&rel) != Route::Run(&[Model::CgbE]) || suffixed {
+            continue;
+        }
+        checked += 1;
+        let pass = run_case(&path, Model::Cgb).is_ok();
+        if pass != SAMEBOY_CGB_C_PASSES.contains(&rel.as_str()) {
+            mismatches.push(format!("{rel}: ours {pass}"));
+        }
+    }
+    assert_eq!(checked, 43, "unsuffixed channel 1/2/4 ROM count drift");
+    assert!(
+        mismatches.is_empty(),
+        "Model::Cgb disagrees with SameBoy 1.0.2 CGB-C: {mismatches:#?}"
+    );
+}
+
 /// Inventory: (claimed, exempted) collection-relative paths of
-/// every `.gb`/`.gbc` under `same-suite/`. Claimed ROMs produce exactly one
-/// rom×model case in `same_suite_breakpoint_matrix`; exempted ROMs are the
-/// documented §CGB-revision-policy skips (their suffix revision set
-/// excludes C — the policy's extra_length_clocking hole plus
-/// `channel_1_freq_change_timing-cgbDE`).
+/// every `.gb`/`.gbc` under `same-suite/`. Claimed ROMs produce one
+/// rom×model case per routed model in `same_suite_breakpoint_matrix`;
+/// exempted ROMs are the documented §CGB-revision-policy skips (their
+/// suffix revision set has neither C nor E — the extra_length_clocking hole).
 pub fn inventory() -> (Vec<String>, Vec<String>) {
     let Some(root) = common::gbtr_root() else {
         return (Vec::new(), Vec::new());
@@ -231,7 +255,7 @@ pub fn inventory() -> (Vec<String>, Vec<String>) {
 /// Self-check ahead of the global inventory guard: the inventory partitions
 /// the on-disk ROM set exactly (claimed ∩ exempted = ∅, claimed ∪ exempted
 /// = every `.gb`/`.gbc` under `same-suite/`), the exempt set is pinned to
-/// the six documented revision-skips and the partition sizes to the v7.0
+/// the five documented revision-skips and the partition sizes to the v7.0
 /// checkout, so a re-pinned collection or a routing change fails loudly.
 #[test]
 fn same_suite_inventory_partitions_disk_exactly() {
@@ -264,62 +288,69 @@ fn same_suite_inventory_partitions_disk_exactly() {
         union, on_disk_refs,
         "inventory does not cover the on-disk ROM set exactly"
     );
-    // The exempt set is exactly the six on-disk revision-skips of the
-    // module docs (no-C suffix sets; ARCHITECTURE.md §CGB revision policy,
-    // same-suite row), in collect_roms walk order.
+    // The exempt set is exactly the five on-disk revision-skips of the
+    // module docs (suffix sets with neither C nor E), in collect_roms walk
+    // order.
     assert_eq!(
         exempted,
         [
             "same-suite/apu/channel_1/channel_1_extra_length_clocking-cgb0B.gb",
-            "same-suite/apu/channel_1/channel_1_freq_change_timing-cgbDE.gb",
             "same-suite/apu/channel_2/channel_2_extra_length_clocking-cgb0B.gb",
             "same-suite/apu/channel_3/channel_3_extra_length_clocking-cgb0.gb",
             "same-suite/apu/channel_3/channel_3_extra_length_clocking-cgbB.gb",
             "same-suite/apu/channel_4/channel_4_extra_length_clocking-cgb0B.gb",
         ],
-        "exempt set drifted from the six documented revision-skips"
+        "exempt set drifted from the five documented revision-skips"
     );
     assert_eq!(on_disk.len(), 78, "same-suite ships 78 ROMs in v7.0");
-    assert_eq!(claimed.len(), 72, "claimed-ROM count drift");
+    assert_eq!(claimed.len(), 73, "claimed-ROM count drift");
 }
 
 #[test]
-fn same_suite_route_unsuffixed_is_cgb() {
-    assert_eq!(
-        route("same-suite/apu/channel_1/channel_1_align.gb"),
-        Route::Run(Model::Cgb)
-    );
-    assert_eq!(
-        route("same-suite/dma/hdma_mode0.gb"),
-        Route::Run(Model::Cgb)
-    );
+fn same_suite_route_unsuffixed_apu_follows_the_readme() {
+    // Channel 1/2/4: verified on CPU-CGB-E only.
+    for rel in [
+        "same-suite/apu/channel_1/channel_1_align.gb",
+        "same-suite/apu/channel_2/channel_2_duty.gb",
+        "same-suite/apu/channel_4/channel_4_lfsr_15_7.gb",
+    ] {
+        assert_eq!(route(rel), Route::Run(&[Model::CgbE]), "{rel}");
+    }
+    // Channel 3 and the non-channel-specific tests: CPU-CGB-C and E.
+    for rel in [
+        "same-suite/apu/channel_3/channel_3_delay.gb",
+        "same-suite/apu/div_write_trigger_10.gb",
+    ] {
+        assert_eq!(route(rel), Route::Run(&[Model::Cgb, Model::CgbE]), "{rel}");
+    }
 }
 
 #[test]
-fn same_suite_route_underscored_names_are_not_suffixes() {
-    // Underscore-separated numerals must not be mistaken for suffixes.
-    assert_eq!(
-        route("same-suite/apu/channel_4/channel_4_lfsr_15_7.gb"),
-        Route::Run(Model::Cgb)
-    );
-    assert_eq!(
-        route("same-suite/apu/div_write_trigger_10.gb"),
-        Route::Run(Model::Cgb)
-    );
+fn same_suite_route_other_dirs_stay_on_cgb() {
+    for rel in [
+        "same-suite/dma/hdma_mode0.gb",
+        "same-suite/interrupt/ei_delay_halt.gb",
+        "same-suite/ppu/blocking_bgpi_increase.gb",
+    ] {
+        assert_eq!(route(rel), Route::Run(&[Model::Cgb]), "{rel}");
+    }
 }
 
 #[test]
-fn same_suite_route_revision_set_with_c_runs_on_cgb() {
+fn same_suite_route_revision_sets_pick_c_then_e() {
     assert_eq!(
         route("same-suite/apu/channel_1/channel_1_freq_change_timing-cgb0BC.gb"),
-        Route::Run(Model::Cgb)
+        Route::Run(&[Model::Cgb])
+    );
+    assert_eq!(
+        route("same-suite/apu/channel_1/channel_1_freq_change_timing-cgbDE.gb"),
+        Route::Run(&[Model::CgbE])
     );
 }
 
 #[test]
-fn same_suite_route_revision_sets_without_c_are_skips() {
-    // The on-disk no-C suffix set; each carries its revision letters for the
-    // skip note.
+fn same_suite_route_revision_sets_without_c_or_e_are_skips() {
+    // The on-disk skip set; each carries its revision letters for the note.
     assert_eq!(
         route("same-suite/apu/channel_3/channel_3_extra_length_clocking-cgb0.gb"),
         Route::RevisionSkip("0")
@@ -332,17 +363,13 @@ fn same_suite_route_revision_sets_without_c_are_skips() {
         route("same-suite/apu/channel_3/channel_3_extra_length_clocking-cgbB.gb"),
         Route::RevisionSkip("B")
     );
-    assert_eq!(
-        route("same-suite/apu/channel_1/channel_1_freq_change_timing-cgbDE.gb"),
-        Route::RevisionSkip("DE")
-    );
 }
 
 #[test]
 fn same_suite_route_a_suffix_is_agb() {
     assert_eq!(
         route("same-suite/apu/channel_1/channel_1_freq_change_timing-A.gb"),
-        Route::Run(Model::Agb)
+        Route::Run(&[Model::Agb])
     );
 }
 
@@ -350,19 +377,22 @@ fn same_suite_route_a_suffix_is_agb() {
 fn same_suite_route_sgb_dir_is_sgb() {
     assert_eq!(
         route("same-suite/sgb/command_mlt_req.gb"),
-        Route::Run(Model::Sgb)
+        Route::Run(&[Model::Sgb])
     );
     assert_eq!(
         route("same-suite/sgb/command_mlt_req_1_incrementing.gb"),
-        Route::Run(Model::Sgb)
+        Route::Run(&[Model::Sgb])
     );
 }
 
 #[test]
-fn same_suite_route_non_revision_dash_token_defaults_to_cgb() {
+fn same_suite_route_non_revision_dash_token_is_part_of_the_name() {
     // A dash token that is not a revision suffix (hypothetical) is part of
     // the name, not routing information.
-    assert_eq!(route("same-suite/apu/some-test.gb"), Route::Run(Model::Cgb));
+    assert_eq!(
+        route("same-suite/apu/some-test.gb"),
+        Route::Run(&[Model::Cgb, Model::CgbE])
+    );
     // "cgb" with no letters or with letters outside 0/A/B/C/D/E is not a
     // revision set either.
     assert_eq!(cgb_revision_set("cgb"), None);

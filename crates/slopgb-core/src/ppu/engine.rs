@@ -642,8 +642,10 @@ impl Ppu {
             // CGB double speed the wrap comes 2 dots later — age
             // ly-dmgC-cgbBC's ds ladder reads 153 at three consecutive
             // 2-dot-spaced points; SameBoy display.c holds LY=153 for
-            // the longer sleep when `cgb_double_speed`.
-            let wrap = if self.model.is_cgb() && self.ds { 6 } else { 4 };
+            // the longer sleep when `cgb_double_speed`, and at either
+            // speed on CPU CGB E (`model > GB_MODEL_CGB_C`).
+            let late = self.ds || self.model == Model::CgbE;
+            let wrap = if self.model.is_cgb() && late { 6 } else { 4 };
             if self.dot == wrap {
                 self.ly = 0;
             }

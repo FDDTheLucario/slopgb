@@ -203,8 +203,10 @@ const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// object-fetch abort countdown; v13 adds the OAM scan's one-dot-lagged LCDC.2
 /// snapshot; v18 adds the APU's granule-grid lag and its pending DIV-APU edge;
 /// v19 drops the PPU's dispatch-late STAT mask; v20 adds the CGB `tile_sel`
-/// glitch countdown.
-const STATE_VERSION: u16 = 21;
+/// glitch countdown; v21 reads each object plane on its own dot; v22 re-shapes
+/// the noise channel (SameBoy 1.0.2 counter, `delta`) and adds the square
+/// channels' pending trigger delay.
+const STATE_VERSION: u16 = 22;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/
