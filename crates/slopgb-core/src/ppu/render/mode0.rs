@@ -217,6 +217,8 @@ impl Ppu {
         // `p (254, 255] + SCX`, with the mode-0 reading and a dot before the
         // render's flip (`m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`: FF0F
         // clear at `p = 253` / `259`, set at 255 / 261).
+        // On the LCD-on line likewise, `252 + SCX` dots after the enabling
+        // M-cycle starts (`enable_display/ly0_m0irq_scx{0,1}_ds_{1,2}`).
         if self.ds && !self.irq_done && proj <= lead + 1 && self.derived() {
             self.irq_done = true;
         }
@@ -257,10 +259,9 @@ impl Ppu {
             // the `vramw_m3end_scx5_ds_{2,4}` write-end floors — the DS read grid
             // stays parked. Bare lines + `!ds`.
             let access_lead = if !self.ds { -8i8 } else { 0i8 };
-            // (Under the derived clock double speed opens VRAM on the
-            // interrupt's dot, a whole dot back: no sub-cycle stamp.)
-            self.m0_access_flip =
-                (bare_flip && !(self.ds && self.derived())).then_some(access_lead);
+            // (The derived clock places the release on a whole dot,
+            // `Ppu::m3_over`: no sub-cycle stamp.)
+            self.m0_access_flip = (bare_flip && !self.derived_cpu()).then_some(access_lead);
             // The STAT mode-bit flip routes the double-speed FF41 mode-bit
             // read at the cc+2 MID phase (sub-dot event-phase model; gambatte
             // sprites m3stat_ds). Gated to
@@ -272,6 +273,14 @@ impl Ppu {
             // Sprite lines are the clean, hold-floor-safe subset.
             self.m0_stat_flip = (r.fetched != 0).then_some(0i8);
         }
+    }
+
+    /// Test set-up: mode 3 with the pixel pipe `left` dots from its end
+    /// and nothing but pixels to shift out.
+    #[cfg(test)]
+    pub(in crate::ppu) fn set_pipe_left(&mut self, left: u8) {
+        let r = &mut self.render;
+        (r.active, r.bg_count, r.stall, r.lx) = (true, 8, 0, 160 - left);
     }
 
     /// The pure flip projection `(proj, lead)` exactly as

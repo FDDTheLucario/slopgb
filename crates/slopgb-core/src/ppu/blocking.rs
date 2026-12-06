@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Richard Moch
 
 //! Mode/DMA access-blocking predicates (OAM/VRAM/palette read+write) + the DMG OAM-corruption bug. Oracle: gbtr oamdma/late_sp*, blargg oam_bug, mooneye sprite/access.
+//!
+//! Under `LineClock::Derived` each `*_blocked` predicate answers from
+//! `access_lock.rs`; the bodies below them are the legacy clock's.
 
 use super::*;
 
@@ -63,11 +66,6 @@ impl Ppu {
     /// `!cgb_double_speed` unblock after `skip_slow_mode_3`) is shared by all
     /// of them (age `vram-read-dmgC`, `oam-read-dmgC-cgbBC`).
     fn eager_access_released(&self) -> bool {
-        self.eager_released_after(0)
-    }
-
-    /// [`Self::eager_access_released`] `lag_hd` half-dots on.
-    fn eager_released_after(&self, lag_hd: i32) -> bool {
         !self.ds
             && self.line < 144
             && self.render.active
@@ -76,7 +74,7 @@ impl Ppu {
             && !self.render.win_aborted
             && !self.render.has_line_objects()
             && !self.wy_triggered
-            && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 6 + lag_hd
+            && self.read_pos_hd() >= 2 * i32::from(self.projected_flip_dot()) + 6
     }
 
     /// Off-screen-window (WX=166) STALLED accessibility release: the twin of
@@ -103,6 +101,9 @@ impl Ppu {
     }
 
     pub(crate) fn oam_read_blocked(&self) -> bool {
+        if self.derived_cpu() {
+            return self.enabled && self.derived_oam_read_blocked();
+        }
         self.enabled
             && self.line <= 143
             && !self.line_render_done
@@ -113,9 +114,8 @@ impl Ppu {
             // _read_ds_1`/`_2`, age oam-read-dmgC-cgbBC [Cgb]).
             && (!self.glitch_line
                 || self.read_pos_hd() >= 2 * i32::from(GLITCH_MODE3_START) + 8)
-            // Emergent-flip release (see [`Self::eager_access_released`]),
-            // a dot later on CPU CGB E and the AGB.
-            && !self.eager_released_after(self.oam_read_unlock_lag_hd())
+            // Emergent-flip release (see [`Self::eager_access_released`]).
+            && !self.eager_access_released()
             // Off-screen-window (WX=166) stalled release.
             && !self.eager_offscreen_win_access()
             // CGB line-start OAM-read window: SameBoy keeps
@@ -193,19 +193,13 @@ impl Ppu {
         } else {
             (1..CGB_LINESTART_OAM_OPEN).contains(&ld)
         };
-        // Derived clock: no window. The lock engages inside `p (1, 2]`
-        // (`oam_access/preread_{1,2}` open at `p = -2`, blocked at 2;
-        // `preread_lcdoffset1_{1,2}` open at 1, blocked at 5).
-        // In double speed that is the line's second dot
-        // (`preread_ds_{1,2}`: open at `p = 1`, blocked at 3;
-        // `preread_ds_lcdoffset1_{1,2}`: 0, 2), and its first on CPU CGB E
-        // and the AGB (`Self::ds_oam_lock_from_dot_0`).
-        let derived_open =
-            !self.derived() || (self.ds && self.dot < 1 && !self.ds_oam_lock_from_dot_0());
-        self.model.is_cgb() && !self.glitch_line && in_window && derived_open
+        self.model.is_cgb() && !self.glitch_line && in_window
     }
 
     pub(crate) fn oam_write_blocked(&self) -> bool {
+        if self.derived_cpu() {
+            return self.enabled && self.derived_oam_write_blocked();
+        }
         if !self.enabled || self.line > 143 {
             return false;
         }
@@ -259,20 +253,13 @@ impl Ppu {
         }
     }
 
-    /// Derived clock, double speed: VRAM opens to reads and writes with the
-    /// mode-0 interrupt, at `p (254, 255] + SCX`. `vram_m3/postread{,_scx5}_
-    /// ds_{1,2}` read blocked at `p = 253` / 259 and open at 255 / 261;
-    /// `vramw_m3end/vramw_m3end{,_scx5}_ds_{4,5}` write at the same instants,
-    /// dropped and landed.
-    fn derived_ds_m3_over(&self) -> bool {
-        self.ds && self.irq_done && self.derived()
-    }
-
     pub(crate) fn vram_read_blocked(&self) -> bool {
+        if self.derived_cpu() {
+            return self.enabled && self.derived_vram_blocked(true);
+        }
         if !self.enabled
             || self.line > 143
             || self.line_render_done
-            || self.derived_ds_m3_over()
             // Emergent-flip release (see [`Self::eager_access_released`]).
             || self.eager_access_released()
             // Off-screen-window (WX=166) stalled release.
@@ -356,7 +343,10 @@ impl Ppu {
     }
 
     pub(super) fn vram_write_blocked(&self) -> bool {
-        if !self.enabled || self.line > 143 || self.line_render_done || self.derived_ds_m3_over() {
+        if self.derived_cpu() {
+            return self.enabled && self.derived_vram_blocked(false);
+        }
+        if !self.enabled || self.line > 143 || self.line_render_done {
             return false;
         }
         if self.glitch_line {
@@ -381,17 +371,7 @@ impl Ppu {
             // Write locking begins 4 dots after read locking
             // (`lcdon_write_timing-GS`: a write at line dot 80 still lands), and
             // ends on the visible mode→0 flip (`write_unblocked_early`).
-            //
-            // Derived clock, CGB: the write lock engages with the read lock,
-            // inside `p (84, 85]` — `vram_m3/prewrite_lcdoffset2_{1,2}` land
-            // at `p = 84` and drop at 88, `prewrite_lcdoffset1_{1,2}` land at
-            // 81 and drop at 85.
-            let lock = if self.derived() && self.model.is_cgb() {
-                80 + self.vram_lock_grace()
-            } else {
-                84
-            };
-            self.dot >= lock && !self.write_unblocked_early()
+            self.dot >= 84 && !self.write_unblocked_early()
         }
     }
 
@@ -400,6 +380,9 @@ impl Ppu {
     /// end (dot D), not the visible mode-0 read flip 3 dots earlier — the
     /// gambatte cgbpal_m3 write-window calibration sits on this anchor.
     pub(super) fn pal_ram_blocked(&self) -> bool {
+        if self.derived_cpu() {
+            return self.enabled && self.derived_pal_blocked();
+        }
         if !self.enabled || self.line > 143 {
             return false;
         }
@@ -445,12 +428,6 @@ impl Ppu {
             } else {
                 84
             }
-        } else if self.ds && self.derived() {
-            // Derived clock, double speed: locked from `p (83, 84]`.
-            // `cgbpal_m3/cgbpal_{read,write}_m3start_ds_{1,2}` are open at
-            // `p = 83` and blocked at 85, `..._ds_lcdoffset1_{1,2}` at 82
-            // and 84.
-            83
         } else {
             84
         };

@@ -281,7 +281,7 @@ fn ds_access_release_covers_line_0_and_the_lcd_enable_line() {
     assert!(!p.vram_read_blocked(), "next frame's line 0 dot 254 open");
 }
 
-/// The LCD-enable line locks OAM reads at one PPU instant at both speeds; a
+/// Legacy clock. The LCD-enable line locks OAM reads at one PPU instant at both speeds; a
 /// double-speed cc+0 read samples it 2 dots later than a single-speed one, so
 /// the lock reaches the double-speed read at dot 80, not 78
 /// (`enable_display_ly0_oambusy_read_ds_1` reads open at 78, `_ds_2` blocked
@@ -290,6 +290,7 @@ fn ds_access_release_covers_line_0_and_the_lcd_enable_line() {
 fn lcd_enable_line_oam_lock_in_the_read_frame() {
     for (ds, open, locked) in [(false, 76u16, 78u16), (true, 78, 80)] {
         let mut p = cgb();
+        p.set_line_clock(LineClock::Legacy);
         p.set_double_speed(ds);
         p.write(0xFF40, 0x81);
         run_to(&mut p, 0, open);
@@ -443,7 +444,7 @@ fn cgb_vblank_level_holds_through_line0_dots_0_3() {
     assert!(!d.stat_line, "DMG level low from (0,0)");
 }
 
-/// Off-screen-window (WX=166) exit-arm cluster: the WX=166
+/// Legacy clock. Off-screen-window (WX=166) exit-arm cluster: the WX=166
 /// window activates during HBlank, so slopgb sets `win_active` one M-cycle
 /// AFTER the cc+0 FF41 read — the window-length arm (arm 1 / D1) misses
 /// and the bare arm-8 over-holds mode 3 against the window-elevated projection.
@@ -460,6 +461,7 @@ fn cgb_vblank_level_holds_through_line0_dots_0_3() {
 #[test]
 fn eager_offscreen_wx166_window_exit_and_stalled_access() {
     let mut p = cgb();
+    p.set_line_clock(LineClock::Legacy);
     p.write(0xFF43, 5); // SCX 5 (as the m2int_wxA6_scx5_m3stat ROM)
     p.write(0xFF4A, 0); // WY 0 → window triggered
     p.write(0xFF4B, 0xA6); // WX 166 (off-screen glitch value)

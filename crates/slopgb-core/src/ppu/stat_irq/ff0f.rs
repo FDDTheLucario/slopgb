@@ -157,6 +157,7 @@ impl Ppu {
     /// double-speed and the glitch line.
     pub(crate) fn ff0f_cgb_ds_glitch_m0_mask(&self) -> u8 {
         if self.model.is_cgb()
+            && self.line_clock() == LineClock::Legacy
             && self.ds
             && self.enabled
             && self.glitch_line

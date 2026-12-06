@@ -368,10 +368,38 @@ models give the same single-speed values):
 | mode-0 interrupt, SCX `s` | dispatch at 252 (`s`=0), 256 (1-4), 260 (5-7): rise `(251, 252] + s` | — | gbmicrotest `int_hblank_{incs,nops}_scxN` [Dmg] |
 | line 1 `p = 0` | `W + 450` | `W + 451` | `frame0_m2irq_count{,_ds}_{1,2}` |
 | no OAM interrupt, no mode-2 reading on the LCD-on line | — | — | `enable_display_ly0_m2irq`; gbmicrotest `lcdon_to_stat2_a` |
+| OAM locks to writes | `(76, 80]` | `(76, 78]` | `enable_display/ly0_late_oamw{,_ds}_{1,2}` |
+| OAM locks to reads | `(76, 80]` | `(78, 80]` | `enable_display_ly0_oambusy_read{,_ds}_{1,2}` |
+| VRAM locks, reads and writes | CGB `(80, 84]`, DMG `(76, 80]` | `(78, 80]` | `enable_display/ly0_late_vram{r,w}_{1,2,3}`, `ly0_late_vramr_ds_{1,2}` |
+| CGB palettes lock | `(80, 84]` | `(80, 82]` | `enable_display/ly0_late_cgbp{r,w}{,_ds}_{1,2}` |
+| LY reads 0, the comparator holds the enable's compare against LY 0 | the whole line | the whole line | `enable_display/ly`, `lcdcenable_lyc0irq_{1,2}`; mooneye `stat_lyc_onoff` |
 
 Measured from line 1's `p = 0`, the LCD-on line's mode 3 starts where an
 ordinary line's would (`p = 86` sample) in single speed and its mode-0
 interrupt rise is 2 dots later than an ordinary line's.
+
+Counted in the PPU's own dots (0 on the dot the enabling M-cycle ends, so a
+read `k` dots after that M-cycle's start sees dot `k` at either speed), the
+line's mode-3 events sit two dots before another line's: mode 3 reads from
+dot 79 (81), the CGB VRAM lock is on dot 81 and 80 in double speed (83, 82),
+the palette lock on 82 and 81 (84, 83), mode 0 reads from `251 + SCX` and
+`252 + SCX` in double speed (253, 254) and the mode-0 interrupt rises on
+`252 + SCX` (254). Each of those is inside its bracket above; the brackets
+alone are four and two dots wide. Two things do not follow the shift: the
+line is 452 dots long, and a DMG locks VRAM to writes with the reads (on
+another line a whole M-cycle after them). OAM, which no scan locks at the
+line's start, locks around the mode-3 start: to reads on the dot mode 3
+starts reading and to writes a dot before, the order the two have at the
+start of a double-speed line.
+
+**LCD off.** FF44 reads 0 and FF41 mode 0. The comparator does not run: the
+LYC flag keeps the value it had when the LCD went off, except that an FF45
+write is compared against LY 0 at once. The enabling write compares again,
+and raises the STAT line in its own M-cycle if that is a rise
+(`enable_display/lcdcenable_lyc0irq_1`: LYC 0 written on line 144, LCD off,
+FF0F cleared, LCD on — FF0F reads `E2` three M-cycles later;
+`lcdcenable_lyc0irq_2`: LYC 0 written with the LCD off, then FF0F cleared —
+`E0`; mooneye `stat_lyc_onoff` rounds 1-4; `disable_display_regs_{1,2,3}`).
 
 ## Grid phases after a speed switch
 
@@ -647,7 +675,7 @@ each speed).
 
 The OAM rows read the same way for the line-start lock (dot 0 at either speed
 on E; C locks on dot 0 in single speed and dot 1 in double speed) and are
-kept as two cited terms (`Ppu::oam_read_unlock_lag_hd`,
+kept as two cited terms (`Ppu::oam_read_unlock_lag`,
 `Ppu::ds_oam_lock_from_dot_0`).
 
 **AGB.** The wilbertpol rows are the only ones with an AGB-family verdict
@@ -754,14 +782,15 @@ later change: the legacy arms are all still in the tree.
 Stage 0, the single-speed half of stages 1+2, stage 5 (the CPU grid across
 `stop`) and stage 4 (double speed) are in, and `LineClock::Derived` is the
 default: the gbtr baselines and `golden_fingerprint` are the derived clock's.
-`Legacy` is intact and still runs in two places: on the LCD-on line and with
-the LCD off, where `Ppu::derived` is false, and wherever
-`SLOPGB_LINE_CLOCK=legacy` or `GameBoy::set_line_clock` selects it for A/B
-measurement. A legacy census still reproduces the pre-flip 235 failing rows
+`Legacy` is intact and runs wherever `SLOPGB_LINE_CLOCK=legacy` or
+`GameBoy::set_line_clock` selects it for A/B measurement. `Ppu::derived` is
+true whenever the LCD is on, the LCD-on line included; what legacy code a
+`Derived` machine still reaches is listed under
+[Legacy code still reached under `Derived`](#legacy-code-still-reached-under-derived). A legacy census still reproduces the pre-flip 235 failing rows
 (247 with the age CPU CGB E legs, which were not run then). The stage records below predate the
 flip: "flag on" is `Derived`, "flag off" is `Legacy`.
 
-What `Derived` changes, single speed, LCD on, past the LCD-on line, on every
+What `Derived` changes, single speed, LCD on, on every
 model (CPU CGB E and the AGB with the terms of
 [CGB E and the AGB](#cgb-e-and-the-agb)):
 
@@ -774,13 +803,6 @@ model (CPU CGB E and the AGB with the terms of
 | compensations switched off because the rise now sits where they pretended it did: the FF0F LYC look-ahead, the single-speed LYC IF-write squash window, the 6-dot acknowledge widening, the CGB line-0 window-Y compare at dot 8, the DMG line-153 STAT-write deferral | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `regs.rs` |
 | CGB HALT: an LYC rise inside the M-cycle is always wake-late (D2) | `interconnect/tick.rs` |
 | the evidence tables as a test, open rows marked with their stage | `tests/line_clock.rs` |
-
-Still legacy under `Derived`: the FF41 mode-3 exit of a DMG line whose
-drawing window LCDC.5 switched off (see "Mode-3 exit on object and window
-lines"), a CGB halt-woken stream's
-first FF41 read in single speed (stage 3), the write rules not listed below
-(stage 6), and the LCD-on line apart from its mode-3 exit and SCX write (see
-"Interrupts, HALT and the LCD-on line").
 
 **Score, flag on against flag off** (full gbtr census; mooneye 439/439 with
 either clock):
@@ -802,9 +824,9 @@ No row that passes with the flag off fails with it on.
 | CGB STAT writes: all bits, bit 6 included, two dots after the sample; the write lands between that dot's events and the next's, so it meets the sources of the dot it lands after | `lycEnable/late_ff41_enable_lcdoffset1_{1,2}`, `lyc153_late_ff41_enable_lcdoffset1_{1,2}`; `m2enable/late_enable_lcdoffset{2,3}_{1,2}` (an OAM enable sampled at `p = 3` fires, at 4 does not: the source ends at `(5, 6]`) | `Ppu::write` FF41, `stat_update_tick` |
 | the mode-0 source lasts to `p (3, 4]` of the next line for a late enable | `m0enable/late_enable_lcdoffset1_{1,2}` (`p = 1` fires, 5 does not) with `late_enable_{1,2,3}` (CGB `p = 2` does not, DMG does); `m1/ly143_late_m0enable_lcdoffset1_{1,2}` | `Ppu::m0_source_tail` |
 | the LYC comparator is not re-evaluated from the dot after the LY change until the line's own compare | `lycEnable/late_ff45_enable_lcdoffset1_{1,2}` (CGB write sampled at `p = -3` fires, 1 does not) with `late_ff45_enable_{1,2}` [Cgb] (-6 fires, -2 does not); `ff45_enable_weirdpoint_lcdoffset1_{1,2}` | `line_clock::lyc_compare_held` |
-| CGB OAM read lock from `p (1, 2]`, no line-start window | `oam_access/preread_{1,2}`, `preread_lcdoffset1_{1,2}` | `cgb_linestart_oam_open` |
-| CGB VRAM write lock with the read lock, `p (84, 85]` | `vram_m3/prewrite_lcdoffset2_{1,2}` (84 lands, 88 dropped), `prewrite_lcdoffset1_{1,2}` (81, 85); reads: `preread_lcdoffset2_1` open at 84, `preread_lcdoffset1_2` blocked at 85 | `Ppu::vram_write_blocked` |
-| CGB palette lock `p (85, 86]` | `cgbpal_m3/cgbpal_{read,write}_m3start_lcdoffset1_{1,2}` (85 open, 89 blocked), `..._m3start_{1,2}` (82, 86) | `Ppu::pal_ram_blocked` (the base anchor, through `law_shift`) |
+| CGB OAM read lock from `p (1, 2]`, no line-start window | `oam_access/preread_{1,2}`, `preread_lcdoffset1_{1,2}` | `Ppu::oam_lock_dot` |
+| CGB VRAM write lock with the read lock, `p (84, 85]` | `vram_m3/prewrite_lcdoffset2_{1,2}` (84 lands, 88 dropped), `prewrite_lcdoffset1_{1,2}` (81, 85); reads: `preread_lcdoffset2_1` open at 84, `preread_lcdoffset1_2` blocked at 85 | `Ppu::vram_lock_dot` |
+| CGB palette lock `p (85, 86]` | `cgbpal_m3/cgbpal_{read,write}_m3start_lcdoffset1_{1,2}` (85 open, 89 blocked), `..._m3start_{1,2}` (82, 86) | `Ppu::derived_pal_blocked` |
 | a halt sees the ending hblank for as long as STAT reads mode 0, to `p (2, 3]` | `dma/hdma_late_m0halt_{1,2}` (`p` = 2, 6), `hdma_late_m0halt_lcdoffset3_{1,2}` (-1, 3) | `Ppu::hdma_period_halt` |
 | an HBlank-DMA arm gets its block if sampled before `p (-2, -1]` | `dma/hdma_late_enable_{1,2}` (-2, 2), `hdma_late_enable_lcdoffset3_{1,2}` (-5, -1) | `Ppu::hdma_arm_window` |
 
@@ -834,13 +856,13 @@ does not.
 | entering advances the PPU two dots, leaving holds it for one (the first dot of the pause): the same two constants however double speed was reached | `speedchange_ly44_m3_stat_{1,2}` (first reads at `p` = 1, 3); the `speedchange*_ly44_m3_m3stat_scx*_{1,2}` reads that follow a leave with no interrupt in between (round trip +1 dot); `speedchange2_lcdoff*`; the `lcd_offset` grids | `Ppu::derived_switch_hd`, `Interconnect::stop_impl`, `tick_machine_ppu_held` |
 | FF44, the previous line's LYC flag and line 153's LY reset at the single-speed `p` (one dot later in PPU dots) | the double-speed rows of [Evidence](#evidence) and of the line-153 table | `line_clock::{ds_late, ly, lyc_flag}` |
 | LYC, VBlank, line 0's OAM and the mode-1 source on the single-speed dots; the legacy clock has them two dots (one double-speed M-cycle) later, which made every LYC-anchored double-speed stream read the PPU two dots further on than an OAM-anchored one | `lycint_ly/lycint_ly_ds_1`, `ly0/lycint152_ly153_ds_{1,4}` (failing on the legacy clock), and the rows below | the `derived()` branches of `reclock.rs` / `engine.rs`, at both speeds |
-| the mode-0 interrupt rises with the mode-0 reading at `p (254, 255] + SCX`, a dot before the render's flip; VRAM opens to reads and writes there | `m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`, `m0int_m0stat/m0int_m0stat_scx5_ds_2`; `vram_m3/postread{,_scx5}_ds_{1,2}`, `vramw_m3end/vramw_m3end{,_scx5}_ds_{1..6}` | `m0_flip_events`, `Ppu::derived_ds_m3_over` |
+| the mode-0 interrupt rises with the mode-0 reading at `p (254, 255] + SCX`, a dot before the render's flip; VRAM opens to reads and writes there | `m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`, `m0int_m0stat/m0int_m0stat_scx5_ds_2`; `vram_m3/postread{,_scx5}_ds_{1,2}`, `vramw_m3end/vramw_m3end{,_scx5}_ds_{1..6}` | `m0_flip_events`, `Ppu::m3_over` |
 | FF41 reads mode 0 from two dots before the pixel pipe ends, on bare lines and lines with objects | `m2int_m3stat/scx/m2int_scx{1..7}_m3stat_ds_{1,2}`; `sprites/*_m3stat_ds_{1,2}` (all LYC-anchored) | `Ppu::derived_stat` |
 | CGB writes take effect one dot after the sample (two in single speed): STAT through the staged write, IF through a borrowed dot, LYC, WY and LCDC.5 through their lags | the double-speed D3 table; `lycEnable/late_ff41_enable_ds_{1,2}`, `m1/m1irq_late_enable_ds_{1,2}`, `m2enable/late_enable_ds_{1,2}` and their `_ds_lcdoffset1` twins; `lycEnable/lyc153_late_ff45_enable_ds_{1..6}`; the `window/*late_wy*_ds*` ladders, which the single-speed compare cadence (dots `2 mod 4`) meets with this lag | `line_clock::{cgb_write_lag_hd, cgb_lyc_lag_dots}`, `Ppu::write`, `Bus::write`, `stat_write_trigger_cgb` |
 | a late enable still meets: the mode-0 source to `p (1, 2]`, line 144's OAM pulse to `(2, 3]`, line 0's mode-1 source to `(2, 3]` | `m0enable/late_enable_ds{,_lcdoffset1}_{1,2}`; `m1/ly143_late_m2enable_ds{,_lcdoffset1}_{1,2}`; `m1/m1irq_late_enable_ds{,_lcdoffset1}_{1,2}`, `miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_{1,2}` | `Ppu::m0_source_tail`, `Ppu::line_144_oam_tail`, `stat_update_tick` |
 | the LYC compare holds from dot 455 at both speeds; the LYC=153 comparator ends on its single-speed dot although FF41 shows the flag two dots longer | `lycEnable/late_ff45_enable_ds{,_lcdoffset1}_{1,2}`, `ff45_enable_weirdpoint_ds{,_lcdoffset1}_{1..4}`; `lyc153_late_ff45_enable_ds_{5,6}` against `ly0/lycint152_lyc153flag_ds_{3,4}` | `line_clock::{lyc_compare_held, lyc_flag, LYC153_FLAG_END_DOT_DS}` |
 | a halted CGB wakes on a flag set a whole M-cycle (two dots) before the dispatch sample: no rise inside the cycle wakes it | `halt/m0int_m0stat_scx{2,3}_ds_{1,2}`, `halt/m0irq_m0stat_scx{2,3}_ds_{1,2}`; the halted LYC waits of `dma/gdma_cycles_*_ds_{1,2}`, `hdma_cycles*_ds_{1,2}`, `hdma_start*_ds_{1,2}` | `Interconnect::fold_ppu_events` |
-| locks: CGB OAM read from `p (1, 2]`, palettes from `(83, 84]`, the HBlank-DMA arm window to `(-1, 0]` | `oam_access/preread_ds{,_lcdoffset1}_{1,2}`; `cgbpal_m3/cgbpal_{read,write}_m3start_ds{,_lcdoffset1}_{1,2}`; `dma/hdma_late_enable_ds{,_lcdoffset1}_{1,2}` | `blocking.rs`, `Ppu::hdma_arm_window` |
+| locks: CGB OAM read from `p (1, 2]`, palettes from `(83, 84]`, the HBlank-DMA arm window to `(-1, 0]` | `oam_access/preread_ds{,_lcdoffset1}_{1,2}`; `cgbpal_m3/cgbpal_{read,write}_m3start_ds{,_lcdoffset1}_{1,2}`; `dma/hdma_late_enable_ds{,_lcdoffset1}_{1,2}` | `access_lock.rs`, `Ppu::hdma_arm_window` |
 | line 0's handler starts two dots after the other lines', so SCX defers on line 0 like everywhere | in each `scx_during_m3/scx_0060c0/scx_during_m3_ds_{1..8}` capture the first row shows what the next rung's other rows show | `Ppu::stage_write_dots` |
 | legacy double-speed terms bypassed because the instant they stood in for is now modelled: the FF0F mode-0 look-ahead, the IF-write squash window, the mode-0 acknowledge windows, the mode-0 handler's read carry, the write-instant triggers the staged write replaces, the mode-0 access stamp, the shifted law frame | — | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `stat_irq.rs`, `render/mode0.rs`, `Ppu::law_shift` |
 
@@ -918,8 +940,8 @@ terms; the evidence is in [CGB E and the AGB](#cgb-e-and-the-agb).
 | piece | code |
 |---|---|
 | FF44, the previous line's LYC flag, line 153's LY reset and the end of its LYC=153 flag on the double-speed dots at either speed | `Ppu::ly_late`, read by `line_clock::{ly, lyc_flag}` |
-| single-speed OAM reads open a dot later at the end of mode 3 | `Ppu::oam_read_unlock_lag_hd`, `Ppu::oam_read_blocked` |
-| double speed: the OAM read lock from the line's first dot | `Ppu::ds_oam_lock_from_dot_0`, `cgb_linestart_oam_open` |
+| single-speed OAM reads open a dot later at the end of mode 3 | `Ppu::oam_read_unlock_lag`, `Ppu::derived_oam_read_blocked` |
+| double speed: the OAM read lock from the line's first dot | `Ppu::ds_oam_lock_from_dot_0`, `Ppu::oam_lock_dot` |
 
 The age ROMs naming CPU CGB E run on `Model::CgbE` (`tests/gbtr/age.rs`): 35
 new cases, 28 register-checked and 7 screenshot legs.
@@ -938,6 +960,33 @@ Gained against `Legacy`: `lcd-align-ly-cgbE`, `oam-read-cgbE`, `oam-read-ncmE`
 `hblank_ly_scx_timing-C` [CgbE, Agb] (stage 3), age `m3-bg-bgp` [CgbE] (the
 CPU CGB E palette-write instant), `spsw-tima-cgbE` (TIMA on the switch's DIV
 reset), `spsw-interrupts-cgbE` (the switch with an interrupt pending).
+
+**Access locks.** Every OAM, VRAM and palette access is judged on the PPU
+state after its M-cycle's ticks, the instant FF41 is read at
+(`ppu/access_lock.rs`; unit tests `ppu/access_lock_tests.rs`). `p` is the
+access's sample; the LCD-on line's rows are in
+[its table](#line-144-line-1530-the-lcd-on-line).
+
+| lock | single speed `p` | double speed `p` | rows (sample: outcome) | code |
+|---|---|---|---|---|
+| OAM, reads, from | CGB `(1, 2]`; DMG `(-2, 2]` | `(1, 2]`; CPU CGB E `(-1, 1]` | `oam_access/preread_{1,2}` (-2: open, 2: locked), `preread_lcdoffset1_{1,2}` (1, 5), `preread_ds_{1,2}` (1, 3), `preread_ds_lcdoffset1_{1,2}` (0, 2) | `Ppu::oam_lock_dot` |
+| OAM, CGB writes, from | `(1, 2]` | `(0, 1]` | `prewrite_{1,2}` [cgb04c] (-2: lands, 2: dropped), `prewrite_lcdoffset1_{1,2}` (1, 5), `prewrite_ds_{1,2}` (-1, 1), `prewrite_ds_lcdoffset1_{1,2}` (0, 2) | `Ppu::oam_lock_dot` |
+| OAM, DMG writes | land in the line's first M-cycle and in the one ending the scan | — | `prewrite_{1,2,3}`, `midwrite_{1,2,3}` [dmg08]; mooneye `lcdon_write_timing-GS` | `Ppu::derived_oam_write_blocked` |
+| VRAM, from | CGB `(84, 85]`, reads and writes; DMG reads `(78, 82]`, writes `(82, 86]` | `(82, 83]` | `vram_m3/preread_lcdoffset2_{1,2}` (84, 88), `preread_lcdoffset1_{1,2}` (81, 85), `preread_ds_{1,2}` (81, 83), `preread_ds_lcdoffset1_{1,2}` (82, 84), the `prewrite_*` twins on the same samples; `preread_{1,2}` [dmg08] (78, 82), `vramw_m3start_{1,2}` (82, 86) | `Ppu::vram_lock_dot` |
+| palettes, from | `(85, 86]` | `(83, 84]` | `cgbpal_m3/cgbpal_{read,write}_m3start_{1,2}` (82, 86), `..._lcdoffset1_{1,2}` (85, 89), `..._ds_{1,2}` (83, 85), `..._ds_lcdoffset1_{1,2}` (82, 84) | `Ppu::derived_pal_blocked` |
+| OAM and VRAM, until | the mode-0 reading, `(254, 255] + SCX` on a bare line; CPU CGB E OAM reads a dot later | the same | `oam_access/postread{,_scx2,_scx3}_{1,2}` (254: locked, 258: open), `postread_scx5_{1,2}` (258, 262), `postread_ds_{1,2}` (253, 255), `postread_scx5_ds_{1,2}` (259, 261), `postwrite*`, `10spritesprline_postread_{1,2}`; the `vram_m3/postread*` twins; `vramw_m3end/*`; age `oam-read-cgbE` | `Ppu::m3_over`, `Ppu::oam_read_unlock_lag` |
+| palettes, until | 4 dots past the mode-0 reading (the dot after the pipe's last) | 2 dots past it (the pipe's last dot) | `cgbpal_m3/cgbpal_m3end{,_scx2,_scx3}_{1,2}` (258: locked, 262: open), `cgbpal_m3end_scx5_{1,2}` (262, 266): SCX 0 allows `(3, 7]`, SCX 3 `(0, 4]`, SCX 5 `(2, 6]`; `cgbpal_m3end_ds_{1,2}` (255, 257), `cgbpal_m3end_scx5_ds_{1,2}` (261, 263) | `Ppu::derived_pal_blocked` |
+
+A double-speed OAM write locks a dot before a read does, on a line's start
+and on the LCD-on line alike. The release is one instant for the four OAM /
+VRAM locks at both speeds, on bare, object and window lines: the mode-0
+reading. What the legacy clock had instead, none of it consulted under
+`Derived`: the read position `Ppu::read_pos_hd` with its read debts against
+the projected flip (`eager_access_released`, `ds_lineend_open`), the WX 166
+releases (`eager_offscreen_win_access` and the CGB `259 + SCX` VRAM arm),
+the readback-after-write hold (`vram_wr_recent`), the line-start OAM window
+and the M-cycle half stamp (`m0_access_edge`). No row lost any of them: the
+census is unchanged.
 
 **Interrupts, HALT and the LCD-on line.**
 

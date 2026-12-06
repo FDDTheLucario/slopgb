@@ -198,7 +198,16 @@ impl Ppu {
         // LYC=0). The only hold left is the one after the LY change
         // (`line_clock::lyc_compare_held`), below.
         let derived = self.derived();
-        let ly = if derived {
+        let ly = if self.glitch_line {
+            // The LCD-on line: the comparator keeps the result of the
+            // enabling write's own compare against LY 0
+            // (`Ppu::legacy_level_edge`) until line 1's compare. An FF45
+            // write with the LCD off is compared too, so the enable that
+            // follows raises nothing
+            // (`enable_display/lcdcenable_lyc0irq_{1,2}`; mooneye
+            // `stat_lyc_onoff`).
+            -1
+        } else if derived {
             line_clock::lyc_compare(self.line, self.dot).map_or(-1, i16::from)
         } else {
             self.ly_for_comparison()
@@ -674,6 +683,20 @@ impl Ppu {
         let prev_done = self.enabled && self.line <= 143 && self.irq_done;
         self.mode_for_interrupt = if !self.enabled {
             0
+        } else if self.glitch_line && self.derived() {
+            // The LCD-on line under the derived clock: no mode source
+            // until mode 3 (no OAM interrupt:
+            // `enable_display/enable_display_ly0_m2irq`; no mode-0 one
+            // ahead of mode 3: `enable_display_ly0_m0irq_trigger`,
+            // `ly0_m0irq_scx{0,1}{,_ds}_1`), then mode 0 from the rise
+            // `m0_flip_events` places.
+            if self.dot < line_clock::LCD_ON_MODE3_DOT {
+                crate::stat_update::MODE_FOR_INTERRUPT_NONE
+            } else if self.irq_done {
+                0
+            } else {
+                3
+            }
         } else if self.glitch_line {
             // The LCD-enable glitch line. `vis_mode` yields
             // mode 0 in TWO regions: the line-start PREFIX (`dot < GLITCH_MODE3_START`,

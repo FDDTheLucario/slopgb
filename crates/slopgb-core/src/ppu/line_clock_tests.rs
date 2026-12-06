@@ -398,11 +398,11 @@ fn double_speed_locks_under_the_derived_clock() {
         assert_eq!(ppu.pal_ram_blocked(), blocked, "p = {p}");
     }
     // vram_m3/postread_ds_{1,2}, vramw_m3end_ds_{4,5}: VRAM opens with
-    // the mode-0 interrupt.
-    (ppu.line, ppu.dot, ppu.irq_done) = (1, 200, false);
+    // the mode-0 reading.
+    (ppu.line, ppu.dot) = (1, 200);
     assert!(ppu.vram_read_blocked());
     assert!(ppu.vram_write_blocked());
-    ppu.irq_done = true;
+    ppu.line_render_done = true;
     assert!(!ppu.vram_read_blocked() && !ppu.vram_write_blocked());
     // hdma_late_enable_ds_{1,2}: an arm sampled at p = -1 gets its block,
     // at 1 none; ..._ds_lcdoffset1_{1,2}: -2 and 0.

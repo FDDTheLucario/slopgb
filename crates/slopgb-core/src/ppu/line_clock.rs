@@ -15,10 +15,10 @@
 //! In double speed a read sees the PPU one dot ahead of `p` instead of two
 //! (`dot = p - 1`, half a double-speed M-cycle): see [`ds_late`].
 //!
-//! On the LCD-on line the line-start instants keep the legacy model under
-//! either clock (`Ppu::derived`); the CPU-grid helpers (`law_shift`,
-//! `derived_switch_hd`) hold there too. Write rules not listed in that
-//! document's implementation status keep the legacy model.
+//! The LCD-on line runs this clock too, with its own mode-3 start
+//! ([`LCD_ON_MODE3_DOT`]) and no line-start events; the access locks are in
+//! `access_lock.rs`. Write rules not listed in that document's
+//! implementation status keep the legacy model.
 
 use super::*;
 
@@ -61,6 +61,14 @@ pub(crate) const LYC153_FLAG_END_DOT_DS: u16 = 9;
 pub(crate) const LYC0_START_DOT: u16 = 10;
 /// STAT reads mode 3 from `p (82, 83]`.
 pub(crate) const MODE3_DOT: u16 = 81;
+/// The LCD-on line, dots from the start of the M-cycle that enables the
+/// LCD: STAT reads mode 3 from inside `(76, 80]` in single speed
+/// (`enable_display/nextstat_{1,2}`, gbmicrotest `lcdon_to_stat3_{a,b}`)
+/// and `(78, 80]` in double speed
+/// (`enable_display/frame0_m3stat_count_ds_{1,2}`). The dot that leaves
+/// the line's mode 3 as long as any other line's — 172 dots at SCX 0, 173
+/// in double speed — is taken.
+pub(crate) const LCD_ON_MODE3_DOT: u16 = 79;
 
 /// Dots by which the LY change, the previous line's LYC flag clearing and
 /// line 153's LY reset trail their single-speed dot in double speed.
@@ -302,8 +310,8 @@ impl Ppu {
         matches!(self.model, Model::CgbE | Model::Agb)
     }
 
-    /// Half-dots by which a single-speed OAM read unlocks after CPU CGB C's
-    /// at the end of mode 3: one dot on the later revisions.
+    /// Dots by which a single-speed OAM read unlocks after CPU CGB C's at
+    /// the end of mode 3: one on the later revisions.
     ///
     /// Age `oam-read`, the aligned read at the mode-0 edge (`p = 258` on
     /// lines 1 and 143): open up to SCX 3 in `oam-read-dmgC-cgbBC` and up
@@ -312,12 +320,8 @@ impl Ppu {
     /// against 0). The same ROMs' double-speed rungs there, OAM writes
     /// (`oam-write-cgbBCE`) and VRAM reads (`vram-read-cgbBCE`) are one
     /// capture for all three revisions.
-    pub(in crate::ppu) fn oam_read_unlock_lag_hd(&self) -> i32 {
-        if self.derived_grid() && self.later_revision() {
-            2
-        } else {
-            0
-        }
+    pub(in crate::ppu) fn oam_read_unlock_lag(&self) -> u16 {
+        u16::from(!self.ds && self.later_revision())
     }
 
     /// Double speed: the OAM read lock engages on the line's first dot on
@@ -333,9 +337,9 @@ impl Ppu {
         self.ds && self.later_revision()
     }
 
-    /// The derived timeline governs this dot: LCD on, past the LCD-on line.
+    /// The derived timeline governs this dot: LCD on.
     pub(crate) fn derived(&self) -> bool {
-        self.derived_grid() && self.enabled && !self.glitch_line
+        self.derived_grid() && self.enabled
     }
 
     /// The CPU-side rules of the derived clock apply (HALT entry and wake,
@@ -482,25 +486,36 @@ impl Ppu {
             && self.dot % 4 != LINE_IRQ_DOT
     }
 
-    /// FF44 under the derived clock.
+    /// FF44 under the derived clock. It reads 0 with the LCD off and for
+    /// the whole LCD-on line: line 1's LY change is 450 dots after the
+    /// enabling M-cycle starts and 451 in double speed
+    /// (`enable_display/frame0_ly_count{,_ds}_{1,2}`), which every grid an
+    /// enable leaves samples as the first dots of line 1.
     pub(in crate::ppu) fn derived_ly(&self) -> Option<u8> {
-        self.derived()
-            .then(|| ly(self.model.is_cgb(), self.ly_late(), self.line, self.dot))
+        if !self.derived_grid() {
+            return None;
+        }
+        Some(if !self.enabled || self.glitch_line {
+            0
+        } else {
+            ly(self.model.is_cgb(), self.ly_late(), self.line, self.dot)
+        })
     }
 
     /// FF41 under the derived clock, sampled where every other register is:
     /// after the M-cycle's ticks. `None` where the legacy read still
-    /// answers: the LCD-on line with objects or a window, and a DMG line
-    /// whose drawing window LCDC.5 switched off.
+    /// answers: a DMG line whose drawing window LCDC.5 switched off.
     pub(crate) fn derived_stat(&self) -> Option<u8> {
-        if !self.derived() {
-            return self.derived_lcd_on_stat();
+        if !self.derived_grid() {
+            return None;
+        }
+        if !self.enabled || self.glitch_line {
+            return Some(self.derived_lcd_on_stat());
         }
         let mode = match line_start_mode(self.model.is_cgb(), self.line, self.dot) {
             Some(m) => m,
             None => {
-                let r = &self.render;
-                if r.win_aborted {
+                if self.render.win_aborted {
                     // DMG, LCDC.5 cleared under a drawing window: the line's
                     // length after the clear is not placed on this clock
                     // (`window/late_disable_scx5_2` [dmg08] reads mode 3 a
@@ -516,48 +531,43 @@ impl Ppu {
                 // with a window, `window/m2int_wx{03,07}_scx5_m3stat_{1,2}`
                 // and `..._m3stat_ds_{1,2}`; with both,
                 // `sprites/space/10spritesPrLine_wx{0..7}_m3stat_ds_{1,2}`.
-                let flipped = self.line_render_done
-                    || (r.active && self.flip_projection().0 <= 3 - u16::from(self.ds));
-                if flipped { 0 } else { 3 }
+                if self.m3_over(0) { 0 } else { 3 }
             }
         };
         Some(self.derived_stat_byte(mode))
     }
 
-    /// The LCD-on line's mode-3 exit under the derived clock, `None` where
-    /// the legacy read answers (the rest of that line, and a line with
-    /// objects or a window).
+    /// FF41 with the LCD off and on the LCD-on line.
     ///
-    /// With `k` the dots from the start of the LCD-enabling write's M-cycle
-    /// to the start of the read's, FF41 reads mode 0 from `k = 251 + SCX` in
-    /// single speed and `252 + SCX` in double speed: the age `stat-mode`
-    /// ladders (`stat-mode-dmgC-cgbBC`: SCX 0-1 read mode 0 at `k = 252`,
-    /// SCX 2-5 at 256, SCX 6-7 later; `stat-mode-ds-cgbBCE`: 252, 254, 254,
-    /// 256, 256, 258, 258 for SCX 0-6) and
+    /// LCD off: mode 0, the LYC flag as the comparator left it (mooneye
+    /// `stat_lyc_onoff`, `enable_display/disable_display_regs_{1,2,3}`).
+    ///
+    /// The LCD-on line: no mode 2; mode 0 up to [`LCD_ON_MODE3_DOT`], mode
+    /// 3 until the pixel pipe is three dots from its end (two in double
+    /// speed), like every other line; the comparator holds LY 0 from the
+    /// enable on (`stat_lyc_onoff` round 4). With `k` the dots from the
+    /// start of the LCD-enabling write's M-cycle to the start of the
+    /// read's, FF41 reads mode 0 from `k = 251 + SCX` in single speed and
+    /// `252 + SCX` in double speed: the age `stat-mode` ladders
+    /// (`stat-mode-dmgC-cgbBC`: SCX 0-1 read mode 0 at `k = 252`, SCX 2-5
+    /// at 256, SCX 6-7 later; `stat-mode-ds-cgbBCE`: 252, 254, 254, 256,
+    /// 256, 258, 258 for SCX 0-6) and
     /// `enable_display/ly0_late_scx7_m3stat_scx1_2`. The mode-0 interrupt is
     /// at `252 + SCX` at both speeds (`enable_display/ly0_m0irq_scx{0,1}{,_ds}_
     /// {1,2}`, gbmicrotest `int_hblank_{incs,nops}_scxN`): a dot after the
     /// reading in single speed and with it in double speed, as on every
-    /// other line.
-    fn derived_lcd_on_stat(&self) -> Option<u8> {
-        let r = &self.render;
-        if !(self.derived_cpu() && self.enabled && self.glitch_line)
-            || r.win_active
-            || r.has_line_objects()
-        {
-            return None;
+    /// other line. With objects: `enable_display/enable_display_ly0_sprites_
+    /// m0stat_{1,2}`.
+    fn derived_lcd_on_stat(&self) -> u8 {
+        if !self.enabled {
+            return 0x80 | self.stat_en | (u8::from(self.cmp) << 2);
         }
-        let flipped = if self.ds {
-            // The instant FF0F shows the interrupt on this line
-            // (`ff0f_cgb_ds_glitch_m0_mask`); the legacy read catches up
-            // within two double-speed M-cycles.
-            self.m0_flip_dot()
-                .is_some_and(|rise| (rise..rise + 5).contains(&(self.dot + 1)))
+        let mode = if self.dot < LCD_ON_MODE3_DOT || self.m3_over(0) {
+            0
         } else {
-            let (proj, lead) = self.flip_projection();
-            r.active && !self.line_render_done && proj <= lead + 1
+            3
         };
-        flipped.then(|| self.read(0xFF41) & !3)
+        0x80 | self.stat_en | (u8::from(self.lyc == 0) << 2) | mode
     }
 
     fn derived_stat_byte(&self, mode: u8) -> u8 {

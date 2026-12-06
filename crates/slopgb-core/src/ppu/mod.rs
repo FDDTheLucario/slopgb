@@ -126,6 +126,7 @@
 // `oam_bug` which holds free fns). The struct, its fields, the `PipeRegs`/
 // `StagedWrite` helper structs, and the consts stay here.
 mod access;
+mod access_lock;
 mod blocking;
 mod engine;
 mod line_clock;
