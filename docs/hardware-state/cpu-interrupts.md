@@ -155,7 +155,7 @@ Pause length — competing models:
 | Approach | Pause length | Status |
 |---|---|---|
 | gambatte `cc+0x20000+4` | 0x7FFF more M-cycles on the new clock; leaving double speed costs twice the dots | Do (correct for cgb04c) |
-| SameBoy flat 0x20008 | — | Parked: wrong for cgb04c |
+| SameBoy `speed_switch_halt_countdown = 0x20008` | the same: the countdown runs on CPU T-cycles at the new speed (`GB_advance_cycles` decrements it before the `cycles <<= 1` scale), minus a 5-T PPU freeze | Equal to ours on the cc+0 frame (below) |
 
 Early-exit / pending-IRQ rules:
 
@@ -168,6 +168,68 @@ Pending HBlank block across the switch (`hdma_transition_speedchange` matrix):
 |---|---|
 | Entering DS | aborts the block (FF55 \|= $80, count latched) |
 | Leaving DS | defers it |
+
+### The pause matches SameBoy; the post-STOP read frame does not (2026-12-05)
+
+The reading "the CPU resumes 2 dots early after entering double speed"
+(STOP→next fetch 0x20010 half-dots for us, 0x20014 for SameBoy) compared our
+fetch sample, taken at the END of its M-cycle, with SameBoy's, taken at the
+START, across a switch that shrinks the M-cycle from 8 to 4 half-dots. Counted
+from M-cycle start to M-cycle start — the cc+0 instant where our FF41 read
+samples and where SameBoy performs every access — the two pauses are equal in
+both directions:
+
+| direction | SameBoy STOP fetch → next fetch | ours, cc+0 → cc+0 |
+|---|---|---|
+| enter | 8 (STOP) + 8 (skipped byte) + 2 + 0x20002 (6 T at 1×, 5 of them frozen, then 0x20002 T at 2×) = 0x20014 | 8 + 8 + 8 (internal) + 0x7FFF × 4 = 0x20014 |
+| leave | 4 + 4 + (0x20008 − 5) × 2 = 0x4000E | 4 + 8 (skipped byte, already single speed) + 8 + 0x7FFF × 8 + k 2 = 0x4000E |
+
+Traced on `speedchange_ly44_m3_stat_2`, `speedchange2_ly44_m3_stat_4` and age
+`spsw-mode0-cgbBCE`: our cc+0 offset to SameBoy's line clock is −10 half-dots
+before the STOP and still −10 after it, both directions. The `dsa7 == 4`
+leave's `k = 6` is not SameBoy's, whose `speed_switch_freeze = 2` (odd mode)
+is overwritten by `= 5` whenever no interrupt is pending.
+
+What does differ is the frame each speed's read laws were calibrated in:
+
+| CPU stream | cc+0 − SameBoy | measured on |
+|---|---|---|
+| single speed, IRQ-synced | −10 | `speedchange_ly44_m3_stat_2` (LYC), `m0int_m0stat_scx2_2` (HBlank), `late_sp00x_1` (LYC) |
+| double speed, IRQ-synced | −2 / −4 (DS grid phase) | `m0int_m0stat_ds_{1,2}`, `late_sp00x_ds_1` |
+| after a STOP, not re-synced | −10 (carried over) | the speedchange rows, age `spsw-mode0` |
+| after a leave, re-synced by an IRQ (shifted grid) | −2 | `lcd_offset/offset1_lyc99int_m2stat_count_1` |
+
+The single-speed −10 is one whole M-cycle more than the grid phase: the ISR
+starts one M-cycle early, and the `+8` read debt absorbs it. Two routes lead
+there. For the line-start LYC rise it is the order of co-instant events:
+SameBoy's `GB_SLEEP` suspends on `cycles <= 0` (timing.h), so a display event
+due at instant t runs only after the CPU's access or interrupt check at t,
+while our tick-then-access check sees a commit that lands on its boundary — and
+on the unshifted grid the LYC commit lands exactly there (`speedchange_ly44_*`:
+we dispatch from line 68 dot 0, SameBoy one M-cycle later). For the mode-0
+rise it is the commit itself, 4 dots ahead of the flip (`m0int_m0stat_scx2_2`:
+seen at dot 252 against SameBoy's flip at 256). In double speed neither happens
+(`m0int_m0stat_ds_2`: seen at dot 254, SameBoy's flip at 254) and the DS laws
+are calibrated on time. A STOP carries the single-speed stream into double
+speed unchanged, so post-STOP DS reads are evaluated 8 half-dots early against
+the DS laws — which is what the post-switch exit table, `lcd_shift_dots` and
+`lcd_phase_hd` bridge.
+
+Measured on the full gbtr battery, none shipped:
+
+| change | result |
+|---|---|
+| enter pause 0x8000 DS M-cycles | +16/−94 (78 SameBoy-pass losses: the speedchange tima/div + APU frame-sequencer rows, every unsynced post-switch m3stat `_1`) |
+| PPU-only +4 half-dots on entry, both post-switch exit arms off, the leave toggled after the skipped read | +6/−68: every DS row that poll-syncs after its boot STOP moves |
+| a single-speed FF41 read past the line end reads the next line's mode 2 | +1/−1: lifts `speedchange2_ly44_m3_stat_4` (samples dot 455, SameBoy reads line+8 → `C2`) and drops `offset1_lyc99int_m2stat_count_1`, which samples the identical state (dot 455, leave-shifted grid) while SameBoy reads line+0 → `80`; the rows differ only in whether the stream was IRQ-synced before or after the leave |
+
+So `speedchange_ly44_m3_stat_2`, `speedchange2_ly44_m3_stat_4`,
+`speedchange2_nop_m2int_m3stat_scx1_1` and age `spsw-mode0` (7 rungs: the
+first DS block's second LY read lands 4 half-dots before the line change
+SameBoy reads 2 after, and the last single-speed SCX block's mode-3 reads come
+out 0) all wait on the co-instant interrupt order above. It is the dispatch
+frame the next section parks; until it moves, a STOP cannot carry a stream
+between the two speeds' read laws without a compensating arm.
 
 ## Parked: moving the dispatch dot off the read frame
 

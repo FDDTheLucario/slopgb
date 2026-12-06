@@ -134,14 +134,35 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   `m3_lcdc_obj_en_change_variant` [Cgb] line 128 clears LCDC.1 four dots into
   an X 16 fetch and keeps the full stall. Unit test:
   `obj_enable_window_straddles_the_sprite_fetch_trigger`.
-  **Measured, not landed:** SameBoy's CGB fetches regardless of LCDC.1
-  (display.c:1986 `|| GB_is_cgb`), and the hardware agrees — gambatte
-  `oamdma/late_sp{00,01,39}x_ds_2` and `late_sp39x_4` [Cgb] want mode 3 with
-  OBJ_EN clear the whole frame, which only a fetch can give. Dropping the gate
-  lifts those four plus `sprites/late_disable_ds_1`,
-  `sprites/enable/late_disable_ds_3` and `oamdma_late_speedchange_stat_2`
-  [Cgb], but loses `oamdma/late_sp{00,01,39}x_ds_1` [Cgb]: there our double-speed
-  OAM-DMA start reaches the scan a slot too late, which the gate hid.
+- **CGB fetches with LCDC.1 clear — hardware-confirmed, blocked (2026-12-05).**
+  The gambatte `oamdma/late_sp*_ds`, `oamdma_late_speedchange_stat` and
+  `sprites/late_disable_ds` ROMs never set LCDC.1 (LCDC stays the boot `$91`),
+  yet their cgb04c wants need the object's mode-3 penalty: `late_sp00x_ds_2`
+  and `oamdma_late_speedchange_stat_2` want mode 3 at a dot a bare line has
+  already left. Fetching regardless of LCDC.1 on CGB (the SameBoy rule; the
+  CGB abort window off) scores +7/−3: it lifts `oamdma_late_speedchange_stat_2`,
+  `sprites/late_disable_ds_1`, `sprites/enable/late_disable_ds_3`,
+  `late_sp{00,01,39}x_ds_2` and `late_sp39x_4`, and loses
+  `late_sp{00,01,39}x_ds_1`, which passed only because the object never
+  fetched. Those three race the OAM-DMA scan disconnect against entry 0's
+  latch (dot 3): with the fetch live, the disconnect starts one double-speed
+  M-cycle too late there. Our window opens with the third M-cycle after the
+  FF46 write (the `_ds_1` write lands at line 3 dot 0, the window on the dot
+  5-6 cycle) and the cgb04c want needs the second (dots 3-4); the `y` siblings
+  show the same one-cycle lag at the window's end. Opening the double-speed
+  window one M-cycle earlier at both edges makes it +10/−0, but the
+  single-speed `late_sp*` pairs pin the third-cycle start (write at line 2 dot
+  448, window from the line 3 dot 1-4 cycle), so no M-cycle count serves both
+  speeds on our frames — the same single- vs double-speed frame split as the
+  speed-switch rows (cpu-interrupts.md). Not shipped until that split is
+  resolved. Lead, from SameBoy's traced instants (entry 0 scans with the mode-2
+  set; the FF46 write at the start of its M-cycle): the cgb04c pairs bound the
+  disconnect to (8, 16] half-dots after the write at single speed
+  (`late_sp00x_{1,2}`) and (0, 4] at double speed (`late_sp00x_ds_{1,2}`). An
+  M-cycle count cannot meet both; a fixed 4–7 half-dots before the end of the
+  byte-0 copy cycle (the second after the write) does. SameBoy itself opens it
+  at the write (`dma_current_dest = 0xFF` counts as active), which is why it
+  fails every `x` `_2` row.
 - Sprites with OAM X 0-7 fetch during the pause-aware prefill walk (`prefill_pos`), freezing the SCX hunt (gambatte spx0/spx1); penalty math unchanged (mooneye tables frozen).
 - An OAM **X 0** object's alignment penalty ignores SCX&7: SameBoy's `x_for_object_match` reads 0 across the whole fine-scroll discard (positions -16..-9), so the object is matched at the first mode-3 slot, with the fetcher at the start of its tile, and the SCX&7 discard follows — the line grows by exactly SCX&7. X 1-7 objects match after the discard and keep the `X + SCX` phase. Measured on age `stat-mode-sprites-dmgC-cgbBCE` (lines 8-15 carry an X 0 object and SCX = LY: SameBoy's flip moves one dot per line, ours sat flat at the old `5 - SCX` penalty); it also lifts wilbertpol `intr_2_mode0_timing_sprites_scx1/scx4_nops` (6 models each) and moves gbmicrotest `ppu_spritex_vs_scx` from 2122 to 764 pixels off SameBoy's frame. Unit test: `x0_sprite_penalty_ignores_fine_scroll`.
 - The OBJ **alignment** penalty is measured off whichever tile grid the fetcher

@@ -288,11 +288,12 @@ impl Interconnect {
         // on. IE & IF != 0 ends it early, exactly like halt mode
         // (gambatte's pause *is* a halt: the halted intevent_interrupts
         // path unhalts; SameBoy keeps gb->halted under
-        // speed_switch_halt_countdown). SameBoy instead uses a flat
-        // 0x20008 8-MHz-clock countdown — half the pause when leaving
-        // double speed; gambatte's cgb04c expectations are this suite's
-        // oracle, and the speedchange2/3/4/5 (DS→single) LY families
-        // confirm its doubled length.
+        // speed_switch_halt_countdown). SameBoy's 0x20008 countdown runs on
+        // CPU T-cycles at the new speed (sm83_cpu.c stop(), timing.c
+        // GB_advance_cycles decrements it before the speed scale), so it
+        // doubles in dots when leaving double speed too; with its 5-T PPU
+        // freeze it lands the next fetch on the same M-cycle-start instant
+        // as this pause does — leaving, with the k = 2 advance below.
         let dots_per_m: u64 = if self.double_speed { 2 } else { 4 };
         let target = self.cycles + 0x7FFF * dots_per_m;
         if entering_ds && pending_req.is_some() {

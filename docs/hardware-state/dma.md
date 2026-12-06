@@ -438,14 +438,14 @@ halt-bug `ld a,($80FA)` must read before the block — traced, SameBoy runs it
 after the next fetch) but loses `hdma_m0speedchange_late_m3wakeup_scx2_1`, whose
 FF55 read must see the block. That loss is NOT a DMA error: line-wrap anchored,
 our trigger dots match SameBoy's exactly (scx1 256, scx2 257 on line 58), but
-our CPU stream is **2 dots early** after the entering speed switch (`$1046`
-fetch samples at our 256 vs SameBoy's 258), so SameBoy flags the block one
-M-cycle before the `ldh a,($55)` fetch and we flag it during the operand read.
-STOP→next-fetch is 0x20010 half-dots for us and 0x20014 for SameBoy (0x20008
-countdown − 5 frozen cycles, plus the skipped-byte read and flush). The same
-2-dot shortfall puts `speedchange_ly44_m3_stat_2`'s FF41 read at our line-58
-dot 0 (SameBoy: dot 2, mode 2). Lifting the data-read yield therefore waits on
-the entering-switch pause.
+our post-STOP CPU stream sits early against the double-speed calibration
+(`$1046` fetch samples at our 256 vs SameBoy's 258), so SameBoy flags the block
+one M-cycle before the `ldh a,($55)` fetch and we flag it during the operand
+read. The pause itself is not short — counted cc+0 to cc+0 it equals
+SameBoy's in both directions; the post-STOP stream keeps the single-speed
+frame, one M-cycle ahead of the on-time double-speed one (cpu-interrupts.md,
+"The pause matches SameBoy; the post-STOP read frame does not"). Lifting the
+data-read yield waits on that frame.
 
 ## Disabling the LCD retires one armed HBlank block (2026-08-06, +1/−0)
 
