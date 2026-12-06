@@ -14,12 +14,12 @@ fn rename_moves_and_refuses_to_overwrite() {
     fs::write(d.join("a.gb"), b"a").unwrap();
     fs::write(d.join("b.gb"), b"b").unwrap();
 
-    let err = rename(&d, "a.gb", "b.gb").unwrap_err();
+    let err = rename(&d.join("a.gb"), "b.gb").unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read(d.join("b.gb")).unwrap(), b"b", "b.gb untouched");
     assert!(d.join("a.gb").exists());
 
-    assert_eq!(rename(&d, "a.gb", "c.gb").unwrap(), d.join("c.gb"));
+    assert_eq!(rename(&d.join("a.gb"), "c.gb").unwrap(), d.join("c.gb"));
     assert_eq!(fs::read(d.join("c.gb")).unwrap(), b"a");
     assert!(!d.join("a.gb").exists());
     let _ = fs::remove_dir_all(&d);
@@ -170,7 +170,7 @@ fn moving_a_folder_onto_an_empty_folder_is_refused() {
     let err = move_to(&d.join("a"), &d.join("b")).unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
     assert!(d.join("a/inner").is_dir() && d.join("b").is_dir());
-    let err = rename(&d, "a", "b").unwrap_err();
+    let err = rename(&d.join("a"), "b").unwrap_err();
     assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
     let _ = fs::remove_dir_all(&d);
 }
@@ -233,11 +233,6 @@ fn race_never_replaces(tag: &str, op: impl Fn(&Path, &Path) -> io::Result<()>) {
 fn a_destination_appearing_mid_move_is_never_replaced() {
     race_never_replaces("ops-race-move", move_to);
     race_never_replaces("ops-race-rename", |s, t| {
-        rename(
-            s.parent().unwrap(),
-            "src",
-            &t.file_name().unwrap().to_string_lossy(),
-        )
-        .map(drop)
+        rename(s, &t.file_name().unwrap().to_string_lossy()).map(drop)
     });
 }

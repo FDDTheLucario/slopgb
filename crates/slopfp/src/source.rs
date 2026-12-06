@@ -34,7 +34,9 @@ pub fn read_dir(path: &Path) -> io::Result<Vec<Entry>> {
     for entry in std::fs::read_dir(path)? {
         // A bad DirEntry (rare, e.g. a raced-away file) is skipped, not fatal.
         let Ok(entry) = entry else { continue };
-        let name = entry.file_name().to_string_lossy().into_owned();
+        let os_name = entry.file_name();
+        let name = os_name.to_string_lossy().into_owned();
+        let raw = os_name.to_str().is_none().then_some(os_name);
         let child = entry.path();
 
         // Prefer symlink-following metadata (is_dir must follow); fall back to
@@ -57,7 +59,10 @@ pub fn read_dir(path: &Path) -> io::Result<Vec<Entry>> {
             }
         };
 
-        out.push(Entry::new(name, is_dir, size, mtime));
+        out.push(Entry {
+            raw,
+            ..Entry::new(name, is_dir, size, mtime)
+        });
     }
     Ok(out)
 }
@@ -88,6 +93,42 @@ pub fn roots() -> Vec<PathBuf> {
     {
         vec![PathBuf::from("/")]
     }
+}
+
+/// What an entry is, to tell later whether a path still names the same
+/// entry — checked before a delayed destructive step (a confirmed delete, a
+/// paste of a cut entry) so it never acts on a replacement. Unix compares
+/// the device + inode; a file's size and modification time are compared
+/// everywhere (a folder's are not: they change with every entry inside).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileId {
+    is_dir: bool,
+    #[cfg(unix)]
+    dev_ino: (u64, u64),
+    len_mtime: Option<(u64, Option<std::time::SystemTime>)>,
+}
+
+/// The [`FileId`] of the entry at `path` (not following a final link);
+/// `None` when it cannot be read.
+#[must_use]
+pub fn identity(path: &Path) -> Option<FileId> {
+    let md = path.symlink_metadata().ok()?;
+    Some(FileId {
+        is_dir: md.is_dir(),
+        #[cfg(unix)]
+        dev_ino: {
+            use std::os::unix::fs::MetadataExt;
+            (md.dev(), md.ino())
+        },
+        len_mtime: (!md.is_dir()).then(|| (md.len(), md.modified().ok())),
+    })
+}
+
+/// Something is at `path`, or it cannot be told that nothing is (any error
+/// other than not-found counts as occupied).
+#[must_use]
+pub fn occupied(path: &Path) -> bool {
+    !matches!(path.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
 }
 
 /// Create directory `name` inside `parent`, returning its path. Errors

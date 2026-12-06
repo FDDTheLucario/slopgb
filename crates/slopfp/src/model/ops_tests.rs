@@ -67,16 +67,53 @@ fn delete_on_an_empty_listing_or_outside_the_list_does_nothing() {
     assert!(p.prompt.is_none(), "Delete in places never touches files");
 }
 
-#[test]
-fn an_unavailable_trash_needs_a_second_explicit_yes_to_delete() {
-    let d = unique_temp_dir("ops-perm");
-    let victim = d.join("v.sav");
-    std::fs::write(&victim, b"x").unwrap();
-    let mut p = Picker::with_entries(Mode::Open, &d, vec![file("v.sav")]);
+/// A trash that takes nothing: the platform-without-a-trash case.
+fn no_trash(_: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "no trash here",
+    ))
+}
 
-    let no_trash = std::io::Error::new(std::io::ErrorKind::Unsupported, "no trash here");
-    p.trashed(victim.clone(), Err(no_trash));
-    let prompt = p.view(5).prompt.expect("asks again");
+/// A stand-in trash that moves the entry to `<name>.trashed` beside it, so
+/// a test can see exactly what was trashed without touching the real one.
+fn fake_trash(p: &Path) -> std::io::Result<()> {
+    let mut to = p.as_os_str().to_owned();
+    to.push(".trashed");
+    std::fs::rename(p, to)
+}
+
+/// `<tmp>/<name>` holding `body`, and a picker over that dir with `trash`.
+fn picker_over(tag: &str, name: &str, body: &[u8], trash: TrashFn) -> (PathBuf, Picker) {
+    let d = unique_temp_dir(tag);
+    std::fs::write(d.join(name), body).unwrap();
+    let mut p = Picker::new(Mode::Open, &d, &[]);
+    p.trash = trash;
+    p.select_name(name);
+    (d, p)
+}
+
+/// Swap the file at `path` for a different one, keeping the old one alive
+/// (as `.old`) so the new file cannot reuse its inode.
+fn replace(path: &Path, body: &[u8]) {
+    std::fs::rename(path, path.with_extension("old")).unwrap();
+    std::fs::write(path, body).unwrap();
+}
+
+#[test]
+fn unit_tests_never_get_the_real_trash() {
+    let p = Picker::with_entries(Mode::Open, "/x", vec![]);
+    let err = (p.trash)(Path::new("/nonexistent")).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::Unsupported);
+}
+
+#[test]
+fn a_permanent_delete_needs_a_typed_y_and_enter_keeps_the_file() {
+    let (d, mut p) = picker_over("ops-perm", "v.sav", b"x", no_trash);
+    let victim = d.join("v.sav");
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    assert_eq!(p.on_key(Key::Enter), Outcome::None, "yes to the trash");
+    let prompt = p.view(5).prompt.expect("the trash refused: asks again");
     assert!(prompt.danger);
     assert!(
         prompt.message.contains("no trash here"),
@@ -84,23 +121,158 @@ fn an_unavailable_trash_needs_a_second_explicit_yes_to_delete() {
         prompt.message
     );
     assert!(prompt.message.contains("PERMANENTLY"));
-    assert!(victim.exists(), "nothing deleted before the second yes");
 
+    assert_eq!(p.on_key(Key::Enter), Outcome::None, "a second Enter");
+    assert!(p.prompt.is_none(), "Enter closes it");
+    assert!(victim.exists(), "a double Enter never deletes permanently");
+
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
     assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert_eq!(p.on_key(Key::Char('x')), Outcome::None);
+    assert!(
+        victim.exists() && p.prompt.is_some(),
+        "other keys do nothing"
+    );
+    assert_eq!(p.on_key(Key::Char('n')), Outcome::None);
+    assert!(victim.exists() && p.prompt.is_none(), "n declines");
+
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert_eq!(p.on_key(Key::Char('y')), Outcome::None);
     assert!(!victim.exists());
-    assert!(p.prompt.is_none());
     assert!(!p.error, "{}", p.status);
     let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]
 fn a_trash_failure_other_than_unsupported_is_reported_not_escalated() {
-    let mut p = Picker::with_entries(Mode::Open, "/x", vec![file("a")]);
-    let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
-    p.trashed(PathBuf::from("/x/a"), Err(denied));
+    fn denied(_: &Path) -> std::io::Result<()> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "denied",
+        ))
+    }
+    let (d, mut p) = picker_over("ops-denied", "a", b"x", denied);
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
     assert!(p.prompt.is_none(), "no permanent-delete offer");
     assert!(p.error);
     assert!(p.view(5).status.contains("denied"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_trash_confirm_after_the_file_was_replaced_trashes_nothing() {
+    let (d, mut p) = picker_over("ops-swap-trash", "a.sav", b"old", fake_trash);
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    replace(&d.join("a.sav"), b"new");
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert_eq!(std::fs::read(d.join("a.sav")).unwrap(), b"new");
+    assert!(
+        !d.join("a.sav.trashed").exists(),
+        "the trash was never asked"
+    );
+    assert!(p.error);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_permanent_delete_after_the_file_was_replaced_deletes_nothing() {
+    let (d, mut p) = picker_over("ops-swap-delete", "a.sav", b"old", no_trash);
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert!(p.prompt.is_some());
+    replace(&d.join("a.sav"), b"new");
+    assert_eq!(p.on_key(Key::Char('y')), Outcome::None);
+    assert_eq!(std::fs::read(d.join("a.sav")).unwrap(), b"new");
+    assert!(p.error);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_cut_entry_replaced_before_paste_is_not_moved() {
+    let (d, mut p) = picker_over("ops-swap-cut", "a.gb", b"old", no_trash);
+    std::fs::create_dir(d.join("sub")).unwrap();
+    assert_eq!(p.on_key(Key::Cut), Outcome::None);
+    replace(&d.join("a.gb"), b"new");
+    p.go_to(d.join("sub"));
+    assert_eq!(p.on_key(Key::Paste), Outcome::None);
+    assert_eq!(std::fs::read(d.join("a.gb")).unwrap(), b"new", "left alone");
+    assert!(!d.join("sub/a.gb").exists());
+    assert!(p.error);
+    assert!(!p.view(5).can_paste, "the stale clip is dropped");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// `<tmp>` holding a non-UTF-8 name and the real file its lossy spelling
+/// names; the picker highlights the non-UTF-8 one.
+#[cfg(unix)]
+fn non_utf8_fixture(tag: &str) -> (PathBuf, PathBuf, PathBuf, Picker) {
+    use std::os::unix::ffi::OsStrExt;
+    let d = unique_temp_dir(tag);
+    let raw = d.join(std::ffi::OsStr::from_bytes(b"bad\xffname"));
+    let lossy = d.join("bad\u{FFFD}name");
+    std::fs::write(&raw, b"raw").unwrap();
+    std::fs::write(&lossy, b"lossy").unwrap();
+    let mut p = Picker::new(Mode::Open, &d, &[]);
+    p.trash = fake_trash;
+    let i = p.visible().iter().position(|e| e.raw.is_some()).unwrap();
+    p.on_click(i);
+    (d, raw, lossy, p)
+}
+
+#[cfg(unix)]
+#[test]
+fn ops_on_a_non_utf8_name_act_on_that_file_not_its_lossy_twin() {
+    let (d, raw, lossy, mut p) = non_utf8_fixture("ops-raw-rename");
+    assert_eq!(p.on_key(Key::Rename), Outcome::None);
+    for _ in 0..20 {
+        assert_eq!(p.on_key(Key::Backspace), Outcome::None);
+    }
+    for c in "renamed".chars() {
+        assert_eq!(p.on_key(Key::Char(c)), Outcome::None);
+    }
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert_eq!(std::fs::read(d.join("renamed")).unwrap(), b"raw");
+    assert_eq!(std::fs::read(&lossy).unwrap(), b"lossy");
+    assert!(!raw.exists());
+    let _ = std::fs::remove_dir_all(&d);
+
+    let (d, raw, lossy, mut p) = non_utf8_fixture("ops-raw-trash");
+    assert_eq!(p.on_key(Key::Delete), Outcome::None);
+    assert_eq!(p.on_key(Key::Enter), Outcome::None);
+    assert!(!raw.exists(), "the raw file was trashed");
+    assert_eq!(std::fs::read(&lossy).unwrap(), b"lossy");
+    let _ = std::fs::remove_dir_all(&d);
+
+    let (d, raw, _, mut p) = non_utf8_fixture("ops-raw-pick");
+    let i = p.sel;
+    assert_eq!(p.on_activate(i), Outcome::Picked(raw.clone()));
+    std::fs::create_dir(d.join("sub")).unwrap();
+    assert_eq!(p.on_key(Key::Copy), Outcome::None);
+    p.go_to(d.join("sub"));
+    assert_eq!(p.on_key(Key::Paste), Outcome::None);
+    let copied = d.join("sub").join(raw.file_name().unwrap());
+    assert_eq!(
+        std::fs::read(copied).unwrap(),
+        b"raw",
+        "keeps its real name"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn save_asks_before_replacing_a_file_created_after_the_listing() {
+    let d = unique_temp_dir("ops-late-save");
+    let mut p = Picker::new(Mode::Save, &d, &[]);
+    std::fs::write(d.join("late.sav"), b"x").unwrap();
+    for c in "late.sav".chars() {
+        assert_eq!(p.on_key(Key::Char(c)), Outcome::None);
+    }
+    assert_eq!(p.on_key(Key::Enter), Outcome::None, "asks first");
+    assert!(p.overwrite_pending);
+    assert_eq!(p.on_key(Key::Enter), Outcome::Picked(d.join("late.sav")));
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

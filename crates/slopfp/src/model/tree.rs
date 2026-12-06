@@ -54,7 +54,7 @@ impl Tree {
     }
 
     /// Show node `i`'s subfolders, listing them with `list` (sorted names).
-    pub(crate) fn expand(&mut self, i: usize, list: &mut impl FnMut(&Path) -> Vec<String>) {
+    pub(crate) fn expand(&mut self, i: usize, list: &mut impl FnMut(&Path) -> Vec<OsString>) {
         let Some(node) = self.nodes.get(i).filter(|n| !n.expanded) else {
             return;
         };
@@ -86,7 +86,7 @@ impl Tree {
         }
     }
 
-    pub(crate) fn toggle(&mut self, i: usize, list: &mut impl FnMut(&Path) -> Vec<String>) {
+    pub(crate) fn toggle(&mut self, i: usize, list: &mut impl FnMut(&Path) -> Vec<OsString>) {
         if self.nodes.get(i).is_some_and(|n| n.expanded) {
             self.collapse(i);
         } else {
@@ -107,7 +107,7 @@ impl Tree {
     pub(crate) fn reveal(
         &mut self,
         target: &Path,
-        list: &mut impl FnMut(&Path) -> Vec<String>,
+        list: &mut impl FnMut(&Path) -> Vec<OsString>,
         insert_missing: bool,
     ) -> Option<usize> {
         let mut chain: Vec<&Path> = target.ancestors().collect();
@@ -166,16 +166,17 @@ impl Tree {
 
 /// A lister that reads `dir`'s subfolders from disk, sorted
 /// case-insensitively, dot-folders only when `show_hidden`. Unreadable = none.
-fn disk_lister(show_hidden: bool) -> impl FnMut(&Path) -> Vec<String> {
+fn disk_lister(show_hidden: bool) -> impl FnMut(&Path) -> Vec<OsString> {
     move |dir| {
-        let mut names: Vec<String> = crate::source::read_dir(dir)
+        let mut dirs: Vec<Entry> = crate::source::read_dir(dir)
             .unwrap_or_default()
             .into_iter()
             .filter(|e| e.is_dir && (show_hidden || !e.name.starts_with('.')))
-            .map(|e| e.name)
             .collect();
-        names.sort_by_key(|n| n.to_lowercase());
-        names
+        dirs.sort_by_key(|e| e.name.to_lowercase());
+        dirs.into_iter()
+            .map(|e| e.os_name().to_os_string())
+            .collect()
     }
 }
 

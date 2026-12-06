@@ -39,6 +39,8 @@
 
 #![forbid(unsafe_code)]
 
+use std::ffi::{OsStr, OsString};
+use std::io;
 use std::path::{Path, PathBuf};
 
 pub mod model;
@@ -52,10 +54,15 @@ use model::tree::Tree;
 /// `mtime` is seconds since the Unix epoch.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
+    /// The name for display (lossy when the real one is not UTF-8).
     pub name: String,
     pub is_dir: bool,
     pub size: Option<u64>,
     pub mtime: Option<u64>,
+    /// The exact on-disk name when `name` is only a lossy rendering of it
+    /// (not valid UTF-8); `None` when `name` is exact. Every path built for a
+    /// file operation uses [`Entry::os_name`], never `name`.
+    pub raw: Option<OsString>,
 }
 
 impl Entry {
@@ -71,8 +78,28 @@ impl Entry {
             is_dir,
             size,
             mtime,
+            raw: None,
         }
     }
+
+    /// The name exactly as it is on disk.
+    #[must_use]
+    pub fn os_name(&self) -> &OsStr {
+        self.raw.as_deref().unwrap_or(self.name.as_ref())
+    }
+}
+
+/// Moves an entry to the trash ([`source::trash`]); a field so unit tests
+/// can stand in for it and never reach the user's real trash.
+pub(crate) type TrashFn = fn(&Path) -> io::Result<()>;
+
+/// The trash unit tests get by default: it takes nothing.
+#[cfg(test)]
+fn test_trash(_: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "no trash in unit tests",
+    ))
 }
 
 /// Open (return an existing file) vs Save (return `cwd`/typed-name, overwrite-
@@ -436,6 +463,7 @@ pub struct Picker {
     pub(crate) forward: Vec<PathBuf>,
     pub(crate) clipboard: Option<Clip>,
     pub(crate) prompt: Option<Prompt>,
+    pub(crate) trash: TrashFn,
 }
 
 impl Picker {
@@ -493,6 +521,10 @@ impl Picker {
             forward: Vec::new(),
             clipboard: None,
             prompt: None,
+            #[cfg(not(test))]
+            trash: source::trash,
+            #[cfg(test)]
+            trash: test_trash,
         }
     }
 

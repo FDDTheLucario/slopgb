@@ -34,10 +34,11 @@ fn refuse_nesting(src: &Path, dest: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Rename `dir/from` to `dir/to`, returning the new path.
-pub fn rename(dir: &Path, from: &str, to: &str) -> io::Result<PathBuf> {
-    let dest = dir.join(to);
-    rename_no_replace(&dir.join(from), &dest)?;
+/// Give the entry at `src` the new name `to` in the same folder, returning
+/// its new path.
+pub fn rename(src: &Path, to: &str) -> io::Result<PathBuf> {
+    let dest = src.with_file_name(to);
+    rename_no_replace(src, &dest)?;
     Ok(dest)
 }
 

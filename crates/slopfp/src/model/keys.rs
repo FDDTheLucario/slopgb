@@ -152,15 +152,11 @@ impl Picker {
             return Outcome::None;
         }
         let target = self.cwd.join(&self.save_name);
-        // ponytail: case-sensitive compare (Linux-correct); on a
-        // case-insensitive FS a different-case name skips this confirm. No
-        // std-only fix exists — this crate can't detect whether the target
-        // filesystem is case-sensitive.
-        let exists_as_file = self
-            .entries
-            .iter()
-            .any(|e| !e.is_dir && e.name == self.save_name);
-        if exists_as_file && !self.overwrite_pending {
+        // The listing may be stale (a file saved since it was read), so the
+        // disk is asked too; anything there, or unknowable, asks first.
+        let exists = self.entries.iter().any(|e| e.name == self.save_name)
+            || crate::source::occupied(&target);
+        if exists && !self.overwrite_pending {
             self.overwrite_pending = true;
             Outcome::None
         } else {

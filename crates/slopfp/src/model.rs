@@ -169,8 +169,8 @@ impl Picker {
     #[must_use]
     pub(crate) fn resolve_enter(&self) -> EnterAction {
         match self.selected() {
-            Some(e) if e.is_dir => EnterAction::Navigate(self.cwd.join(&e.name)),
-            Some(e) if self.mode == Mode::Open => EnterAction::Pick(self.cwd.join(&e.name)),
+            Some(e) if e.is_dir => EnterAction::Navigate(self.cwd.join(e.os_name())),
+            Some(e) if self.mode == Mode::Open => EnterAction::Pick(self.cwd.join(e.os_name())),
             _ => EnterAction::None,
         }
     }

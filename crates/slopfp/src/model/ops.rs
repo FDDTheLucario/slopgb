@@ -4,14 +4,19 @@
 //! File operations driven from the listing: new folder, rename, delete, and
 //! copy / cut / paste. Nothing changes on disk until the user answers a
 //! prompt: a name for new folder / rename, a yes for delete. Delete moves to
-//! the trash; only when the trash cannot take the entry does a second,
-//! explicit prompt offer a permanent delete. Prompts hold full paths, so a
-//! confirmation acts on exactly what was asked about. Paste never replaces
-//! anything: a copy into a folder holding the same name gets a
-//! `name (copy)` name, a move there is refused.
+//! the trash; only when the trash cannot take the entry does a second prompt
+//! offer a permanent delete, answered only by a typed `y` (Enter there means
+//! no, so a double Enter never deletes permanently).
+//!
+//! Prompts and the clipboard hold the entry's exact on-disk path (never its
+//! lossy display name) plus its [`source::FileId`]; a confirmed delete or a
+//! paste of a cut entry first re-checks that the path still names the same
+//! entry, and refuses if it was replaced. Paste never replaces anything: a
+//! copy into a folder holding the same name gets a `name (copy)` name, a
+//! move there is refused.
 
 use super::*;
-use crate::source;
+use crate::source::{self, FileId};
 use std::io;
 
 /// An open prompt, holding the full paths it acts on.
@@ -21,16 +26,22 @@ pub(crate) enum Prompt {
         dir: PathBuf,
         name: String,
     },
+    /// Rename the entry at `from` (shown as `label`) to `to`.
     Rename {
-        dir: PathBuf,
-        from: String,
+        from: PathBuf,
+        label: String,
         to: String,
     },
     /// Move to the trash?
-    Trash(PathBuf),
-    /// The trash refused (`why`); delete permanently?
+    Trash {
+        path: PathBuf,
+        id: Option<FileId>,
+    },
+    /// The trash refused (`why`); delete permanently? Only a typed `y` says
+    /// yes.
     Delete {
         path: PathBuf,
+        id: Option<FileId>,
         why: String,
     },
 }
@@ -40,18 +51,22 @@ impl Prompt {
         match self {
             Prompt::NewFolder { name, .. } => Some(name),
             Prompt::Rename { to, .. } => Some(to),
-            Prompt::Trash(_) | Prompt::Delete { .. } => None,
+            Prompt::Trash { .. } | Prompt::Delete { .. } => None,
         }
     }
 
     pub(crate) fn view(&self) -> PromptView {
         let (message, input, danger) = match self {
             Prompt::NewFolder { name, .. } => ("New folder name:".to_string(), Some(name), false),
-            Prompt::Rename { from, to, .. } => (format!("Rename '{from}' to:"), Some(to), false),
-            Prompt::Trash(p) => (format!("Move '{}' to the trash?", label_of(p)), None, false),
-            Prompt::Delete { path, why } => (
+            Prompt::Rename { label, to, .. } => (format!("Rename '{label}' to:"), Some(to), false),
+            Prompt::Trash { path, .. } => (
+                format!("Move '{}' to the trash?", label_of(path)),
+                None,
+                false,
+            ),
+            Prompt::Delete { path, why, .. } => (
                 format!(
-                    "Cannot trash ({why}). Delete '{}' PERMANENTLY?",
+                    "Cannot trash ({why}). Delete '{}' PERMANENTLY? Type y to delete, Enter keeps it.",
                     label_of(path)
                 ),
                 None,
@@ -66,11 +81,13 @@ impl Prompt {
     }
 }
 
-/// The picker's clipboard: one entry, to copy or (`cut`) move on paste.
+/// The picker's clipboard: one entry, to copy or (`cut`) move on paste, with
+/// its identity when it was put there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Clip {
     pub(crate) path: PathBuf,
     pub(crate) cut: bool,
+    pub(crate) id: Option<FileId>,
 }
 
 impl Picker {
@@ -81,36 +98,53 @@ impl Picker {
         });
     }
 
+    /// The highlighted entry's exact path and display name.
+    fn selected_path(&self) -> Option<(PathBuf, String)> {
+        self.selected()
+            .map(|e| (self.cwd.join(e.os_name()), e.name.clone()))
+    }
+
     pub(crate) fn start_rename(&mut self) {
-        if let Some(e) = self.selected() {
-            let from = e.name.clone();
+        if let Some((from, label)) = self.selected_path() {
             self.prompt = Some(Prompt::Rename {
-                dir: self.cwd.clone(),
-                to: from.clone(),
                 from,
+                to: label.clone(),
+                label,
             });
         }
     }
 
     pub(crate) fn start_delete(&mut self) {
-        if let Some(e) = self.selected() {
-            self.prompt = Some(Prompt::Trash(self.cwd.join(&e.name)));
+        if let Some((path, _)) = self.selected_path() {
+            let id = source::identity(&path);
+            self.prompt = Some(Prompt::Trash { path, id });
         }
     }
 
     /// Put the highlighted entry on the clipboard (`cut`: move on paste).
     pub(crate) fn clip_selected(&mut self, cut: bool) {
-        if let Some(e) = self.selected() {
-            let name = e.name.clone();
-            self.clipboard = Some(Clip {
-                path: self.cwd.join(&name),
-                cut,
-            });
+        if let Some((path, name)) = self.selected_path() {
+            let id = source::identity(&path);
+            self.clipboard = Some(Clip { path, cut, id });
             self.note(format!("{} '{name}'", if cut { "cut" } else { "copied" }));
         }
     }
 
-    /// Copy / move the clipboard entry into `cwd`.
+    /// `path` no longer names the entry it did when the user chose it: say so
+    /// and report true, so the caller does nothing.
+    fn replaced_since(&mut self, path: &Path, id: &Option<FileId>, when: &str) -> bool {
+        if source::identity(path) == *id {
+            return false;
+        }
+        self.fail(format!(
+            "'{}' changed since {when}; nothing done",
+            label_of(path)
+        ));
+        true
+    }
+
+    /// Copy / move the clipboard entry into `cwd`, under its exact name. A
+    /// cut entry replaced since the cut is not moved (the clip is dropped).
     pub(crate) fn paste(&mut self) {
         let Some(clip) = self.clipboard.clone() else {
             return;
@@ -120,10 +154,16 @@ impl Picker {
             self.note(format!("'{name}' is already here"));
             return;
         }
-        let dest_name = if clip.cut {
-            name.clone()
+        if clip.cut && self.replaced_since(&clip.path, &clip.id, "it was cut") {
+            self.clipboard = None;
+            return;
+        }
+        let raw = clip.path.file_name().unwrap_or_default().to_os_string();
+        let taken = |n: &OsStr| self.entries.iter().any(|e| e.os_name() == n);
+        let dest_name: OsString = if clip.cut || !taken(&raw) {
+            raw
         } else {
-            unique_name(&name, |n| self.entries.iter().any(|e| e.name == n))
+            unique_name(&name, |n| taken(OsStr::new(n))).into()
         };
         let dest = self.cwd.join(&dest_name);
         let result = if clip.cut {
@@ -131,24 +171,35 @@ impl Picker {
         } else {
             source::copy(&clip.path, &dest)
         };
+        let shown = dest_name.to_string_lossy().into_owned();
         match result {
             Ok(()) => {
                 if clip.cut {
                     self.clipboard = None;
                 }
-                self.reload(Some(&dest_name));
-                self.note(format!("pasted '{dest_name}'"));
+                self.reload(Some(&shown));
+                self.note(format!("pasted '{shown}'"));
             }
             Err(e) => self.fail(format!("cannot paste '{name}': {e}")),
         }
     }
 
     /// Prompt keys: Char/Backspace edit a name, Enter answers yes / submits,
-    /// Cancel closes the prompt without doing anything.
+    /// Cancel closes the prompt without doing anything. The permanent-delete
+    /// prompt is the exception: only `y` confirms; Enter, `n` and Cancel
+    /// close it.
     pub(crate) fn on_key_prompt(&mut self, key: Key) -> Outcome {
         let Some(prompt) = self.prompt.as_mut() else {
             return Outcome::None;
         };
+        if matches!(prompt, Prompt::Delete { .. }) {
+            match key {
+                Key::Char('y' | 'Y') => self.confirm_prompt(),
+                Key::Enter | Key::Cancel | Key::Char('n' | 'N') => self.prompt = None,
+                _ => {}
+            }
+            return Outcome::None;
+        }
         match key {
             Key::Char(c) => {
                 if let Some(buf) = prompt.input() {
@@ -182,36 +233,42 @@ impl Picker {
                 let r = source::make_dir(&dir, &name).map(drop);
                 self.finish(r, &dir, Some(&name), format!("created '{name}'"));
             }
-            Prompt::Rename { dir, from, to } => {
-                if to == from {
+            Prompt::Rename { from, label, to } => {
+                if to == label {
                     return;
                 }
                 if let Err(why) = validate_name(&to) {
                     self.fail(why);
-                    self.prompt = Some(Prompt::Rename { dir, from, to });
+                    self.prompt = Some(Prompt::Rename { from, label, to });
                     return;
                 }
-                let r = source::rename(&dir, &from, &to).map(drop);
-                self.finish(r, &dir, Some(&to), format!("renamed '{from}' to '{to}'"));
+                let r = source::rename(&from, &to).map(drop);
+                let msg = format!("renamed '{label}' to '{to}'");
+                self.finish(r, parent_of(&from), Some(&to), msg);
             }
-            Prompt::Trash(path) => {
-                let r = source::trash(&path);
-                self.trashed(path, r);
+            Prompt::Trash { path, id } => {
+                if !self.replaced_since(&path, &id, "you chose to delete it") {
+                    let r = (self.trash)(&path);
+                    self.trashed(path, id, r);
+                }
             }
-            Prompt::Delete { path, .. } => {
-                let msg = format!("deleted '{}'", label_of(&path));
-                self.finish(source::remove(&path), parent_of(&path), None, msg);
+            Prompt::Delete { path, id, .. } => {
+                if !self.replaced_since(&path, &id, "you chose to delete it") {
+                    let msg = format!("deleted '{}'", label_of(&path));
+                    self.finish(source::remove(&path), parent_of(&path), None, msg);
+                }
             }
         }
     }
 
     /// The trash's answer for `path`: `Unsupported` (no trash can take it)
     /// opens the permanent-delete prompt; anything else is reported.
-    pub(crate) fn trashed(&mut self, path: PathBuf, result: io::Result<()>) {
+    fn trashed(&mut self, path: PathBuf, id: Option<FileId>, result: io::Result<()>) {
         match result {
             Err(e) if e.kind() == io::ErrorKind::Unsupported => {
                 self.prompt = Some(Prompt::Delete {
                     path,
+                    id,
                     why: e.to_string(),
                 });
             }

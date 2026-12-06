@@ -32,7 +32,11 @@ cargo test -p slopfp     # units + tests/nav.rs
 - Zero dependencies, forever. Zero rendering — the host draws the view-model.
 - Keep `source` (and `source/`) the sole `std::fs` boundary; everything else
   stays pure and unit-testable without a filesystem (the tree takes its
-  lister as a closure; the trash's answer is injectable via `trashed`).
+  lister as a closure; the trash is the `Picker::trash` fn field).
 - Tests never touch the user's real trash or files: disk tests use
-  `source::tests::unique_temp_dir`.
-- A destructive file effect only ever follows an explicit prompt answer.
+  `source::tests::unique_temp_dir`, and under `cfg(test)` `Picker::trash`
+  defaults to a stand-in that refuses.
+- A destructive file effect only ever follows an explicit prompt answer, acts
+  on the entry's exact on-disk name (`Entry::os_name`, never the lossy
+  `name`), re-checks its `source::FileId` first, and never replaces anything
+  (claim new names atomically; no check-then-write).

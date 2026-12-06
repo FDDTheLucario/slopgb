@@ -6,14 +6,14 @@ use super::*;
 
 /// Subfolders of a small fake tree: `/` → home, srv; `/home` → alice, bob;
 /// `/home/alice` → roms; everything else empty.
-fn fake(dir: &Path) -> Vec<String> {
+fn fake(dir: &Path) -> Vec<OsString> {
     let kids: &[&str] = match dir.to_str().unwrap_or("") {
         "/" => &["home", "srv"],
         "/home" => &["alice", "bob"],
         "/home/alice" => &["roms"],
         _ => &[],
     };
-    kids.iter().map(|s| s.to_string()).collect()
+    kids.iter().map(OsString::from).collect()
 }
 
 fn rooted() -> Tree {
