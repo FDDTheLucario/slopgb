@@ -224,6 +224,19 @@ pub(crate) fn typed_path(text: &str) -> PathBuf {
     PathBuf::from(text)
 }
 
+/// `path` made absolute against the process's current directory, `.` and
+/// `..` folded lexically like every path the picker goes to (no disk
+/// access, links not resolved). A path that has a root is kept as it is.
+/// The picker applies it to every path it is given; a host keeping paths
+/// (recent files, bookmarks) can too.
+#[must_use]
+pub fn absolute(path: &Path) -> PathBuf {
+    if path.has_root() {
+        return path.to_path_buf();
+    }
+    std::path::absolute(path).map_or_else(|_| path.to_path_buf(), |p| normalize(&p))
+}
+
 /// Fold `.` and `..` out of an absolute path lexically (`..` at the root
 /// stays at the root), without touching the disk or resolving links.
 pub(crate) fn normalize(path: &Path) -> PathBuf {

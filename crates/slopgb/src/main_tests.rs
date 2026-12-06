@@ -405,16 +405,33 @@ fn frame_duration_matches_hardware_rate() {
 #[test]
 fn recent_list_dedups_to_front_and_caps_at_ten() {
     let mut recent: Vec<PathBuf> = Vec::new();
-    push_recent_into(&mut recent, Path::new("a.gb"));
-    push_recent_into(&mut recent, Path::new("b.gb"));
-    assert_eq!(recent, vec![PathBuf::from("b.gb"), PathBuf::from("a.gb")]);
+    let (a, b) = (PathBuf::from("/roms/a.gb"), PathBuf::from("/roms/b.gb"));
+    push_recent_into(&mut recent, &a);
+    push_recent_into(&mut recent, &b);
+    assert_eq!(recent, vec![b.clone(), a.clone()]);
     // Re-loading A moves it to the front (deduped, no duplicate entry).
-    push_recent_into(&mut recent, Path::new("a.gb"));
-    assert_eq!(recent, vec![PathBuf::from("a.gb"), PathBuf::from("b.gb")]);
+    push_recent_into(&mut recent, &a);
+    assert_eq!(recent, vec![a, b]);
     // Capped at 10 most-recent.
     for i in 0..15 {
-        push_recent_into(&mut recent, Path::new(&format!("rom{i}.gb")));
+        push_recent_into(&mut recent, Path::new(&format!("/roms/rom{i}.gb")));
     }
     assert_eq!(recent.len(), 10);
-    assert_eq!(recent[0], PathBuf::from("rom14.gb"), "most-recent first");
+    assert_eq!(
+        recent[0],
+        PathBuf::from("/roms/rom14.gb"),
+        "most-recent first"
+    );
+}
+
+#[test]
+fn a_relative_rom_path_is_remembered_absolute() {
+    // A CLI path as typed: the picker later opens its folder, and the
+    // process's current directory may differ by then.
+    let mut recent: Vec<PathBuf> = Vec::new();
+    push_recent_into(&mut recent, Path::new("roms/../a.gb"));
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(recent, vec![cwd.join("a.gb")]);
+    push_recent_into(&mut recent, &cwd.join("a.gb"));
+    assert_eq!(recent.len(), 1, "the same ROM either way");
 }

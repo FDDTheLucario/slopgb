@@ -177,7 +177,13 @@ listing was read (the disk is checked at submit).
   (unreadable, not UTF-8) nothing is written and the status line says so;
   only a missing file starts empty. The same rule holds for every settings
   save, whose failure shows the `Settings not saved` error box.
-- Recent places: derived from the persisted recent-ROMs list.
+- Recent places: derived from the persisted recent-ROMs list. A loaded
+  ROM's path is stored absolute (a CLI path is relative to a working
+  directory that may change).
+- Every path the picker is given (start folder, recent, bookmarks) is made
+  absolute against the process's working directory, `.` / `..` folded
+  (`slopfp::absolute`), so Up, the breadcrumbs, the tree and new bookmarks
+  work from a relative start.
 - Sort, hidden, tree toggle, history and clipboard are per picker session.
 
 ## Limitations

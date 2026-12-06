@@ -914,11 +914,12 @@ fn cpu_usage_pct(delta_cycles: u64, delta_halt: u64) -> f64 {
     100.0 * active as f64 / delta_cycles as f64
 }
 
-/// Insert `path` at the front of the recent-ROMs list (MN4): de-duplicated,
-/// most-recent first, capped at 10. A free function so the list logic is
-/// unit-testable without a live `App`.
+/// Insert `path` at the front of the recent-ROMs list (MN4): made absolute
+/// (a CLI path is relative to a working directory that may change),
+/// de-duplicated, most-recent first, capped at 10. A free function so the
+/// list logic is unit-testable without a live `App`.
 fn push_recent_into(recent: &mut Vec<PathBuf>, path: &Path) {
-    let p = path.to_path_buf();
+    let p = slopfp::absolute(path);
     recent.retain(|e| e != &p);
     recent.insert(0, p);
     recent.truncate(10);

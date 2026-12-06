@@ -165,3 +165,48 @@ fn a_visible_tree_syncs_to_cwd_on_navigation() {
     assert_eq!(p.focus, Focus::Tree);
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn absolute_resolves_against_the_process_cwd_and_folds_dots() {
+    let cwd = std::env::current_dir().unwrap();
+    assert_eq!(absolute(Path::new("a/../b/./c")), cwd.join("b").join("c"));
+    assert_eq!(
+        absolute(Path::new("/x/../y")),
+        Path::new("/x/../y"),
+        "a rooted path is kept as it is"
+    );
+}
+
+/// `path` spelled relative to the process's current directory.
+#[cfg(unix)]
+fn relative_to_cwd(path: &Path) -> PathBuf {
+    let cwd = std::env::current_dir().unwrap();
+    let up: PathBuf = cwd.components().skip(1).map(|_| "..").collect();
+    up.join(path.strip_prefix("/").unwrap())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_relative_start_folder_is_made_absolute() {
+    let d = fixture("nav-relative");
+    let rel = relative_to_cwd(&d.join("a"));
+    assert!(rel.is_relative());
+    let mut p = Picker::new(Mode::Open, &rel, &[]).with_recent(vec![rel.clone()]);
+    assert_eq!(p.cwd(), d.join("a"));
+    assert_eq!(p.recent, vec![d.join("a")]);
+    assert_eq!(
+        p.on_key(Key::Bookmark),
+        Outcome::Bookmarks(vec![d.join("a")]),
+        "an absolute bookmark"
+    );
+    p.set_panes(0, 400);
+    let v = p.view(5);
+    assert!(
+        v.tree.rows.iter().all(|r| !r.label.is_empty()),
+        "no blank root"
+    );
+    assert_eq!(v.tree.rows[0].label, "/");
+    assert_eq!(p.on_key(Key::Parent), Outcome::None);
+    assert_eq!(p.cwd(), d, "Up works");
+    let _ = std::fs::remove_dir_all(&d);
+}

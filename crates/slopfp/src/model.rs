@@ -23,7 +23,7 @@ use std::path::Path;
 
 mod fmt;
 mod keys;
-mod nav;
+pub(crate) mod nav;
 pub(crate) mod ops;
 mod places;
 pub(crate) mod tree;

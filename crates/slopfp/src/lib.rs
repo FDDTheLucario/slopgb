@@ -46,6 +46,7 @@ use std::path::{Path, PathBuf};
 pub mod model;
 pub mod source;
 
+pub use model::nav::absolute;
 use model::ops::{Clip, Prompt};
 use model::tree::Tree;
 
@@ -470,13 +471,13 @@ pub struct Picker {
 }
 
 impl Picker {
-    /// Build a picker rooted at `cwd`, reading its contents and the places
-    /// panel from disk now. `filters` are extensions without the dot
-    /// (case-insensitive). A read error leaves an empty listing and a status
-    /// message rather than failing.
+    /// Build a picker rooted at `cwd` (a relative one is made [`absolute`]),
+    /// reading its contents and the places panel from disk now. `filters`
+    /// are extensions without the dot (case-insensitive). A read error leaves
+    /// an empty listing and a status message rather than failing.
     #[must_use]
     pub fn new(mode: Mode, cwd: impl Into<PathBuf>, filters: &[&str]) -> Self {
-        let cwd = cwd.into();
+        let cwd = absolute(&cwd.into());
         let (entries, status) = match source::read_dir(&cwd) {
             Ok(e) => (e, String::new()),
             Err(e) => (Vec::new(), format!("cannot read {}: {e}", cwd.display())),
@@ -491,12 +492,13 @@ impl Picker {
     }
 
     /// Pure constructor: build a picker over an in-memory listing without
-    /// touching the filesystem. This is the seam the [`model`] unit tests use.
+    /// touching the filesystem (a relative `cwd` is made [`absolute`]). This
+    /// is the seam the [`model`] unit tests use.
     #[must_use]
     pub fn with_entries(mode: Mode, cwd: impl Into<PathBuf>, entries: Vec<Entry>) -> Self {
         Self {
             mode,
-            cwd: cwd.into(),
+            cwd: absolute(&cwd.into()),
             entries,
             sel: 0,
             offset: 0,
@@ -546,18 +548,19 @@ impl Picker {
         self
     }
 
-    /// The host's recent directories, most recent first (builder-style).
+    /// The host's recent directories, most recent first (builder-style;
+    /// made [`absolute`]).
     #[must_use]
     pub fn with_recent(mut self, dirs: Vec<PathBuf>) -> Self {
-        self.recent = dirs;
+        self.recent = dirs.iter().map(|d| absolute(d)).collect();
         self
     }
 
-    /// The host's saved bookmarks (builder-style). Changes come back as
-    /// [`Outcome::Bookmarks`].
+    /// The host's saved bookmarks (builder-style; made [`absolute`]).
+    /// Changes come back as [`Outcome::Bookmarks`].
     #[must_use]
     pub fn with_bookmarks(mut self, bookmarks: Vec<PathBuf>) -> Self {
-        self.bookmarks = bookmarks;
+        self.bookmarks = bookmarks.iter().map(|b| absolute(b)).collect();
         self
     }
 
