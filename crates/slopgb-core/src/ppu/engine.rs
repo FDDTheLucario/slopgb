@@ -643,8 +643,8 @@ impl Ppu {
             // ly-dmgC-cgbBC's ds ladder reads 153 at three consecutive
             // 2-dot-spaced points; SameBoy display.c holds LY=153 for
             // the longer sleep when `cgb_double_speed`, and at either
-            // speed on CPU CGB E (`model > GB_MODEL_CGB_C`).
-            let late = self.ds || self.model == Model::CgbE;
+            // speed on CPU CGB E and the AGB (`model > GB_MODEL_CGB_C`).
+            let late = self.ds || matches!(self.model, Model::CgbE | Model::Agb);
             let wrap = if self.model.is_cgb() && late { 6 } else { 4 };
             if self.dot == wrap {
                 self.ly = 0;
