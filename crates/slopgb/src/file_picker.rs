@@ -84,6 +84,11 @@ impl FilePicker {
         self.picker.on_key(key)
     }
 
+    /// Show a host-side failure on the picker's status line.
+    pub(crate) fn report_error(&mut self, msg: impl Into<String>) {
+        self.picker.report_error(msg);
+    }
+
     /// Draw the picker over a `window_w` x `window_h` surface and record the
     /// click targets. While a prompt is open only its answer buttons stay
     /// clickable.

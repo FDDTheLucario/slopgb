@@ -22,6 +22,12 @@ impl Picker {
         self.error = true;
     }
 
+    /// Show a host-side failure (e.g. persisting [`Outcome::Bookmarks`]
+    /// failed) on the status line, as an error.
+    pub fn report_error(&mut self, msg: impl Into<String>) {
+        self.fail(msg);
+    }
+
     /// Report a completed action on the status line.
     pub(crate) fn note(&mut self, msg: impl Into<String>) {
         self.status = msg.into();

@@ -9,6 +9,7 @@ mod bgb;
 mod ini;
 mod native;
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::windows::options::Settings;
@@ -93,28 +94,47 @@ pub fn save(settings: &Settings, recent: &[PathBuf]) {
 }
 
 /// Persist the file picker's bookmarks to the native file's `[bookmarks]`
-/// section, leaving every other key as it is. Inert under `cfg(test)`, like
+/// section, leaving every other key as it is. An error (the existing file
+/// could not be read, or the write failed) is returned for the caller to
+/// show; the file is then left untouched. Inert under `cfg(test)`, like
 /// [`save`].
-pub fn save_bookmarks(bookmarks: &[PathBuf]) {
+pub fn save_bookmarks(bookmarks: &[PathBuf]) -> io::Result<()> {
     if cfg!(test) {
-        return;
+        return Ok(());
     }
-    if let Some(path) = native_path() {
-        save_bookmarks_to(&path, bookmarks);
+    match native_path() {
+        Some(path) => save_bookmarks_to(&path, bookmarks),
+        None => Ok(()),
     }
 }
 
-fn save_bookmarks_to(path: &Path, bookmarks: &[PathBuf]) {
-    let mut doc = std::fs::read_to_string(path)
-        .map_or_else(|_| native::Doc::parse(""), |t| native::Doc::parse(&t));
+fn save_bookmarks_to(path: &Path, bookmarks: &[PathBuf]) -> io::Result<()> {
+    let mut doc = read_doc(path)?;
     doc.set_list("bookmarks", &path_strings(bookmarks));
-    write_atomic(path, &doc.serialize());
+    crate::session::write_atomic(path, doc.serialize().as_bytes())
 }
 
+/// The native doc at `path` to update: empty when the file does not exist
+/// yet. Any other read failure (unreadable, not UTF-8) is an error, so a
+/// writer never replaces a settings file it could not read.
+fn read_doc(path: &Path) -> io::Result<native::Doc> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(native::Doc::parse(&text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(native::Doc::parse("")),
+        Err(e) => Err(e),
+    }
+}
+
+/// The paths of a `[recent]` / `[bookmarks]` list as file values. A path
+/// that would not read back as itself is left out: not UTF-8 (it would be
+/// written lossily), a line break (it would start a new key or section), or
+/// surrounding whitespace (the parser trims values).
 fn path_strings(paths: &[PathBuf]) -> Vec<String> {
     paths
         .iter()
-        .map(|p| p.to_string_lossy().into_owned())
+        .filter_map(|p| p.to_str())
+        .filter(|s| !s.contains(['\n', '\r']) && s.trim() == *s)
+        .map(str::to_string)
         .collect()
 }
 
@@ -157,8 +177,16 @@ fn load_from_paths(native: Option<&Path>, bgb: Option<&Path>) -> Loaded {
 }
 
 fn save_native(path: &Path, settings: &Settings, recent: &[PathBuf]) {
-    let mut doc = std::fs::read_to_string(path)
-        .map_or_else(|_| native::Doc::parse(""), |t| native::Doc::parse(&t));
+    let mut doc = match read_doc(path) {
+        Ok(doc) => doc,
+        Err(e) => {
+            eprintln!(
+                "slopgb: settings not saved, cannot read {}: {e}",
+                path.display()
+            );
+            return;
+        }
+    };
     native::to_doc(settings, &path_strings(recent), &mut doc);
     write_atomic(path, &doc.serialize());
 }

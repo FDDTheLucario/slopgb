@@ -88,7 +88,7 @@ fn native_save_preserves_an_unknown_key() {
 fn bookmarks_round_trip_and_survive_a_settings_save() {
     let path = tmp("bookmarks.conf");
     let marks = vec![PathBuf::from("/roms/gbc"), PathBuf::from("/srv/my saves")];
-    save_bookmarks_to(&path, &marks);
+    save_bookmarks_to(&path, &marks).unwrap();
     assert_eq!(load_native(&path).bookmarks, marks);
 
     // The settings writer leaves the bookmark section alone.
@@ -98,12 +98,59 @@ fn bookmarks_round_trip_and_survive_a_settings_save() {
     assert_eq!(loaded.recent, vec![PathBuf::from("/r/a.gb")]);
 
     // And the bookmark writer leaves the settings + recents alone.
-    save_bookmarks_to(&path, &marks[1..]);
+    save_bookmarks_to(&path, &marks[1..]).unwrap();
     let loaded = load_native(&path);
     assert_eq!(loaded.bookmarks, marks[1..]);
     assert_eq!(loaded.recent, vec![PathBuf::from("/r/a.gb")]);
-    save_bookmarks_to(&path, &[]);
+    save_bookmarks_to(&path, &[]).unwrap();
     assert!(load_native(&path).bookmarks.is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn an_unreadable_settings_file_is_never_replaced() {
+    let path = tmp("unreadable.conf");
+    // Not UTF-8: `read_to_string` fails, but the user's settings are in there.
+    let original = b"version = 1\n[system]\nmodel = cgb\n# caf\xe9\n".to_vec();
+    std::fs::write(&path, &original).unwrap();
+    assert!(save_bookmarks_to(&path, &[PathBuf::from("/roms")]).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), original, "bookmark writer");
+    save_native(&path, &Settings::default(), &[]);
+    assert_eq!(std::fs::read(&path).unwrap(), original, "settings writer");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn paths_that_cannot_round_trip_are_not_written() {
+    let path = tmp("inject.conf");
+    let marks = vec![
+        PathBuf::from("/ok"),
+        PathBuf::from("/x\n[system]\nmodel = cgb"),
+        PathBuf::from("/cr\rhere"),
+        PathBuf::from(" /leading-space"),
+        PathBuf::from("/trailing-space "),
+    ];
+    save_bookmarks_to(&path, &marks).unwrap();
+    let loaded = load_native(&path);
+    assert_eq!(loaded.bookmarks, vec![PathBuf::from("/ok")]);
+    assert_eq!(
+        loaded.settings.model,
+        Settings::default().model,
+        "no injected section"
+    );
+    save_native(&path, &Settings::default(), &marks);
+    assert_eq!(load_native(&path).recent, vec![PathBuf::from("/ok")]);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_path_is_not_written_lossily() {
+    use std::os::unix::ffi::OsStrExt;
+    let path = tmp("nonutf8.conf");
+    let bad = PathBuf::from(std::ffi::OsStr::from_bytes(b"/roms/caf\xe9"));
+    save_bookmarks_to(&path, &[bad, PathBuf::from("/ok")]).unwrap();
+    assert_eq!(load_native(&path).bookmarks, vec![PathBuf::from("/ok")]);
     let _ = std::fs::remove_file(&path);
 }
 

@@ -170,7 +170,11 @@ impl App {
                 self.picker_last_click = None;
             }
             Some(PickerOutcome::Bookmarks(list)) => {
-                crate::settings_file::save_bookmarks(&list);
+                if let Err(e) = crate::settings_file::save_bookmarks(&list) {
+                    if let Some(fp) = self.file_picker.as_mut() {
+                        fp.report_error(format!("bookmarks not saved: {e}"));
+                    }
+                }
                 self.bookmarks = list;
             }
             Some(PickerOutcome::None) | None => {}
