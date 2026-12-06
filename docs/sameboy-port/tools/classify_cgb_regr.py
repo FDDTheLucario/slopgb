@@ -47,12 +47,15 @@ ROOT = os.environ.get(
 if not os.path.isdir(ROOT):
     sys.exit(f"ROM collection not found at {ROOT} — set SLOPGB_GBTR_ROOT. "
              "Classifying zero rows is a vacuous result, not a bar.")
-# Scratch dir for the per-ROM copy + the tester's BMP; the writes below assume it.
-os.makedirs('/tmp/s7', exist_ok=True)
+# Private scratch dir for the per-ROM copy + the tester's BMP, so concurrent
+# runs (one per row chunk) never read each other's frame.
+import tempfile
+SCR = tempfile.mkdtemp(prefix='clscgb_')
+GBC, BMP = os.path.join(SCR, 'cls.gbc'), os.path.join(SCR, 'cls.bmp')
 rows=[l.strip() for l in open(sys.argv[1]) if l.strip()]
 # Output prefix, same contract as classify_dmg.py (census.py reads
-# <pref>_bug/_floor/_unk.txt); default keeps the standalone /tmp/s7 names.
-pref=sys.argv[2] if len(sys.argv)>2 else '/tmp/s7/cls'
+# <pref>_bug/_floor/_unk.txt); default writes into the private scratch dir.
+pref=sys.argv[2] if len(sys.argv)>2 else os.path.join(SCR, 'cls')
 bug=[];floor=[];unk=[]
 for rel in rows:
     m=re.search(r'cgb04c_out([0-9A-Fa-f]+)\.gb',rel)
@@ -60,13 +63,13 @@ for rel in rows:
     want=m.group(1).upper()
     src=os.path.join(ROOT,rel)
     if not os.path.exists(src): unk.append((rel,'','')); continue
-    shutil.copy(src,'/tmp/s7/cls.gbc')
+    shutil.copy(src,GBC)
     # A row whose tester run writes no BMP must not be judged on the previous
     # row's leftover frame.
-    if os.path.exists('/tmp/s7/cls.bmp'): os.remove('/tmp/s7/cls.bmp')
-    subprocess.run([SBT,CGB_FLAG,'--length','4','/tmp/s7/cls.gbc'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-    if not os.path.exists('/tmp/s7/cls.bmp'): unk.append((rel,'','')); continue
-    sb=ocr('/tmp/s7/cls.bmp',len(want))
+    if os.path.exists(BMP): os.remove(BMP)
+    subprocess.run([SBT,CGB_FLAG,'--length','4',GBC],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    if not os.path.exists(BMP): unk.append((rel,'','')); continue
+    sb=ocr(BMP,len(want))
     if '?' in sb: unk.append((rel,sb,want)); continue
     if sb==want: bug.append(rel)
     else: floor.append((rel,sb,want))
