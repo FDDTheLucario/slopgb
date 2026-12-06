@@ -89,7 +89,10 @@ impl App {
                 if let Some(pk) =
                     file_picker::winit_key_to_picker(code, key.text.as_deref(), self.modifiers)
                 {
-                    let outcome = self.file_picker.as_mut().map(|fp| fp.feed_key(pk));
+                    let outcome = self
+                        .file_picker
+                        .as_mut()
+                        .map(|fp| fp.feed_key_event(pk, key.repeat));
                     self.resolve_file_picker(outcome);
                 }
             }

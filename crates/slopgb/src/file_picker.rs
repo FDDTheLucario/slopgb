@@ -80,8 +80,21 @@ impl FilePicker {
         self.purpose
     }
 
+    /// Feed a key. The click targets of the last render are dropped: the key
+    /// may have opened a prompt or changed the listing, and a click landing
+    /// before the next redraw must not hit what used to be drawn there.
     pub(crate) fn feed_key(&mut self, key: Key) -> Outcome {
+        self.hits.clear();
         self.picker.on_key(key)
+    }
+
+    /// [`Self::feed_key`] for a keyboard event: an auto-repeat is ignored
+    /// while a prompt is open, so a held key can never answer one.
+    pub(crate) fn feed_key_event(&mut self, key: Key, repeat: bool) -> Outcome {
+        if repeat && self.picker.prompt_open() {
+            return Outcome::None;
+        }
+        self.feed_key(key)
     }
 
     /// Show a host-side failure on the picker's status line.

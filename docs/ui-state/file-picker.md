@@ -68,6 +68,7 @@ theme swap only recolours (pinned by
 | Left / Right | tree: collapse or go to parent / expand or go to first child |
 | Enter | listing: open folder / pick file; places: go; tree: toggle; path bar: go; name field: save; prompt: yes |
 | Esc | close a prompt / leave a text field, else close the picker |
+| y | the permanent-delete prompt only: delete (Enter / n / Esc keep the file) |
 | Alt+Left / Alt+Right | history back / forward |
 | Alt+Up, Backspace | up one level (highlights the folder left) |
 | Ctrl+L | toggle the editable path bar (`~` = home, relative = from cwd) |
@@ -83,12 +84,20 @@ theme swap only recolours (pinned by
 | Ctrl+C / Ctrl+X / Ctrl+V | copy / cut / paste |
 
 Toolbar buttons do the same as their key with the listing focused, whatever
-had focus. While a prompt is open it takes every key, and only its buttons
-are clickable.
+had focus. While a prompt is open it takes every key, only its buttons are
+clickable, and auto-repeated keys are ignored. Every key drops the click
+targets of the last frame, so a click arriving before the redraw does
+nothing rather than hitting what used to be drawn there.
 
 ## File operations
 
-All go through `slopfp::source` and never replace an existing entry.
+All go through `slopfp::source` and never replace an existing entry. The
+refusal is atomic, not a check followed by a write: every new name is claimed
+by a call that fails if it is taken (`create_dir`, `create_new`, `symlink`,
+`hard_link`; a folder rename claims the name with an empty folder the unix
+rename then replaces), so an entry appearing meanwhile survives. Operations
+use the entry's exact on-disk name, also when it is not UTF-8 (the list
+shows a lossy rendering).
 
 - **New folder / Rename**: a name prompt; empty, `.`, `..`, or a name with a
   separator is refused and the prompt stays open. Renaming onto an existing
@@ -99,23 +108,36 @@ All go through `slopfp::source` and never replace an existing entry.
   (percent-encoded `Path=`, `DeletionDate=`), so the desktop's trash can
   restore it. When the trash can't take it (another filesystem, a trash
   folder that can't be created or written, or Windows / macOS) a second
-  prompt in red asks `Delete 'x' PERMANENTLY?`; only that second yes deletes.
-  A failure moving the entry itself (permission denied) is just reported.
+  prompt in red asks `Delete 'x' PERMANENTLY?`. Only a typed `y` (or the
+  `Delete permanently` button, drawn at the far left, away from where Yes
+  was) deletes; Enter, `n` and Esc keep the file, so a double Enter can't
+  delete permanently. A failure moving the entry itself (permission denied)
+  is just reported.
 - **Copy / Cut / Paste**: one entry on the picker's own clipboard. A copy into
   a folder already holding the name becomes `name (copy).ext`,
   `name (copy 2).ext`, ... A move onto an existing name is refused; a move to
   another filesystem copies then deletes the source only after the copy
-  succeeded. Folders copy recursively; symlinks are recreated, not followed.
-  A folder can't be pasted into itself.
+  succeeded. Folders copy recursively; symlinks are recreated, not followed;
+  devices, FIFOs and sockets are refused. A folder can't be pasted into
+  itself, also through a symlinked spelling of its own subtree (canonical
+  paths are compared).
 
-Each prompt holds the full paths it was opened for, and navigating closes it,
-so a confirmation can only act on what it asked about.
+Each prompt holds the full paths it was opened for, and navigating closes it.
+A delete prompt and a cut also record the entry's identity (device + inode
+on unix, size + mtime for files); confirming the delete or pasting the cut
+entry first re-checks it and does nothing if the path now names a
+replacement. Save asks before replacing a file even when it appeared after
+the listing was read (the disk is checked at submit).
 
 ## Persistence
 
 - Bookmarks: the native `slopgb.conf` `[bookmarks]` section (`0 = /path`, ...),
   written on every change (`settings_file::save_bookmarks`, read into
   `App::bookmarks`). Not exported to `bgb.ini` (bgb has no equivalent).
+  A path that would not read back as itself is not written (not UTF-8, a
+  line break, surrounding whitespace). If the existing `slopgb.conf` can't
+  be read (unreadable, not UTF-8) nothing is written and the picker's status
+  line says so; only a missing file starts empty.
 - Recent places: derived from the persisted recent-ROMs list.
 - Sort, hidden, tree toggle, history and clipboard are per picker session.
 

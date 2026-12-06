@@ -281,6 +281,17 @@ pub(super) fn field(
 /// An open prompt's answer row: the name box (name prompts) and OK/Cancel,
 /// or Yes/No for a confirmation. Its question shows on the status line.
 fn prompt(c: &mut Canvas, band: Rect, p: &PromptView, theme: &Theme, hits: &mut Hits) {
+    if p.danger {
+        // The irreversible answer types `y` (the only key that confirms it)
+        // and sits at the far left, away from where the trash prompt's Yes
+        // was, so a double-click on Yes lands on Cancel instead.
+        let delete = Button::new("Delete permanently", Hit::Prompt(Key::Char('y')));
+        let cancel = Button::new("Cancel", Hit::Prompt(Key::Cancel));
+        button_row(c, band, band.x, band.right(), &[delete], theme, hits);
+        let x = band.right() - button_w("Cancel");
+        button_row(c, band, x, band.right() + 1, &[cancel], theme, hits);
+        return;
+    }
     let (yes, no) = if p.input.is_some() {
         ("OK", "Cancel")
     } else {
@@ -316,8 +327,12 @@ pub(super) fn status(c: &mut Canvas, band: Rect, v: &View, theme: &Theme) {
 
 /// The keys that apply right now (the focused pane's, or a prompt's).
 pub(super) fn hint(c: &mut Canvas, band: Rect, v: &View, theme: &Theme) {
-    let text = if v.prompt.is_some() {
-        "Enter = yes / OK   Esc = no / cancel"
+    let text = if let Some(p) = &v.prompt {
+        if p.danger {
+            "y = delete permanently   Enter / n / Esc = keep it"
+        } else {
+            "Enter = yes / OK   Esc = no / cancel"
+        }
     } else {
         match v.focus {
             Focus::Places => "Enter open  Del remove bookmark  ^D bookmark here  Tab next pane",

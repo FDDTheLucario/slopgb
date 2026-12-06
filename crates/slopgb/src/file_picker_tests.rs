@@ -19,7 +19,7 @@ fn file(name: &str) -> Entry {
 fn picker_with(mode: Mode, entries: Vec<Entry>) -> FilePicker {
     let mut fp = FilePicker::new(
         PathPurpose::LoadRom,
-        Picker::with_entries(mode, "/x", entries),
+        Picker::with_entries(mode, "/x", entries).with_trash(no_trash),
     );
     assert_eq!(fp.feed_key(Key::ToggleTree), Outcome::None);
     fp
@@ -270,6 +270,77 @@ fn header_click_sorts_and_cancel_closes() {
     let size_header = rect_of(&fp, &Hit::Sort(SortKey::Size));
     assert!(size_header.w > 0);
     assert_eq!(click(&mut fp, &Hit::Close, false), Outcome::Cancelled);
+}
+
+/// Trash stand-ins: these tests must never reach the real trash.
+fn pretend_trash(_: &std::path::Path) -> std::io::Result<()> {
+    Ok(())
+}
+
+fn no_trash(_: &std::path::Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "no trash",
+    ))
+}
+
+fn picker_trashing_with(trash: fn(&std::path::Path) -> std::io::Result<()>) -> FilePicker {
+    let picker =
+        Picker::with_entries(Mode::Open, "/x", vec![file("a.gb"), file("b.gb")]).with_trash(trash);
+    let mut fp = FilePicker::new(PathPurpose::LoadRom, picker);
+    assert_eq!(fp.feed_key(Key::ToggleTree), Outcome::None);
+    fp
+}
+
+#[test]
+fn a_click_after_a_key_changed_the_screen_waits_for_the_redraw() {
+    let mut fp = picker_trashing_with(pretend_trash);
+    render(&mut fp, W, H, &Theme::LIGHT);
+    let open = rect_of(&fp, &Hit::Accept);
+    assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
+    assert_eq!(fp.on_click(open.x + 2, open.y + 2, false), Outcome::None);
+    assert!(
+        fp.picker.prompt_open(),
+        "the stale Open button must not answer the new prompt"
+    );
+}
+
+#[test]
+fn key_repeat_never_answers_a_prompt() {
+    let mut fp = picker_trashing_with(no_trash);
+    assert_eq!(fp.feed_key_event(Key::Down, true), Outcome::None);
+    render(&mut fp, W, H, &Theme::LIGHT);
+    assert!(fp.hits.iter().any(|(_, h)| *h == Hit::Row(1)));
+    assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
+    assert_eq!(fp.feed_key_event(Key::Enter, true), Outcome::None);
+    let prompt = fp.picker.view(5).prompt.expect("still open");
+    assert!(!prompt.danger, "still the first (trash) prompt, unanswered");
+}
+
+#[test]
+fn the_permanent_delete_button_types_y_and_sits_away_from_yes() {
+    let mut fp = picker_trashing_with(no_trash);
+    assert_eq!(fp.feed_key(Key::Delete), Outcome::None);
+    render(&mut fp, W, H, &Theme::DARK);
+    let yes = rect_of(&fp, &Hit::Prompt(Key::Enter));
+    assert_eq!(
+        click(&mut fp, &Hit::Prompt(Key::Enter), false),
+        Outcome::None
+    );
+    render(&mut fp, W, H, &Theme::DARK);
+    let delete = rect_of(&fp, &Hit::Prompt(Key::Char('y')));
+    let overlap = delete.intersect(&yes);
+    assert!(
+        overlap.w == 0 || overlap.h == 0,
+        "a double-click on Yes must not land on the permanent delete"
+    );
+    assert!(fp.hits.iter().all(|(_, h)| *h != Hit::Prompt(Key::Enter)));
+    rect_of(&fp, &Hit::Prompt(Key::Cancel));
+    assert_eq!(
+        click(&mut fp, &Hit::Prompt(Key::Cancel), false),
+        Outcome::None
+    );
+    assert!(!fp.picker.prompt_open());
 }
 
 #[test]

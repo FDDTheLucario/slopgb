@@ -89,9 +89,11 @@ impl Entry {
     }
 }
 
-/// Moves an entry to the trash ([`source::trash`]); a field so unit tests
-/// can stand in for it and never reach the user's real trash.
-pub(crate) type TrashFn = fn(&Path) -> io::Result<()>;
+/// Moves an entry to the trash. [`source::trash`] by default; replaceable
+/// with [`Picker::with_trash`] (a host's own trash, or a test stand-in that
+/// never reaches the user's real one). `Unsupported` means no trash can take
+/// the entry, which leads to the permanent-delete prompt.
+pub type TrashFn = fn(&Path) -> io::Result<()>;
 
 /// The trash unit tests get by default: it takes nothing.
 #[cfg(test)]
@@ -556,6 +558,19 @@ impl Picker {
     pub fn with_bookmarks(mut self, bookmarks: Vec<PathBuf>) -> Self {
         self.bookmarks = bookmarks;
         self
+    }
+
+    /// Use `trash` instead of [`source::trash`] (builder-style).
+    #[must_use]
+    pub fn with_trash(mut self, trash: TrashFn) -> Self {
+        self.trash = trash;
+        self
+    }
+
+    /// A prompt (name / confirm) is open and takes every key.
+    #[must_use]
+    pub fn prompt_open(&self) -> bool {
+        self.prompt.is_some()
     }
 
     /// The directory currently being browsed.
