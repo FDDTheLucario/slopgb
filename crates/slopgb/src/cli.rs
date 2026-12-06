@@ -195,8 +195,10 @@ pub(crate) struct Options {
 
 /// What a successful argument parse asks the program to do. Printing the
 /// help text (and exiting) is the caller's job, keeping `parse` pure and
-/// testable.
+/// testable. Built once at startup, so `Run`'s size doesn't matter (on
+/// Windows its paths are wider and clippy flags the gap).
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum ParseOutcome {
     Run(Options),
     Help,
