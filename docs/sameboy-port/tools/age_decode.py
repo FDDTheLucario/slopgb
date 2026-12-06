@@ -38,7 +38,10 @@ def checker_pc(rom_bytes):
     return None if i < 0 else i + 6      # the `cp b`
 
 
-def decode(rom, model, frames=100):
+# The CGB ladders run their double-speed half after the single-speed one and
+# need ~5x the DMG runtime to reach the checker; 100 frames reported them as
+# "0 rungs" (ladder never reached).
+def decode(rom, model, frames=600):
     pc = checker_pc(open(rom, 'rb').read())
     if pc is None:
         return None, []

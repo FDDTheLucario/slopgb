@@ -208,19 +208,13 @@ impl Ppu {
             // start (age oam-write-ncmBCE wants the line-0 write dropped) —
             // and the DMG dots-80-83 writable gap does not exist (the
             // `lineCycles == 76 && !cgb` escape; age oam-write-cgbBCE).
-            return if self.dot < 4 {
-                true
-            } else {
-                // The mode3→0 write-unblock coincides with the visible mode→0
-                // flip (`vis_early`), one dot before `line_render_done` — the
-                // same coupling as the read side (see `oam_read_blocked`); the
-                // DS line-END release rides the same `254 + SCX&7` law as reads
-                // ([`Self::ds_lineend_open`]).
-                self.dot < 84
-                    || (!self.line_render_done
-                        && !self.write_unblocked_early()
-                        && !self.ds_lineend_open())
-            };
+            // From there the lock holds through mode 3 until the visible
+            // mode→0 flip (`write_unblocked_early`), or the double-speed
+            // render-end release ([`Self::ds_lineend_open`]), as for reads.
+            return self.dot < 84
+                || (!self.line_render_done
+                    && !self.write_unblocked_early()
+                    && !self.ds_lineend_open());
         }
         // Writes pass during dots 0-3 and 80-83 (`lcdon_write_timing-GS`).
         (4..80).contains(&self.dot)
