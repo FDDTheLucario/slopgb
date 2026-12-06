@@ -431,3 +431,29 @@ fn wx7_window_trigger_survives_prefill_sprite_stall() {
     );
     assert_eq!(px(&p, 2, 100), BLACK, "window holds to the right edge");
 }
+
+/// Clearing LCDC.5 on a line the window is not armed for (WY never matched)
+/// has nothing to abort: the line renders exactly as without the write
+/// (SameBoy only acts on WIN_EN for a `wy_triggered` window, display.c:1910).
+/// Pins cgb-acid-hell line 71, whose LCDC.5 toggles land on such a line.
+#[test]
+fn lcdc5_clear_without_an_armed_window_changes_nothing() {
+    fn row3(write: Option<u16>) -> Vec<u32> {
+        let mut p = cgb_on(0xB1);
+        p.write(0xFF4A, 0xFF); // WY never matches
+        p.write(0xFF43, 0x04); // fine scroll 4
+        set_tile_row(&mut p, 0, 0, 3, 0x80, 0x00); // one dot per tile
+        if let Some(s) = write {
+            run_to(&mut p, 3, s);
+            mcycle_write(&mut p, 0xFF40, 0x91);
+        } else {
+            run_to(&mut p, 3, 84);
+        }
+        finish_line(&mut p);
+        (0..160).map(|x| px(&p, 3, x)).collect()
+    }
+    let bare = row3(None);
+    for s in 86..110 {
+        assert_eq!(row3(Some(s)), bare, "LCDC.5 clear from dot {s}");
+    }
+}

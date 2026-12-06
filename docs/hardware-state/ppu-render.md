@@ -51,6 +51,7 @@ Parked: chasing the residual late_sp `_ds` out3 rows (half-dot, cc-granular race
 - Rising-edge only (`win_match_prev`); checked **before** the same-dot sprite trigger (window start wins).
 - `win_line` = gambatte winYPos (`0xFF` at frame start, `++` per activation, so same-line retriggers draw the next row).
 - LCDC.5 off mid-line aborts at the eff commit, with the BG resuming on the live column `(scx+x+1-cgb)/8` (`window_abort_render`; `window_abort_flags` carries the pre-draw / DMG-abort classification).
+- A pre-draw abort needs a window armed for the line (`wy_triggered`): with WY never matched an LCDC.5 clear changes nothing (SameBoy display.c:1910). Without that guard the CGB pre-draw arm skipped `SCX&7` pixels on unarmed lines — cgb-acid-hell line 71 (6 of its 8 px).
 - WX=166 on DMG never starts in-line — instead a 2-dot freeze + carryover into the next line's mode-3 start (`win_start_pending`, window drawn from col 1).
 - A WX match while drawing injects one color-0 pixel when it lands on a window tile boundary (mealybug "reactivation").
 - WX=0 start adds `SCX&7+1` discards.

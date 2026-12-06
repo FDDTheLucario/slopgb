@@ -280,6 +280,12 @@ impl Ppu {
     /// re-anchor (`window_abort_render`) is a separate, deferrable half so the
     /// drawn window ends at the render frame, not cc+0.
     pub(in crate::ppu) fn window_abort_flags(&mut self) {
+        // No window armed on this line (WY never matched): nothing to abort.
+        // SameBoy only acts on WIN_EN for a `wy_triggered` window
+        // (display.c:1910); cgb-acid-hell line 71 toggles LCDC.5 on such lines.
+        if !self.render.win_mode && !self.wy_triggered {
+            return;
+        }
         if !self.render.win_mode {
             // PRE-DRAW abort: LCDC.5 cleared before the window's first fetch
             // (`win_mode` not yet set — `late_disable_early_*_1`). SameBoy
@@ -325,6 +331,10 @@ impl Ppu {
     /// 2 pixels early). Idempotent: a no-op if the window already left
     /// `win_mode` (a natural end in the defer gap).
     pub(in crate::ppu) fn window_abort_render(&mut self) {
+        // Unarmed window: see `window_abort_flags`.
+        if !self.render.win_mode && !self.wy_triggered {
+            return;
+        }
         if !self.render.win_mode {
             // PRE-DRAW abort. Same rule as the drawn case below: a clear
             // landing while the fetch holds no latched row abandons it, and the
