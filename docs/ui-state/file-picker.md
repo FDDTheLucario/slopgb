@@ -98,7 +98,12 @@ by a call that fails if it is taken (`create_dir`, `create_new`, `symlink`,
 `hard_link`; a folder rename claims the name with an empty folder the unix
 rename then replaces; a link is recreated, never hard-linked), so an entry
 appearing meanwhile survives; a hard link under another name counts as
-taken. A case-only rename (`foo` -> `Foo`) onto the same entry — a
+taken. A file that can't be hard-linked (FAT / exFAT, or another user's
+file under Linux `protected_hardlinks`) claims the name with an empty
+`create_new` file and is renamed over it, the claim re-checked (identity)
+right before; the file itself keeps its contents, times and owner, and an
+unreadable file renames too. Only a move to another filesystem copies. A
+case-only rename (`foo` -> `Foo`) onto the same entry — a
 case-insensitive filesystem, unix only — is a plain rename, then verified
 from the folder listing (some filesystems report success without changing
 anything; that is shown as an error). The new name is flushed to disk
@@ -106,8 +111,9 @@ before the old one is removed, and removed again if that fails. The flush
 is skipped, like the settings writer's, where a folder can't be flushed at
 all (it can't be opened, e.g. write-only `0300`; or the filesystem has no
 folder sync: EINVAL on VirtualBox shared folders, ENOTSUP on some macOS
-volumes); only a real I/O error from it undoes the move. Copies are
-synced to disk, and a file copy that fails part-way is removed, before any
+volumes); only a real I/O error from it undoes the move. Copies keep the
+source's permissions and modification time (best effort), are synced to
+disk, and a file copy that fails part-way is removed, before any
 source is deleted. Operations use the entry's exact
 on-disk name, also when it is not UTF-8 (the list shows a lossy rendering;
 path completion never offers one).
@@ -178,14 +184,17 @@ listing was read (the disk is checked at submit).
   `DeletionDate` is UTC (std has no time zones).
 - Windows (and other non-unix): std exposes no device + inode, so nothing
   has an identity: delete and cut are refused with "not supported on this
-  platform" (copy, paste of a copy, rename and new folder work; rename goes
-  ahead without the identity check, as it keeps every byte). Case-only
-  renames are refused (rename via another name). Folder and link renames
-  have no atomic claim: the destination is checked first, and an entry
-  created in between could be replaced. A cross-device folder move syncs the
-  copied files but can't flush the new folders' entries. A permanent
-  delete of a directory symlink fails (it is removed as a file); copying any
-  symlink is refused.
+  platform" (copy, paste of a copy, new folder and file renames work; a
+  rename goes ahead without the identity check, as it keeps every byte).
+  Renaming a folder and moving a link are refused: std's rename there
+  (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`, retried through
+  `FileRenameInfoEx` with replace + POSIX semantics) can replace an existing
+  entry, so no claim makes it safe. A file that can't be hard-linked is
+  renamed over a claim re-checked only for still being an empty file.
+  Case-only renames are refused (rename via another name). A cross-device
+  folder move syncs the copied files but can't flush the new folders'
+  entries. A permanent delete of a directory symlink fails (it is removed
+  as a file); copying any symlink is refused.
 - Text fields are append-only (no cursor movement); the font is ASCII, so
   non-ASCII names draw `?` glyphs.
 - The case-sensitive overwrite check in Save mode (see `slopfp` keys.rs).

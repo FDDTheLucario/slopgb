@@ -40,3 +40,8 @@ cargo test -p slopfp     # units + tests/nav.rs
   on the entry's exact on-disk name (`Entry::os_name`, never the lossy
   `name`), re-checks its `source::FileId` first, and never replaces anything
   (claim new names atomically; no check-then-write).
+- Off unix there is no `FileId`: an operation that can't claim its name
+  there is refused, not checked-then-done (folder renames and link moves:
+  std's Windows rename can replace). The one weaker re-check is a file
+  renamed over its claim where hard links fail: off unix the claim is only
+  checked to still be an empty file.

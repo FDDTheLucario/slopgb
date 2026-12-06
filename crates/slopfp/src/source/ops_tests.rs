@@ -164,6 +164,7 @@ fn copy_refuses_devices_and_sockets() {
     let _ = fs::remove_dir_all(&d);
 }
 
+#[cfg(unix)]
 #[test]
 fn moving_a_folder_onto_an_empty_folder_is_refused() {
     let d = unique_temp_dir("ops-emptydir");
@@ -237,6 +238,79 @@ fn a_destination_appearing_mid_move_is_never_replaced() {
     race_never_replaces("ops-race-rename", |s, t| {
         rename(s, &t.file_name().unwrap().to_string_lossy()).map(drop)
     });
+    race_never_replaces("ops-race-claim", |s, t| rename_with(s, t, no_link));
+}
+
+/// A filesystem without hard links (FAT, exFAT), or a file another user
+/// owns under Linux `protected_hardlinks`.
+fn no_link(_: &Path, _: &Path) -> io::Result<()> {
+    Err(io::Error::new(io::ErrorKind::Unsupported, "no hard links"))
+}
+
+/// An old modification time, unlike any a fresh copy would get.
+fn age(path: &Path) -> std::time::SystemTime {
+    let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let f = fs::File::options().write(true).open(path).unwrap();
+    f.set_modified(t).unwrap();
+    t
+}
+
+#[test]
+fn without_hard_links_a_rename_claims_the_name_and_keeps_the_file() {
+    let d = unique_temp_dir("ops-nolink");
+    fs::write(d.join("a"), b"a").unwrap();
+    fs::write(d.join("b"), b"b").unwrap();
+    let err = rename_with(&d.join("a"), &d.join("b"), no_link).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(d.join("b")).unwrap(), b"b", "b untouched");
+
+    let t = age(&d.join("a"));
+    rename_with(&d.join("a"), &d.join("c"), no_link).unwrap();
+    assert_eq!(fs::read(d.join("c")).unwrap(), b"a");
+    assert!(!d.join("a").exists());
+    assert_eq!(fs::metadata(d.join("c")).unwrap().modified().unwrap(), t);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn without_hard_links_an_unreadable_file_still_renames_as_itself() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = unique_temp_dir("ops-nolink-unreadable");
+    fs::write(d.join("a"), b"a").unwrap();
+    fs::set_permissions(d.join("a"), fs::Permissions::from_mode(0o000)).unwrap();
+    let before = crate::source::identity(&d.join("a")).unwrap();
+    rename_with(&d.join("a"), &d.join("b"), no_link).unwrap();
+    assert_eq!(
+        crate::source::identity(&d.join("b")),
+        Some(before),
+        "same file"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn copy_keeps_the_modification_time() {
+    let d = unique_temp_dir("ops-copy-mtime");
+    fs::write(d.join("a"), b"a").unwrap();
+    let t = age(&d.join("a"));
+    copy(&d.join("a"), &d.join("b")).unwrap();
+    assert_eq!(fs::metadata(d.join("b")).unwrap().modified().unwrap(), t);
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// Off unix std's rename can replace (an empty folder, through its POSIX
+/// fallback) and there is no folder claim it replaces only when ours, so
+/// folder renames are refused; links can't be moved as links either.
+#[cfg(not(unix))]
+#[test]
+fn off_unix_a_folder_rename_is_refused() {
+    let d = unique_temp_dir("ops-dir-rename");
+    fs::create_dir_all(d.join("a/inner")).unwrap();
+    let err = rename(&d.join("a"), "b").unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::Unsupported);
+    assert!(d.join("a/inner").is_dir() && !d.join("b").exists());
+    let _ = fs::remove_dir_all(&d);
 }
 
 #[cfg(unix)]

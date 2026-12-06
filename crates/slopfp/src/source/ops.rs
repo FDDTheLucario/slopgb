@@ -50,15 +50,25 @@ pub fn rename(src: &Path, to: &str) -> io::Result<PathBuf> {
 ///   the only way to change the spelling, verified afterwards (see
 ///   [`case_only_rename`]). It needs a real identity, so off unix it is
 ///   refused like any taken name.
-/// - A file is hard-linked to `dest` (atomic: fails if taken), or where hard
-///   links are unsupported (FAT, some FUSE) copied with `create_new` and
-///   synced; then [`finish_move`].
+/// - A file is hard-linked to `dest` (atomic: fails if taken), then
+///   [`finish_move`]; where it can't be hard-linked, see
+///   [`rename_over_claim`].
 /// - A link is recreated at `dest` (`symlink`, atomic) — never hard-linked,
 ///   which follows the link on some platforms; then [`finish_move`].
+///   Refused off unix (see [`move_link`]).
 /// - A folder: see [`rename_dir`].
 ///
 /// `CrossesDevices` is returned as-is for the caller to decide.
 pub(crate) fn rename_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
+    rename_with(src, dest, |a, b| fs::hard_link(a, b))
+}
+
+/// [`rename_no_replace`] with its hard-link step as `link`.
+fn rename_with(
+    src: &Path,
+    dest: &Path,
+    link: fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
     let md = src.symlink_metadata()?;
     if is_case_only(src, dest) {
         let here = super::identity(src);
@@ -72,19 +82,50 @@ pub(crate) fn rename_no_replace(src: &Path, dest: &Path) -> io::Result<()> {
     if md.file_type().is_symlink() {
         return move_link(src, dest);
     }
-    match fs::hard_link(src, dest) {
-        Ok(()) => {}
+    match link(src, dest) {
+        Ok(()) => finish_move(src, dest),
         Err(e)
             if matches!(
                 e.kind(),
                 io::ErrorKind::AlreadyExists | io::ErrorKind::CrossesDevices
             ) =>
         {
-            return Err(e);
+            Err(e)
         }
-        Err(_) => copy_file(src, dest, &md)?,
+        Err(_) => rename_over_claim(src, dest),
     }
-    finish_move(src, dest)
+}
+
+/// Rename the file `src` to `dest` where it can't be hard-linked (FAT /
+/// exFAT, a file another user owns under Linux `protected_hardlinks`):
+/// claim `dest` with an empty `create_new` file (fails if taken), then
+/// rename `src` over the claim, which replaces it in one step and keeps the
+/// file itself (contents, times, owner). The claim is re-checked right
+/// before — its identity on unix; elsewhere only that it is still an empty
+/// file — so the window left is the claim being deleted and another file
+/// put in its place between that check and the rename. A failed rename
+/// removes the claim while it is still ours.
+fn rename_over_claim(src: &Path, dest: &Path) -> io::Result<()> {
+    drop(fs::File::create_new(dest)?);
+    let claim = super::identity(dest);
+    let ours = || match &claim {
+        Some(id) => super::identity(dest).as_ref() == Some(id),
+        None => dest
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == 0),
+    };
+    let moved = if ours() {
+        fs::rename(src, dest)
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} was taken meanwhile", dest.display()),
+        ))
+    };
+    if moved.is_err() && ours() {
+        let _ = fs::remove_file(dest);
+    }
+    moved
 }
 
 /// `src` and `dest` are the same folder and names that differ only in case.
@@ -121,9 +162,8 @@ fn case_only_rename(src: &Path, dest: &Path) -> io::Result<()> {
     }
 }
 
-/// Complete a move whose new name `dest` exists (a hard link, a recreated
-/// link, or a synced copy): flush that name to disk ([`sync_dir`]), then
-/// remove `src`. If
+/// Complete a move whose new name `dest` exists (a hard link or a recreated
+/// link): flush that name to disk ([`sync_dir`]), then remove `src`. If
 /// either step fails while `src` still exists, `dest` — ours — is removed
 /// again and `src` kept. If `src` is already gone (unlinked by someone else
 /// meanwhile), `dest` is now the only copy: it stays, and the move counts as
@@ -144,12 +184,10 @@ fn finish_move(src: &Path, dest: &Path) -> io::Result<()> {
 
 /// A folder rename. Unix: claim `dest` with an empty `create_dir` that the
 /// rename then replaces (anything landing in the claim meanwhile makes the
-/// rename fail instead). Elsewhere std offers no claim a folder rename can
-/// replace, so `dest` is checked first; an entry created between that check
-/// and the rename could be replaced (Windows' rename replaces files, not
-/// folders). There a case-only rename is refused too: on a case-insensitive
-/// filesystem the check finds the folder itself, and without an identity
-/// that can't be told apart from another entry.
+/// rename fail instead). Refused elsewhere: std's Windows rename
+/// (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`, retried through
+/// `FileRenameInfoEx` with replace + POSIX semantics) can replace an
+/// existing entry, and without an identity a claim can't be re-checked.
 fn rename_dir(src: &Path, dest: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -162,14 +200,17 @@ fn rename_dir(src: &Path, dest: &Path) -> io::Result<()> {
     }
     #[cfg(not(unix))]
     {
-        refuse_occupied(dest)?;
-        fs::rename(src, dest)
+        let _ = (src, dest);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "renaming a folder is not supported on this platform",
+        ))
     }
 }
 
 /// Move the link `src` to `dest` as a link. Unix: recreate it (atomic
-/// no-replace), then [`finish_move`]. Elsewhere: check, then rename, with
-/// the same residual window as [`rename_dir`].
+/// no-replace), then [`finish_move`]. Refused elsewhere, for the reason
+/// [`rename_dir`] gives.
 fn move_link(src: &Path, dest: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -178,20 +219,12 @@ fn move_link(src: &Path, dest: &Path) -> io::Result<()> {
     }
     #[cfg(not(unix))]
     {
-        refuse_occupied(dest)?;
-        fs::rename(src, dest)
+        let _ = (src, dest);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "moving a link is not supported on this platform",
+        ))
     }
-}
-
-#[cfg(not(unix))]
-fn refuse_occupied(dest: &Path) -> io::Result<()> {
-    if super::occupied(dest) {
-        return Err(io::Error::new(
-            io::ErrorKind::AlreadyExists,
-            format!("{} already exists", dest.display()),
-        ));
-    }
-    Ok(())
 }
 
 /// Flush folder `dir`'s entries to disk, so new names in it survive a crash
@@ -270,9 +303,10 @@ fn copy_tree(src: &Path, dest: &Path) -> io::Result<()> {
     copy_file(src, dest, &md)
 }
 
-/// Copy the regular file `src` to the new file `dest` (`create_new`), synced.
-/// Once `dest` is created it is ours: any later failure removes it rather
-/// than leaving a partial copy.
+/// Copy the regular file `src` to the new file `dest` (`create_new`), synced,
+/// with its permissions and (best effort) its modification time. Once
+/// `dest` is created it is ours: any later failure removes it rather than
+/// leaving a partial copy.
 fn copy_file(src: &Path, dest: &Path, md: &fs::Metadata) -> io::Result<()> {
     let mut from = fs::File::open(src)?;
     // Scoped so the new file is closed before a removal (Windows cannot
@@ -281,7 +315,12 @@ fn copy_file(src: &Path, dest: &Path, md: &fs::Metadata) -> io::Result<()> {
         let mut to = fs::File::create_new(dest)?;
         io::copy(&mut from, &mut to)
             .and_then(|_| to.set_permissions(md.permissions()))
-            .and_then(|()| to.sync_all())
+            .and_then(|()| {
+                if let Ok(t) = md.modified() {
+                    let _ = to.set_modified(t);
+                }
+                to.sync_all()
+            })
     };
     if done.is_err() {
         let _ = fs::remove_file(dest);
