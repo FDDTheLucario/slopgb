@@ -220,7 +220,7 @@ fn dispatch_interrupt(cpu: &mut Cpu, bus: &mut impl Bus) {
 /// exactly the next opcode fetch skip the PC increment (gbctr).
 ///
 fn fetch_opcode(cpu: &mut Cpu, bus: &mut impl Bus) -> u8 {
-    let opcode = bus.read(cpu.regs.pc);
+    let opcode = bus.fetch(cpu.regs.pc);
     if cpu.halt_bug {
         cpu.halt_bug = false;
     } else {

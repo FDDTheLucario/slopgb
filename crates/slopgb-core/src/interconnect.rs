@@ -346,6 +346,10 @@ pub struct Interconnect {
     /// [`Bus::read_halt_idle`]). Scoped to one `Bus::read` call, never
     /// observable across an M-cycle, so it takes no save-state slot.
     hdma_idle_prefetch: bool,
+    /// The read in progress is an opcode fetch, which never yields to a
+    /// flagged block (see [`Bus::fetch`]). Scoped to one `Bus::read` call like
+    /// `hdma_idle_prefetch`, so it takes no save-state slot.
+    hdma_opcode_fetch: bool,
     /// Re-entrancy guard: a VRAM DMA transfer is stalling the CPU and
     /// ticking the machine internally.
     vram_dma_stall: bool,
@@ -492,6 +496,7 @@ impl Interconnect {
             hdma_prev_hblank: false,
             hdma_trigger_edge: None,
             hdma_idle_prefetch: false,
+            hdma_opcode_fetch: false,
             vram_dma_stall: false,
             vram_dma_owns_bus: false,
             rp: 0,

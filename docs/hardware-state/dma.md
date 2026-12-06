@@ -368,7 +368,7 @@ eleven lost are currently green: `irq_precedence/late_hdma_vs_{ei,ie,tima}_scx{1
   past `hdma_late_disable_2`'s cancel dot, which must precede it. Closing this
   needs the line-1 timeline's whole −4..−6 offset resolved, not another lever.
 
-- **Disproven: SameBoy's whole placement (service only after an opcode fetch).** It recovers the `late_hdma_vs_*` family and `hdma_{start_ly0,pc_7ffe}` but breaks the M-cycle-granular races the head placement models (`hdma_late_{destl,length,wrambank}_2`, `hdma_start[_scx*]_2`, `hdma_transition_{oamdma,halt_hdmadst_unhalt}`) — ~15 recovered for ~11 lost. Only the dispatch-hold half of it is kept above.
+- **Superseded: SameBoy's whole placement (service only after an opcode fetch).** Measured before the dispatch hold and the fetch seam landed: ~15 recovered for ~11 lost. Its fetch half is now ported (see "The opcode fetch samples before the block"); the data-read half re-measures +3/−1 on the current core.
 - **Parked: SameBoy-derived VRAM wrap** — the old wrap behavior; superseded by terminating at the 0x10000 crossing (no VRAM wrap), per gambatte `dma_dst_wrap_2`.
 - **Parked: chasing the residual `_2`/`a-phase` parity rows with whole-dot timing** — these are documented swaps in `baselines/gambatte.txt`; they need sub-M-cycle phase, so whole-dot timing won't close them.
 
@@ -397,36 +397,43 @@ lands inside the line (floor class B, the speed-switch/HDMA seam). Fixing it
 means moving that retire dot, which the `dma` cycle/seam rows bracket from the
 other side; do not sweep it without re-running the whole `dma` cluster.
 
-## Next target, kernel decoded: `*_pc_7ffe` (2026-08-06)
+## The opcode fetch samples before the block (2026-12-05, +2/−0)
 
-`dma/hdma_pc_7ffe` (ours `80`, want `02`) and `dma/late_gdma_pc_7ffe_1` (ours
-`00`, want `02`) put the `ldh (FF55),a` DMA trigger at **`$7FFE`**, the last
-instruction of the ROM bank, so the CPU's next opcode fetch comes from
-**`$8000` — the VRAM the transfer is writing**. Their `late_gdma_pc_7ffe_2`
-sibling passes, so the pair brackets what the post-trigger fetch sees.
+`dma/hdma_pc_7ffe` and `dma/late_gdma_pc_7ffe_1` put the `ldh (FF55),a` that
+requests a block at **`$7FFE`**, so the CPU's next opcode fetch comes from
+**`$8000` — the VRAM the block writes**. SameBoy's `GB_cpu_run` reads the
+opcode first and only then calls `GB_hdma_run`, so the fetch runs the OLD byte
+(`$FA`, `ld a,(nnnn)`) while both operand reads come from the copied block —
+traced: `$8000 op=fa`, block, then `pc=$8003` with `A = ($FFFF) = IE = $02`
+(`late_gdma_pc_7ffe_1`'s fetch lands in mode 2, so VRAM is readable; its `_2`
+sibling fetches one M-cycle later in mode 3, reads `$FF` and wants `00`).
 
-Measured, and the divergence is EARLIER than the trigger. SameBoy performs two
-FF55 writes: `val=$12` at ly 144 (a 19-block GDMA that runs to completion) and
-then the `$7FFE` one, `val=$00`, which starts a fresh 1-block GDMA (`run
-steps=1`, `end src/dst=$0010`). Our run performs **only the second** — traced at
-the write, `mode=Disabled hdma5=FF src=0000 dst=0000`, so we take the
-general-purpose branch and request the block correctly; the ROM's FIRST FF55
-write never happens for us at all.
+We serviced a pending block before ANY read sampled, the fetch included, so the
+fetch saw the copied byte (`rst $38`). `Bus::fetch` now marks the opcode fetch
+(`hdma_opcode_fetch`): it never yields, and the block follows it in
+`Bus::run_dma`. Data reads keep yielding (below).
 
-Where that first write comes from is UNRESOLVED, and it decides whether there
-is a divergence at all: the ROM contains exactly one `ldh (FF55),a` site
-(`$7FFE`, verified by scanning the whole 32K), and we execute it exactly once
-over 120 frames. So SameBoy's `val=$12` write is issued by code we never run —
-most plausibly its own boot ROM, which this harness skips by design, in which
-case the two runs are equivalent and the discriminator is back at the `$8000`
-fetch. Settling it needs an instruction-level trace on the SameBoy side, which
-the current tracer cannot give; do that before assuming either story.
+(The earlier "first FF55 write never happens for us" lead was SameBoy's boot
+ROM: its `val=$12` GDMA runs at ly 144 before the cartridge starts, which this
+harness skips by design.)
 
-(Two dead ends recorded so the next pass skips them: the trigger does NOT cancel
-an active HBlank transfer — nothing is armed at that point — and the CPU's
-apparent 12-cycle crossing from `$7FFE` to `$8000` is an artefact of the probe
-printing PC before the step, so the GDMA stall lands after the print, not
-nowhere.)
+### Measured, not shipped: no read yields at all
+
+SameBoy services a block ONLY after an opcode fetch, so a data read never yields
+either. Removing the data-read yield as well (the halt idle prefetch still
+servicing) scores +3/−1: it also lifts `hdma_late_if_and_ie_halt_1` (the
+halt-bug `ld a,($80FA)` must read before the block — traced, SameBoy runs it
+after the next fetch) but loses `hdma_m0speedchange_late_m3wakeup_scx2_1`, whose
+FF55 read must see the block. That loss is NOT a DMA error: line-wrap anchored,
+our trigger dots match SameBoy's exactly (scx1 256, scx2 257 on line 58), but
+our CPU stream is **2 dots early** after the entering speed switch (`$1046`
+fetch samples at our 256 vs SameBoy's 258), so SameBoy flags the block one
+M-cycle before the `ldh a,($55)` fetch and we flag it during the operand read.
+STOP→next-fetch is 0x20010 half-dots for us and 0x20014 for SameBoy (0x20008
+countdown − 5 frozen cycles, plus the skipped-byte read and flush). The same
+2-dot shortfall puts `speedchange_ly44_m3_stat_2`'s FF41 read at our line-58
+dot 0 (SameBoy: dot 2, mode 2). Lifting the data-read yield therefore waits on
+the entering-switch pause.
 
 ## Disabling the LCD retires one armed HBlank block (2026-08-06, +1/−0)
 

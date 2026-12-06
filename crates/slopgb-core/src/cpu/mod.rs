@@ -185,6 +185,13 @@ pub trait Bus {
     fn read_halt_idle(&mut self, addr: u16) -> u8 {
         self.read(addr)
     }
+    /// An opcode fetch. It samples before any flagged VRAM-DMA block takes
+    /// the bus — SameBoy's `GB_cpu_run` reads the opcode and only then calls
+    /// `GB_hdma_run` — so the block lands after it ([`Bus::run_dma`]).
+    /// Defaults to a plain read.
+    fn fetch(&mut self, addr: u16) -> u8 {
+        self.read(addr)
+    }
     /// Re-sample an opcode already fetched this M-cycle, without spending
     /// another one. The halt wake folds the resumed fetch into the idle cycle
     /// that observed the wake, but the unhalt's VRAM-DMA block reaches the bus

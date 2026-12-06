@@ -31,6 +31,23 @@ fn gdma_steals_the_next_machine_cycle_plus_teardown() {
     assert_eq!(b.read(0xFF54), 0xFF);
 }
 
+/// The opcode fetch samples before a flagged block takes the bus: SameBoy's
+/// `GB_cpu_run` reads the opcode, then calls `GB_hdma_run`. `dma/hdma_pc_7ffe`
+/// and `late_gdma_pc_7ffe_1` arm a transfer with the `ldh (FF55),a` at
+/// `$7FFE`, so the next fetch comes from `$8000` — the block's destination —
+/// and runs the old byte (`$FA`, `ld a,(nnnn)`) with copied operands.
+#[test]
+fn opcode_fetch_samples_before_the_block() {
+    let mut b = ic_cgb_mode();
+    fill_wram(&mut b, 0xC000, 0x40, 0x10);
+    setup_gdma_regs(&mut b, 0xC000, 0x0000);
+    b.write(0x8000, 0xFA);
+    b.write(0xFF55, 0x00); // one GDMA block, flagged
+    assert_eq!(b.fetch(0x8000), 0xFA, "the fetch sees the pre-block byte");
+    b.run_dma();
+    assert_eq!(b.peek_no_io(0x8000), 0x40, "the block follows the fetch");
+}
+
 #[test]
 fn gdma_continues_from_incremented_addresses() {
     let mut b = ic_cgb_mode();
