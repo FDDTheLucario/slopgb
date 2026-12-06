@@ -321,7 +321,11 @@ gambatte/oamdma/oamdma_late_speedchange_stat_2_cgb04c_out3.gbc [Cgb]
 # the same dot by lycEnable/lycwirq_trigger_ly00_stat50_ds_1 and
 # m2enable/m2_late_m1disable_ly0_ds_1 (kernels disassembled). `lcdoffset` is
 # not a discriminator — both its legs are satisfied by the landed term.
-# See docs/hardware-state/ppu-render.md.
+# See docs/hardware-state/ppu-render.md. Re-measured 2026-12-05: the move to
+# dot 1 with the FF43 line-0 arm removed scores +21/−29: 24 LYC-synced
+# streams co-instant with the line-0 rise, five line-0 double-speed write rows
+# (docs/hardware-state/cpu-interrupts.md "Line-start event placement
+# against SameBoy").
 #
 # The three `spx2` rows are one divergence, and it is POST-BOOT RESIDUE, not a
 # fetch or timing row: the failing pixel is OBJ palette 0 colour 2 (proved by

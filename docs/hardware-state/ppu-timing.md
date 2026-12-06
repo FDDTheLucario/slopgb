@@ -565,6 +565,18 @@ already records age winning that tie-break), re-run the "both" variant — it is
 a +4 with the trio removed. The offset1/2 pair is a separate
 gambatte-vs-SameBoy disagreement and needs its own resolution.
 
+Re-measured 2026-12-05 (CPU CGB C, single speed only, unshifted table): +4/−5;
+running the wilbertpol `-C` ROMs on `CgbE`+`Agb` instead of `Cgb`+`Agb`
+leaves +4/−2 (the trio passes on CGB E, as SameBoy does, and
+`ly_lyc_0-C`/`ly_new_frame-C` pass there too). The two left are the
+offset1/2 pair, and they are a stream-placement problem, not a read law:
+SameBoy's ISR for the three lcd_offset ROMs reads FF41 at 144:3 / 144:2 /
+144:1 (the LYC=143 rise at 143:4 is seen on a grid of phase 3 / 2 / 1), but
+ours dispatches offset3 on the same phase as offset1 (rise at cc 1, read at
+144:3 for both), so no read-side table can return `C4` for one and `C0` for
+the other. Hardware's `C4`/`C4`/`C0` is also not monotonic in SameBoy's
+read order, so SameBoy's post-STOP CPU phase is not the hardware's either.
+
 ## Mode-0 end-of-line event grid
 
 (The formerly **PARKED** flip/IF split, re-derived jointly.)

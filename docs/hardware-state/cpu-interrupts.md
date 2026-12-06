@@ -231,6 +231,72 @@ out 0) all wait on the co-instant interrupt order above. It is the dispatch
 frame the next section parks; until it moves, a STOP cannot carry a stream
 between the two speeds' read laws without a compensating arm.
 
+### Line-start event placement against SameBoy (measured 2026-12-05)
+
+Our dot numbering is SameBoy's line clock for the LYC compare: both fire the
+LYC rise at dot 4 (`ly_for_comparison` −1 at dot 3, the line at dot 4 —
+`display.c` state 6/7; traced `lycint_lycflag_4`, `SBIF su ly=5` at line
+top + 8 half-dots against our IF at 5:4). On that clock SameBoy raises
+
+| event | SameBoy dot | ours |
+|---|---|---|
+| OAM rise, lines 1-143 (`GB_STAT_update` first runs at state 6) | 3 | 0 (the engine re-evaluates `mode_for_interrupt` = 2 every dot from the line top) |
+| OAM rise, line 0 (`display.c:1778` "except on line 0") | 4 | 4 |
+| LYC rise, lines 0-152 | 4 | 4 |
+
+so ours is the only placement with the lines 1-143 OAM rise three dots ahead
+of the LYC rise instead of one. A rise that lands on our M-cycle boundary
+dispatches one M-cycle earlier, relative to SameBoy, than one that lands
+inside the M-cycle (the boundary check sees it, SameBoy's co-instant check
+does not). Vector fetch, ours (cc+0) against SameBoy's, same PPU clock:
+
+| stream | ours | SameBoy | offset |
+|---|---|---|---|
+| single speed, OAM-synced (`m2int_m3stat_1`, rise at our dot 0) | 1:16 | 1:24 | −8 |
+| single speed, LYC-synced (`lycint_lycflag_4`, rise on the boundary) | 5:20 | 5:28 | −8 |
+| single speed, LYC-synced, shifted grid (`offset2_lyc98int_ly_count_1`, rise at cc 2) | 152:22 | 152:26 | −4 |
+| double speed, OAM-synced lines 1-143 (`bgtiledata_spx08_ds_3`) | 1:8 | 1:14 | −6 |
+| double speed, OAM-synced line 0 (same ROM) | 0:12 | 0:16 | −4 |
+| double speed, LYC-synced (`lycint_lycflag_ds_4`) | 5:12 | 5:16 | −4 |
+
+On the aligned single-speed grid every line-start rise lands on a boundary, so
+those streams agree with each other; on a shifted grid and in double speed
+they separate. The `bgtiledata`/`bgtilemap` `spx*_ds` line-0 handler is the
+double-speed case: SameBoy's line-0 handler starts 2 dots after its lines 1-143
+one, ours 4.
+
+Full-battery census against main, none shipped:
+
+| change | result |
+|---|---|
+| a pure-LYC rise on the M-cycle boundary hidden from that boundary's dispatch check | +19/−501 |
+| line-0 OAM rise at dot 1 (one dot after our lines 1-143 rise) | +21/−61 |
+| same, plus the double-speed FF43 line-0 "defers nothing" stage arm removed | +21/−29: the nine `bgtiledata`/`bgtilemap spx*_ds` rows, six `scy_during_m3*_ds`, `frame1_m2irq_count_ds_2`; every `scx_during_m3` loss gone |
+| + line 0 given the OAM ISR read carry or the halt mask | no change |
+| the same move to dot 2 instead of dot 1 | +21/−22 (same gains; the co-instant FF0F and STAT-write rows still lose) |
+| LYC compare three dots earlier (the lines 1-143 OAM offset applied to it) | +34/−329 |
+| line-0 move + LYC compare move | +48/−333 (lifts `offset{1,2,3}_lyc98int_ly_count_1`, `offset2_..._3`, `lycint152_ly153_ds_{1,4}`, `lycint_ly_ds_1`) |
+| + the CGB single-speed LYC rise always halt-late | +48/−297 |
+| + double-speed read debt 8 half-dots | +48/−334 |
+
+24 of the 29 losses of the line-0 move are LYC-synced streams (LYC 152/153/0)
+whose write or FF0F read is co-instant with SameBoy's line-0 rise:
+`lyc153int_m2irq_1` reads FF0F at the rise's instant and must see it clear,
+`m2enable/{late_enable,disable}_ly0_1` write STAT at that instant and their
+phase-1 value must win (`GB_CONFLICT_STAT_CGB`). They keep that relation only
+if the LYC compare moves with the pulse, and moving the LYC compare moves
+every double-speed LYC-synced stream one M-cycle against the FF41 read laws
+calibrated on it (143 `sprites/*m3stat_ds*`, `window`, `dma` `_ds`), swaps the
+shifted `lcd_offset` `_1`/`_2` legs instead of lifting them, and drops the
+CGB single-speed LYC halt wake out of the second-half halt mask
+(`dma/{g,h}dma_cycles_*_2`: wake at 144:20 instead of 144:24).
+The other five are double-speed rows synced by the line-0 OAM rise itself:
+`scy_during_m3_ds_2` (it loses on line 0 alone while its `_ds_5`/`_6`/`spx*`
+siblings lift), `window/on_screen/late_wx_ds_1` and
+`window/late_enable_{afterVblank,afterVblank_lcdoffset1,ly0}_ds_2` — the
+double-speed SCY, WX and LCDC write offsets are calibrated against the old
+line-0 handler as well, not only FF43's.
+
 ## Parked: moving the dispatch dot off the read frame
 
 Four approaches to separating the IRQ-dispatch dot from the read frame were each
