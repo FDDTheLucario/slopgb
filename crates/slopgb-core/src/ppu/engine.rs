@@ -136,13 +136,7 @@ impl Ppu {
         self.strobe_tick();
         // The deferred BG-fetcher LCDC render view catches up (like the
         // `stat_ev` staged copies): applied before this dot's `render_step` so
-        // a bit3/bit4 write staged K dots ago drives the fetch grid from dot
-        // W+K.
-        // The MAP-select bits (BG bit3 / window bit6) land one dot after the
-        // rest on CGB single speed: the fetch grid reads the map byte a step
-        // ahead of the data bytes, so the same write reaches the two views on
-        // different dots (`RENDER_LCDC_MAP_DELAY`).
-        let map_late = self.model.is_cgb() && !self.ds;
+        // a write staged K dots ago drives the fetch grid from dot W+K.
         self.tile_sel_glitch = self.tile_sel_glitch.saturating_sub(1);
         let stage = if let Some((_, dots)) = &mut self.render_lcdc_pending {
             *dots -= 1;
@@ -150,18 +144,6 @@ impl Ppu {
         } else {
             None
         };
-        if map_late && stage == Some(RENDER_LCDC_DATA_STAGE) {
-            let value = self.render_lcdc_pending.map_or(0, |(v, _)| v);
-            let old = self.eff.render_lcdc;
-            let map = LCDC_BG_MAP | LCDC_WIN_MAP;
-            self.eff.render_lcdc = (value & !map) | (old & map);
-            if old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0 {
-                self.tile_sel_glitch = 2;
-            }
-            if old & LCDC_WIN_ENABLE != 0 && value & LCDC_WIN_ENABLE == 0 && self.render.active {
-                self.window_abort_render();
-            }
-        }
         if !self.model.is_cgb() && stage == Some(1) {
             let value = self.render_lcdc_pending.map_or(0, |(v, _)| v);
             self.dmg_lcdc_write_conflict(value, false);
@@ -171,6 +153,11 @@ impl Ppu {
             let value = self.render_lcdc_pending.take().map_or(0, |(v, _)| v);
             let old = self.eff.render_lcdc;
             if self.model.is_cgb() {
+                // An LCDC.4 1→0 write glitches the tile-data read in its own
+                // T-cycle (see `Ppu::tile_data_read`); double speed has none.
+                if !self.ds && old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0 {
+                    self.tile_sel_glitch = 1;
+                }
                 self.eff.render_lcdc = value;
             } else {
                 self.dmg_lcdc_write_conflict(value, true);

@@ -33,10 +33,7 @@ impl Ppu {
             // (`map_scx_formed`); only the fine-scroll comparator path — the
             // hunt lock and `eff.scx` — moves.
             if self.line == 0 { 0 } else { 2 }
-        } else if (!self.model.is_cgb() || (self.dmg_compat && addr != 0xFF47))
-            && matches!(addr, 0xFF47..=0xFF49)
-            && !self.glitch_active()
-        {
+        } else if !self.model.is_cgb() && matches!(addr, 0xFF47..=0xFF49) && !self.glitch_active() {
             // The DMG palette (BGP/OBP FF47-49) commit anchors to the EVEN
             // (CPU-M-cycle) dot grid. SameBoy commits the palette at the write
             // M-cycle's exact half-dot; single speed is whole-dot aligned so
@@ -44,16 +41,8 @@ impl Ppu {
             // visible +2 dots — an ODD leading edge rounds up one dot so the
             // commit is visible +3 (round_up_even(LE)+2), an EVEN one +2. The
             // mealybug BGP/OBP legs land EVEN leading edges (want +2), the
-            // gambatte dmgpalette legs ODD (want +3).
-            //
-            // A CGB running a DMG-flagged cart (`dmg_compat`) DOES render
-            // through FF47-49, and its OBJ palettes take this same anchor:
-            // `mealybug/m3_obp0_change` [Cgb] misses 32 px without it, one per
-            // line at an advancing column — the signature of a commit landing
-            // a pixel off. Its BG palette does NOT. Putting FF47 on this arm
-            // as well costs `m3_bgp_change` [Cgb], `age/m3-bg-bgp` [Cgb] and
-            // both `m3_window_timing*` [Cgb] (+1/−4), so the asymmetry is
-            // pinned from both sides.
+            // gambatte dmgpalette legs ODD (want +3). (CGB single speed lands
+            // its palettes on SameBoy's instant instead, see `stage_write`.)
             2 + (self.scan_pos().1 & 1) as u8
         } else if addr == 0xFF42 && !double_speed && !self.glitch_active() {
             // SCY (FF42) takes the same EVEN-dot parity anchor as the DMG
@@ -63,7 +52,8 @@ impl Ppu {
             // scroll while the latched tile NUMBER keeps the old (the mealybug
             // m3_scy_change mixed-fetch behaviour). objectless
             // scy_during_m3_{1,4,5,6} land ODD (want +3); the sprite leg EVEN
-            // (want +2). SS only (DS keeps defer=3, the `else` below).
+            // (want +2). SS only (DS keeps defer=3, the `else` below); CGB
+            // single speed overrides it off the LCD-enable line (`stage_write`).
             2 + (self.scan_pos().1 & 1) as u8
         } else if matches!(addr, 0xFF42 | 0xFF43 | 0xFF47..=0xFF49) && !self.glitch_active() {
             // SCX takes the full +4 render-frame deferral: the fine-scroll
@@ -220,22 +210,30 @@ impl Ppu {
                     0xFF43 if self.render.hunt_done && self.dot >= self.render.hunt_match_dot => 2,
                     _ => 4,
                 }
+            } else if matches!(addr, 0xFF47..=0xFF49)
+                || (!self.glitch_line && matches!(addr, 0xFF42 | 0xFF43))
+            {
+                // CGB single speed: the pixel pipeline sees the palettes, SCY and
+                // SCX change on SameBoy's write instants — SCY and SCX at the end
+                // of the write M-cycle, 8 dots after the stage
+                // (`GB_CONFLICT_READ_OLD`), the palettes one T-cycle earlier on
+                // CGB-C (`GB_CONFLICT_PALETTE_CGB`, `pending_cycles - 1`,
+                // sm83_cpu.c). Traced: mealybug `m3_bgp_change` [Cgb] line 5,
+                // SameBoy's pop takes BGP from cfl `s + 7`. 12 half-dots lands
+                // on dot `s + 7`, 14 on `s + 8`. The LCD-enable line keeps its
+                // own scroll commit (see `Ppu::glitch_active`).
+                let total = if matches!(addr, 0xFF47..=0xFF49) {
+                    12
+                } else {
+                    14
+                };
+                total - i32::from(dots) * 2
             } else {
-                // CGB single-speed, per-register render-commit debt. A uniform 8
-                // landed the mealybug/age DMG-compat m3_* palette/WX legs at the
-                // wrong pixel column — CGB runs these DMG ROMs in compat mode and
-                // shares the FF47-4B render path, so each register carries its own
-                // commit class like the DMG calibration above.
+                // CGB single speed, the rest. WX (FF4B): its render stage is the
+                // smallest, so it needs the largest debt to reach the WX
+                // activation comparator. 12 recovers m3_window_timing (+_wx_0)
+                // + m3_wx_4_change_sprites (comparator slack 10-16, no drops).
                 match addr {
-                    // Palette (FF47-49): the DMG-compat BGP pop-grid. Its stage is
-                    // the flat `3` (`stage_write_dots`, no CGB parity), so a
-                    // `6 + 2*parity` debt reproduces the DMG palette even/odd anchor
-                    // (12hd even / 14hd odd; pins m3_bgp_change + age m3-bg-bgp).
-                    0xFF47..=0xFF49 => 6 + 2 * (self.scan_pos().1 & 1) as i32,
-                    // WX (FF4B): like the DMG WX arm — its render stage is the
-                    // smallest, so it needs the largest debt to reach the WX
-                    // activation comparator. 12 recovers m3_window_timing (+_wx_0)
-                    // + m3_wx_4_change_sprites (comparator slack 10-16, no drops).
                     0xFF4B => 12,
                     _ => 8,
                 }
@@ -268,7 +266,7 @@ impl Ppu {
                 // above. Non-render / glitch lines set the view in lockstep.
                 if self.render.active && !self.glitch_line {
                     let delay = if self.model.is_cgb() && !self.ds {
-                        RENDER_LCDC_MAP_DELAY
+                        RENDER_LCDC_DELAY_CGB
                     } else {
                         RENDER_LCDC_DELAY
                     };

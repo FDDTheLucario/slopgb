@@ -7,7 +7,7 @@ use super::*;
 
 /// Sprite stalls shift the whole event grid: on DMG one sprite at
 /// X=0 costs 6 (fetch) + 5 (alignment) dots and the flip leads the
-/// pipe end by 3 (see `obj_fetch_base`), so the flip lands at 264 —
+/// pipe end by 3 (see `OBJ_FETCH_DOTS`), so the flip lands at 264 —
 /// the top of mooneye intr_2_mode0_timing_sprites' "2 extra cycles"
 /// window (260, 264] — and the pipe ends at 267.
 #[test]
@@ -34,11 +34,10 @@ fn sprite_stall_shifts_event_grid() {
 /// Mooneye intr_2_mode0_timing_sprites pins each case's flip to the
 /// 4-dot window (4e-4, 4e] past its poll anchor at dot 256, where e
 /// is the "extra cycles" value — so e = ceil((flip - 256)/4). With
-/// the flip at pipe end - 2 and the first fetch costing 5 dots (see
-/// `obj_fetch_base`), every sprite case's flip sits exactly where
-/// the old end-anchored model put it (the +2 cost and the -2 flip
-/// lead cancel), while a sprite-free line flips 2 dots earlier —
-/// still inside its e = 0 window.
+/// every fetch costing 6 dots (`OBJ_FETCH_DOTS`) and a sprite line's
+/// flip at pipe end - 3, every sprite case's flip sits exactly where
+/// the old end-anchored model put it, while a sprite-free line flips
+/// 2 dots earlier — still inside its e = 0 window.
 #[test]
 fn sprite_penalty_table() {
     fn e(p: i32) -> i32 {
@@ -123,11 +122,12 @@ fn sprites_disabled_no_penalty() {
     assert_eq!(render_line(&mut p, 3), 254);
 }
 
-/// CGB: LCDC.1 reaches the object fetcher over a window straddling each
-/// sprite's fetch trigger, not at the trigger dot alone: it must have been set
-/// for the whole `OBJ_ENABLE_LAG`-dot run ending there, and a clear up to
-/// `OBJ_ENABLE_LAG` dots after it still cancels the fetch. (The DMG family
-/// takes SameBoy's trigger-dot read instead: `render_tests/obj_enable.rs`.)
+/// CGB: LCDC.1 must have been set for the whole `OBJ_ENABLE_LAG`-dot run ending
+/// on a sprite's fetch trigger for the fetch to start; once started, the fetch
+/// always completes — only the DMG family aborts one on an LCDC.1 clear
+/// (SameBoy memory.c:1562, `!GB_is_cgb`; mealybug `m3_lcdc_obj_en_change_variant`
+/// [Cgb] line 128 clears OBJ_EN four dots into an X 16 fetch and keeps its full
+/// stall). The DMG family's trigger-dot read is in `render_tests/obj_enable.rs`.
 #[test]
 fn obj_enable_window_straddles_the_sprite_fetch_trigger() {
     // One sprite at X=24: it triggers at line dot 113 and costs 6 + 5 dots,
@@ -153,12 +153,10 @@ fn obj_enable_window_straddles_the_sprite_fetch_trigger() {
     assert_eq!(flip(0x91, Some((105, 0x93))), 254);
 
     // A clear on the trigger dot itself closes the same window, so the fetch
-    // never starts; one landing inside the following 4 dots cancels a fetch
-    // already charged, leaving the pipeline restarting on the next dot.
+    // never starts; one landing after it leaves the fetch running to the end.
     assert_eq!(flip(0x93, Some((108, 0x91))), 254);
-    assert_eq!(flip(0x93, Some((109, 0x91))), 256);
-    assert_eq!(flip(0x93, Some((112, 0x91))), 259);
-    assert_eq!(flip(0x93, Some((113, 0x91))), 264);
+    assert_eq!(flip(0x93, Some((109, 0x91))), 264);
+    assert_eq!(flip(0x93, Some((112, 0x91))), 264);
 }
 
 /// The OAM scan's per-entry LCDC.2 sample sits one dot behind the `eff`
@@ -634,9 +632,9 @@ fn obj_disable_suppresses_sprite_pixels_at_the_mix() {
 
 #[test]
 fn dmg_sprite_stall_shifts_palette_boundary_one_pixel() {
-    // The blob's 6-dot first OBJ fetch (see `obj_fetch_base`) puts a
-    // sprite-stalled line's pop grid one dot later than the old
-    // 5-dot model: the same BGP write boundary lands one pixel left
+    // The 6-dot first OBJ fetch (`OBJ_FETCH_DOTS`) puts a
+    // sprite-stalled line's pop grid one dot later than a
+    // 5-dot one would: the same BGP write boundary lands one pixel left
     // (m3_lcdc_obj_en_change_variant's late BGP pulse and the
     // m3_bgp_change_sprites photos pin these columns exactly).
     let mut p = dmg_on(0x93);

@@ -3,7 +3,7 @@
 # mealybug_matrix against the pinned v7.0 collection; shrinking this list is
 # progress, growing it is a regression (harness::assert_against_baseline).
 #
-# 13 of 55 rom x model legs fail. Passing: mbc/mbc3_rtc.gb (both),
+# 10 of 55 rom x model legs fail. Passing: mbc/mbc3_rtc.gb (both),
 # dma/hdma_during_halt-C (HBlank DMA defers across the core-clock gate
 # and re-fires at the wake - the gambatte-shaped HDMA engine),
 # m2_win_en_toggle [Cgb], m3_lcdc_bg_en_change/change2 [Cgb] (mode-0
@@ -15,9 +15,11 @@
 # m3_lcdc_tile_sel_change, m3_lcdc_tile_sel_win_change,
 # m3_lcdc_bg_map_change, m3_lcdc_win_map_change, m3_scx_high_5_bits,
 # m3_bgp_change_sprites, m3_obp0_change (fetch reads sample eff at the
-# read dot; the BG fetcher free-runs through sprite stalls; the DMG blob
-# pays 6 dots for every OBJ fetch with the mode-0 flip leading
-# sprite-extended pipe ends by 3 — see ppu/render.rs).
+# read dot; the BG fetcher free-runs through sprite stalls; every OBJ
+# fetch costs 6 dots with the mode-0 flip leading sprite-extended pipe
+# ends by 3 — see ppu/render.rs), and on [Cgb] m3_bgp_change_sprites,
+# m3_lcdc_obj_en_change_variant and m3_scy_change (the 6-dot CGB first
+# fetch with SameBoy's write instants and fetch address dots).
 # All ROMs reach LD B,B - no timeouts; every ppu failure is a frame
 # mismatch against the bundled reference, every dma failure is the
 # mooneye all-$42 fail-register signature.
@@ -37,13 +39,7 @@ mealybug-tearoom-tests/dma/hdma_timing-C.gb [Cgb]
 
 # ppu/ mode-2 window-enable toggling ([Cgb] passes, see header).
 
-# ppu/ mode-3 mid-scanline palette writes. The [Dmg] legs are
-# pixel-perfect; the [Cgb] legs carry the same sprite-stall boundary
-# skew as the CGB fetch cluster below (CGB-C keeps the 5-dot first OBJ
-# fetch pinned by its bg_en/obj_en photos, so its palette boundaries on
-# stalled lines sit one pixel right of the blob's — the _cgb_c photos
-# demand a CGB-specific palette-vs-stall law not yet derived).
-mealybug-tearoom-tests/ppu/m3_bgp_change_sprites.gb [Cgb]
+# ppu/ mode-3 mid-scanline palette writes: all legs pass.
 
 # ppu/ mode-3 mid-scanline LCDC writes. The remaining [Cgb] legs are the
 # CGB-C fetch-sampling residue: the rising-late LCDC view (eff AND the
@@ -54,14 +50,10 @@ mealybug-tearoom-tests/ppu/m3_bgp_change_sprites.gb [Cgb]
 # bgtiledata_spx0B_2/_4 cgb04c rows — don't force a single window). The obj_size legs left
 # render SameBoy's frames pixel for pixel (each object plane reads LCDC.2
 # on its own dot; [Cgb] plain lifted) — SameBoy misses these photos too
-# (15/15/30 px). obj_en_variant [Cgb] misses one right-edge pixel per
-# line: its lines start with an X=0 object, which SameBoy's CGB-C fetch
-# charges 6 dots and ours 5, so every later pixel pops a dot early and
-# the line-end BGP write lands one column late. bg_en_change [Dmg] renders
+# (15/15/30 px). bg_en_change [Dmg] renders
 # SameBoy's frame pixel for pixel (its GB_CONFLICT_DMG_LCDC port, which
 # lifted both obj_en [Dmg] legs) — SameBoy misses this photo too.
 mealybug-tearoom-tests/ppu/m3_lcdc_bg_en_change.gb [Dmg]
-mealybug-tearoom-tests/ppu/m3_lcdc_obj_en_change_variant.gb [Cgb]
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change.gb [Dmg]
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Cgb]
 mealybug-tearoom-tests/ppu/m3_lcdc_obj_size_change_scx.gb [Dmg]
@@ -71,19 +63,13 @@ mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change.gb [Cgb]
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Cgb]
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg]
 
-# ppu/ mode-3 mid-scanline scroll writes (SCX/SCY). m3_scx_low_3_bits and
-# m3_scx_high_5_bits [Dmg] pass; the [Cgb] scroll legs are down to
-# 30-216 px (the CGB fetch residue above). Both m3_scy_change [Dmg] and
-# m3_scy_change2 [Cgb] pass on the SCY fetch read frame (`map_scy_formed`);
-# the m3_scy_change [Cgb] leg keeps the same CGB fetch residue.
-mealybug-tearoom-tests/ppu/m3_scy_change.gb [Cgb]
+# ppu/ mode-3 mid-scanline scroll writes (SCX/SCY): all legs pass.
 
 # ppu/ mode-3 mid-scanline WX writes: the sprites legs and the [Dmg]-only
 # plain wx_4/5/6 ROMs pass; the multiple_wx leg is a 148-px sub-dot
 # LCDC-write-vs-comparator race (4 isolated spots, see render.rs notes).
-# --- DMG-compat OBJ palette commit (2026-08-06) ---
-# m3_obp0_change [Cgb] lifted: a CGB running a DMG-flagged cart renders through
-# FF47-49, and its OBJ palettes take the DMG even-dot commit anchor. BGP does
-# not — putting FF47 on the same arm costs m3_bgp_change [Cgb], age/m3-bg-bgp
-# [Cgb] and both m3_window_timing* [Cgb]. See docs/hardware-state/ppu-render.md
-# "DMG-compat OBJ palettes take the DMG commit anchor".
+# --- CGB palette commit ---
+# On CGB single speed all three DMG-compat palettes land on SameBoy's
+# instant (one T-cycle before the write M-cycle ends), with every object fetch
+# costing 6 dots. See docs/hardware-state/ppu-render.md "CGB single speed:
+# SameBoy's object fetch and address-forming dots".

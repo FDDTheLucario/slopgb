@@ -185,9 +185,9 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   (STAT mode bits, OAM/VRAM unblock) and the mode-0 IRQ source rise
   together **2 dots before the pipe end** — 254+SCX%8 on a bare line,
   with the pipe-end anchors (HBlank-DMA trigger, palette blocking)
-  unmoved at 256+SCX%8. With the fetch grid's OBJ costs (DMG blob 6
-  dots per fetch, CGB-C first-of-line 5 — see `obj_fetch_base`),
-  sprite-laden DMG lines flip at pipe end −3, keeping every sprite-laden
+  unmoved at 256+SCX%8. With the fetch grid's OBJ cost (6 dots per
+  fetch on every model — see `OBJ_FETCH_DOTS`),
+  sprite-laden lines flip at pipe end −3, keeping every sprite-laden
   flip on its mooneye-frozen dot while bare lines flip 2 dots earlier
   (double speed: −1; DMG window-aborted lines: −0 — `m0_flip_events`).
   The rise is fully visible to the running

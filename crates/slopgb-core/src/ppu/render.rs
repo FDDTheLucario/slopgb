@@ -13,16 +13,13 @@
 //! mode-0 IRQ source leading the pipe end by 2 dots (`m0_flip_events`),
 //! matching `hblank_ly_scx_timing-GS`.
 //!
-//! Sprite fetches stall the pipeline for 6 dots each (CGB-C discounts
-//! the first fetch of the line to 5 — see `obj_fetch_base`), plus a
-//! first-per-tile alignment penalty of max(0, 5 - (x + SCX) % 8) dots
-//! (the BG fetcher finishing its current tile row in real time during
+//! Sprite fetches stall the pipeline for 6 dots each (`OBJ_FETCH_DOTS`),
+//! plus a first-per-tile alignment penalty of max(0, 5 - (x + SCX) % 8)
+//! dots (the BG fetcher finishing its current tile row in real time during
 //! the stall). This reproduces every case table in
 //! `intr_2_mode0_timing_sprites` exactly (Pan Docs "Mode 3 length" OBJ
-//! penalty algorithm) — on DMG the mode-0 flip leads the
-//! sprite-extended pipe end by 3 dots, keeping each case's flip on its
-//! mooneye dot while the pop grid sits one dot later than the old
-//! 5-dot model (the mealybug blob photographs pin the pixels).
+//! penalty algorithm) — the mode-0 flip leads the sprite-extended pipe
+//! end by 3 dots, keeping each case's flip on its mooneye dot.
 
 use super::{
     LCDC_BG_ENABLE, LCDC_BG_MAP, LCDC_OBJ_ENABLE, LCDC_OBJ_SIZE, LCDC_TILE_DATA, LCDC_WIN_ENABLE,
@@ -67,20 +64,14 @@ const EMPTY_SPRITE_PIXEL: SpritePixel = SpritePixel {
     oam_idx: 0xFF,
 };
 
-/// OBJ fetch stall base cost. On the DMG blob every fetch pays the full
-/// 6 dots; on CGB-C the first fetch of the line overlaps one dot of BG
-/// pipeline work and costs 5. The mealybug blob photographs pin the DMG
-/// pop grid one dot later than the old 5-dot first fetch
-/// (m3_bgp_change_sprites/m3_obp0_change boundary columns land exactly
-/// one pixel right of the 5-dot grid and are pixel-exact at 6), while
-/// the CGB-C photographs (m3_lcdc_bg_en_change/obj_en_change) pin the
-/// 5-dot first fetch. Every mooneye/gbmicrotest IRQ anchor stays on its
-/// frozen dot because the DMG mode-0 flip leads the sprite-extended
-/// pipe end by 3 dots instead of 2 (see `m0_flip_events`):
+/// OBJ fetch stall base cost, on every model and for every object of the
+/// line: one dot finishing the BG fetcher's high-plane read, two reading the
+/// object's OAM entry, two its low plane and one its high plane (SameBoy
+/// display.c:1998-2047). The alignment wait before it is the BG fetcher
+/// reaching that read (`Ppu::sprite_penalty`). The mode-0 flip leads the
+/// sprite-extended pipe end by 3 dots (see `m0_flip_events`), so
 /// intr_2_mode0_timing_sprites' X=0 case still flips at 264.
-fn obj_fetch_base(cgb: bool, fetched: u16) -> u16 {
-    if cgb && fetched == 0 { 5 } else { 6 }
-}
+const OBJ_FETCH_DOTS: u16 = 6;
 
 /// BG/window fetcher state. Each of the three VRAM reads (tile number, low
 /// bitplane, high bitplane) takes 2 dots — the fetcher steps at half the dot
@@ -175,6 +166,15 @@ pub(super) struct Render {
     t_attr: u8,
     t_lo: u8,
     t_hi: u8,
+    /// LCDC (CGB), SCX and SCY (CGB single speed) as the current fetch step
+    /// formed its VRAM address on its first dot (`FetchPhase::TileNoWait` /
+    /// `LoWait` / `HiWait`), SameBoy's `GB_FETCHER_GET_TILE_T1` and friends —
+    /// the second dot reads VRAM at that address. Only the map select is
+    /// taken from `t_lcdc`: LCDC.4 is read on the second dot (see
+    /// `Ppu::fetcher_step`).
+    t_lcdc: u8,
+    t_scx: u8,
+    t_scy: u8,
 
     // Sprites (selected during OAM scan). `pub(super)` for the
     // sprite-at-window-X check (`stat_irq.rs`), like `n_sprites` below.
@@ -184,10 +184,10 @@ pub(super) struct Render {
     /// (the bare `259+SCX&7` exit does not carry the sprite penalty).
     pub(super) n_sprites: u8,
     fetched: u16,
-    /// Dots left in the open object fetch's abort window, counting the
-    /// trigger dot: while non-zero an LCDC.1 clear cancels the fetch
-    /// (`Ppu::stall_tick` on CGB, `Ppu::dmg_lcdc_write_conflict` on the DMG
-    /// family). 0 outside a cancellable fetch.
+    /// Dots left in the first object fetch at this position, counting the
+    /// trigger dot and not its last (SameBoy `during_object_fetch`): while
+    /// non-zero a DMG-family LCDC.1 clear cancels the fetch
+    /// (`Ppu::dmg_lcdc_write_conflict`). 0 outside an object fetch.
     obj_abort: u8,
     /// Per `sprites` slot, the mode-3 dot (`mode3_dot`) of the fetch's pending
     /// low/high-plane VRAM read, 0 = none (`Ppu::sprite_plane_reads`).
@@ -354,6 +354,9 @@ impl Render {
             t_attr: 0,
             t_lo: 0,
             t_hi: 0,
+            t_lcdc: 0,
+            t_scx: 0,
+            t_scy: 0,
             sprites: [Sprite::default(); 10],
             n_sprites: 0,
             fetched: 0,
@@ -525,7 +528,7 @@ impl Ppu {
     /// sprite loops.
     fn fetch_picked_sprite(&mut self, i: usize) {
         let s = self.render.sprites[i];
-        let base = obj_fetch_base(self.model.is_cgb(), self.render.fetched);
+        let base = OBJ_FETCH_DOTS;
         self.render.fetched |= 1 << i;
         let wait = self.sprite_penalty(s.x);
         // The fetch ends when the stall already charged at this position
@@ -534,16 +537,12 @@ impl Ppu {
         let end = self.render.mode3_dot + self.render.stall + base + wait;
         self.render.obj_lo_at[i] = end - 3;
         self.render.obj_hi_at[i] = end - 1;
-        if self.model.is_cgb() {
-            // Open this fetch's abort window (see `Ppu::stall_tick`): it stays
-            // cancellable on this dot and the next `OBJ_ENABLE_LAG`.
-            self.render.obj_abort = OBJ_ENABLE_LAG + 1;
-            self.render.obj_abort_slot = i as u8;
-        } else if self.render.stall == 0 {
-            // DMG: only the first object fetched at a position can be aborted,
-            // for its whole length but the last dot — SameBoy raises
-            // `during_object_fetch` once per position and drops it before each
-            // fetch's final dot (display.c:1984, :2033).
+        if self.render.stall == 0 {
+            // SameBoy's `during_object_fetch`: raised once per position and
+            // dropped before each fetch's final dot (display.c:1984, :2033), so
+            // it covers the first object fetched at a position for its whole
+            // length but the last dot. Only the DMG family aborts a fetch on an
+            // LCDC.1 clear inside it (memory.c:1562, `!GB_is_cgb`).
             self.render.obj_abort = (base + wait) as u8;
             self.render.obj_abort_slot = i as u8;
         }
@@ -859,6 +858,9 @@ impl Render {
         w.u8(self.t_attr);
         w.u8(self.t_lo);
         w.u8(self.t_hi);
+        w.u8(self.t_lcdc);
+        w.u8(self.t_scx);
+        w.u8(self.t_scy);
         for s in &self.sprites {
             s.write_state(w);
         }
@@ -917,6 +919,9 @@ impl Render {
         self.t_attr = r.u8()?;
         self.t_lo = r.u8()?;
         self.t_hi = r.u8()?;
+        self.t_lcdc = r.u8()?;
+        self.t_scx = r.u8()?;
+        self.t_scy = r.u8()?;
         for s in &mut self.sprites {
             s.read_state(r)?;
         }

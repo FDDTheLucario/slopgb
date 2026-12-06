@@ -26,7 +26,7 @@
 //! | 4            | STAT mode reads 2; OAM writes blocked; LYC compare valid (line 0's OAM pulse sits here, with its own dispatch-late/m1-blocked rules — see `stat_update_tick`) |
 //! | 80           | VRAM reads blocked (the serial scan's last entry latch sits at dot 81 — see §Dot-serial OAM scan) |
 //! | 84           | STAT mode reads 3; VRAM writes blocked |
-//! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden DMG lines, whose first OBJ fetch costs 6 dots: the flip stays on its mooneye dot while the pixels shift — see `obj_fetch_base`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchors (HBlank-DMA trigger, CGB palette-RAM blocking) stay at P |
+//! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden lines, whose OBJ fetches cost 6 dots each: the flip stays on its mooneye dot while the pixels shift — see `OBJ_FETCH_DOTS`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchors (HBlank-DMA trigger, CGB palette-RAM blocking) stay at P |
 //!
 //! VBlank: line 144 dots 0-3 still read STAT mode 0 (the mode-0 IRQ source
 //! stays asserted, keeping the STAT line gapless for `stat_irq_blocking`);
@@ -875,10 +875,9 @@ pub struct Ppu {
     /// changes `golden_fingerprint`, the gambatte bgtilemap rows).
     render_lcdc_pending: Option<(u8, u8)>,
     /// Dots until the CGB `tile_sel` glitch read (see
-    /// `Ppu::tile_data_read`): set to 2 on the dot the fetch view's
-    /// data-select bit falls 1→0, so the read on the dot after it — the CPU
-    /// write's own T-cycle in SameBoy's frame — returns the tile number. 0 =
-    /// no glitch pending.
+    /// `Ppu::tile_data_read`): set to 1 on the dot the single-speed render
+    /// view takes an LCDC.4 1→0 write — the CPU write's own T-cycle — so that
+    /// dot's tile-data read returns the tile number. 0 = no glitch pending.
     tile_sel_glitch: u8,
     /// LCDC.1 history, one bit per PPU dot, bit 0 = this dot: the CGB object
     /// fetcher needs the whole [`OBJ_ENABLE_LAG`]-dot run set rather than the
@@ -917,25 +916,19 @@ pub struct Ppu {
 /// +4 late, so the addressing view re-commits this many `Ppu::tick`s later.
 const RENDER_LCDC_DELAY: u8 = 3;
 
-/// The same deferral for the MAP-select bits (BG bit3 / window bit6) on CGB
-/// single speed, where they land one dot later than the data-select bit: the
-/// fetch grid reads the map byte one step ahead of the tile data, so the same
-/// mid-mode-3 write reaches the two views on different dots. Pinned by the
-/// gambatte `bgtilemap_spx09_{1..4}` [Cgb] rows and the hardware-captured
-/// mealybug `m3_lcdc_{bg,win}_map_change{,2}` [Cgb] photos, against the
-/// `bgtiledata_spx*` rows that fix the data bit at
-/// [`RENDER_LCDC_DELAY`]; DMG and double speed keep the common dot.
-const RENDER_LCDC_MAP_DELAY: u8 = 4;
+/// The same deferral on CGB single speed: there the render view lands on
+/// SameBoy's write instant, the end of the write M-cycle
+/// (`GB_CONFLICT_LCDC_CGB`, sm83_cpu.c), which is three dots after the
+/// architectural `eff.lcdc` commit (traced: gambatte `bgtiledata_spx08_1`
+/// [Cgb] line 0, SameBoy's fetcher sees the write from cfl 120, our view from
+/// dot 120).
+const RENDER_LCDC_DELAY_CGB: u8 = 4;
 
-/// `render_lcdc_pending`'s remaining-dot count on the tick that commits the
-/// data-select bit on CGB single speed (the map bits commit at 0).
-const RENDER_LCDC_DATA_STAGE: u8 = RENDER_LCDC_MAP_DELAY - RENDER_LCDC_DELAY;
-
-/// CGB: how far each side of a sprite's fetch trigger dot the OBJ-enable bit
-/// still decides that fetch, in PPU dots: LCDC.1 must be set for the whole run
-/// of this many dots ending on the trigger ([`Ppu::obj_fetch_enabled`]), and a
-/// clear this many dots after it still aborts a fetch already charged
-/// (`Ppu::stall_tick`). The DMG family reads the trigger dot alone.
+/// CGB: how far before a sprite's fetch trigger dot the OBJ-enable bit still
+/// decides that fetch, in PPU dots: LCDC.1 must be set for the whole run of
+/// this many dots ending on the trigger ([`Ppu::obj_fetch_enabled`]). A fetch
+/// once started is never aborted on CGB. The DMG family reads the trigger dot
+/// alone.
 const OBJ_ENABLE_LAG: u8 = 4;
 
 fn pixel_buffer(fill: u32) -> Box<[u32; SCREEN_PIXELS]> {

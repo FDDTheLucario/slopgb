@@ -11,56 +11,16 @@ impl Ppu {
     /// (`fetch_run`) until it parks with a completed row — see the field
     /// docs.
     pub(super) fn stall_tick(&mut self) {
-        // CGB: an LCDC.1 clear still reaches an object fetch for
-        // `OBJ_ENABLE_LAG` dots after its trigger and cancels it: the pipeline
-        // restarts on the next dot instead of paying out the rest of the object
-        // stall, and the line stops counting as sprite-laden. On the DMG family
-        // the window only counts down here; the clear is applied where the
-        // write reaches the fetcher (`Ppu::dmg_lcdc_write_conflict`).
-        if self.render.obj_abort > 0 {
-            self.render.obj_abort -= 1;
-            if self.model.is_cgb() && self.eff.lcdc & LCDC_OBJ_ENABLE == 0 {
-                self.render.stall = self.render.stall.min(1);
-                self.render.fetch_run = self.render.fetch_run.min(self.render.stall);
-                self.abort_obj_fetch();
-            }
-        }
+        // The object-fetch marker counts down here; a DMG-family LCDC.1 clear
+        // is applied where the write reaches the fetcher
+        // (`Ppu::dmg_lcdc_write_conflict`). A CGB fetch, once started, always
+        // completes (SameBoy memory.c:1562 aborts on `!GB_is_cgb` only).
+        self.render.obj_abort = self.render.obj_abort.saturating_sub(1);
         self.sprite_plane_reads();
         self.render.stall -= 1;
         if self.render.fetch_run > 0 {
             self.render.fetch_run -= 1;
             self.fetcher_step();
-        }
-    }
-
-    /// Undo the object fetch the abort window still covers: the sprite drops
-    /// out of the line's fetched set (so the line stops paying its flip lead)
-    /// and the pixels it merged leave the sprite FIFO, since a fetch that never
-    /// completes never pushes them (mealybug m3_lcdc_obj_en_change).
-    fn abort_obj_fetch(&mut self) {
-        let slot = usize::from(self.render.obj_abort_slot);
-        self.render.obj_abort = 0;
-        // `get` rather than `[slot]`: the fetch path only ever opens a window
-        // on a live slot, but a crafted save-state can carry any index.
-        let Some(&Sprite { idx, .. }) = self.render.sprites.get(slot) else {
-            return;
-        };
-        self.render.fetched &= !(1 << slot);
-        self.render.obj_lo_at[slot] = 0;
-        self.render.obj_hi_at[slot] = 0;
-        for p in &mut self.render.sp_fifo {
-            if p.oam_idx == idx {
-                *p = EMPTY_SPRITE_PIXEL;
-            }
-        }
-        // The cut stall leaves no dots for the reads of objects queued ahead of
-        // it at this position: they complete now.
-        // ponytail: approximates their read dots; only multi-object positions hit it.
-        for i in 0..usize::from(self.render.n_sprites).min(10) {
-            if self.render.obj_hi_at[i] != 0 {
-                self.render.obj_lo_at[i] = self.render.mode3_dot;
-                self.render.obj_hi_at[i] = self.render.mode3_dot;
-            }
         }
     }
 
@@ -333,15 +293,13 @@ impl Ppu {
         // fetch path without committing the tile set).
         if self.obj_fetch_enabled() {
             let mut tiles = r.penalty_tiles;
-            let mut fetched = r.fetched;
             for i in 0..usize::from(r.n_sprites) {
                 if r.fetched & (1 << i) != 0 {
                     continue;
                 }
                 let x = r.sprites[i].x;
                 if (8..168).contains(&x) && x - 8 >= r.lx {
-                    proj += obj_fetch_base(self.model.is_cgb(), fetched);
-                    fetched |= 1 << i;
+                    proj += OBJ_FETCH_DOTS;
                     let v = self.penalty_pos(x);
                     if tiles & (1u64 << (v >> 3)) == 0 {
                         tiles |= 1u64 << (v >> 3);
@@ -368,12 +326,11 @@ impl Ppu {
                 proj += 2;
             }
         }
-        // Sprite-laden DMG lines flip 3 dots before the pipe end: the
-        // blob's 6-dot first OBJ fetch (see `obj_fetch_base`) extends the
-        // pipe by one dot more than the old 5-dot model, and the flip
-        // stays on its mooneye/gbmicrotest-frozen dot (the photographs
-        // move the pixels, the IRQ grids hold the flip).
-        let lead = (2 + u16::from(r.fetched != 0 && !self.model.is_cgb()) - u16::from(self.ds))
+        // Sprite-laden lines flip 3 dots before the pipe end: the 6-dot
+        // object fetch (`OBJ_FETCH_DOTS`) puts the pixels a dot later than
+        // the mode-0 flip the mooneye/gbmicrotest IRQ grids hold (the
+        // photographs move the pixels, the IRQ grids hold the flip).
+        let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds))
             .saturating_sub(u16::from(r.win_stalled) + u16::from(r.win_aborted));
         (proj, lead)
     }
@@ -404,24 +361,46 @@ impl Ppu {
         self.render.scx_ring_i = (self.render.scx_ring_i + 1) & 7;
         let ri = self.render.scx_ring_i as usize;
         self.render.scx_ring[ri] = self.eff.scx;
-        // Every fetch read samples the pipeline view (eff) at its read
-        // dot — the m3_lcdc_tile_sel/bg_map blob bands bracket each
-        // stage's sampling to the eff commit exactly, and the gambatte
-        // bgtiledata spx cgb04c rows pin the same clean commit on CGB-C.
-        // (A CGB rising-bits-one-late LCDC view fits most of the
-        // tile_sel/bg_map/win_map _cgb_c photo columns but contradicts
-        // the hardware-captured bgtiledata_spx0B_2/_4 rows — the CGB
-        // fetch residue stays documented in baselines/mealybug.txt.)
-        // The fine-scroll comparator hunt and the pop side have their
-        // own anchors and never read these.
-        // The BG/window fetcher samples the DEFERRED addressing view
-        // (`render_lcdc`, bit3 BG map / bit4 tile-data / bit6 win map): a
-        // mid-mode-3 bgtilemap/bgtiledata toggle reaches the fetch grid at the
-        // deferred render dot. OBJ-enable / mode-3-length reads keep the live
-        // `eff.lcdc` (they must not move the length).
+        // The fetcher reads the DEFERRED addressing view (`render_lcdc`, bit3
+        // BG map / bit4 tile data / bit6 window map), which a mid-mode-3 write
+        // reaches on its render dot; OBJ-enable / mode-3-length reads keep the
+        // live `eff.lcdc`. The tile-data area bit is read on the data read's
+        // own dot on both families: a CGB 0→1 write landing between a step's
+        // two dots already switches that read (age `m3-bg-lcdc` [Cgb] photo,
+        // where SameBoy, forming the address a dot earlier, draws colour 1).
         let lcdc = self.eff.render_lcdc;
         self.render.scy_ring[ri] = self.eff.scy;
-        let scy = map_scy_formed(&self.render, self.model.is_cgb(), self.ds);
+        // CGB single speed: each step forms its VRAM address on its first dot
+        // and reads on its second (SameBoy `GB_FETCHER_GET_TILE_T1` /
+        // `_DATA_LOWER_T1` / `_DATA_HIGH_T1`, display.c:945-1067: the map
+        // select, SCX and SCY are taken there, `fetcher_y` afresh for every
+        // step on CGB-C). The pipeline views land on SameBoy's write instants
+        // (`Ppu::stage_write`), so the fetch reads what SameBoy's does.
+        let t1_frame = self.model.is_cgb() && !self.ds;
+        if t1_frame
+            && matches!(
+                self.render.phase,
+                FetchPhase::TileNoWait | FetchPhase::LoWait | FetchPhase::HiWait
+            )
+        {
+            // The line's first visible tile is fetched two dots late on our
+            // grid (see `map_scy_formed`), so its SCY comes from two dots back.
+            let lead = if self.render.fetch_x == 0 && !self.render.first_discard {
+                2
+            } else {
+                0
+            };
+            self.render.t_scy = self.render.scy_ring[(ri + 8 - lead) & 7];
+            self.render.t_scx = self.eff.scx;
+        }
+        if self.model.is_cgb() && self.render.phase == FetchPhase::TileNoWait {
+            self.render.t_lcdc = lcdc;
+        }
+        let scy = if t1_frame {
+            self.render.t_scy
+        } else {
+            map_scy_formed(&self.render, self.ds)
+        };
         let scx = self.eff.scx;
         match self.render.phase {
             FetchPhase::TileNoWait => self.render.phase = FetchPhase::TileNo,
@@ -429,6 +408,16 @@ impl Ppu {
                 // Tile number (+ attributes on CGB) from the tile map. The
                 // row is sampled from SCY here for the *map* address only;
                 // the data reads re-sample it (see `bg_tile_addr`).
+                let map_lcdc = if self.model.is_cgb() {
+                    self.render.t_lcdc
+                } else {
+                    lcdc
+                };
+                let map_scx = if t1_frame {
+                    self.render.t_scx
+                } else {
+                    map_scx_formed(&self.render, self.model.is_cgb())
+                };
                 let (map_bit, row, col) = if self.render.win_mode {
                     (LCDC_WIN_MAP, self.win_line >> 3, self.render.fetch_x & 31)
                 } else {
@@ -436,7 +425,7 @@ impl Ppu {
                         LCDC_BG_MAP,
                         self.ly.wrapping_add(scy) >> 3,
                         bg_map_col(
-                            map_scx_formed(&self.render, self.model.is_cgb()),
+                            map_scx,
                             self.render.lx,
                             self.render.fetch_x,
                             self.model.is_cgb(),
@@ -446,7 +435,11 @@ impl Ppu {
                         ),
                     )
                 };
-                let base = if lcdc & map_bit != 0 { 0x1C00 } else { 0x1800 };
+                let base = if map_lcdc & map_bit != 0 {
+                    0x1C00
+                } else {
+                    0x1800
+                };
                 let map = base + usize::from(row) * 32 + usize::from(col);
                 self.render.t_no = self.vram[map];
                 self.render.t_attr = if self.model.is_cgb() {
@@ -604,11 +597,13 @@ fn bg_map_col(
     (v.div_euclid(8) & 31) as u8
 }
 
-/// SCX as of N fetcher advances before the tile-number read.
+/// SCX as of N fetcher advances before the tile-number read, on DMG and in
+/// double speed (CGB single speed takes it on the step's first dot instead,
+/// see `fetcher_step`).
 fn map_scx_formed(r: &Render, cgb: bool) -> u8 {
     // The BG map address is formed two fetcher steps before the VRAM access,
     // so an SCX write inside that window cannot retarget the fetch already in
-    // flight. It holds at both speeds, but not on a line that selected
+    // flight. It holds on DMG and in double speed, but not on a line that selected
     // sprites: an OBJ fetch stalls the BG fetcher and moves the address
     // formation with it (gambatte `scx_during_m3_spx*`).
     //
@@ -631,31 +626,17 @@ fn map_scx_formed(r: &Render, cgb: bool) -> u8 {
     r.scx_ring[(usize::from(r.scx_ring_i) + 8 - d) & 7]
 }
 
-/// The SCY a BG fetch reads, taken from a per-dot ring at a lead — the row half
-/// of the same "the address is formed before the access" law
-/// [`map_scx_formed`] carries for the column (gambatte `scy/scy_during_m3*`).
+/// The SCY a DMG or double-speed BG fetch reads: live at the access, their
+/// FF42 commit already landing in the fetch's own frame (`stage_write_dots`).
+/// CGB single speed instead takes it on each step's first dot (`fetcher_step`).
 ///
-/// The CGB forms the map row two fetcher steps ahead of the VRAM access, one
-/// step on a line that selected sprites (an OBJ fetch stalls the BG fetcher and
-/// carries the address formation with it). The DMG and double speed sample
-/// live: their FF42 commit already lands in the fetch's own frame
-/// (`stage_write_dots`).
-///
-/// The line's first visible tile takes two further steps at single speed on
-/// both models: hardware fetches that tile once, where we throw the first fetch
-/// away and re-run it six dots later (`first_discard`), so its reads sit that
-/// much late on our grid. `fetch_x == 0` with the discard already spent is
-/// exactly the re-fetch; a window fetch rows off `win_line` and never reads
-/// this value.
-fn map_scy_formed(r: &Render, cgb: bool, ds: bool) -> u8 {
-    let d = if ds || !cgb {
-        0
-    } else if r.n_sprites > 0 {
-        1
-    } else {
-        2
-    };
-    let d = d + if !ds && r.fetch_x == 0 && !r.first_discard {
+/// The line's first visible tile takes two steps back at single speed: hardware
+/// fetches that tile once, where we throw the first fetch away and re-run it six
+/// dots later (`first_discard`), so its reads sit that much late on our grid.
+/// `fetch_x == 0` with the discard already spent is exactly the re-fetch; a
+/// window fetch rows off `win_line` and never reads this value.
+fn map_scy_formed(r: &Render, ds: bool) -> u8 {
+    let d = if !ds && r.fetch_x == 0 && !r.first_discard {
         2
     } else {
         0

@@ -120,22 +120,28 @@ against the replay to find the missing term) — not a sixth guess at the setup.
 
 `ppu/render/mode0.rs` `fetcher_step`.
 
-- Every fetch VRAM access samples `eff` clean at its read dot on **both** families, except the two scroll registers, which are read from per-dot rings at a lead (`map_scx_formed` for the column, `map_scy_formed` for the row — see "Mid-mode-3 SCY" below).
+- **CGB single speed:** each fetch step forms its address on its first dot and reads VRAM on its second, like SameBoy's `GB_FETCHER_*_T1`/`_T2` pairs: the map select, SCX and SCY are latched on the first dot (`Render::t_lcdc`/`t_scx`/`t_scy`), the tile-data area bit is read on the read dot itself (age `m3-bg-lcdc` photo, see "CGB single speed: SameBoy's object fetch" below). The map select is taken on the first dot in double speed too.
+- **DMG and double speed:** every fetch VRAM access samples `eff` at its read dot, the two scroll registers from per-dot rings at a lead (`map_scx_formed` for the column, `map_scy_formed` for the row — see "Mid-mode-3 SCY" below).
 - LCDC.1 gates sprite pixels at the mix as well as the fetch (m3_lcdc_obj_en_change).
 - **DMG family:** the fetch reads LCDC.1 once on its trigger dot and a later
   clear aborts it — SameBoy's `GB_CONFLICT_DMG_LCDC`, see "DMG-family LCDC
   writes" below. Pinned by the gambatte `sprite_late_*` [Dmg] ladders.
-- **CGB:** the fetch-side LCDC.1 gate is a window straddling each sprite's fetch
-  trigger dot `F` (`OBJ_ENABLE_LAG` = 4 dots, `ppu/mod.rs`): the bit must have
-  been set for all of `F-4..=F` for the fetch to start (`Ppu::obj_fetch_enabled`,
-  off the per-dot `obj_en_lag` history), and a clear landing anywhere in
-  `F..=F+4` still cancels a fetch already charged (`Ppu::stall_tick` →
-  `abort_obj_fetch`), dropping its stall to 1 remaining dot, un-marking its
-  `fetched` slot and taking its pixels back out of the sprite FIFO
-  (m3_lcdc_obj_en_change [Cgb] pins the pixel half). SameBoy's CGB instead
-  fetches regardless of LCDC.1 (display.c:1986 `|| GB_is_cgb`) and only gates
-  at the pop; not ported. Unit test:
+- **CGB:** the bit must have been set for all of `F-4..=F` around a sprite's
+  fetch trigger dot `F` for the fetch to start (`OBJ_ENABLE_LAG` = 4 dots,
+  `Ppu::obj_fetch_enabled`, off the per-dot `obj_en_lag` history); once
+  started, the fetch always runs to the end — SameBoy aborts on `!GB_is_cgb`
+  only (memory.c:1562) — and the pixels are gated at the pop. Mealybug
+  `m3_lcdc_obj_en_change_variant` [Cgb] line 128 clears LCDC.1 four dots into
+  an X 16 fetch and keeps the full stall. Unit test:
   `obj_enable_window_straddles_the_sprite_fetch_trigger`.
+  **Measured, not landed:** SameBoy's CGB fetches regardless of LCDC.1
+  (display.c:1986 `|| GB_is_cgb`), and the hardware agrees — gambatte
+  `oamdma/late_sp{00,01,39}x_ds_2` and `late_sp39x_4` [Cgb] want mode 3 with
+  OBJ_EN clear the whole frame, which only a fetch can give. Dropping the gate
+  lifts those four plus `sprites/late_disable_ds_1`,
+  `sprites/enable/late_disable_ds_3` and `oamdma_late_speedchange_stat_2`
+  [Cgb], but loses `oamdma/late_sp{00,01,39}x_ds_1` [Cgb]: there our double-speed
+  OAM-DMA start reaches the scan a slot too late, which the gate hid.
 - Sprites with OAM X 0-7 fetch during the pause-aware prefill walk (`prefill_pos`), freezing the SCX hunt (gambatte spx0/spx1); penalty math unchanged (mooneye tables frozen).
 - An OAM **X 0** object's alignment penalty ignores SCX&7: SameBoy's `x_for_object_match` reads 0 across the whole fine-scroll discard (positions -16..-9), so the object is matched at the first mode-3 slot, with the fetcher at the start of its tile, and the SCX&7 discard follows — the line grows by exactly SCX&7. X 1-7 objects match after the discard and keep the `X + SCX` phase. Measured on age `stat-mode-sprites-dmgC-cgbBCE` (lines 8-15 carry an X 0 object and SCX = LY: SameBoy's flip moves one dot per line, ours sat flat at the old `5 - SCX` penalty); it also lifts wilbertpol `intr_2_mode0_timing_sprites_scx1/scx4_nops` (6 models each) and moves gbmicrotest `ppu_spritex_vs_scx` from 2122 to 764 pixels off SameBoy's frame. Unit test: `x0_sprite_penalty_ignores_fine_scroll`.
 - The OBJ **alignment** penalty is measured off whichever tile grid the fetcher
@@ -150,7 +156,7 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   charges no alignment there. Whether a *later* tile of a mid-line window
   switches phase is unpinned by the corpus, so it does not. Unit test:
   `obj_alignment_follows_a_left_edge_window_grid`.
-- The BG fetcher free-runs through every sprite stall (prefill included), with the line's first push waiting for the pause-aware startup walk (`push_allowed`), keeping pixel 0 on its stall-shifted dot.
+- The BG fetcher free-runs through every sprite stall (prefill included), with the line's first push waiting for the pause-aware startup walk (`push_allowed`), keeping pixel 0 on its stall-shifted dot. That is SameBoy's sequencing too: its object fetch first advances the fetcher until the high-plane read with a non-empty FIFO (`while (fetcher_state < GB_FETCHER_GET_TILE_DATA_HIGH_T2 || fifo_size == 0)`, display.c:1989), then holds it parked in `PUSH` through its own 6 dots; ours steps the same states on the same dots and parks in `Push` (traced on gambatte `bgtiledata_spx08_1` [Cgb] line 0, fetcher states per dot, cfl 97-107).
 
 ### CLOSED as class F: two pixel rows decide on an unwritten palette entry
 
@@ -241,47 +247,58 @@ sprite FIFO through the prefill walk (0/−11). The misses were never the prefil
 position accounting — they were the write landing four dots early (`eff` at
 `s + 3` against SameBoy's `s + 7`) plus the missing early-clear and abort cases.
 
-### `m3_bgp_change_sprites` [Cgb] is a BGP snapshot, not a palette (2026-08-06)
+### CGB single speed: SameBoy's object fetch and address-forming dots (2026-12-05, +6/−0)
 
-678 px over ALL 144 rows, ~5 per row, ours black where the reference wants
-`(120,248,48)`. That colour is the 15-bit word `$1BEF` — which is **BG palette 0
-colour 1 in our own compat palette** (`7FFF 1BEF 6180 0000`, dumped with
-`SLOPGB_DUMP_PAL=1`). So the palette CONTENT is right and the row is not a
-boot-colorization gap: we map those pixels to index 3 (black) where hardware
-maps them to index 1, i.e. the pixel takes the wrong BGP snapshot while the ROM
-rewrites BGP mid-line.
+Every object fetch costs 6 dots on CGB-C, the line's first included
+(`OBJ_FETCH_DOTS`, SameBoy display.c:1989-2047: one dot finishing the BG
+fetcher's high-plane read, two OAM, two low plane, one high plane), and the
+mode-0 flip leads every sprite-extended pipe end by 3, as on DMG. The CGB used
+to charge the line's first fetch 5, which put every later fetch phase and pop
+on an object line one dot ahead of SameBoy's — while bare lines agreed — and
+the CGB commit offsets had been fitted around that skew. They are replaced by
+SameBoy's own instants, with `L` the end of the write M-cycle, 8 dots after
+our stage dot `s` (traced: `bgtiledata_spx08_1` line 0, SameBoy's fetcher
+sees the LCDC write from cfl 120, our stage dot 112; `m3_bgp_change` line 5,
+SameBoy's pop takes BGP from `s + 7`):
 
-Its sprite-free sibling `m3_bgp_change` [Cgb] passes, so sprites on the line are
-the difference — but the commit LEAD is not the lever: giving BGP the DMG
-even-dot anchor on sprite-laden compat lines scores **0/0**. The pixel value
-path is already staged (`eff.bgp` in both the sprite and BG branches of
-`output_pixel`), so what is left is WHEN the pixel is emitted on a
-sprite-stalled line relative to the commit — the same mixed-fetch shape the
-`m3_scy_change` note describes.
+| register | view lands (SameBoy conflict class) | read by |
+|---|---|---|
+| BGP/OBP0/OBP1 | `L - 1` (`GB_CONFLICT_PALETTE_CGB`, CGB-C) | the pop |
+| SCX, SCY | `L` (`GB_CONFLICT_READ_OLD`) | the fetch step's first dot |
+| LCDC (all render bits) | `L` (`GB_CONFLICT_LCDC_CGB`) | map select: the step's first dot; tile-data area: the read dot; BG/OBJ enable: the pop |
 
-**Measured 2026-12-05: it is the CGB first object fetch.** SameBoy charges every
-object fetch 6 dots plus the BG-fetcher wait on CGB-C as on DMG (display.c:
-1989-2046; traced: `m3_lcdc_obj_en_change_variant` [Cgb] line 1, X=0 object,
-first pop at cfl 100 = 11 dots after the pipe starts, pixel 0 at 108); ours
-charges the line's first fetch 5 (`obj_fetch_base`), so every later pixel on a
-CGB object line pops one dot before SameBoy's while bare lines agree exactly
-(`m3_bgp_change` [Cgb] line 5: pixel 0 on dot 97 in both, BGP writes landing
-`s + 7` on both). Charging 6 alone lifts this row (678 → 0) and takes
-`m3_lcdc_obj_en_change_variant` [Cgb] 224 → 154 and the acid-hell
-(80,68)/(80,69) pair with it — but costs the CGB photos calibrated on the 5:
-`m3_obp0_change` 0 → 42, `m3_lcdc_bg_en_change` 0 → 399 (SameBoy misses that
-photo, 232 px), `bg_en_change2` 0 → 106, `obj_en_change` 0 → 58,
-`bg_map_change` 0 → 192, `win_map_change` 0 → 60, `scx_high_5_bits` 0 → 30,
-and `m3_scy_change` 493 → 4657 (its whole residue is x 0-7: the first tile of
-lines that open with an X=0 object, whose 11-dot SameBoy fetch, cfl 89-100 on
-line 6, straddles that line's two SCY writes at cfl 92 and 100). The
-per-register CGB commit frames (palette
-`6 + 2*parity` debt, the CGB data/map `render_lcdc` split, the sprite-line
-`map_scx_formed`/`map_scy_formed` leads) were fitted on object lines under the
-5-dot fetch, so the 6-dot port has to re-derive them against SameBoy's write
-instants (`L = s + 8`; palettes `L - 1`, LCDC/SCX/SCY `L`) in one piece. The
-mode-0 flip is not the obstacle: moving the CGB object-line lead to 3 with the
-cost keeps every flip dot.
+What this deleted: the `6 + 2*parity` palette debt, the DMG-compat OBJ
+palette's even-dot anchor and the SCY `2 + parity` stage on CGB single speed
+(now a flat 12 / 14 half-dots, `Ppu::stage_write`),
+the split LCDC view (`RENDER_LCDC_MAP_DELAY` / `RENDER_LCDC_DATA_STAGE`, one
+`RENDER_LCDC_DELAY_CGB` now), the sprite-line and bare-line CGB leads in
+`map_scx_formed` (0 / 2) and `map_scy_formed` (1 / 2), and the CGB object-fetch
+abort (`abort_obj_fetch`).
+
+**The one place hardware is not SameBoy: the tile-data area bit.** SameBoy
+forms the tile-data address on the step's first dot, so a 0→1 LCDC.4 write
+between the two dots reads the old area. The age `m3-bg-lcdc` [Cgb] photo shows
+the new one (x 56/112 on line 64 white where SameBoy draws colour 1), and so do
+the gambatte `bgtiledata_spx09_1` / `spx08_1` [Cgb] captures (SameBoy draws a
+mixed tile on line 0 x 16-23 / line 16 x 24-31 where the hardware does not), so
+the area bit is read on the read dot. The `tile_sel` glitch then lands on the
+read in the write's own T-cycle, as in SameBoy.
+
+The BG fetcher's behaviour through the stall was never the difference: both
+step the alignment wait to the high-plane read and park (see "Mode-3 fetch
+grid"). Lifted: mealybug `m3_bgp_change_sprites`, `m3_lcdc_obj_en_change_variant`
+and `m3_scy_change` [Cgb], `cgb-acid-hell` (its (80,68)/(80,69) pixels are a
+`tile_sel` glitch on the high plane after an X 1 object, which the one-dot-early
+grid missed), gambatte `scy_during_m3_spx09_ds_1/_2` [Cgb]; mealybug
+`m3_lcdc_tile_sel_change2` / `_win_change2` [Cgb] move from 427/438 to 95/106 px.
+Unit tests: `render_tests/cgb_fetch.rs`.
+
+Double speed keeps its own commit offsets and read leads (SameBoy's
+`GB_CONFLICT_LCDC_CGB_DOUBLE` lands LCDC one dot before the M-cycle end); only
+the map select moved to the first dot there. Measured: `bgtilemap_spx08_ds_2/_3`
+[Cgb] need it, while `_ds_1/_4` stay baselined because their line-0 writes land
+two dots after SameBoy's (the double-speed line-0 dispatch offset
+`stage_write_dots` already carries for SCX).
 
 ### Object planes read LCDC.2 on their own dots (2026-12-05, +1/−0)
 
@@ -305,7 +322,12 @@ An aborted fetch never reads its planes (DMG: `dmg_abort_obj_fetch`); a CGB
 abort completes the reads of objects queued ahead of it at the same position
 on the abort dot (an approximation: only multi-object positions reach it).
 
-### DMG-compat OBJ palettes take the DMG commit anchor (2026-08-06, +1/−0)
+### SUPERSEDED: DMG-compat OBJ palettes took the DMG commit anchor (2026-08-06, +1/−0)
+
+Replaced by SameBoy's palette instant (`L - 1`, all three palettes, see "CGB
+single speed: SameBoy's object fetch"): the OBJ-vs-BG split below was the 5-dot
+first object fetch's skew, `m3_obp0_change` being an object-line row and
+`m3_bgp_change` a bare one. Kept for its measurements.
 
 A CGB running a DMG-flagged cart renders through FF47-49, which the palette
 commit table had excluded outright ("DMG only — CGB has no FF47-49 render
@@ -320,13 +342,17 @@ Its BG palette does **not**. Extending the arm to FF47 as well scores +1/−4:
 break. So the split is OBJ-vs-BG inside compat mode, pinned from both sides —
 recorded as measured, not derived.
 
-### The mid-mode-3 LCDC fetch view splits map from data (CGB single speed)
+### SUPERSEDED: the mid-mode-3 LCDC fetch view split map from data (CGB single speed)
 
-A mid-mode-3 LCDC write reaches the BG fetcher's **map**-select bits (BG bit3 /
+Replaced by the single SameBoy instant above. The split below was the 5-dot
+first object fetch's skew seen through two different read phases: on object
+lines our read dot sat on SameBoy's address-forming dot, on bare lines a dot
+after it. Kept for its measurements.
+
+A mid-mode-3 LCDC write reached the BG fetcher's **map**-select bits (BG bit3 /
 window bit6) one dot after its **data**-select bit on CGB single speed —
-`RENDER_LCDC_MAP_DELAY` 4 against `RENDER_LCDC_DELAY` 3 — because the fetch grid
-reads the map byte a step ahead of the tile data, so one write lands on the two
-views at different dots. DMG and double speed keep the common dot.
+`RENDER_LCDC_MAP_DELAY` 4 against `RENDER_LCDC_DELAY` 3. DMG and double speed
+keep the common dot.
 
 Derived by pixel-differencing, not swept: `bgtilemap_spx09_{1..4}` [Cgb] put
 their whole error in ONE tile column (x 16-23 on lines 1-15, x 144-151 on line
@@ -353,7 +379,8 @@ An LCDC.4 1→0 write turns the BG/window tile-data read in the very next
 T-cycle into the tile NUMBER, when that is below $80 (Matt Currie, "The
 Comprehensive Game Boy PPU Documentation", TILE_SEL bit 4; SameBoy
 `GB_CONFLICT_LCDC_CGB` + `data_for_tile_sel_glitch`). `Ppu::tile_data_read`,
-armed by `tile_sel_glitch` on the dot the fetch view's data-select bit falls.
+armed by `tile_sel_glitch` on the dot the render view takes the clear — the
+write's own T-cycle, SameBoy's `L` — so that dot's read is the glitched one.
 
 Placed by differencing a SameBoy fetcher trace (T1/T2 per state, CGB-C) of age
 `m3-bg-lcdc` line 64 against ours: the Lo-read LCDC sequences agree fetch for
@@ -415,12 +442,12 @@ Status of the `m3_*` ppu_state tests:
 
 | Status | Tests |
 |---|---|
-| Pixel-perfect (both legs) | m3_bgp_change, m3_scx_low_3_bits, m3_window_timing, m3_window_timing_wx_0, m3_lcdc_win_en_change_multiple, m3_wx_4_change_sprites |
+| Pixel-perfect (both legs) | m3_bgp_change, m3_bgp_change_sprites, m3_scx_low_3_bits, m3_scy_change, m3_window_timing, m3_window_timing_wx_0, m3_lcdc_win_en_change_multiple, m3_lcdc_obj_en_change_variant, m3_wx_4_change_sprites |
 | Pixel-perfect, [Dmg]-only | m3_wx_4_change, m3_wx_5_change, m3_wx_6_change |
 | Pixel-perfect [Dmg] legs | m3_lcdc_tile_sel_change, m3_lcdc_tile_sel_win_change, m3_lcdc_bg_map_change, m3_lcdc_win_map_change, m3_scx_high_5_bits, m3_bgp_change_sprites, m3_obp0_change, m3_lcdc_obj_en_change, m3_lcdc_obj_en_change_variant |
 
 Remaining (not yet pixel-perfect) legs are mostly:
-- [Cgb] fetch-law residue — see the parked rising-late CGB LCDC fetch view above and the baseline comments (`_cgb_c` photo columns vs hardware-captured gambatte bgtiledata spx0B rows). `m3_scy_change` [Cgb] is down to 493 px on the SCY read frame below (`m3_scy_change` [Dmg] and `m3_scy_change2` [Cgb] now pass).
+- [Cgb] `tile_sel` residue: `m3_lcdc_tile_sel_change` / `_win_change` (372 / 652 px) and their `change2` siblings (95 / 106 px); SameBoy misses all four too (8 / 8 / 186 / 179 px).
 - m3_lcdc_bg_en_change [Dmg]: renders SameBoy's frame exactly; SameBoy misses the photo too.
 - The obj_size pair.
 - Sub-dot LCDC-write races: m3_lcdc_win_en_change_multiple_wx [Dmg] (m2_win_en_toggle now passes on both legs).
@@ -457,10 +484,13 @@ Remaining (not yet pixel-perfect) legs are mostly:
 
 | leg | lead | plus the line's first visible tile |
 |---|---|---|
-| CGB single speed, no sprite on the line | 2 | +2 |
-| CGB single speed, line selected a sprite | 1 | +2 |
+| CGB single speed | the step's first dot, SCY landing at `L` (see "CGB single speed: SameBoy's object fetch") | +2 |
 | DMG single speed | 0 | +2 |
 | double speed (either model) | 0 | 0 |
+
+(The CGB single-speed leads were 2 on bare lines and 1 on sprite lines with
+SCY landing a dot before `L`, the 5-dot first object fetch's skew; the sweep
+below is theirs.)
 
 **+22 gambatte rows and +2 mealybug rows, zero regressions** over the whole
 5268-row gambatte corpus: every single-speed row of `gambatte/scy/` now passes

@@ -718,40 +718,35 @@ fn polled_bare_mode0_edge_is_five_dots_before_the_flip_on_both_models() {
     }
 }
 
-/// A mid-mode-3 LCDC write reaches the BG fetcher's MAP-select bits one dot
-/// after the rest on CGB single speed (`RENDER_LCDC_MAP_DELAY` vs
-/// `RENDER_LCDC_DELAY`): the fetch grid reads the map byte a step ahead of the
-/// tile data. DMG and double speed land both views on the same dot.
+/// A mid-mode-3 LCDC write reaches the BG fetcher's render view in one piece:
+/// three dots after the architectural commit on DMG and in double speed, four
+/// on CGB single speed, where the view lands on SameBoy's write instant
+/// (`RENDER_LCDC_DELAY_CGB`).
 #[test]
-fn cgb_single_speed_map_select_lands_one_dot_after_the_data_bit() {
+fn cgb_single_speed_render_lcdc_lands_on_the_write_instant() {
     let view_after = |model: Model, ds: bool, dots: u16| {
         let mut p = Ppu::new(model);
         p.ds = ds;
-        p.write(0xFF40, 0x91); // LCD on, BG on, tile data 8000, maps 9800
+        p.write(0xFF40, 0x81); // LCD on, BG on, tile data 8800, maps 9800
         run_to(&mut p, 1, 120); // mid mode 3
-        p.write(0xFF40, 0x91 | LCDC_BG_MAP | LCDC_TILE_DATA);
+        p.write(0xFF40, 0x81 | LCDC_BG_MAP | LCDC_TILE_DATA);
         for _ in 0..dots {
             p.tick();
         }
         p.eff.render_lcdc
     };
     for (model, ds) in [(Model::Cgb, false), (Model::Cgb, true), (Model::Dmg, false)] {
-        let late = model.is_cgb() && !ds;
-        let at3 = view_after(model, ds, 3);
+        let delay = if model.is_cgb() && !ds { 4 } else { 3 };
+        let before = view_after(model, ds, delay - 1);
         assert_eq!(
-            at3 & LCDC_TILE_DATA,
-            LCDC_TILE_DATA,
-            "{model:?} ds={ds}: the data bit lands at dot 3"
+            before & (LCDC_BG_MAP | LCDC_TILE_DATA),
+            0,
+            "{model:?} ds={ds}: nothing lands before dot {delay}"
         );
         assert_eq!(
-            at3 & LCDC_BG_MAP != 0,
-            !late,
-            "{model:?} ds={ds}: the map bit waits one more dot only on CGB SS"
-        );
-        assert_eq!(
-            view_after(model, ds, 4) & LCDC_BG_MAP,
-            LCDC_BG_MAP,
-            "{model:?} ds={ds}: the map bit has landed by dot 4"
+            view_after(model, ds, delay) & (LCDC_BG_MAP | LCDC_TILE_DATA),
+            LCDC_BG_MAP | LCDC_TILE_DATA,
+            "{model:?} ds={ds}: map and data bits land together on dot {delay}"
         );
     }
 }
