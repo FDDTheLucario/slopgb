@@ -91,6 +91,19 @@ pub fn read_hex_screen(rom: &[u8], frame: &[u32]) -> String {
     row.trim_end().to_owned()
 }
 
+/// The `blank` verdict: the ROM prints nothing. The top tile row (lines 0-7,
+/// all 160 columns), where a print routine puts its digits, must be paper in
+/// every pixel; any other colour fails, named by line and column. Lines 8 and
+/// below hold no part of a result and are not judged: they show whatever the
+/// hand-off left, and a boot ROM can leave tiles there (the DMG one unpacks
+/// its logo into VRAM, Pan Docs "Power Up Sequence").
+///
+/// Both `blank` ROMs, `halt/noime_noie_nolcdirq_readstat_dmg08_cgb_blank`
+/// and its `ime_` twin (an `ei` before the `halt`), write 0 to IE and IF and
+/// then `halt`. A halted CPU wakes only once `IE & IF` is non-zero (Pan Docs
+/// "`halt`"), which IE = 0 never allows, so the STAT read and `lprint_a`
+/// after the `halt` never run. A digit in the top row would mean the CPU
+/// left the halt.
 pub fn check_blank(frame: &[u32]) -> Result<(), String> {
     let row = &frame[..8 * SCREEN_W];
     match row.iter().position(|&px| ink(px) != Some(false)) {
@@ -220,5 +233,17 @@ mod tests {
         frame[2 * SCREEN_W + 159] = 0x00FF_FFF7; // CGB $7BFF: not paper
         let err = check_blank(&frame).unwrap_err();
         assert!(err.contains("line 2, column 159"), "{err}");
+    }
+
+    #[test]
+    fn blank_judges_every_top_row_pixel_and_nothing_below() {
+        let mut frame = vec![INK; SCREEN_W * 144];
+        frame[..8 * SCREEN_W].fill(PAPER);
+        check_blank(&frame).unwrap();
+        for at in 0..8 * SCREEN_W {
+            frame[at] = INK;
+            check_blank(&frame).unwrap_err();
+            frame[at] = PAPER;
+        }
     }
 }
