@@ -73,7 +73,7 @@
 //! * **FF41 writes**: effective two dots after the write's sample (one in
 //!   double speed), landing between two dots' events
 //!   (`Ppu::derived_stat_write`).
-//! * Boot hand-off sits at frame dot 144·456+164 (AGB +4) (`model.rs`).
+//! * Boot hand-off position: `Model::post_boot_state` (`model.rs`).
 //!
 //! # Dot-serial OAM scan
 //!

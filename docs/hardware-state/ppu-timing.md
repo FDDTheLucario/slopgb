@@ -91,7 +91,7 @@ the palette choice's tail for a DMG cart — "The palette choice" below):
 | Model, cart | Position | Pinned by |
 |---|---|---|
 | DMG / MGB / SGB | exactly **70164 dots** (60 before line-0 start) | gbmicrotest `poweron_stat`/`ly`/`oam`/`vram` tables, inside mooneye's `boot_hwio` window |
-| CGB, CGB-flagged cart | line 144 dot 164 | gambatte's CGB power-on video position (its DMG value equals 70164 exactly, anchoring the unit conversion); the `display_startstate` cgb04c rows pin it |
+| CGB, CGB-flagged cart | line 144 dot 164 | the `display_startstate` cgb04c rows pin it |
 | AGB, CGB-flagged cart | line 144 dot 168 | same as CGB |
 | CGB, DMG cart (any but a Nintendo licensee) | line 148 dot 352 | the boot ROM (below); mooneye `ppu/stat_irq_blocking` [Cgb] |
 | AGB, DMG cart (any but a Nintendo licensee) | line 148 dot 356 | the AGS readings in the gbmicrotest sources (below); the AGB boot ROM |

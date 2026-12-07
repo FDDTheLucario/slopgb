@@ -199,6 +199,16 @@ const HWIO_CGB: &[(u16, u8)] =
     hwio_table!(p1: 0x30, beep: 0xC1, 0x87, wave: WAVE_RAM_CGB, obp: 0x00, dma: 0x00);
 
 impl Model {
+    /// PPU position at hand-off of a DMG-mode cart on a CGB-family model,
+    /// in dots from the start of a steady frame (the `lcd_phase_dots`
+    /// convention). Called by [`Model::post_boot_state`] for `Cgb`, `CgbE`
+    /// and `Agb` only; the caller warms the PPU up to exactly this position,
+    /// less `0x7DC` dots for a CGB-flagged cart. The AGB lands a few dots
+    /// after the CGB.
+    fn cgb_lcd_phase_dots(self) -> u32 {
+        todo!("rederive: boot-and-power-on-data")
+    }
+
     /// Post-boot state table for this model.
     ///
     /// CPU registers come from the mooneye `boot_regs-*` assertions.
@@ -229,20 +239,13 @@ impl Model {
     /// **DMG cart with the mooneye header** (the boot ROM hands a
     /// CGB-flagged cart off 0x7DC T-cycles earlier, and its palette choice
     /// moves DIV, and a DMG cart's hand-off, with the header — see
-    /// `Interconnect::apply_post_boot_state`):
-    /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A, and
-    /// the CGB-cart LCD dot by hardware-calibrated init state
-    /// (CGB `144*456 + 164 + agb*4` dots, DMG `153*456 + 396` — the
-    /// DMG value equals the gbmicrotest-pinned 70164 exactly, anchoring
-    /// the unit conversion), which the gambatte display_startstate
-    /// cgb04c rows measure ($143=$C0 carts): line 144 ($90) dot 164, AGB
-    /// 4 dots later. A DMG cart is handed off 0x7DC dots after that:
-    /// line 148 ($94) dot 352, dot 356 on the AGB — inside the
-    /// pandocs#426 window. The AGB dot is read off an AGS (the `.ifdef
-    /// AGS` notes of gbmicrotest `tests/002-vram_locked.s` and
-    /// `tests/000-oam_lock.s`); the CGB dot is where the boot ROM itself,
-    /// run from power-on, leaves a DMG cart, and mooneye
-    /// `ppu/stat_irq_blocking` fails one M-cycle earlier. Derivation:
+    /// `Interconnect::apply_post_boot_state`).
+    ///
+    /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A. The CGB/AGB
+    /// `lcd_phase_dots` comes from [`Model::cgb_lcd_phase_dots`]; the LCD
+    /// position of a CGB-flagged cart is measured by the gambatte
+    /// display_startstate cgb04c rows, and a DMG cart is handed off 0x7DC dots
+    /// after it (`Interconnect::apply_post_boot_state`). Evidence:
     /// docs/hardware-state/ppu-timing.md, "Post-boot LCD phase";
     /// `tests/bootrom.rs` holds both.
     #[expect(
@@ -356,7 +359,7 @@ impl Model {
                 l: 0x7C,
                 div_counter: 0x2674,
                 hwio: HWIO_CGB,
-                lcd_phase_dots: 67840,
+                lcd_phase_dots: self.cgb_lcd_phase_dots(),
                 beep_duty_advance: 1300,
                 ..base
             },
@@ -372,7 +375,7 @@ impl Model {
                 l: 0x7C,
                 div_counter: 0x2678,
                 hwio: HWIO_CGB,
-                lcd_phase_dots: 67844,
+                lcd_phase_dots: self.cgb_lcd_phase_dots(),
                 beep_duty_advance: 1300,
                 ..base
             },

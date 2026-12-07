@@ -19,7 +19,7 @@ Paths are under `crates/slopgb-core/`.
 | DMG OAM after boot, 160 literal bytes | `tests/gbtr/power_on.rs:13-24` | `test/hwtests/fexx_ffxx_dumper_dmg08.bin` | the bytes |
 | Expected boot residue bytes | `src/lib_tests/boot.rs:38-93` | the hwtests captures and `mem_dumps.h` | bytes also produced by running the boot ROMs |
 | The reference unit's OBJ palette RAM, 64 literal bytes | `tests/gbtr/gambatte.rs:392-397` | `initstate.cpp` `cgbObjpDump` | handled in [gambatte-suite-harness.md](gambatte-suite-harness.md) |
-| CGB/AGB hand-off dot `144·456 + 164 (+4)` | `src/model.rs:233-240, 360, 376` | `initstate.cpp`, expression quoted | two constants and the quotation |
+| CGB/AGB hand-off dot (the two constants, removed in the preparation commit) | `src/model.rs:233-240, 360, 376` | `initstate.cpp`, expression quoted | two constants and the quotation (removed: `Model::cgb_lcd_phase_dots` is a `todo!` entry point) |
 | "gambatte models the same bytes" | `src/interconnect/boot.rs:190-191, 197`; `src/interconnect/boot/residue.rs:7-9` | cross-check mentions | comments |
 
 Not from an emulator, recorded for completeness: the CGB compatibility

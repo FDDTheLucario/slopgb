@@ -180,9 +180,8 @@ fn lcd_phase_is_inside_the_boot_hwio_window() {
     // CGB/AGB: no mooneye oracle (boot_hwio masks LY/STAT), but real
     // hardware hands off inside vblank with LY in $90-$94
     // (gbdev/pandocs#426). The table holds the DMG-cart hand-off:
-    // the CGB-cart point (144*456+164 dots, AGB +4)
-    // plus the boot ROM's DMG-compat tail of 0x7DC dots (see
-    // Interconnect::apply_post_boot_state).
+    // the CGB-cart point (AGB a few dots later) plus the boot ROM's
+    // DMG-compat tail of 0x7DC dots (see Interconnect::apply_post_boot_state).
     for m in [Model::Cgb, Model::Agb] {
         let p0 = m.post_boot_state().lcd_phase_dots;
         assert!((144 * 456..149 * 456).contains(&p0), "{m:?}: {p0}");
