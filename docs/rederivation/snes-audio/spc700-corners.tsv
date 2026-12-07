@@ -1,0 +1,9 @@
+opcode	instruction	vector file (name pattern unverified)	cases	what the vectors pin	document hypothesis to test against them	status in this session
+7A	ADDW YA,dp	7a.json	1000	YA, N V H Z C, cycles	YA += word(dp) with no carry in; N bit 15; V signed 16-bit overflow; H carry out of bit 11; Z all 16 bits; C carry out of bit 15	vectors two-sided once run; vectors not on disk
+9A	SUBW YA,dp	9a.json	1000	YA, N V H Z C, cycles	YA -= word(dp) with no borrow in; C = no borrow out of bit 15; H = no borrow out of bit 11; V signed 16-bit overflow; Z all 16 bits	vectors two-sided once run; vectors not on disk
+5A	CMPW YA,dp	5a.json	1000	N Z C (V H untouched), cycles	as SUBW without the store, flags N Z C only	vectors two-sided once run; vectors not on disk
+9E	DIV YA,X	9e.json	1000	A Y, N V H Z, cycles (12)	A = quotient, Y = remainder when Y < X; V = quotient does not fit 8 bits; H = (Y & $F) >= (X & $F) before the divide; overflow results from the fullsnes description of the divider, every case checked	vectors two-sided once run; vectors not on disk
+DF	DAA A	df.json	1000	A, N Z C	if C or A > $99: A += $60, C = 1; then if H or (A & $F) > 9: A += 6; N Z from A	vectors two-sided once run; vectors not on disk
+BE	DAS A	be.json	1000	A, N Z C	if not C or A > $99: A -= $60, C = 0; then if not H or (A & $F) > 9: A -= 6; N Z from A	vectors two-sided once run; vectors not on disk
+0F	BRK	0f.json	1000	stack bytes, SP, PC, PSW, cycles (8)	push PC high, PC low, PSW; B = 1, I = 0; PC = word at $FFDE	vectors two-sided once run; vectors not on disk
+-	reset state	none	0	nothing (every vector starts from a given state)	PC = word at $FFFE; P = 0 is implied: the IPL ROM at $FFC0 (fullsnes IPL dump) announces itself by writing $AA and $BB to ports $F4 and $F5 with direct-page stores, which reach the ports only with P = 0; the IPL sets SP itself; A X Y and the other PSW bits before the IPL runs are unobserved	no vector, no oracle observable; open

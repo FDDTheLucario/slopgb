@@ -1,0 +1,28 @@
+address	name (documented)	bits	holds	who writes	read back	status
+x0 (x = voice 0-7)	VxVOLL	7-0	left volume, signed 8-bit	CPU	as written	documented (fullsnes DSP voice registers); recalled
+x1	VxVOLR	7-0	right volume, signed 8-bit	CPU	as written	documented; recalled
+x2	VxPITCHL	7-0	pitch bits 7-0	CPU	as written	documented; recalled
+x3	VxPITCHH	5-0 used	pitch bits 13-8; $1000 = one source sample per output sample	CPU	as written (bits 7-6 too)	documented; readback of bits 7-6 oracle only
+x4	VxSRCN	7-0	source number: directory entry at DIR*$100 + SRCN*4 (start word, loop word)	CPU	as written	documented; recalled
+x5	VxADSR1	7 / 6-4 / 3-0	7: 1 = ADSR, 0 = GAIN; 6-4 decay D (rate 2D+16); 3-0 attack A (rate 2A+1)	CPU	as written	documented; recalled
+x6	VxADSR2	7-5 / 4-0	7-5 sustain level SL (boundary (SL+1)*$100); 4-0 sustain rate SR	CPU	as written	documented; recalled
+x7	VxGAIN	7 / 6-0 or 6-5,4-0	7=0: level = bits 6-0 * 16; 7=1: mode 6-5 (0 linear down, 1 exponential down, 2 linear up, 3 bent up), rate 4-0	CPU	as written	documented; recalled
+x8	VxENVX	6-0	envelope level >> 4	DSP each sample (CPU writes overwritten)	last DSP value	documented; write step oracle only
+x9	VxOUTX	7-0	top 8 bits of the post-envelope sample, before volume	DSP each sample (CPU writes overwritten)	last DSP value	documented; write step oracle only
+xA, xB, xE	unused	7-0	plain register RAM	CPU	as written	documented; recalled
+0C / 1C	MVOLL / MVOLR	7-0	main volume, signed	CPU	as written	documented; recalled
+2C / 3C	EVOLL / EVOLR	7-0	echo return volume, signed	CPU	as written	documented; recalled
+4C	KON	7-0	key-on request per voice	CPU	oracle only	documented (polled every other sample); poll parity oracle only
+5C	KOFF	7-0	key-off per voice, level-sensitive at each poll	CPU	as written	documented; recalled
+6C	FLG	7 / 6 / 5 / 4-0	7 soft reset (all voices released, envelope 0); 6 mute output; 5 echo-write disable; 4-0 noise rate	CPU	as written	documented; power-on value $E0 recalled
+7C	ENDX	7-0	voice x decoded a block with the end flag	DSP sets; any CPU write clears all 8 bits	DSP value	documented; set step oracle only
+0D	EFB	7-0	echo feedback, signed	CPU	as written	documented; recalled
+1D	unused	7-0	plain register RAM	CPU	as written	documented; recalled
+2D	PMON	7-1 (bit 0 ignored)	pitch modulation of voice x by voice x-1's output	CPU	as written	documented; formula oracle only
+3D	NON	7-0	voice x takes the noise generator instead of its BRR source	CPU	as written	documented; recalled
+4D	EON	7-0	voice x feeds the echo input	CPU	as written	documented; recalled
+5D	DIR	7-0	sample directory page (DIR*$100)	CPU	as written	documented; read step oracle only
+6D	ESA	7-0	echo buffer page (ESA*$100)	CPU	as written	documented; read step oracle only
+7D	EDL	3-0	echo length EDL*$800 bytes (EDL 0: 4 bytes); latched when the echo offset wraps	CPU	as written	documented; latch instant oracle only
+xF	FIR C0-C7 ($0F..$7F)	7-0	echo FIR tap x, signed	CPU	as written	documented; tap order (C0 oldest) recalled, oracle only
+$80-$FF via $F2	read-only mirror	-	reads return $00-$7F; writes ignored	-	mirror	documented; recalled

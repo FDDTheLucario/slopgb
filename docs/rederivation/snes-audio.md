@@ -144,6 +144,409 @@ calls the DSP crate's decoder instead of holding a copy.
    this plan must not make that worse, so the DSP's serialized fields keep
    their order and meaning.
 
+## Specification
+
+Written 2026-12-07 by the specification role in a clean room on
+`rederive-prep/snes-audio`. Row tables beside this file:
+[envelope-rates.tsv](snes-audio/envelope-rates.tsv),
+[dsp-registers.tsv](snes-audio/dsp-registers.tsv),
+[spc700-corners.tsv](snes-audio/spc700-corners.tsv),
+[oracle-sgb-sound-probe.tsv](snes-audio/oracle-sgb-sound-probe.tsv).
+
+### What the session had
+
+| Source | In the session | Checked by |
+|---|---|---|
+| fullsnes ("SNES APU DSP" and "SPC700" chapters) | **no**: not on disk, no network | `find ~ -xdev` for `*fullsnes*`, `*nocash*`, `*snes*`, `*spc700*`, `*dsp*.txt`: nothing but other sessions' clones and unrelated files |
+| anomie's S-DSP and SPC700 documents | **no** | the same search for `*anomie*` |
+| SingleStepTests SPC700 vectors | **no** | the same search; `test-roms/` holds only the 65816 download script |
+| Game Boy test ROMs | yes; none drives the S-DSP | the bundles' SGB ROMs are `boot_regs-sgb{,2}.gb` and SameSuite's `sgb/command_mlt_req{,_1_incrementing}.gb` (sources: MLT_REQ only); none sends SOUND or SOU_TRN |
+| Pan Docs | yes | `SGB_Command_Sound.md`: SOUND, SOU_TRN, the APU-RAM areas; the Game Boy side only |
+| The oracle `obs_trace` | yes; it observes no S-DSP or SPC700 state | `docs/ARCHITECTURE.md` (core contract, first bullet): core links `slopgb-snes-apu` only for the shared save-state reader and writer and emulates no SNES chip; `cargo tree -p slopgb-core` shows that one path dependency; [the probe](#the-oracle-probe) |
+
+Three consequences, binding on everything below:
+
+1. Every "documented" value is this role's recollection of fullsnes and
+   anomie, not a reading of them in this session. Each names its section
+   and a recall grade (high: the formula is the document's own; medium:
+   the shape is, a shift or bound may be off; low: unsure it is in the
+   allowed documents at all). The implementation role transcribes each
+   value from the named section and corrects this file where they differ;
+   a value with no section to transcribe from becomes oracle only.
+2. No constant is bracketed by rows. No S-DSP row exists in this tree, and
+   the SPC700 rows (the vectors) were absent. "Bracketing rows: none" holds
+   for every entry of the constants table and is not repeated there.
+3. "Oracle only" means fixed only by the DSP sample trace of task 2, built
+   from the tag `rederive-oracle` into `target/oracle-snes-audio/` (the
+   README's rule for added observables), never from a later tree. The tag's
+   `obs_trace` fixes none of them. `~/plugins/spc700.wasm` (2026-07-19)
+   predates the tag and was not used.
+
+### The oracle probe
+
+`obs_trace` prints, per frame, hashes of CPU steps, M-cycle records
+(`reads=[FF04, FF05, FF0F, FF41, FF44, FF55, FF26, FF76, FF77, FFFF]`),
+framebuffer, `au` (the Game Boy APU stream), VRAM, OAM, WRAM, HRAM, cart
+RAM, the I/O page and palettes: all Game Boy side. The only candidate for
+S-DSP output is `au`. Probe: one ROM, assembled twice, that waits 8 frames
+and sends one SOUND packet with sound effect A = `$0E` ("Explosion...large",
+two channels) or `$00` (dummy), attributes `$03`, on model `sgb` for 60 frames.
+`au` is identical on all 60 frames while `mc` differs on all 60 (the header
+checksum differs, so the boot's header packets differ too):
+[oracle-sgb-sound-probe.tsv](snes-audio/oracle-sgb-sound-probe.tsv).
+
+```asm
+; rgbasm -D EFFA=$0E (or $00) -o snd.o snd.asm && rgblink -o snd.gb snd.o
+; rgbfix -v -p 0 -s -l 0x33 snd.gb      (SGB flag, old licensee $33)
+SECTION "hdr", ROM0[$100]
+    nop
+    jp start
+    ds $150 - @, 0
+SECTION "main", ROM0[$150]
+start:  di
+        ld sp, $DFFF
+        ld b, 8                 ; 8 frames: count LY = 144 entries
+.wf:    ldh a, [$FF44]
+        cp 144
+        jr nz, .wf
+.wg:    ldh a, [$FF44]
+        cp 144
+        jr z, .wg
+        dec b
+        jr nz, .wf
+        ld hl, packet
+        xor a
+        ldh [$FF00], a          ; start pulse
+        call dly
+        ld a, $30
+        ldh [$FF00], a
+        call dly
+        ld c, 16
+.byte:  ld a, [hl+]
+        ld d, a
+        ld e, 8
+.bit:   ld a, d
+        and 1
+        ld a, $20               ; P14 low: 0
+        jr z, .z
+        ld a, $10               ; P15 low: 1
+.z:     ldh [$FF00], a
+        call dly
+        ld a, $30
+        ldh [$FF00], a
+        call dly
+        srl d
+        dec e
+        jr nz, .bit
+        dec c
+        jr nz, .byte
+        ld a, $20               ; stop bit
+        ldh [$FF00], a
+        call dly
+        ld a, $30
+        ldh [$FF00], a
+.idle:  halt
+        nop
+        jr .idle
+dly:    push bc
+        ld b, 20
+.d:     dec b
+        jr nz, .d
+        pop bc
+        ret
+packet: db $08*8+1, EFFA, $00, $03, $00
+        ds 11, 0
+```
+
+### Mechanism
+
+**Clock and sample frame** (fullsnes "SNES APU" overview, recall high for
+the ratios, medium for the slot detail). One 24.576 MHz crystal drives both
+chips. The SPC700 runs at 1.024 MHz (÷ 24); the S-DSP emits one stereo
+16-bit sample every 32 SPC700 clocks (÷ 768, 32 000 Hz). The S-DSP is one
+fixed-function datapath, a multiplier and accumulator shared by the eight
+voices and the echo, stepped through a 32-step frame, one step per SPC700
+clock. Each step reads a fixed register, or takes an ARAM access slot
+interleaved with the CPU's slots in the shared 64 KiB RAM.
+
+Why this structure: one shared datapath is what the chip has, and the
+shared-RAM slot arbitration ties its steps to the CPU clock. The usual
+alternative, a pure function of the register file evaluated once per
+sample, is the special case in which every CPU write lands on a frame
+boundary. The two differ for a write landing mid-frame and for the stages
+whose work for one sample straddles the frame boundary. The step at which
+each register is read is not in the documents as recalled (**O1**). How much
+of this the gate observes depends on the entry point the rest of the
+emulator calls: if it advances the DSP in SPC700 clocks, the step placement
+is observable; if in whole samples, only the cross-boundary latency is.
+
+**Register file and CPU port** (fullsnes "DSP registers", recall high).
+128 bytes, map in [dsp-registers.tsv](snes-audio/dsp-registers.tsv). The
+CPU reaches it through `$F2` (address) and `$F3` (data); addresses
+`$80-$FF` read `$00-$7F` and ignore writes. Every register reads back as
+written except the three the DSP writes each sample (ENVX, OUTX, ENDX) and
+KON (**O2**). Register names are the documented hardware names.
+
+**Voice x, per sample, in data-flow order.**
+
+1. *Pitch step.* P = PITCH & `$3FFF` (`$1000` = one source sample per
+   output sample). With PMON bit x set (x ≥ 1): P' = P + ((P × (o >> 5))
+   >> 10), o = voice x−1's 16-bit post-envelope sample; clip and which
+   sample of voice x−1 is used: **O7** (fullsnes "Pitch modulation", recall
+   low). The voice's pitch counter adds P'.
+2. *BRR fetch.* The counter's integer part indexes the current 16-sample
+   block. When it crosses a four-sample group (`$4000` of counter), the
+   DSP reads the block's next two data bytes and decodes four samples into
+   the voice's sample buffer (anomie, recall medium; the crossing instant
+   and the buffer's lead are **O3**). After the block's 16th sample the
+   address advances by 9 and the finished block's header flags take effect
+   (key on/off below).
+3. *BRR decode* (fullsnes "BRR Samples", recall high). Block: header byte
+   (bits 7-4 shift, 3-2 filter, 1 loop, 0 end), then 8 bytes of 4-bit
+   signed nibbles, high nibble first. In the half-scale domain:
+   s = (n << shift) >> 1 for shift 0-12; for 13-15, s = −`$800` if n < 0
+   else 0. Then, with p1, p2 the previous two decoded samples:
+   filter 0: s; filter 1: s + p1 + ((−p1) >> 4);
+   filter 2: s + 2·p1 + ((−3·p1) >> 5) − p2 + (p2 >> 4);
+   filter 3: s + 2·p1 + ((−13·p1) >> 6) − p2 + ((3·p2) >> 4)
+   (arithmetic shifts). The sum is clamped to 16 bits signed and stored in
+   a **15-bit sample latch**: bit 15 is lost, so clamped values in
+   `[$4000, $7FFF]` read back negative and `[−$8000, −$4001]` positive. The
+   buffer holds the latch value doubled (16-bit, low bit 0); p1, p2 are the
+   latch values. The documents state this as "clip, then ×2 with
+   overflow"; a 15-bit latch gives the same numbers from one physical
+   cause, so the implementation states it that way.
+4. *Source select.* NON bit x: the noise sample replaces the interpolated
+   one (the pitch counter and BRR fetch still run, so ENDX and looping
+   still happen). Otherwise the Gaussian.
+5. *Gaussian interpolation* (fullsnes "BRR Pitch" and "Gauss table",
+   recall high for the form, the 512 values must be transcribed). i =
+   (counter >> 4) & `$FF`; with the four buffered samples s0 (oldest) to
+   s3 (newest) at the counter's integer position:
+   t = (g[`$FF`−i]·s0 >> 10) + (g[`$1FF`−i]·s1 >> 10) + (g[`$100`+i]·s2 >> 10),
+   wrapped to 16 bits signed; t += g[i]·s3 >> 10, saturated to 16 bits;
+   the output is t >> 1, a 15-bit sample (**O4** for the wrap order). Which buffer entry is s3
+   relative to the counter is a latency: **O3**.
+6. *Envelope multiply.* v = (src × E) >> 11 on the 15-bit source, E the
+   11-bit envelope, carried on doubled as a 16-bit value with bit 0 clear;
+   ENVX = E >> 4; OUTX = the top 8 bits of the 16-bit v. Recall medium:
+   the documents state some stages in the 15-bit scale and some doubled,
+   so the scale each later shift applies to is the first thing to check
+   on transcription (and the first thing the task-2 trace shows).
+7. *Volume.* L = (v × VOLL) >> 7, R = (v × VOLR) >> 7 (recall medium).
+8. *Mix.* L and R add into the main accumulators; with EON bit x, also into
+   the echo accumulators. Saturation at each add or once at the end:
+   **O8**.
+
+**Envelope** (fullsnes "ADSR/Gain", recall high for steps; rates in
+[envelope-rates.tsv](snes-audio/envelope-rates.tsv)). E is 11 bits,
+clipped to `0..$7FF` after every step. A mode steps only on the samples
+its rate fires; GAIN direct and release act every sample.
+
+| Mode | Rate | Step |
+|---|---|---|
+| ADSR attack | 2A+1 | +32; +1024 at rate 31 (A = 15) |
+| ADSR decay | 2D+16 | −(((E−1) >> 8) + 1) |
+| ADSR sustain | SR | −(((E−1) >> 8) + 1); until key-off |
+| Release (key-off) | every sample | −8 |
+| GAIN direct (bit 7 = 0) | every sample | E = (GAIN & `$7F`) × 16 |
+| GAIN linear down / exponential down | GAIN & `$1F` | −32 / −(((E−1) >> 8) + 1) |
+| GAIN linear up / bent up | GAIN & `$1F` | +32 / +32 below `$600`, +8 from `$600` |
+
+Transitions: attack → decay at the top of the range; decay → sustain when
+E falls below (SL+1) × `$100`, i.e. E >> 8 = SL. The exact attack test (on
+reaching `$7E0` or on exceeding `$7FF`; ENVX then peaks at `$7E` or `$7F`)
+and whether the decay test runs every sample or only on rate samples:
+**O6**. Switching ADSR1 bit 7 mid-note keeps or resets the ADSR phase:
+**O6**.
+
+**Rate timing: one global counter.** One counter, stepped once per sample,
+is shared by the eight envelopes and the noise generator; rate r fires on
+the samples where (counter + phase(r)) mod period(r) = 0. The periods are
+1, 3 or 5 times a power of two (table), so a counter period of 30 720
+samples (2048 × 15) or a multiple serves them all. Why one counter: anomie
+describes one (recall medium), and one counter with a comparator per rate
+is the cheap structure; per-voice counters reset at key-on are the
+alternative, and they make a voice's envelope phase depend on its key-on
+instant. The phase per period family, the counter's period, direction and
+reset value: **O5**.
+
+**Key on, key off, end of sample** (anomie and fullsnes "KON/KOFF/ENDX",
+recall medium). KON and KOFF are sampled every second sample (parity:
+**O2**). At a key-on the voice reads its directory start word, clears its
+ENDX bit, sets E = 0 and the attack phase, zeroes its counter, and outputs
+silence for 5 samples while decoding fills its buffer (the 5: **O2**, recall
+low). KOFF is a level: a voice whose KOFF bit is set at a poll enters
+release, so KON with KOFF still set releases at once. When a finished block
+had the end flag: ENDX bit x = 1 and the address takes the directory loop
+word; with the loop flag clear the voice also enters release with E = 0
+(whether the address jumps without the loop flag, and the step ENDX is set
+at: **O10**). Any write to ENDX clears all eight bits.
+
+**Noise** (fullsnes "Noise", recall high for the shift register, medium
+for the seed). 15-bit shift register, seed `$4000`; at each fire of the
+rate FLG & `$1F`, bit 14 ← bit 0 XOR bit 1 and the register shifts right.
+The sample is the register read as a signed 15-bit value (bit 14 the
+sign), entering at the envelope multiply in the interpolator's scale
+(recall medium for the scale).
+
+**Echo, per sample** (fullsnes "Echo", recall medium unless noted).
+
+1. Address = (ESA × `$100` + offset) & `$FFFF`. Read the left word, then
+   the right word two bytes on (little-endian; high). Push each word >> 1
+   into that channel's 8-entry FIR history.
+2. FIR: Σ (h[k] × C_k) >> 6 over the 8 taps, C0 on the oldest and C7 on
+   the newest; the first seven partial sums wrap at 16 bits, the eighth
+   addition saturates (**O4**).
+3. Echo return = (fir × EVOL) >> 7. Main out = clamp16(((main acc × MVOL)
+   >> 7) + return); FLG bit 6 forces it to 0.
+4. Echo input = clamp16(echo acc + ((fir × EFB) >> 7)), low bit cleared,
+   written back to the same address unless FLG bit 5 is set.
+5. offset += 4; at offset ≥ length, offset = 0 and length is re-latched
+   from EDL: EDL × `$800` bytes, EDL 0 → 4 bytes (high). The latch instant
+   and ESA's read step: **O1**.
+
+The DSP's ARAM reads see RAM, never the IPL ROM overlay (that overlay is
+the CPU's read path), and echo writes reach RAM anywhere, the IPL region
+included (recall medium).
+
+**FLG and power-on** (fullsnes, recall medium). Bit 7: while set, every
+voice is in release with E = 0. Bit 6: mute. Bit 5: echo writes off. Power-on
+FLG = `$E0`; the other registers, the echo offset, the counter and the
+noise seed at construction: **O9**.
+
+**SPC700 corners** (pinned by vectors, not by any emulator). The plan's
+bsnes citations go; each routine is tested against its vector file:
+[spc700-corners.tsv](snes-audio/spc700-corners.tsv) (ADDW, SUBW, CMPW, DIV,
+DAA, DAS, BRK, with the document formula to check). The reset state is in
+no vector: PC = word at `$FFFE`, and P = 0 follows from the IPL ROM's
+direct-page port writes; the rest is unobserved by an IPL-booted program
+and stays open.
+
+**SF2 codec.** Its BRR decoder is the S-DSP decoder above (one function,
+same 16-bit doubled output). Its ADSR mapping reads the rate periods of
+[envelope-rates.tsv](snes-audio/envelope-rates.tsv) (seconds per step =
+period / 32 000). Equality with the DSP decoder is by construction, not a
+hardware claim.
+
+**Re-derived Design hypotheses.** The plan's stage chain stands, with four
+changes: noise bypasses the interpolator; the stages are sequenced by the
+32-step frame (O1); envelopes and noise share one rate counter; the BRR
+store is a 15-bit latch. The Gaussian table is data: a `const` array
+transcribed from fullsnes, with a unit test for its shape (512 entries,
+non-decreasing, first entries 0, last `$519`: recall medium), needs no
+build-time generator.
+
+### Constants
+
+| Constant | Value | Section | Recall | Status |
+|---|---|---|---|---|
+| Sample period | 32 SPC700 clocks = 768 crystal clocks; 32 000 Hz | fullsnes APU overview | high | documented |
+| Frame steps | 32, one per SPC700 clock | fullsnes / anomie timing | medium | documented; step assignment O1 |
+| KON/KOFF poll | every 2nd sample | anomie | medium | documented; parity O2 |
+| Key-on silence | 5 samples | anomie | low | oracle only (O2) |
+| BRR block | 9 bytes, 16 samples, high nibble first | fullsnes BRR | high | documented |
+| Shift 13-15 | n < 0 → −`$800`, else 0 (half scale) | fullsnes BRR | high | documented |
+| Filters | 15/16; 61/32 and −15/16; 115/64 and −13/16, integer forms above | fullsnes BRR | high | documented |
+| Sample latch | clamp to 16 bits, keep 15 | fullsnes BRR | high | documented |
+| Pitch | 14 bits, `$1000` = 1.0 | fullsnes voice registers | high | documented |
+| Decode group | 4 samples (`$4000` of counter) | anomie | medium | documented; instant O3 |
+| Gauss index | counter bits 11-4 | fullsnes BRR Pitch | high | documented |
+| Gauss table | 512 values, `0..$519` | fullsnes Gauss table | values not recalled | to transcribe |
+| Gauss sum | taps 1-3 wrap at 16 bits, tap 4 saturates, then >> 1 | fullsnes BRR Pitch | medium | documented; O4 |
+| Envelope | 11 bits; ENVX = E >> 4 | fullsnes ADSR/Gain | high | documented |
+| Envelope steps | the mode table above | fullsnes ADSR/Gain | high | documented |
+| Sustain boundary | (SL+1) × `$100` | fullsnes ADSR/Gain | high | documented |
+| Rate periods | envelope-rates.tsv | fullsnes ADSR/Gain; anomie | high | documented |
+| Rate phases, counter period and reset | none recalled | anomie (if there) | low | oracle only (O5) |
+| Envelope multiply | >> 11, low bit cleared; OUTX = v >> 8 | fullsnes | medium | documented |
+| Voice, main, echo-return, feedback volume | >> 7 | fullsnes | medium | documented |
+| FIR tap | >> 6, input = echo word >> 1 | fullsnes Echo | medium | documented; O4 |
+| Echo buffer | EDL × `$800` bytes, EDL 0 → 4; 4-byte L/R entries | fullsnes Echo | high | documented |
+| Echo store | clamp16, low bit cleared | fullsnes Echo | medium | documented |
+| Noise | 15 bits, seed `$4000`, bit 14 ← bit 0 ^ bit 1; 15-bit signed sample | fullsnes Noise | high (seed and scale medium) | documented |
+| FLG at power-on | `$E0` | fullsnes | medium | documented; the rest O9 |
+| Pitch modulation | P + ((P × (o >> 5)) >> 10) | fullsnes | low | oracle only (O7) |
+
+### Evidence table
+
+| Behaviour | Evidence | Status |
+|---|---|---|
+| S-DSP output reaches no Game Boy test row | the probe; the bundle survey above | settled for this tree |
+| BRR layout, shift rule, filters, 15-bit latch | fullsnes "BRR Samples" (not in session) | documented |
+| Gaussian form and index | fullsnes "BRR Pitch" (not in session) | documented |
+| Gaussian table values | fullsnes "Gauss table" (not in session) | to transcribe |
+| Interpolation and FIR wrap order | fullsnes (not in session) | documented, O4 |
+| Envelope steps, modes, rate periods | fullsnes "ADSR/Gain"; anomie (neither in session) | documented |
+| Envelope transitions' exact tests | none recalled with certainty | oracle only (O6) |
+| Rate phases on the global counter | anomie at best (not in session) | oracle only (O5) |
+| Register read steps in the frame; EDL latch, ESA read | none | oracle only (O1) |
+| KON/KOFF poll parity, key-on silence, KON read-back | anomie (not in session) | oracle only (O2) |
+| BRR group instant and buffer lead | anomie (not in session) | oracle only (O3) |
+| Mix saturation policy | none recalled | oracle only (O8) |
+| End-of-sample address and ENDX step | fullsnes / anomie (not in session) | oracle only (O10) |
+| Noise register and scale | fullsnes "Noise" (not in session) | documented |
+| Echo layout, length, write-disable, mute | fullsnes "Echo" (not in session) | documented |
+| Pitch modulation | fullsnes (not in session) | oracle only (O7) |
+| Power-on state | fullsnes, FLG only | documented (FLG); oracle only (the rest, O9) |
+| SPC700 ADDW, SUBW, CMPW, DIV, DAA, DAS, BRK | SingleStepTests vectors (not in session) | two-sided once run |
+| SPC700 reset state | IPL ROM's port writes imply P = 0; nothing else | open |
+| SF2 decode = DSP decode | construction | n/a |
+
+### Oracle-only behaviours and what settles each
+
+Every item is reproduced from the task-2 trace (the gate requires it) and
+would be settled on hardware by an SPC700 program that writes the register
+under test, then samples OUTX, ENVX or ENDX through `$F2`/`$F3` at known
+SPC700 cycles, its results returned through the ports (or a digital
+capture of the output). The trace-side settlement for each:
+
+| # | Behaviour | Trace probe that fixes it |
+|---|---|---|
+| O1 | the step each register is read at; ESA's read and EDL's latch | write one register at each of the 32 clock offsets in a frame, record the first output sample that changes (needs a clock-granular entry point) |
+| O2 | KON/KOFF poll parity; key-on silence length; KON read-back | KON at even and odd samples, first non-zero OUTX; read `$4C` after |
+| O3 | BRR group instant; buffer lead; s3 alignment | an impulse in one BRR nibble at known pitch, its arrival sample; rewrite ARAM data mid-block |
+| O4 | interpolation and FIR wrap order | full-scale samples with large Gauss taps; FIR taps of ±127 on a full-scale echo buffer |
+| O5 | rate phases, counter period and reset | key on at varied instants with each rate, ENVX step samples |
+| O6 | attack/decay transition tests; ADSR/GAIN switch mid-note | ENVX peak (`$7E` or `$7F`); decay start sample per SL; toggle ADSR1 bit 7 |
+| O7 | pitch modulation formula, clip, source sample | voice x−1 at constant output, voice x pitch measured from ENDX period |
+| O8 | mix saturation | eight voices at full scale with mixed signs |
+| O9 | power-on registers, counter, seed, echo offset | read every register and the first outputs after construction |
+| O10 | end without loop: address jump; ENDX step | end block without loop; clear ENDX and watch it re-set |
+
+### Families
+
+| Family | Rows | The mechanism predicts |
+|---|---|---|
+| SingleStepTests SPC700 (the plan's sweep) | 256 files × 1000 = 256 000 | every row of the corner files if the formulas in spc700-corners.tsv hold; unrun here (vectors absent), so no row is known to fail or pass |
+| DSP differential (task 2) | none yet | only what the O-list reproduces; no hardware claim |
+| SF2 vs DSP decoder | none yet | all, by construction |
+| gbtr, mooneye (the README gate) | 7199 + 559 | untouched: no row drives these crates |
+| plugin-host wasm round-trip | not counted here | not a behaviour of this plan |
+
+### Open
+
+- No task in the plan is marked "fable recommended"; none was skipped for
+  that reason.
+- fullsnes and anomie must be on disk before task 3: every "documented"
+  entry is unverified until transcribed.
+- The SPC700 vectors must be on disk before tasks 1 and 6.
+- Task 2's trace is the prerequisite for every O-item, and for any
+  "identical to the oracle" claim.
+
+Commands this section relies on:
+
+```sh
+find ~ -xdev \( -iname '*fullsnes*' -o -iname '*anomie*' -o -iname '*spc700*' \
+  -o -iname '*s-dsp*' -o -iname '*snes*' -o -iname '*nocash*' \) -print   # nothing usable
+~/.cache/slopgb-oracle/obs_trace \
+  test-roms/game-boy-test-roms-v7.0/mooneye-test-suite/acceptance/boot_regs-sgb.gb sgb 2  # field list
+~/.cache/slopgb-oracle/obs_trace snd0E.gb sgb 60     # the probe, effect $0E
+~/.cache/slopgb-oracle/obs_trace snd00.gb sgb 60     # the probe, effect $00: au equal on 60/60 frames
+cargo tree --offline -p slopgb-core -e normal,dev --depth 1   # one path dependency: slopgb-snes-apu
+CARGO_TARGET_DIR=target/spec cargo test --offline -p slopgb-core --test doc_symbols  # 2 passed with this section
+```
+
 ## Tasks
 
 ```xml
