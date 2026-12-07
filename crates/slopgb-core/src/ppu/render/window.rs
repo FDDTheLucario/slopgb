@@ -65,16 +65,26 @@ impl Ppu {
         let prev_match = std::mem::replace(&mut self.render.win_match_prev, win_match);
         let win_match = win_match && !prev_match;
         let edge = win_match;
+        // The DMG family's window logic takes LCDC.5 where the rest of the
+        // pixel pipeline takes an LCDC write (`Ppu::dmg_window_enabled`).
+        let dmg = !self.model.is_cgb() && self.derived();
         // A match that failed only on the window-Y latch stays live until
         // SameBoy's own activation instant (see `Render::win_pending_until`),
         // so a WY write landing in between still catches this line.
         let win_match = if win_match {
-            if !self.model.is_cgb()
+            if dmg {
+                if wy_ok && !self.dmg_window_enabled() {
+                    // The start request lasts the dot it would have started
+                    // the window on and the next one: a set landing inside
+                    // it still starts the window, a dot (and a pixel) late.
+                    self.render.win_pending_until = self.dot + self.win_activation_lead() + 2;
+                }
+            } else if !self.model.is_cgb()
                 && wy_ok
                 && self.lcdc & LCDC_WIN_ENABLE == 0
                 && self.render.win_disabled_line
             {
-                // DMG: a match that failed only because the window was switched
+                // DMG, legacy clock: a match that failed only because the window was switched
                 // OFF stays live to the activation instant, exactly as one that
                 // failed on the WY latch does — so a re-enable landing inside
                 // the fine-scroll lead still catches the line, where the
@@ -105,12 +115,19 @@ impl Ppu {
                 && self.dot < self.render.win_pending_until
                 && self.wy_triggered
         };
-        // The activation gate reads the ARCHITECTURAL LCDC, like SameBoy's
-        // `check_window` (`display.c:1315` reads `io_registers[GB_IO_LCDC]`) and
-        // like `Ppu::wy_check`. The pipeline view (`eff.lcdc`) sees a write ~2
-        // dots early, which is right for the fetch/addressing side but not for
-        // the window's enable test.
-        let win_en_now = self.lcdc & LCDC_WIN_ENABLE != 0;
+        // A CGB's activation gate, and the legacy clock's, reads the
+        // ARCHITECTURAL LCDC, like SameBoy's `check_window` (`display.c:1315`
+        // reads `io_registers[GB_IO_LCDC]`) and like `Ppu::wy_check`. The
+        // staged view (`eff.lcdc`) sees a write ~2 dots early, which is not
+        // right for the window's enable test.
+        let win_en_now = if dmg {
+            self.dmg_window_enabled()
+        } else {
+            self.lcdc & LCDC_WIN_ENABLE != 0
+        };
+        if dmg && edge && wy_ok && !win_en_now && self.dmg_window_match_holds_tile_load() {
+            return true;
+        }
         // Record the raw WX-comparator match dot for the shadow WY-trigger's
         // activation deadline — *before* the `wy_ok`/`win_en` gate, so a bare
         // line the window never enters still pins the dot the window *would*
@@ -201,7 +218,7 @@ impl Ppu {
                 i32::from(self.render.win_reenable_dot) + 5
                     > i32::from(self.dot) + i32::from(self.eff.scx & 7)
             };
-            if self.render.win_reenable_dot != 0 && self.render.win_disabled_line && late {
+            if !dmg && self.render.win_reenable_dot != 0 && self.render.win_disabled_line && late {
                 self.render.win_pending_until = 0;
                 return false;
             }
@@ -318,6 +335,49 @@ impl Ppu {
             }
         }
         false
+    }
+
+    /// LCDC.5 as the DMG family's window logic sees it under the derived
+    /// clock: the pixel pipeline's view, which takes a write on the dot after
+    /// its sample (`line_clock::lcdc_pipe_lag`). The write lands half a dot
+    /// after the pixel of its sample dot pops, on the clock edge the window
+    /// start and the tile-number latch run on, and they see it only on their
+    /// next edge — which is this dot-granular view exactly.
+    ///
+    /// Mealybug `m3_lcdc_win_en_change_multiple_wx`, DMG-blob photograph,
+    /// WX `w` starting its window on dot `T = 90 + w`: cleared at `p` = 98
+    /// and 126, lines 7 and 35 (`T = p - 1`) keep one window tile and lines
+    /// 8 and 36 (`T = p`) none; set at 106 and 134, lines 17 and 45
+    /// (`T = p + 1`) start in time, 16 and 44 (`T = p`) a pixel late and 15
+    /// and 43 not at all. Gambatte `window/late_reenable{,_scx2,_scx3,_scx5,
+    /// _wx0f}_{1,2,3}` [dmg08]: a set sampled by `p = T` starts the window,
+    /// with `T = 97 + SCX` for WX 7 and 105 for WX 15.
+    fn dmg_window_enabled(&self) -> bool {
+        self.eff.render_lcdc & LCDC_WIN_ENABLE != 0
+    }
+
+    /// DMG family: a WX match that starts no window, on the dot the BG
+    /// shifter would load its next tile. The comparator's output holds the
+    /// load back for the one dot it is high, so the shifter puts out one
+    /// colour-0 pixel and the tile follows a pixel late (Pan Docs, "Pixel
+    /// FIFO": the same pixel when WX is matched again inside a drawn
+    /// window, the arm at the end of `window_trigger_step`). Returns whether
+    /// the pixel was put out, which is this dot's whole step.
+    ///
+    /// Mealybug `m3_lcdc_win_en_change_multiple_wx`, DMG-blob photograph and
+    /// `_dmg_blob.png`: lines 15 and 39, the two whose WX matches on a tile
+    /// boundary (pixel 8, pixel 32) while LCDC.5 is clear, show one colour-0
+    /// pixel there. Only a WX > 7 match is taken, where the comparator runs
+    /// on the output position: no capture places the hold among the pixels
+    /// shifted out ahead of pixel 0.
+    fn dmg_window_match_holds_tile_load(&mut self) -> bool {
+        let r = &self.render;
+        if self.eff.wx <= 7 || r.win_mode || r.bg_count != 8 {
+            return false;
+        }
+        self.output_pixel(0, 0);
+        self.advance_lx();
+        true
     }
 
     /// LCDC.5 cleared mid-line while the window is drawing. The disable
@@ -554,11 +614,24 @@ impl Ppu {
         // (`Render::win_end_pending`). gambatte `on_screen/wx17_weoff_wxA5_weon`
         // [Cgb]: the clear lands on a tile-number read and that tile still
         // shows the window.
+        // DMG family, derived clock: the columns a WX < 7 window loses off
+        // the left edge are where the pixel counter stands, which the clear
+        // does not move. A fetch past its tile-number read still ships its
+        // tile from the same column: mealybug
+        // `m3_lcdc_win_en_change_multiple_wx` (DMG-blob photograph), WX =
+        // LY and LCDC.5 cleared at `p` = 98, shows WX + 1 window pixels on
+        // lines 2-7 and a second, whole window tile on lines 0 and 1, whose
+        // number is read by then.
+        let cut = if !cgb && self.derived() {
+            7u8.saturating_sub(self.eff.wx)
+        } else {
+            0
+        };
         let abandons = {
             let r = &self.render;
             (self.ds && cgb && !tileno_pending && !latched && r.bg_count == 0)
                 || (cgb && tileno_pending && r.discard > 0 && r.lx == 0)
-                || (!tileno_pending && !latched && r.discard > 0)
+                || (!tileno_pending && !latched && r.discard > cut)
         };
         // The DMG takes LCDC.5 on the tile-number read's own dot, as it does
         // the map selects (`Ppu::fetcher_step`); a CGB on the step's first.
@@ -621,7 +694,7 @@ impl Ppu {
             r.discard = 0;
             r.win_stalled = false;
         }
-        if !tileno_pending && !latched && r.discard > 0 {
+        if !tileno_pending && !latched && r.discard > cut {
             let fine = self.eff.scx & 7;
             let to_boundary = (8 - (fine.wrapping_add(r.lx) & 7)) & 7;
             r.lx = r.lx.saturating_add(to_boundary);

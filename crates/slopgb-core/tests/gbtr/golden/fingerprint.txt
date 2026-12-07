@@ -213,7 +213,7 @@ bully/bully.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 cgb-acid-hell/cgb-acid-hell.gbc [Cgb] | 6b6e2b174499f74b | b6b0632d997517d6
 cgb-acid-hell/cgb-acid-hell.gbc [Dmg] | 2f49f45dd8cee525 | b6b0632d997517d6
 cgb-acid2/cgb-acid2.gbc [Cgb] | a269892e53c05800 | b6b0632d997517d6
-cgb-acid2/cgb-acid2.gbc [Dmg] | 44f5ca4841667b3c | b6b0632d997517d6
+cgb-acid2/cgb-acid2.gbc [Dmg] | 8701e9f88e192f6c | b6b0632d997517d6
 dmg-acid2/dmg-acid2.gb [Cgb] | 01f4fd3c86bd3e48 | b6b0632d997517d6
 dmg-acid2/dmg-acid2.gb [Dmg] | c417600e9a527b64 | b6b0632d997517d6
 gambatte/bgen/bgoff_bgon_sprite_above_window.gbc [Cgb] | 036cd56c1701c925 | b6b0632d997517d6
@@ -8335,7 +8335,7 @@ mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Dmg] | 6850c4e30aa0c
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Cgb] | 023d73f9e5c6528d | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Dmg] | dc635bce8a413ead | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Cgb] | beccbdb3140c7f16 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg] | 5fc76a8423ce39c5 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg] | 6e18ee2ef17ab77f | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Cgb] | 239d845b85c960c5 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Dmg] | 8bf4244a34610345 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change2.gb [Cgb] | 85d333b09383128d | b6b0632d997517d6

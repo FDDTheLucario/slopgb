@@ -3,27 +3,16 @@
 # mealybug_matrix against the pinned v7.0 collection; shrinking this list is
 # progress, growing it is a regression (harness::assert_against_baseline).
 #
-# 1 of 55 rom x model legs fails. Every other ppu/ leg is pixel-exact
-# against its photo (`_dmg_blob` for [Dmg], `_cgb_c` for [Cgb]); the two
+# None of the 55 rom x model legs fails. Every ppu/ leg is pixel-exact
+# against its reference (`_dmg_blob` for [Dmg], `_cgb_c` for [Cgb]); the two
 # dma/ ROMs and mbc/mbc3_rtc.gb pass their register checks.
 # All ROMs reach LD B,B - no timeouts.
 #
 # The mid-mode-3 LCDC rules the photos pin are in
 # docs/hardware-state/line-start-timeline.md, "Render-register writes": the
 # fetch steps' cut-offs per LCDC bit on both models, the CGB LCDC.4 read
-# caught in a write, the object planes' LCDC.2, the DMG mixer's LCDC.0.
-
-# ppu/ m3_lcdc_win_en_change_multiple_wx [Dmg]: WX = LY written at p = 86,
-# LCDC.5 cleared at 98 and 126 and set at 106 and 134. 175 px on ten lines,
-# the DMG window start against those writes below one dot (same doc, "Not
-# derived in this pass"):
-#  - lines 7, 35: a clear racing the start (one window tile; ours none);
-#  - lines 16, 44: a set racing the start (the window one pixel late; ours
-#    none);
-#  - lines 15, 39: one blank pixel where a window would start on a BG tile
-#    boundary while LCDC.5 is clear;
-#  - lines 0, 1, 5, 6: the WX write against a WX <= 7 start.
-mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg]
+# caught in a write, the object planes' LCDC.2, the DMG mixer's LCDC.0, the
+# DMG window start against LCDC.5.
 
 # --- CGB palette commit ---
 # On CGB single speed all three DMG-compat palettes land on SameBoy's

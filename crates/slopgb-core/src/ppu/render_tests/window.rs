@@ -547,3 +547,126 @@ fn dmg_window_clear_on_a_tile_number_read_dot_ends_the_window_there() {
     assert_eq!(window_end(121), 32, "lands on the read dot");
     assert_eq!(window_end(122), 40, "lands after the read: that tile shows");
 }
+
+/// Mealybug `m3_lcdc_win_en_change_multiple_wx` on a bare `Ppu`: WY 0, each
+/// line writes WX = LY in the M-cycle ending on dot 84 (sample `p` = 86),
+/// clears LCDC.5 in those ending on 96 and 124 (`p` = 98, 126) and sets it
+/// again in those ending on 104 and 132 (`p` = 106, 134). BG light grey,
+/// window black. Returns the first `lines` rows.
+fn win_en_multiple_wx_rows(lines: u8) -> Vec<Vec<u32>> {
+    let mut p = dmg_on(0xE1); // win map 9C00, win on, data 8800, bg map 9800
+    p.write(0xFF4A, 0);
+    p.write(0xFF4B, 144); // what the line-144 handler leaves
+    for r in 0..8 {
+        set_tile_row(&mut p, 0, 256, r, 0xFF, 0x00); // tile 0: LIGHT
+        set_tile_row(&mut p, 0, 257, r, 0xFF, 0xFF); // tile 1: BLACK
+    }
+    for i in 0..0x400 {
+        p.vram[0x1800 + i] = 0;
+        p.vram[0x1C00 + i] = 1;
+    }
+    // The machine's own cadence: two half-dot ticks a dot, a write staged
+    // at its M-cycle's start and committed at its end.
+    fn to(p: &mut Ppu, line: u8, dot: u16) {
+        let mut guard = 0u32;
+        while !(p.line == line && p.dot == dot) {
+            p.tick_half();
+            p.tick_half();
+            guard += 1;
+            assert!(guard < 200_000, "to({line},{dot}) never reached");
+        }
+    }
+    fn write(p: &mut Ppu, addr: u16, value: u8) {
+        let dots = p.stage_write_dots(addr, false);
+        p.stage_write(addr, value, dots);
+        for _ in 0..8 {
+            p.tick_half();
+        }
+        p.write(addr, value);
+    }
+    // One whole frame first (line 0 after the LCD-on write is its own
+    // case); its line-144 handler leaves WX = 144 for the next line 0.
+    for line in (0..=144).chain(0..lines) {
+        to(&mut p, line, 80);
+        write(&mut p, 0xFF4B, line);
+        for (s, v) in [(92, 0xC1), (100, 0xE1), (120, 0xC1), (128, 0xE1)] {
+            to(&mut p, line, s);
+            write(&mut p, 0xFF40, v);
+        }
+        to(&mut p, line, 400);
+    }
+    (0..usize::from(lines))
+        .map(|y| (0..160).map(|x| px(&p, y, x)).collect())
+        .collect()
+}
+
+/// The DMG window start against LCDC.5 and WX writes, half a dot at a time.
+///
+/// An LCDC write sampled at `p` lands half a dot after the pixel popping on
+/// dot `p` leaves the pipe, on the edge the window logic's own latches
+/// clock on, and loses to them. With `T` the dot a WX match starts the
+/// window on (`w - 7` pops there on a bare line, `T = 90 + w`):
+///
+/// - a clear at `p = T + 1` lands on the first window tile's number latch:
+///   that tile still shows the window (lines 7, 35), where one at `p = T`
+///   calls the start off (lines 8, 36);
+/// - a set at `p = T` lands inside the start's own dot: the window starts
+///   one pixel late (lines 16, 44), where one at `p = T + 1` is too late
+///   (lines 15, 43) and one at `p = T - 1` in time (lines 17, 45);
+/// - a WX match with LCDC.5 clear on a BG tile boundary holds that tile's
+///   load back a dot: one colour-0 pixel (lines 15, 39);
+/// - a WX <= 7 window starts `w + 1` dots after the pixel clock does
+///   (`T = 90 + w` there too), so lines 0 and 1 have a second window tile's
+///   number latched by the clear at 98 and lines 2-7 do not.
+///
+/// Mealybug `m3_lcdc_win_en_change_multiple_wx`, the DMG-blob photograph
+/// and `_dmg_blob.png`; the DMG-CPU B photograph of the same ROM starts
+/// lines 16 and 44 in time. Gambatte `window/late_reenable_scx5_2` [dmg08]
+/// is the set at `p = T` (WX 7, `T = 97 + SCX`): the window starts.
+#[test]
+fn dmg_window_start_against_lcdc5_and_wx_writes() {
+    let rows = win_en_multiple_wx_rows(48);
+    let mut bad = Vec::new();
+    for (y, row) in rows.iter().enumerate() {
+        // (first, last) window pixel, and the lone colour-0 pixel.
+        let (window, blank): (Option<(usize, usize)>, Option<usize>) = match y {
+            0 | 1 => (Some((0, y + 8)), None),
+            2..=7 => (Some((0, y)), None),
+            15 => (None, Some(8)),
+            39 => (None, Some(32)),
+            8..=14 | 36..=43 => (None, None),
+            16 => (Some((10, 33)), None),
+            17..=21 => (Some((y - 7, y + 16)), None),
+            22..=29 => (Some((y - 7, y + 8)), None),
+            30..=35 => (Some((y - 7, y)), None),
+            44 => (Some((38, 159)), None),
+            _ => (Some((y - 7, 159)), None),
+        };
+        let want: Vec<u32> = (0..160)
+            .map(|x| {
+                if window.is_some_and(|(a, b)| (a..=b).contains(&x)) {
+                    BLACK
+                } else if blank == Some(x) {
+                    WHITE
+                } else {
+                    LIGHT
+                }
+            })
+            .collect();
+        let runs = |row: &[u32]| {
+            let mut out = Vec::new();
+            let mut s = 0;
+            for x in 1..=160 {
+                if x == 160 || row[x] != row[s] {
+                    out.push(format!("{s}-{}:{:02x}", x - 1, row[s] & 0xFF));
+                    s = x;
+                }
+            }
+            out.join(" ")
+        };
+        if *row != want {
+            bad.push(format!("line {y}: {} (want {})", runs(row), runs(&want)));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
