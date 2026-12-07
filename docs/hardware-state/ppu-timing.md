@@ -307,15 +307,16 @@ Both port `lycRegChangeTriggersStatIrq` (held-compare target tables, m0/m1 block
 ## Post-boot LCD phase
 
 The scan position when the cart's first instruction starts
-(`PostBootState::lcd_phase_dots`, less `0x7DC` for a CGB-flagged cart):
+(`PostBootState::lcd_phase_dots`, less `0x7DC` for a CGB-flagged cart, plus
+the palette choice's tail for a DMG cart — "The palette choice" below):
 
 | Model, cart | Position | Pinned by |
 |---|---|---|
 | DMG / MGB / SGB | exactly **70164 dots** (60 before line-0 start) | gbmicrotest `poweron_stat`/`ly`/`oam`/`vram` tables, inside mooneye's `boot_hwio` window |
 | CGB, CGB-flagged cart | line 144 dot 164 | gambatte `initstate` videoCycles (its DMG value equals 70164 exactly, anchoring the unit conversion); the `display_startstate` cgb04c rows pin it |
 | AGB, CGB-flagged cart | line 144 dot 168 | same as CGB |
-| CGB, DMG cart | line 148 dot 352 | the boot ROM (below); mooneye `ppu/stat_irq_blocking` [Cgb] |
-| AGB, DMG cart | line 148 dot 356 | the AGS readings in the gbmicrotest sources (below); the AGB boot ROM |
+| CGB, DMG cart (any but a Nintendo licensee) | line 148 dot 352 | the boot ROM (below); mooneye `ppu/stat_irq_blocking` [Cgb] |
+| AGB, DMG cart (any but a Nintendo licensee) | line 148 dot 356 | the AGS readings in the gbmicrotest sources (below); the AGB boot ROM |
 
 The CGB and AGB positions are on the aligned CPU grid (`p = 2 mod 4`): the
 boot ROM enables the LCD in single speed and never executes `stop`.
@@ -386,7 +387,8 @@ gbmicrotest-pinned 70164 dots, DIV again four T-cycles behind
   its first branch to `$04CE` it takes 12 M-cycles for old licensee `$33`
   with a new code not starting `0`, 13 for an old code other than `$33` and
   `$01`, 21 for `$33` with a new code `0x`; a Nintendo code (`$01`, or `$33`
-  with `01`) goes on to sum the title and search the palette table.
+  with `01`) goes on to sum the title and search the palette table ("The
+  palette choice" below).
 - **Every frame is synchronised** by the loop at `$0211` (`res 0,(hl)`, then
   `bit 0,(hl)` / `jr z` on FF0F: a VBlank-flag poll every 24 dots). A DMG
   cart's 68 animation frames also run the joypad check at `$0589`, which
@@ -402,14 +404,73 @@ So a DMG cart is handed off `2156 - 136 - 8 = 0x7DC` dots after a CGB cart,
 and the two `boot_div` captures differ by `0x7DC - 4` because their headers
 take the 12- and the 13-M-cycle licensee path.
 `Interconnect::apply_post_boot_state` applies the two terms separately
-(`cgb_licensee_check_extra`); `tests/bootrom.rs`
-(`cgb_boot_rom_hands_off_where_the_direct_install_does`) holds the direct
-install to the boot ROM's LCD position and DIV for five headers on `Cgb`,
-`CgbE` and `Agb`, when the boot ROMs are present.
+(`palettes::Choice::select_cycles`, `tail_cycles`).
 
-Not modelled: the palette-table search of a Nintendo-licensed cart (and the
-`$05FE` compare's call for the two title checksums it matches), which makes
-DIV at hand-off title-dependent; no capture runs such a header from boot.
+### The palette choice (2026-12-06)
+
+A Nintendo-licensed cart takes the rest of the boot ROM's palette choice
+([`ppu-render.md`](ppu-render.md), "Frame skip and CGB boot palettes"), and
+the choice moves the hand-off in two places (`interconnect/boot/palettes.rs`).
+
+**Before the LCD is on** (`$0475-$04E8`, for every cart, CGB-flagged ones
+too): DIV moves, the LCD does not. M-cycles from `$047B` to `$04D0`, where
+every path meets; the mooneye header's 14 (12 + 2) is the table's base:
+
+| path | M-cycles |
+|---|---|
+| `$33` with a new code not `0x` / an old code not `$33` or `$01` / `$33` with `0x` but not "01" | 12 / 13 / 21, + 2 (`$04CE`) |
+| `$01` / `$33` "01" | 12 / 20, + 141 (`$0490-$04A2`: sum the title, store it at `$D000`, start the search) + the search |
+| search: entry `e` below 65 | `12e + 12` |
+| search: checksum not listed | 952 |
+| search: entry `e` from 65, letter in row `r` | `12e + 6 + 13 + 23r + 11` |
+| search: entry `e` from 65, letter in none of its `n` rows | `12e + 6 + 13 + 23(n - 1) + 22 + 2` |
+
+and then `$04E9` shuffles the chosen ID's sets: over its 30 sets, 6 M-cycles
+each for bits 5 and 6 of the ID's byte clear and 9 for bit 7 set (ID 0,
+`$7C`, costs none).
+
+**After the last frame wait** (`$05D0` on, DMG carts only): DIV and the LCD
+move together.
+
+- `$057B` steps to the chosen set 8 M-cycles at a time: `8 × (set - 28)`,
+  28 being ID 0's set.
+- The logo-map compare (`$05F5`) calls `$03DA` for checksum `$58` (+350
+  M-cycles) or `$43` (+360, compared second). `$03DA` returns with C = 12,
+  so the compare loop reads on through `$990F-$9919`.
+- Held keys: `$0589` runs every logo frame, and the frame waits poll IF in a
+  6-M-cycle loop (`$0217`) with a frame a whole 2926 polls, so the extra
+  work moves the hand-off by its length modulo 6 M-cycles: +1 for one of the
+  twelve combinations (the search, `$04E9`, the 30-frame lock-in on
+  `$D002`), +3 for any other held button (the failed search).
+- Channel 1's duty advance moves by half the tail; the frame sequencer's
+  step is DIV's top three bits ([`apu.md`](apu.md)).
+
+On the CGB boot ROM, with the mooneye header at DIV `$2674`, line 148 dot 352:
+
+| cart | DIV | LCD |
+|---|---|---|
+| `$01`, checksum not listed | `$3780` | line 148 dot 352 |
+| "TETRIS" (`$01`, entry 5, set 7) | `$2CC0` | line 147 dot 136 |
+| `$01`, checksum `$58` (entry 12, set 22, logo map) | `$3568` | line 151 dot 192 |
+| licensee `$00`, Up+A held (set 16) | `$24FC` | line 147 dot 428 |
+
+No capture runs a Nintendo header from boot, so these rest on the boot ROM
+run, which reproduces every captured position above. `tests/bootrom.rs`
+(`cgb_boot_rom_hands_off_like_the_direct_install`) holds the direct install
+to the dumped CGB, CGB E and AGB boot ROMs' hand-off for a cart down each
+path, and on the CGB for every palette ID and held combination: registers,
+LCD position, DIV, I/O, VRAM, OAM and palette RAM.
+
+**The boot ROM revisions.** `cgbE_boot.bin` differs from `cgb_boot.bin` at
+`$0409-$040A` only (it draws the big logo from the HRAM copy at `$FF80`, not
+the cart's `$0104`), the AGB ROMs at `$00F2-$00FB` (three `nop`s for
+`jr $00F6`, the same length, and `inc b` before the hand-off: 4 more dots and
+B + 1). `cgb0_boot.bin` writes no wave RAM, copies the big logo's tiles in
+a nested loop (the same bytes, more M-cycles) and also stores the ID's set
+and shuffle at `$D006`/`$D009` (8 M-cycles); no model runs it. Every table sits at the same address in all five.
+
+No census or golden line moved: none of the 4625 test ROMs carries a
+Nintendo licensee.
 
 **What moved.** No census verdict on either clock, beyond the four rows the
 line-0 mode read lifts (`line_clock::line_start_mode`). The golden

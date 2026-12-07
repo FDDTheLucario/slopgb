@@ -213,8 +213,23 @@ impl GameBoy {
     /// are initialised to the exact post-boot state of `model`, and the RAM
     /// the boot ROM leaves alone holds [`RamInit::default`]'s power-on image.
     pub fn new(model: Model, rom: Vec<u8>) -> Result<Self, CartridgeError> {
+        Self::new_holding(model, rom, &[])
+    }
+
+    /// [`Self::new`] as if `buttons` were held through the boot ROM's logo.
+    /// On a CGB or AGB a d-pad direction, alone or with A or B, picks one of
+    /// the boot ROM's twelve manual compatibility palettes for a DMG cart in
+    /// place of its automatic choice, and any held button sets IF bit 4 and
+    /// moves a DMG cart's hand-off; other models ignore them (Pan Docs
+    /// "Power Up Sequence", "Compatibility palettes"). The buttons are
+    /// released at hand-off.
+    pub fn new_holding(
+        model: Model,
+        rom: Vec<u8>,
+        buttons: &[Button],
+    ) -> Result<Self, CartridgeError> {
         let cart = cartridge::Cartridge::from_bytes(rom)?;
-        Ok(Self::post_boot(model, cart))
+        Ok(Self::post_boot(model, cart, Button::boot_code(buttons)))
     }
 
     /// Re-fill the memory the boot ROM leaves uninitialised per `init` (see
@@ -232,10 +247,10 @@ impl GameBoy {
     /// The direct post-boot machine (no boot ROM executed): registers, hardware
     /// registers and timers installed at the model's post-boot state. The shared
     /// body of [`Self::new`] and the [`Self::new_with_boot`] wrong-size fallback.
-    fn post_boot(model: Model, cart: cartridge::Cartridge) -> Self {
+    fn post_boot(model: Model, cart: cartridge::Cartridge, keys: u8) -> Self {
         let mut bus = interconnect::Interconnect::new(model, cart);
         let mut cpu = cpu::Cpu::new(model);
-        bus.apply_post_boot_state();
+        bus.apply_post_boot_state_holding(keys, cpu.regs_mut());
         if bus.cgb_mode() {
             // CGB-flagged cart: the CGB/AGB boot ROM hands off DE=$FF56
             // HL=$000D instead of the DMG-cart values in the per-model
@@ -279,7 +294,7 @@ impl GameBoy {
         if boot_rom.len() != expected {
             // Wrong size for the model: never produce a broken half-mapped
             // machine — install the post-boot state directly, as `new` does.
-            return Ok(Self::post_boot(model, cart));
+            return Ok(Self::post_boot(model, cart, 0));
         }
         let mut bus = interconnect::Interconnect::new(model, cart);
         // Deliberately NOT apply_post_boot_state: the bus stays at its power-on

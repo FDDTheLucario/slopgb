@@ -67,7 +67,10 @@ fn post_boot_vram_boot_logo_leftovers() {
 /// further on (line 148 dot 352, still in the pandocs#426 LY
 /// window); with the mooneye header's licensee `$33`, whose check
 /// is 4 T-cycles shorter than licensee `$00`'s, its DIV is mooneye
-/// misc/boot_div-cgbABCDE's $2674.
+/// misc/boot_div-cgbABCDE's $2674. The frame sequencer has counted DIV
+/// bit 12's falls since the boot ROM's NR52 write at DIV < $2000, so it
+/// stands at DIV's top three bits: step 0 for a CGB cart (gambatte
+/// `sound/ch2_init_env_counter_timing_1..4`), 1 for a DMG cart.
 #[test]
 fn post_boot_cgb_cart_hands_off_earlier_than_dmg_cart() {
     let header = |cgb: u8, old_licensee: u8| {
@@ -75,12 +78,12 @@ fn post_boot_cgb_cart_hands_off_earlier_than_dmg_cart() {
         (rom[0x143], rom[0x14B]) = (cgb, old_licensee);
         let mut ic = Interconnect::new(Model::Cgb, Cartridge::from_bytes(rom).unwrap());
         ic.apply_post_boot_state();
-        (ic.timer.div_counter(), ic.ppu.scan_pos())
+        (ic.timer.div_counter(), ic.ppu.scan_pos(), ic.apu.div_step())
     };
-    assert_eq!(header(0x00, 0x33), (0x2674, (148, 352)));
-    assert_eq!(header(0x00, 0x00), (0x2678, (148, 352)));
-    assert_eq!(header(0xC0, 0x33), (0x1E98, (144, 164)));
-    assert_eq!(header(0xC0, 0x00), (0x1E9C, (144, 164)));
+    assert_eq!(header(0x00, 0x33), (0x2674, (148, 352), 1));
+    assert_eq!(header(0x00, 0x00), (0x2678, (148, 352), 1));
+    assert_eq!(header(0xC0, 0x33), (0x1E98, (144, 164), 0));
+    assert_eq!(header(0xC0, 0x00), (0x1E9C, (144, 164), 0));
 
     let mut cgb_cart = ic_cgb_mode();
     cgb_cart.apply_post_boot_state();

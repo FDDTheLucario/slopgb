@@ -165,3 +165,64 @@ fn cgb_flagged_cart_keeps_the_boot_logo_palettes() {
     );
     assert_eq!((gb.debug_read(0xFF68), gb.debug_read(0xFF6A)), (0xC8, 0xD0));
 }
+
+/// The CGB boot ROM colours a DMG cart by its title only when the licensee
+/// is Nintendo (old code `$01`, or `$33` with "01"). "TETRIS" sums to $DB,
+/// checksum entry 5: white, yellow, red and black on every layer, where any
+/// other licensee gets the default (BG `7FFF 1BEF 6180 0000`). Held Up+A
+/// overrides either with its manual palette. The choice also moves the
+/// hand-off: its search runs before the LCD is on (DIV only, +2284 T-cycles
+/// here) and its palette set 7 is 21 below the default's, 8 M-cycles each
+/// (DIV and the LCD, -672). `tests/bootrom.rs` checks every palette ID and
+/// path against the dumped boot ROMs.
+#[test]
+fn cgb_compat_palettes_follow_a_nintendo_title_and_held_keys() {
+    let words = |ram: &[u8; 64], i: usize| u16::from_le_bytes([ram[2 * i], ram[2 * i + 1]]);
+    let layers = |gb: &GameBoy| {
+        let (bg, obj) = gb.cgb_palette_ram();
+        let pal = |ram, p: usize| [0, 1, 2, 3].map(|i| words(ram, 4 * p + i));
+        [pal(bg, 0), pal(obj, 0), pal(obj, 1)]
+    };
+    let tetris = |old: u8, new: &[u8; 2]| {
+        let mut rom = vec![0u8; 0x8000];
+        rom[0x0134..0x013A].copy_from_slice(b"TETRIS");
+        rom[0x0144..0x0146].copy_from_slice(new);
+        rom[0x014B] = old;
+        rom
+    };
+    const DEFAULT_BG: [u16; 4] = [0x7FFF, 0x1BEF, 0x6180, 0x0000];
+    const DEFAULT_OBJ: [u16; 4] = [0x7FFF, 0x421F, 0x1CF2, 0x0000];
+    const TETRIS: [u16; 4] = [0x7FFF, 0x03FF, 0x001F, 0x0000];
+
+    let other = GameBoy::new(Model::Cgb, tetris(0x00, b"01")).unwrap();
+    assert_eq!(layers(&other), [DEFAULT_BG, DEFAULT_OBJ, DEFAULT_OBJ]);
+    for (old, new) in [(0x01, b"00"), (0x33, b"01")] {
+        let gb = GameBoy::new(Model::Cgb, tetris(old, new)).unwrap();
+        assert_eq!(layers(&gb), [TETRIS; 3], "licensee {old:02X}");
+        assert_eq!(gb.cpu_regs().b, 0xDB, "the checksum is left in B");
+    }
+
+    let gb = GameBoy::new(Model::Cgb, tetris(0x01, b"00")).unwrap();
+    let ((line, dot), (l0, d0)) = (gb.ppu_scan_pos(), other.ppu_scan_pos());
+    assert_eq!(
+        i32::from(line) * 456 + i32::from(dot) - (i32::from(l0) * 456 + i32::from(d0)),
+        -672,
+        "LCD"
+    );
+    // DIV from the mooneye header's $2674: +4 for licensee $00, +2284 - 672 here.
+    assert_eq!(
+        (other.debug_read(0xFF04), gb.debug_read(0xFF04)),
+        (0x26, 0x2C)
+    );
+
+    let held = GameBoy::new_holding(Model::Cgb, tetris(0x01, b"00"), &[Button::Up, Button::A]);
+    assert_eq!(
+        layers(&held.unwrap()),
+        [
+            DEFAULT_OBJ,
+            [0x7FFF, 0x1BEF, 0x0200, 0x0000],
+            [0x7FFF, 0x7E8C, 0x7C00, 0x0000]
+        ],
+        "Up+A"
+    );
+}

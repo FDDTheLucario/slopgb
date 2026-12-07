@@ -88,10 +88,12 @@ pub struct PostBootState {
     /// rung pairs is one machine cycle wide, and DMG wants sound on rungs
     /// 2-5 where CGB wants it on 8-3.
     pub beep_duty_advance: u16,
-    /// Frame-sequencer step (`Apu::div_divider`) at hand-off. The DIV-APU
-    /// divider has been counting since the boot ROM powered the APU on, so it
-    /// is not 0 at PC=$0100 and the phase decides every envelope/length/sweep
-    /// race a game sets up in its first frame.
+    /// Frame-sequencer step (`Apu::div_divider`) at hand-off on the DMG
+    /// family. The DIV-APU divider has been counting since the boot ROM
+    /// powered the APU on, so it is not 0 at PC=$0100 and the phase decides
+    /// every envelope/length/sweep race a game sets up in its first frame.
+    /// The CGB / AGB install derives it from DIV instead
+    /// (`Interconnect::apply_post_boot_state`), which this field leaves unused.
     ///
     /// Pinned two-sided by gambatte `sound/ch2_init_env_counter_timing_1..4`,
     /// whose four one-machine-cycle rungs straddle the volume step of a
@@ -225,8 +227,8 @@ impl Model {
     /// hands off inside vblank (LY in the $90-$94 range per the hardware
     /// reports in gbdev/pandocs#426). The table stores the hand-off of a
     /// **DMG cart with the mooneye header** (the boot ROM hands a
-    /// CGB-flagged cart off 0x7DC T-cycles earlier, and its licensee check
-    /// moves DIV with the header — see
+    /// CGB-flagged cart off 0x7DC T-cycles earlier, and its palette choice
+    /// moves DIV, and a DMG cart's hand-off, with the header — see
     /// `Interconnect::apply_post_boot_state`):
     /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A, and
     /// the CGB-cart LCD dot by gambatte's hardware-calibrated init state
@@ -357,7 +359,6 @@ impl Model {
                 hwio: HWIO_CGB,
                 lcd_phase_dots: 67840,
                 beep_duty_advance: 1300,
-                apu_div_step: 0,
                 ..base
             },
             // misc/boot_regs-A, misc/boot_div-A.
@@ -374,7 +375,6 @@ impl Model {
                 hwio: HWIO_CGB,
                 lcd_phase_dots: 67844,
                 beep_duty_advance: 1300,
-                apu_div_step: 0,
                 ..base
             },
         }

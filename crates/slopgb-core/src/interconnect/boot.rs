@@ -4,6 +4,9 @@
 //! Power-on / post-boot hardware state install (no boot ROM executed): registers, internal DIV, wave RAM/VRAM seeding, LCD phase. Oracle: mooneye boot_regs/boot_hwio/boot_div, gambatte $143=$C0 carts.
 
 use super::*;
+use crate::cpu::Registers;
+
+mod palettes;
 
 impl Interconnect {
     /// Initialise hardware registers and DIV to the post-boot state of the
@@ -22,86 +25,66 @@ impl Interconnect {
     /// * DIV is set directly (`Timer::set_div`); an FF04 write resets the
     ///   counter and can clock TIMA through the falling-edge detector.
     /// * CGB palette RAM is written through BCPS/BCPD before the mode gate
-    ///   would block them (the boot ROM writes them while still in CGB mode,
-    ///   then locks compatibility mode via KEY0). Which set lands depends on
-    ///   the *cart's* CGB flag: a DMG-flagged cart gets the compatibility
-    ///   palettes, a CGB-flagged one the boot logo's leftovers (below).
+    ///   would block them (the boot ROM writes them in CGB mode; KEY0's DMG
+    ///   compatibility takes hold at its FF50 write). Which set lands depends
+    ///   on the *cart's* CGB flag: a DMG-flagged cart gets the compatibility
+    ///   palettes the boot ROM chooses, a CGB-flagged one the boot logo's
+    ///   leftovers (`install_cgb_palettes`).
     /// * Serial and APU get one seeding tick with the final DIV value so
     ///   their internal previous-DIV edge detectors start in phase
     ///   (boot_sclk_align-dmgABCmgb). A seeding tick from prev_div = 0
     ///   cannot produce a spurious falling edge.
     pub fn apply_post_boot_state(&mut self) {
+        let mut regs = Registers::post_boot(self.model);
+        self.apply_post_boot_state_holding(0, &mut regs);
+    }
+
+    /// [`Self::apply_post_boot_state`] with `keys` held through the CGB / AGB
+    /// boot ROM's logo (its joypad code: d-pad in the high nibble, Right
+    /// $10 Left $20 Up $40 Down $80; A $01 B $02 Select $04 Start $08; 0 for
+    /// none), and the boot ROM's palette choice applied to `regs`.
+    pub(crate) fn apply_post_boot_state_holding(&mut self, keys: u8, regs: &mut Registers) {
         let s = self.model.post_boot_state();
 
         self.install_boot_wave_ram();
         self.install_boot_logo_vram();
 
-        // The CGB/AGB boot ROM hands a CGB-flagged cart off 0x7DC
-        // T-cycles (503 M-cycles) *earlier* in the frame than a DMG cart:
-        // after its last frame wait the DMG-compat path loads the
-        // compatibility palettes (`$05D0` on). DIV and the LCD run through
-        // that tail together. The CGB-cart DIV is pinned by gambatte
-        // div/start_inc_1/2 ($143=$C0, licensee $00: FF04 reads $1E at
-        // +96 T right before an increment, $1F at +100 → counter $1E9C)
-        // and cross-checked by tima/tc00_start_1/2 ($1E9C + 356 ≡ 0 mod
-        // $400 puts the first TIMA increment exactly between rounds); the
-        // table's $2674 is mooneye misc/boot_div-cgbABCDE/-A (DMG carts,
-        // old licensee $33). The two differ by $7D8: the tail less the 4
-        // T-cycles of `cgb_licensee_check_extra`.
-        let cgb_cart_cut: u32 = if self.cgb_mode { 0x7DC } else { 0 };
+        // The CGB / AGB boot ROM chooses compatibility palettes for every
+        // cart before it switches the LCD on, so the time that takes moves
+        // DIV against the LCD; a DMG cart's hand-off then moves with the
+        // palette it installs (`palettes::Choice`). A CGB-flagged cart skips
+        // the compatibility work after the last frame wait (`$05D0` on) and
+        // is handed off 0x7DC T-cycles (503 M-cycles) earlier in the frame
+        // than the mooneye header, DIV and the LCD together. The CGB-cart
+        // DIV is pinned by gambatte div/start_inc_1/2 ($143=$C0, licensee
+        // $00: FF04 reads $1E at +96 T right before an increment, $1F at
+        // +100 → counter $1E9C) and cross-checked by tima/tc00_start_1/2
+        // ($1E9C + 356 ≡ 0 mod $400 puts the first TIMA increment exactly
+        // between rounds); the table's $2674 is mooneye
+        // misc/boot_div-cgbABCDE/-A (DMG carts, old licensee $33).
+        let choice = self
+            .model
+            .is_cgb()
+            .then(|| palettes::Choice::new(&self.cart, keys));
+        let tail = match &choice {
+            Some(_) if self.cgb_mode => -0x7DC,
+            Some(c) => c.tail_cycles(keys),
+            None => 0,
+        };
 
         // LCD warmup: glitched enable line (452 dots) + 153 normal lines
         // brings the PPU to line 0 dot 0; then advance to the hand-off
         // phase.
         self.ppu.write(0xFF40, 0x91);
-        for _ in 0..(70224 - 4 + s.lcd_phase_dots - cgb_cart_cut) {
+        for _ in 0..(70224 - 4 + s.lcd_phase_dots).saturating_add_signed(tail) {
             self.ppu.tick();
         }
 
-        if self.model.is_cgb() {
-            if self.cgb_mode {
-                // A CGB-flagged cart skips the compatibility-palette work
-                // entirely: the boot ROM leaves palette RAM as it stood for the
-                // logo animation. Measured by handing this same cart off through
-                // `bootroms/cgb_boot.bin` (also cgbE/cgb0, identical): BG palette
-                // 0 keeps the logo's four colours, BG 1-7 are white, exactly one
-                // OBJ byte is cleared, and the index registers stop at BCPS $C8 /
-                // OCPS $C1. Every other OBJ entry keeps its power-on contents,
-                // which real silicon leaves undefined and this core fills with
-                // $FF (see `Ppu::new`).
-                self.ppu.write(0xFF68, 0x80);
-                for c in CGB_BOOT_LOGO_BG_PALETTE {
-                    self.ppu.write(0xFF69, c as u8);
-                    self.ppu.write(0xFF69, (c >> 8) as u8);
-                }
-                for _ in 0..7 * 4 {
-                    self.ppu.write(0xFF69, 0xFF);
-                    self.ppu.write(0xFF69, 0x7F);
-                }
-                self.ppu.write(0xFF68, 0x88);
-                self.ppu.write(0xFF6A, 0x80);
-                self.ppu.write(0xFF6B, 0x00);
-            } else {
-                // Compat palette: BG palette 0 (8 bytes) leaves BCPS = $88,
-                // OBJ palettes 0+1 (16 bytes) leave OCPS = $90 — boot_hwio-C
-                // reads $C8/$D0. That ROM is a DMG-flagged cart ($143 == $00),
-                // so it measures this arm only.
-                self.ppu.write(0xFF68, 0x80);
-                for c in CGB_COMPAT_BG_PALETTE {
-                    self.ppu.write(0xFF69, c as u8);
-                    self.ppu.write(0xFF69, (c >> 8) as u8);
-                }
-                self.ppu.write(0xFF6A, 0x80);
-                for _ in 0..2 {
-                    for c in CGB_COMPAT_OBJ_PALETTE {
-                        self.ppu.write(0xFF6B, c as u8);
-                        self.ppu.write(0xFF6B, (c >> 8) as u8);
-                    }
-                }
+        if let Some(c) = &choice {
+            self.install_cgb_palettes(c);
+            if !self.cgb_mode {
+                self.patch_boot_registers(c, regs);
             }
-            // OPRI: DMG-compat mode uses DMG-style X priority (FF6C reads
-            // $FF), CGB mode uses OAM-index priority ($FE).
-            self.ppu.write(0xFF6C, u8::from(!self.cgb_mode));
         }
 
         for &(addr, value) in s.hwio {
@@ -109,6 +92,19 @@ impl Interconnect {
                 self.dma_reg = value;
             } else {
                 self.write_no_tick(addr, value);
+            }
+        }
+        if choice.is_some() {
+            // The boot ROM's only P1 writes are its joypad read (`$021D`),
+            // which a CGB-flagged cart never reaches: P1 keeps both rows
+            // selected from power-on and reads $CF (Pan Docs "Power Up
+            // Sequence", hardware registers).
+            if self.cgb_mode {
+                self.write_no_tick(0xFF00, 0x00);
+            }
+            // A held button pulls a selected row's line low: IF bit 4.
+            if keys != 0 {
+                self.intf |= 0x10;
             }
         }
 
@@ -119,10 +115,10 @@ impl Interconnect {
         let div = if matches!(self.model, Model::Sgb | Model::Sgb2) {
             s.div_counter
                 .wrapping_add((4 * sgb_header_zero_bits(&self.cart)) as u16)
-        } else if self.model.is_cgb() {
+        } else if let Some(c) = &choice {
             s.div_counter
-                .wrapping_add(cgb_licensee_check_extra(&self.cart))
-                .wrapping_sub(cgb_cart_cut as u16)
+                .wrapping_add(c.select_cycles)
+                .wrapping_add_signed(tail as i16)
         } else {
             s.div_counter
         };
@@ -155,12 +151,19 @@ impl Interconnect {
         // hand-off is pinned separately (the ch2 envelope-counter rows) — so
         // the remainder is applied to channel 1's frequency unit alone.
         self.apu
-            .advance_beep_duty(s.beep_duty_advance - (cgb_cart_cut / 2) as u16);
+            .advance_beep_duty(s.beep_duty_advance.saturating_add_signed((tail / 2) as i16));
         // The warmup's synthetic DIV runs a whole number of frame-sequencer
         // rounds, so it leaves the divider where the hwio replay's NR52
         // power-on put it: step 0. Hardware has been counting since the boot
-        // ROM's own NR52 write.
-        self.apu.set_post_boot_div_step(s.apu_div_step);
+        // ROM's own NR52 write. The CGB / AGB boot ROM makes that write with
+        // DIV below $2000 and DIV bit 12 clocks the steps, so the step is
+        // DIV's top three bits.
+        let step = if self.model.is_cgb() {
+            (div >> 13) as u8
+        } else {
+            s.apu_div_step
+        };
+        self.apu.set_post_boot_div_step(step);
         let mut sink = Vec::new();
         self.apu.drain_samples(&mut sink);
     }
@@ -233,36 +236,70 @@ impl Interconnect {
     }
 }
 
-/// T-cycles the CGB / AGB boot ROM's licensee check takes beyond its
-/// shortest path, the mooneye header's (old licensee `$33`, new `ZZ`). The
-/// check runs for every cart before the LCD is switched on, so it moves
-/// DIV at hand-off and not the LCD position. `$0479-$048F` of the dumped
-/// ROM (md5 dbfce9db9deaa2567f6a84fde55f9680; the AGB ROM's is identical):
-///
-/// ```text
-/// $0479  CP $33 / JR NZ,$0488        ; A = ($014B)
-/// $047D  LD L,$44 / LD E,$30 / LDI A,(HL) / CP E / JR NZ,$04CE
-/// $0485  INC E / JR $048C
-/// $0488  LD L,$4B / LD E,$01
-/// $048C  LDI A,(HL) / CP E / JR NZ,$04CE
-/// ```
-///
-/// From the first `JR` to `$04CE`: 12 M-cycles for `$33` with a new code not
-/// starting `0`, 13 for an old code other than `$33`, 21 for `$33` with a
-/// new code `0x`. Two captures with old licensee `$00` measure the 13
-/// against mooneye's 12: gambatte `div/start_inc_{1,2}` (against
-/// `misc/boot_div-cgbABCDE`) and, on an AGS, the TIMA sum of gbmicrotest
-/// `tests/004-tima_boot_phase.s` (against `misc/boot_div-A`).
-///
-/// A Nintendo code (`$01`, or `$33` with `01`) goes on to search the boot
-/// ROM's palette table; that search is not counted (no capture runs such a
-/// header from boot).
-fn cgb_licensee_check_extra(cart: &Cartridge) -> u16 {
-    if cart.read_rom(0x014B) != 0x33 {
-        4
-    } else if cart.read_rom(0x0144) != b'0' {
-        0
-    } else {
-        36
+impl Interconnect {
+    /// CGB palette RAM as the boot ROM leaves it, written through BCPS/BCPD
+    /// before the DMG-compat lock would block them. Every BG palette ends
+    /// white from the logo's fade (`$031C`). A DMG cart then gets `choice`'s
+    /// palettes (`$05E6`: OBJ 0-1 then BG 0, leaving BCPS $C8 / OCPS $D0,
+    /// mooneye misc/boot_hwio-C) and DMG-style OBJ priority (OPRI $01, FF6C
+    /// reads $FF).
+    ///
+    /// A CGB-flagged cart skips that and keeps the logo's palette RAM. Measured
+    /// by handing this same cart off through `bootroms/cgb_boot.bin` (also
+    /// cgbE/cgb0, identical): BG palette 0 keeps the logo's four colours, BG
+    /// 1-7 are white, exactly one OBJ byte is cleared, and the index registers
+    /// stop at BCPS $C8 / OCPS $C1. Every other OBJ entry keeps its power-on
+    /// contents, which real silicon leaves undefined and this core fills with
+    /// $FF (see `Ppu::new`).
+    fn install_cgb_palettes(&mut self, choice: &palettes::Choice) {
+        let bg = |ppu: &mut Ppu, index: u8, colours: &[u16]| {
+            ppu.write(0xFF68, index);
+            for c in colours {
+                ppu.write(0xFF69, *c as u8);
+                ppu.write(0xFF69, (c >> 8) as u8);
+            }
+        };
+        bg(&mut self.ppu, 0x88, &[0x7FFF; 7 * 4]);
+        if self.cgb_mode {
+            bg(&mut self.ppu, 0x80, &CGB_BOOT_LOGO_BG_PALETTE);
+            self.ppu.write(0xFF6A, 0x80);
+            self.ppu.write(0xFF6B, 0x00);
+            self.ppu.write(0xFF6C, 0);
+            return;
+        }
+        let [bg0, obj0, obj1] = choice.palettes();
+        bg(&mut self.ppu, 0x80, &bg0);
+        self.ppu.write(0xFF6A, 0x80);
+        for c in obj0.into_iter().chain(obj1) {
+            self.ppu.write(0xFF6B, c as u8);
+            self.ppu.write(0xFF6B, (c >> 8) as u8);
+        }
+        self.ppu.write(0xFF6C, 1);
+    }
+
+    /// CPU registers a Nintendo-licensed DMG cart is handed off with: the
+    /// title checksum in B (`$05F8` loads it from $D000 for the logo-map
+    /// compare; the AGB ROM's `inc b` then adds 1 and sets Z/H from it), and
+    /// HL past the VRAM bytes the compare loop goes on to read when it has
+    /// written the logo map (`$03DA` returns with C = 12).
+    fn patch_boot_registers(&mut self, choice: &palettes::Choice, regs: &mut Registers) {
+        let Some(sum) = choice.checksum else {
+            return;
+        };
+        regs.b = regs.b.wrapping_add(sum);
+        if self.model == Model::Agb {
+            let z = if regs.b == 0 { 0x80 } else { 0 };
+            let h = if sum & 0x0F == 0x0F { 0x20 } else { 0 };
+            regs.set_f(z | h);
+        }
+        if choice.logo_map() {
+            regs.set_hl(0x991A);
+            // `$03DA`: tiles $01-$0C and $0D-$18 on the two rows, (R) at $9910.
+            for i in 0..12 {
+                self.ppu.vram_write_raw(0x9904 + i, 0x01 + i as u8);
+                self.ppu.vram_write_raw(0x9924 + i, 0x0D + i as u8);
+            }
+            self.ppu.vram_write_raw(0x9910, 0x19);
+        }
     }
 }

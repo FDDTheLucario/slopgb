@@ -11,7 +11,7 @@
 
 use std::path::PathBuf;
 
-use slopgb_core::{GameBoy, Model};
+use slopgb_core::{Button, GameBoy, Model};
 
 // Shared test-ROM harness helpers (skip_or_fail). The integration binaries
 // consume different subsets, so the unused-here items are expected.
@@ -32,12 +32,7 @@ const NINTENDO_LOGO: [u8; 48] = [
 fn valid_dmg_rom() -> Vec<u8> {
     let mut rom = vec![0u8; 0x8000];
     rom[0x0104..0x0134].copy_from_slice(&NINTENDO_LOGO);
-    // Header checksum over 0x0134-0x014C (Pan Docs "Header Checksum").
-    let mut x = 0u8;
-    for &b in &rom[0x0134..=0x014C] {
-        x = x.wrapping_sub(b).wrapping_sub(1);
-    }
-    rom[0x014D] = x;
+    fix_header_checksum(&mut rom);
     rom
 }
 
@@ -121,7 +116,7 @@ fn read_after_hand_off(model: Model, delay: usize, read: &[u8]) -> u8 {
 /// Each pair of adjacent rungs brackets a line-start event of the first
 /// line 153 / line 0 after the hand-off to one M-cycle, and all four put
 /// the hand-off on line 148 dot 356: the AGB boot ROM's own position
-/// (`cgb_boot_rom_hands_off_where_the_direct_install_does`), four dots
+/// (`cgb_boot_rom_hands_off_like_the_direct_install`), four dots
 /// after the CGB-cart position plus the `boot_div` difference.
 #[test]
 fn agb_hand_off_of_a_dmg_cart_matches_the_ags_notes() {
@@ -168,63 +163,289 @@ fn agb_hand_off_of_a_dmg_cart_matches_the_ags_notes() {
     assert_eq!(read_after_hand_off(Model::Dmg, 0, TIMA_SUM), 10);
 }
 
-/// A cart the CGB boot ROM accepts, with the three header fields its timing
-/// depends on: the CGB flag (`0x0143`), the old licensee code (`0x014B`) and
-/// the new one (`0x0144`). The entry point jumps to a `nop` sled.
-fn cgb_boot_cart(cgb_flag: u8, old_licensee: u8, new_licensee: [u8; 2]) -> Vec<u8> {
-    let mut rom = valid_dmg_rom();
-    rom[0x0100..0x0103].copy_from_slice(&[0xC3, 0x50, 0x01]);
-    rom[0x0143] = cgb_flag;
-    rom[0x0144..0x0146].copy_from_slice(&new_licensee);
-    rom[0x014B] = old_licensee;
+/// Recompute the header checksum `0x014D` over `0x0134-0x014C` (Pan Docs
+/// "Header Checksum"); the boot ROMs hang on a mismatch.
+fn fix_header_checksum(rom: &mut [u8]) {
     let mut x = 0u8;
     for &b in &rom[0x0134..=0x014C] {
         x = x.wrapping_sub(b).wrapping_sub(1);
     }
     rom[0x014D] = x;
+}
+
+/// A cart the CGB boot ROM accepts, with the header fields its palette
+/// choice reads: the CGB flag (`0x0143`), the old and new licensee codes
+/// (`0x014B`, `0x0144`) and a title whose 16 bytes (`0x0134-0x0143`, the
+/// CGB flag included) sum to `checksum` with `letter` fourth. The entry
+/// point jumps to a `nop` sled.
+fn cgb_boot_cart(cgb_flag: u8, old: u8, new: [u8; 2], checksum: u8, letter: u8) -> Vec<u8> {
+    let mut rom = valid_dmg_rom();
+    rom[0x0100..0x0103].copy_from_slice(&[0xC3, 0x50, 0x01]);
+    rom[0x0137] = letter;
+    rom[0x0143] = cgb_flag;
+    rom[0x0134] = checksum.wrapping_sub(letter).wrapping_sub(cgb_flag);
+    rom[0x0144..0x0146].copy_from_slice(&new);
+    rom[0x014B] = old;
+    fix_header_checksum(&mut rom);
     rom
 }
 
-/// T-cycles from now to the next FF04 increment, stepped over the cart's
-/// `nop` sled (one M-cycle of resolution).
-fn cycles_to_div_increment(gb: &GameBoy) -> u64 {
+/// The internal DIV counter to one M-cycle: FF04 and the T-cycles to its
+/// next increment, stepped over a `nop` sled written to WRAM.
+fn div_counter(gb: &GameBoy) -> u16 {
     let mut gb = gb.clone();
+    for addr in 0xC000..0xC100 {
+        gb.debug_write(addr, 0x00);
+    }
+    gb.debug_set_pc(0xC000);
     let (div, start) = (gb.debug_read(0xFF04), gb.cycles());
     while gb.debug_read(0xFF04) == div {
         gb.step();
     }
-    gb.cycles() - start
+    (u16::from(div) << 8) | (256 - (gb.cycles() - start)) as u16
 }
 
-/// The real CGB / AGB boot ROM leaves the LCD and DIV where the direct
-/// post-boot install puts them, for each header its path depends on:
+/// What the boot ROM leaves that the post-boot install models. Left out:
+/// HRAM and WRAM bank 2, which hold the boot ROM's logo copy and scratch
+/// (a DMG cart cannot map bank 2), and, on a CGB-flagged cart, palette RAM
+/// and BCPS (see "Frame skip and CGB boot palettes" in
+/// `docs/hardware-state/ppu-render.md`).
+#[derive(Debug, PartialEq)]
+struct HandOff {
+    regs: [u16; 6],
+    lcd: (u8, u16),
+    div: u16,
+    io: Vec<(u16, u8)>,
+    vram: Vec<u8>,
+    oam: Vec<u8>,
+    palettes: Vec<u8>,
+}
+
+fn hand_off(gb: &GameBoy, cgb_cart: bool) -> HandOff {
+    let r = gb.cpu_regs();
+    let (bg, obj) = gb.cgb_palette_ram();
+    HandOff {
+        regs: [r.af(), r.bc(), r.de(), r.hl(), r.sp, r.pc],
+        lcd: gb.ppu_scan_pos(),
+        div: div_counter(gb),
+        io: (0xFF00..0xFF80)
+            .filter(|&a| a != 0xFF04 && !(cgb_cart && a == 0xFF68))
+            .map(|a| (a, gb.debug_read(a)))
+            .collect(),
+        vram: gb.vram().to_vec(),
+        oam: gb.oam().to_vec(),
+        palettes: if cgb_cart {
+            Vec::new()
+        } else {
+            [&bg[..], &obj[..]].concat()
+        },
+    }
+}
+
+/// The fields of two hand-offs that differ, each with its first mismatch.
+fn hand_off_diff(booted: &HandOff, direct: &HandOff) -> Vec<String> {
+    let first = |a: &[u8], b: &[u8]| a.iter().zip(b).position(|(x, y)| x != y);
+    let mut out = Vec::new();
+    if booted.regs != direct.regs {
+        out.push(format!("regs {:04X?} / {:04X?}", booted.regs, direct.regs));
+    }
+    if booted.lcd != direct.lcd {
+        out.push(format!("LCD {:?} / {:?}", booted.lcd, direct.lcd));
+    }
+    if booted.div != direct.div {
+        out.push(format!("DIV {:04X} / {:04X}", booted.div, direct.div));
+    }
+    for (b, d) in booted.io.iter().zip(&direct.io) {
+        if b != d {
+            out.push(format!("{:04X}: {:02X} / {:02X}", b.0, b.1, d.1));
+        }
+    }
+    for (name, b, d) in [
+        ("VRAM", &booted.vram, &direct.vram),
+        ("OAM", &booted.oam, &direct.oam),
+        ("palette RAM", &booted.palettes, &direct.palettes),
+    ] {
+        if let Some(i) = first(b, d) {
+            out.push(format!("{name}[{i:#X}] {:02X} / {:02X}", b[i], d[i]));
+        }
+    }
+    out
+}
+
+/// One cart for the side-by-side run, and the buttons held through boot.
+struct Case {
+    tag: String,
+    rom: Vec<u8>,
+    held: Vec<Button>,
+}
+
+fn case(
+    tag: &str,
+    cgb_flag: u8,
+    old: u8,
+    new: [u8; 2],
+    sum: u8,
+    letter: u8,
+    held: &[Button],
+) -> Case {
+    Case {
+        tag: tag.to_owned(),
+        rom: cgb_boot_cart(cgb_flag, old, new, sum, letter),
+        held: held.to_vec(),
+    }
+}
+
+/// A cart down each path of the boot ROM's palette choice and of its
+/// hand-off: the licensee check's four exits, the checksum search (a hit,
+/// the last direct entry, a miss), the fourth-letter search (rows 0 and 2,
+/// a miss after two and after three rows), the two checksums that also get
+/// the logo tile map ($58 first in the compare, $43 second), checksums whose
+/// AGB `inc b` sets Z and H, a matched and an unmatched held combination, and
+/// CGB-flagged carts, which run the choice but install nothing.
+fn branch_cases() -> Vec<Case> {
+    use Button::{A, B, Down, Start, Up};
+    const NO: [u8; 2] = [0, 0];
+    vec![
+        case("$33 ZZ (mooneye)", 0x00, 0x33, *b"ZZ", 0x10, 0, &[]),
+        case("$00", 0x00, 0x00, NO, 0x10, 0, &[]),
+        case("$33 08", 0x00, 0x33, *b"08", 0x10, 0, &[]),
+        case("$01, $02 not listed", 0x00, 0x01, NO, 0x02, 0, &[]),
+        case("$33 01, $02 not listed", 0x00, 0x33, *b"01", 0x02, 0, &[]),
+        case("$01, $58 (entry 12)", 0x00, 0x01, NO, 0x58, 0, &[]),
+        case("$01, $43 (entry 42)", 0x00, 0x01, NO, 0x43, 0, &[]),
+        case("$01, $FF (entry 30)", 0x00, 0x01, NO, 0xFF, 0, &[]),
+        case("$01, $3F (entry 63)", 0x00, 0x01, NO, 0x3F, 0, &[]),
+        case("$01, $6B (entry 64)", 0x00, 0x01, NO, 0x6B, 0, &[]),
+        case(
+            "$01, $B3 B (entry 65 row 0)",
+            0x00,
+            0x01,
+            NO,
+            0xB3,
+            b'B',
+            &[],
+        ),
+        case(
+            "$01, $B3 R (entry 65 row 2)",
+            0x00,
+            0x01,
+            NO,
+            0xB3,
+            b'R',
+            &[],
+        ),
+        case(
+            "$01, $B3 ! (entry 65, none)",
+            0x00,
+            0x01,
+            NO,
+            0xB3,
+            b'!',
+            &[],
+        ),
+        case(
+            "$01, $F4 space (entry 78 row 1)",
+            0x00,
+            0x01,
+            NO,
+            0xF4,
+            b' ',
+            &[],
+        ),
+        case(
+            "$01, $F4 ! (entry 78, none)",
+            0x00,
+            0x01,
+            NO,
+            0xF4,
+            b'!',
+            &[],
+        ),
+        case("$00, Up+A held", 0x00, 0x00, NO, 0x10, 0, &[Up, A]),
+        case("$01 $58, Down+B held", 0x00, 0x01, NO, 0x58, 0, &[Down, B]),
+        case("$00, Up+Start held", 0x00, 0x00, NO, 0x10, 0, &[Up, Start]),
+        case("CGB $80, $01 $DB (entry 5)", 0x80, 0x01, NO, 0xDB, 0, &[]),
+        case("CGB $C0, $01 $02 not listed", 0xC0, 0x01, NO, 0x02, 0, &[]),
+        case("CGB $C0, $00", 0xC0, 0x00, NO, 0x10, 0, &[]),
+        case("CGB $C0, $33 ZZ", 0xC0, 0x33, *b"ZZ", 0x10, 0, &[]),
+        case("CGB $C0, Up held", 0xC0, 0x00, NO, 0x10, 0, &[Up]),
+    ]
+}
+
+/// Every palette ID the boot ROM can pick, read off its own tables: each
+/// checksum entry ($06C7), each fourth letter of the ambiguous entries 65-78
+/// ($0716, rows of 14), and each of the twelve held combinations.
+fn every_palette_case(boot: &[u8]) -> Vec<Case> {
+    use Button::{A, B, Down, Left, Right, Up};
+    let (sums, letters) = (&boot[0x06C7..0x0716], &boot[0x0716..0x0733]);
+    let mut cases = Vec::new();
+    for (entry, &sum) in sums.iter().enumerate() {
+        let rows: Vec<u8> = if entry < 65 {
+            vec![0]
+        } else {
+            letters
+                .iter()
+                .skip(entry - 65)
+                .step_by(14)
+                .copied()
+                .collect()
+        };
+        for letter in rows {
+            let tag = format!("$01, entry {entry} letter {letter:02X}");
+            cases.push(case(&tag, 0x00, 0x01, [0, 0], sum, letter, &[]));
+        }
+    }
+    for dir in [Up, Left, Down, Right] {
+        for held in [vec![dir], vec![dir, A], vec![dir, B]] {
+            let tag = format!("$00, {held:?} held");
+            cases.push(case(&tag, 0x00, 0x00, [0, 0], 0x10, 0, &held));
+        }
+    }
+    cases
+}
+
+/// Run `case` through `boot` from power-on and through the post-boot
+/// install; the differences between the two hand-offs.
+fn compare_hand_off(model: Model, boot: &[u8], case: &Case) -> Vec<String> {
+    let cgb_cart = case.rom[0x0143] & 0x80 != 0;
+    let mut booted = GameBoy::new_with_boot(model, case.rom.clone(), boot.to_vec()).unwrap();
+    for &b in &case.held {
+        booted.press(b);
+    }
+    while booted.boot_active() {
+        booted.step();
+        assert!(booted.cycles() < 100_000_000, "{}: no hand-off", case.tag);
+    }
+    for &b in &case.held {
+        booted.release(b);
+    }
+    let direct = GameBoy::new_holding(model, case.rom.clone(), &case.held).unwrap();
+    let mut b = hand_off(&booted, cgb_cart);
+    // This core starts the boot ROM with DIV at 0, one M-cycle behind the
+    // hardware's power-on phase, so the booted counter trails by 4.
+    b.div = b.div.wrapping_add(4);
+    hand_off_diff(&b, &hand_off(&direct, cgb_cart))
+}
+
+/// The real CGB / AGB boot ROM, run from power-on, hands each cart off in
+/// the state the post-boot install leaves: registers, LCD position, DIV,
+/// I/O registers, VRAM, OAM and palette RAM. Every path of its palette
+/// choice is covered on each model, and every palette ID on the CGB.
 ///
-/// - a CGB-flagged cart is handed off right after the last frame wait, a DMG
-///   cart `0x7DC` T-cycles later in the frame, after the compatibility
-///   palettes are loaded;
-/// - the palette selection's licensee check, which runs before the LCD is
-///   switched on, is 4 T-cycles shorter for an old licensee code of `$33`
-///   whose new code does not start with `0` (the mooneye header) than for an
-///   old code that is neither `$33` nor `$01` (gambatte, age) and 36 shorter
-///   than for `$33` with a new code `0x`, so DIV moves by that much against
-///   the LCD.
-///
-/// Hardware pins these: DIV for the mooneye header (`misc/boot_div-cgbABCDE`,
-/// `-A`); DIV and the LCD position for a CGB-flagged cart with licensee
-/// `$00` (gambatte `div/start_inc_{1,2}`, `display_startstate/*` [cgb04c]);
-/// and, on the AGB, both for a DMG cart with licensee `$00`
-/// (`agb_hand_off_of_a_dmg_cart_matches_the_ags_notes`). The boot ROM run
-/// reproduces all of them, which is what its remaining result, the LCD
-/// position of a DMG cart on a CGB, rests on.
-///
-/// The booted machine's DIV trails by one M-cycle on every cart: this core
-/// starts the boot ROM with the counter at 0, which is not the hardware's
-/// power-on phase.
+/// Hardware pins part of what the boot ROM run reproduces: DIV for the
+/// mooneye header (`misc/boot_div-cgbABCDE`, `-A`), DIV and the LCD position
+/// for a CGB-flagged cart with licensee `$00` (gambatte
+/// `div/start_inc_{1,2}`, `display_startstate/*` [cgb04c]), on the AGB both
+/// for a DMG cart with licensee `$00`
+/// (`agb_hand_off_of_a_dmg_cart_matches_the_ags_notes`), and the
+/// compatibility palettes' BCPS/OCPS/OPRI (`misc/boot_hwio-C`). The rest
+/// rests on the boot ROM's own code and this core's CPU timing.
 #[test]
-fn cgb_boot_rom_hands_off_where_the_direct_install_does() {
+fn cgb_boot_rom_hands_off_like_the_direct_install() {
+    let mut jobs = Vec::new();
     for (model, file) in [
         (Model::Cgb, "cgb_boot.bin"),
-        (Model::CgbE, "cgb_boot.bin"),
+        (Model::CgbE, "cgbE_boot.bin"),
         (Model::Agb, "cgb_agb_boot.bin"),
     ] {
         let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "bootroms", file]
@@ -234,28 +455,30 @@ fn cgb_boot_rom_hands_off_where_the_direct_install_does() {
             println!("skip: bootroms/{file} not present (copyrighted, un-vendored)");
             return;
         };
-        for (cgb_flag, old, new) in [
-            (0x00, 0x33, *b"ZZ"),
-            (0x00, 0x00, [0, 0]),
-            (0xC0, 0x00, [0, 0]),
-            (0xC0, 0x33, *b"ZZ"),
-            (0x00, 0x33, *b"08"),
-        ] {
-            let rom = cgb_boot_cart(cgb_flag, old, new);
-            let direct = GameBoy::new(model, rom.clone()).unwrap();
-            let mut booted = GameBoy::new_with_boot(model, rom, boot.clone()).unwrap();
-            assert!(booted.boot_active(), "boot ROM mapped at power-on");
-            while booted.boot_active() {
-                booted.step();
-                assert!(booted.cycles() < 100_000_000, "no hand-off");
-            }
-            let tag = format!("{model:?} {file} cgb={cgb_flag:02X} licensee={old:02X}");
-            assert_eq!(booted.ppu_scan_pos(), direct.ppu_scan_pos(), "{tag}: LCD");
-            assert_eq!(
-                cycles_to_div_increment(&booted),
-                cycles_to_div_increment(&direct) + 4,
-                "{tag}: DIV"
-            );
+        let mut cases = branch_cases();
+        if model == Model::Cgb {
+            cases.extend(every_palette_case(&boot));
         }
+        jobs.extend(cases.into_iter().map(|c| (model, boot.clone(), c)));
     }
+    let workers = std::thread::available_parallelism().map_or(4, usize::from);
+    let failures: Vec<String> = std::thread::scope(|s| {
+        let chunks: Vec<_> = jobs
+            .chunks(jobs.len().div_ceil(workers))
+            .map(|chunk| {
+                s.spawn(move || {
+                    chunk
+                        .iter()
+                        .flat_map(|(model, boot, case)| {
+                            compare_hand_off(*model, boot, case)
+                                .into_iter()
+                                .map(move |d| format!("{model:?} {}: {d}", case.tag))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        chunks.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

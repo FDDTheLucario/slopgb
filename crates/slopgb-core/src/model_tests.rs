@@ -241,8 +241,6 @@ fn post_boot_frame_sequencer_step() {
         assert!(m.post_boot_state().apu_div_step < 8, "{m:?}: a 3-bit step");
     }
     assert_eq!(Model::Dmg.post_boot_state().apu_div_step, 1);
-    assert_eq!(Model::Cgb.post_boot_state().apu_div_step, 0);
-    assert_eq!(Model::Agb.post_boot_state().apu_div_step, 0);
 }
 
 /// Every CGB revision runs the same boot ROM hand-off (mooneye

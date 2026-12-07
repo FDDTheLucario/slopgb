@@ -875,6 +875,12 @@ impl Apu {
         self.div_divider = step & 7;
     }
 
+    /// The frame-sequencer step, for the post-boot install's tests.
+    #[cfg(test)]
+    pub(crate) fn div_step(&self) -> u8 {
+        self.div_divider
+    }
+
     /// Advance channel 1's frequency unit by `cycles` 2 MHz cycles without
     /// running the rest of the APU: the post-boot install's beep tail
     /// ([`crate::PostBootState::beep_duty_advance`]). An unenabled channel

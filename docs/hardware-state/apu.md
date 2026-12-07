@@ -61,11 +61,19 @@ losing the same three on CGB; advancing channel 1 alone scores **+8/−0**.
 
 ### The frame sequencer is mid-round at hand-off (2026-08-02)
 
-`PostBootState::apu_div_step` — DMG-family **1**, CGB/AGB **0**. The DIV-APU
-divider counts from the boot ROM's own NR52 power-on write, so the hand-off step
-is not 0, and the warmup cannot supply it: its synthetic DIV runs 512 falling
-edges, a whole number of eight-step rounds, leaving the divider exactly where the
-hwio replay's NR52 write put it.
+`PostBootState::apu_div_step` — DMG-family **1**. The DIV-APU divider counts from
+the boot ROM's own NR52 power-on write, so the hand-off step is not 0, and the
+warmup cannot supply it: its synthetic DIV runs 512 falling edges, a whole number
+of eight-step rounds, leaving the divider exactly where the hwio replay's NR52
+write put it.
+
+On CGB / AGB the step is DIV's top three bits: the boot ROM writes NR52 at DIV
+below `$2000` and DIV bit 12 clocks the steps, so a CGB cart (`$1E9C`) hands off
+at **0** and a DMG cart (`$2674`) at **1**, and a Nintendo-licensed DMG cart,
+whose palette choice moves DIV ([`ppu-timing.md`](ppu-timing.md), "The palette
+choice"), at whatever its DIV says. The dumped boot ROMs run from power-on agree
+for every cart `tests/bootrom.rs` uses; no census or golden line moved (the DMG
+cart's step was 0).
 
 `gambatte/sound/ch2_init_env_counter_timing_1..4` pins it two-sided on each
 model. The kernel triggers channel 2 with `NR22 = $09` (volume 0, *increasing*,

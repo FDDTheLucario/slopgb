@@ -444,17 +444,6 @@ pub struct Interconnect {
     boot_key0_dmg: bool,
 }
 
-/// DMG-compat palettes installed by the CGB boot ROM for DMG carts. The
-/// boot ROM consults its title-checksum lookup table only when the licensee
-/// is Nintendo (old licensee byte $14B == $01, or $33 with "01" at
-/// $144-$145); every other cart gets this *default* combination — entries
-/// OBJ0=4, OBJ1=4, BG=29 of SameBoy's BootROMs/cgb_boot.asm palette tables
-/// (Pan Docs "Compatibility palettes"). The per-game hash table is
-/// deliberately not modelled; if it ever is, gate it on the licensee check
-/// first or non-Nintendo homebrew will mis-color.
-const CGB_COMPAT_BG_PALETTE: [u16; 4] = [0x7FFF, 0x1BEF, 0x6180, 0x0000];
-const CGB_COMPAT_OBJ_PALETTE: [u16; 4] = [0x7FFF, 0x421F, 0x1CF2, 0x0000];
-
 /// BG palette 0 as a CGB-flagged cart inherits it: the shades the boot ROM's
 /// logo animation last left there. A CGB cart never reaches the
 /// compatibility-palette code, so this is what hand-off carries instead

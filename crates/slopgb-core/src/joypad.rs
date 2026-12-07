@@ -31,6 +31,15 @@ pub enum Button {
 }
 
 impl Button {
+    /// The joypad code the CGB boot ROM reads for `buttons` (`$021D`): the
+    /// d-pad lines in the high nibble, the button lines in the low one.
+    pub(crate) fn boot_code(buttons: &[Button]) -> u8 {
+        buttons.iter().fold(0, |code, b| match b.line() {
+            (true, mask) => code | mask << 4,
+            (false, mask) => code | mask,
+        })
+    }
+
     /// (is_dpad_column, active-low line mask within the low nibble).
     fn line(self) -> (bool, u8) {
         match self {
