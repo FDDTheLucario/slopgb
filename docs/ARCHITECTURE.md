@@ -85,6 +85,9 @@ source.
 | Interrupt-acknowledge windows, STOP and the speed switch | gambatte `Memory::ackIrq`, `Memory::stop` | `interconnect/speed.rs` |
 | Window line counter | gambatte `winYPos` | `ppu/line_setup.rs`, `ppu/engine.rs` |
 
+The full inventory and the per-subsystem plans to replace the ported pieces
+are in [`rederivation/README.md`](rederivation/README.md).
+
 ## Timing model (the contract everything hangs on)
 
 - 1 M-cycle = 4 T-cycles (dots). CGB double speed: CPU/timer/serial/DMA run

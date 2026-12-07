@@ -65,13 +65,33 @@ tests.md
 docs/reference/pandocs/
 docs/reference/pandocs/src/
 Accessing_VRAM_and_OAM.md
+Audio.md
+Audio_Registers.md
+Audio_details.md
 CGB_Registers.md
 Interrupt_Sources.md
+Interrupts.md
 LCDC.md
+MBC3.md
+OAM.md
+OAM_Corruption_Bug.md
 OAM_DMA_Transfer.md
+Power_Up_Sequence.md
 Rendering.md
+SGB_Color_Palettes.md
+SGB_Command_Attribute.md
+SGB_Command_Border.md
+SGB_Command_Multiplayer.md
+SGB_Command_Packet.md
+SGB_Command_Palettes.md
+SGB_Command_Sound.md
+SGB_Command_System.md
+SGB_Functions.md
+SGB_Unlocking.md
+SGB_VRAM_Transfer.md
 STAT.md
 Scrolling.md
+Serial_Data_Transfer_(Link_Cable).md
 halt.md
 
 # Save-state fields of retired format versions (the version table in
