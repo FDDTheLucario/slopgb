@@ -14,13 +14,12 @@ fn oam_bug_read_in_mode2_corrupts_on_dmg_family_only() {
         let before = oam_snapshot(&b);
         assert_eq!(b.read(0xFE00), 0xFF, "{model:?}: OAM still locked");
         let after = oam_snapshot(&b);
-        // Read pattern at row 0x20: glitched word in rows 3 *and* 4,
-        // row tail copied from row 3.
+        // Read pattern at row 0x20: glitched word in row 4 only, row tail
+        // copied from row 3.
         let glitched = before[0x18] | (before[0x20] & before[0x1C]);
         assert_eq!(after[0x20], glitched, "{model:?}");
-        assert_eq!(after[0x18], glitched, "{model:?}");
         assert_eq!(after[0x22..0x28], before[0x1A..0x20], "{model:?}");
-        assert_eq!(after[..0x18], before[..0x18], "{model:?}: earlier rows");
+        assert_eq!(after[..0x20], before[..0x20], "{model:?}: earlier rows");
     }
     for model in [Model::Cgb, Model::Agb] {
         let mut b = ic_lcd_on(model);

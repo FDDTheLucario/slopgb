@@ -77,19 +77,42 @@ fn oam_bug_write_pattern_first_row_references_row_zero() {
 #[test]
 fn oam_bug_read_pattern_formula() {
     let mut p = oam_bug_ppu(1, 16);
+    let row = 0x20;
+    // a & c sets bits b lacks, so a glitched word differs from b.
+    p.oam[row..row + 2].copy_from_slice(&[0x42, 0x42]);
+    p.oam[row - 4..row - 2].copy_from_slice(&[0x42, 0x42]);
     let before = p.oam;
     p.oam_bug(OamBugKind::Read);
-    let row = 0x20;
     for i in 0..2 {
         let (a, b, c) = (before[row + i], before[row - 8 + i], before[row - 4 + i]);
         let glitched = b | (a & c);
+        assert_ne!(glitched, b, "operands discriminate byte {i}");
         assert_eq!(p.oam[row + i], glitched, "current row byte {i}");
-        assert_eq!(p.oam[row - 8 + i], glitched, "preceding row byte {i}");
+        assert_eq!(
+            p.oam[row - 8 + i],
+            before[row - 8 + i],
+            "preceding row byte {i}"
+        );
     }
     for i in 2..8 {
         assert_eq!(p.oam[row + i], before[row - 8 + i], "copied byte {i}");
         assert_eq!(p.oam[row - 8 + i], before[row - 8 + i], "prev tail intact");
     }
+}
+
+/// Pan Docs "OAM Corruption Bug": a read corrupts only the accessed row, so a
+/// read on row 1 leaves row 0 (objects 0 and 1) intact.
+#[test]
+fn oam_bug_read_on_row_one_leaves_row_zero_intact() {
+    let mut p = oam_bug_ppu(1, 4); // dot 4 -> row 8 (row 1)
+    p.oam[..2].copy_from_slice(&[0x00, 0x00]); // b: row 0 word 0
+    p.oam[4..6].copy_from_slice(&[0xFF, 0xFF]); // c: row 0 word 2
+    p.oam[8..10].copy_from_slice(&[0xF0, 0x0F]); // a: row 1 word 0
+    let before = p.oam;
+    p.oam_bug(OamBugKind::Read);
+    assert_eq!(p.oam[8..10], [0xF0, 0x0F], "row 1 word 0 = b | (a & c)");
+    assert_eq!(p.oam[10..16], before[2..8], "row 1 tail copies row 0");
+    assert_eq!(p.oam[..8], before[..8], "row 0 untouched");
 }
 
 #[test]

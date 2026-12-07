@@ -20,9 +20,8 @@ pub(crate) enum OamBugKind {
 
 // The corruption patterns operate on 8-byte OAM rows; `row` is the byte
 // base of the row the scan is on (8..=0x98 — the callers guarantee the
-// preceding row exists). All bit operations are byte-wise, exactly as in
-// SameBoy v0.12.1 Core/memory.c (GB_trigger_oam_bug{,_read,_read_increase}),
-// the implementation Pan Docs' "OAM Corruption Bug" chapter documents.
+// preceding row exists). Their formulas are Pan Docs "OAM Corruption Bug",
+// applied byte-wise to its 16-bit words.
 
 /// "Write corruption": the row's first word becomes
 /// `((a ^ c) & (b ^ c)) ^ c` with a = that word, b = the preceding row's
@@ -38,14 +37,12 @@ pub(super) fn oam_bug_write_pattern(oam: &mut [u8; 0xA0], row: usize) {
     }
 }
 
-/// "Read corruption": like the write pattern but the glitched first word
-/// is `b | (a & c)` and lands in *both* the current and the preceding row.
+/// "Read corruption": like the write pattern (only the current row changes)
+/// but the first word becomes `b | (a & c)`.
 pub(super) fn oam_bug_read_pattern(oam: &mut [u8; 0xA0], row: usize) {
     for i in 0..2 {
         let (a, b, c) = (oam[row + i], oam[row - 8 + i], oam[row - 4 + i]);
-        let glitched = b | (a & c);
-        oam[row - 8 + i] = glitched;
-        oam[row + i] = glitched;
+        oam[row + i] = b | (a & c);
     }
     for i in 2..8 {
         oam[row + i] = oam[row - 8 + i];
