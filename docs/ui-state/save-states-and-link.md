@@ -294,11 +294,11 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 15 | `d4b10eab^` | Render: window state. |
 | 16 | `1ae91f1b^` | PPU: window state. |
 | 17 | `8f729584^` | PPU: `irq_done`. |
-| 18 | `b0a85ad3^` | APU: the 2 MHz granule-grid `lag` and the pending DIV-APU edge. |
+| 18 | `b0a85ad3^` | APU: channel and sequencer state; layout re-derived in `rederivation/apu.md`. |
 | 19 | `c8403fb8^` | Drops the PPU's late STAT flag and the IC's late STAT IF copy. |
 | 20 | `e3f31223^` | PPU: the CGB `tile_sel_glitch` countdown. |
 | 21 | `eda73bb4^` | Render: each object's plane dots and low byte. |
-| 22 | `3906dc69^` | Noise: four counter flags become SameBoy 1.0.2's `delta`. Pulse: the trigger `delay`. |
+| 22 | `3906dc69^` | APU: channel state; layout re-derived in `rederivation/apu.md`. |
 | 23 | `e50f5360^` | Render: the CGB fetch address latches. |
 | 24 | `36c0e5e6^` | Render: `sel_glitch_data` (the double-speed `tile_sel` glitch's data byte). |
 | 25 | `b48c24f2^` | Render: window state. Late in v25 the IC's `m0_halt_hold` / `halt_ly_phase` bytes were re-meant in place as the HALT-entry latch and the halt-exit gate. |
@@ -307,7 +307,7 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 28 | `26e38286^` | IC: the countdown of a pending-IRQ speed switch's DIV reset. |
 | 29 | `02e99331^` | No layout change: with the LCD off the LYC latch and STAT line hold the stopped comparator (they were held low, the result in `cmp`). |
 | 30 | `fd9483d4^` | IC: the cart data bus's last byte + its cycle (`ext_bus`, `ext_bus_at`). Late in v30, on a CGB, the object plane dots became the address dots and the tile-data latch the last $8000-mode byte. |
-| 31 | `2c4a54af^` | Pulse: `envelope_hold`. APU: `pulse_rise`; `lag` counted in dots. |
+| 31 | `2c4a54af^` | APU: pulse envelope hold, pulse-rise history, clock-grid offset counted in dots. |
 | 32 | `48898c65^` | Cart: the Game Boy Camera mapper (Camera carts only). |
 | 33 | `163f0fea` | Cart: the MBC7 (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch, busy timer), HuC3 (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and HuC1 (IR mode, banks) mappers. Those carts were rejected before, so no older state holds them. |
 | 34 | `6c9febf1` | Cart: the MMM01 (its four registers) and TAMA5 (register select, ROM bank, data in, command high nybble, data out, the clock block of the battery image) mappers. Those carts were rejected before, so no older state holds them. |
@@ -341,7 +341,7 @@ fresh machine's value):
 | the OAM DMA portion (FF46, running count, start latch, the stored-and-read flag, byte in flight, `cpu_halted`, the M-cycle's source access, extra OAM RAM) | 1-36 | Converted exactly (`read_oam_dma_state_v36`): the next index is the count's, or 0 once the start latch reaches 0; the restart is a latch still at 1; the byte on the bus is the access's, or for a frozen transfer the source byte at its next index. The flag and the access's kind, page and index are dropped (they follow from the rest). |
 | the pipeline's fields | 1-37 | Converted: the fine scroll's value, lock flag and lock dot, a CGB fetch step's latched LCDC, SCX and SCY, and each object whose high plane is still to be read (its plane dot becomes its place in the fetch queue). What they did not hold (the comparator's count, the X counter's base, the register history of the last three fetch steps) is set as the line would have it with no stall and no SCX write since mode 3 began. The v1-v37 one-byte window slot and the object fetch's abort window are dropped. |
 | the STAT engine (`Ppu::read_stat_enables_state`, `Ppu::read_stat_line_state`) | 1-41 | v2-v41: a CGB FF41 write on its way is kept with the enables stored beside it, landing on the next dot (v2-v25, whose earlier clock landed it in two parts, give it its final value; v26-v41 its first, the written value; the rest of its payload is dropped); with none on its way, and in v1, the enables are `stat_en`. v5-v35: a DMG write on line 153 still on its way (two half-dots late in the earlier clock) lands at load: FF41 and the enables take its value, its delay is dropped. The LYC register: v36-v41 keep it; v29-v35 keep it with the LCD off (the stopped comparator FF41 bit 2 reads); with the LCD on v1-v35 take FF41's flag, and with it off v1-v28 keep the conversion above. Every version below v42: the mode-0 source is derived from the line clock and the render's IRQ-side flag, and the level from the sources and the enables (`Ppu::stat_state_from_older`); a stored level is dropped (v36-v41's was low on instants where these sources are up, which raised IF bit 1 on the first dot after the load). v36-v41's two mode-source bytes are dropped; v2-v35's other slots are dropped: a mode byte, the optional line and dot of the last double-speed write that dropped the LYC enable (a record of a past write; this engine's line depends on none), seven bytes. |
-| APU `lag`, pending edge offset | 18-30 | Kept: equal at single speed; in double speed an offset of 0 or 1 lands an edge in the same granule in cycles or dots. |
+| APU channel and sequencer state | 18-30 | Kept; layout re-derived in `rederivation/apu.md`. |
 
 **Not loadable:** layouts that only lived beside a version's main one — the
 half-dot branch's v3 (`16ebf557`), the four hours v4 had after the July merge

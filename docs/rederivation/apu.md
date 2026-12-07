@@ -10,23 +10,23 @@ Paths are under `crates/slopgb-core/src/apu/`.
 
 | Mechanism | Where | From | Class |
 |---|---|---|---|
-| Granule grid: the APU advances in whole 2-dot steps, the remainder kept as `lag`; the DIV-APU edge deferred to a step boundary in double speed | `mod.rs:123-140, 346-372, 377-390, 425-427` | gambatte `sound.cpp` `PSG::generateSamples` | **gambatte**, derived |
+| Granule grid: the APU advances in whole 2-dot steps, the remainder kept as a lag; the DIV-APU edge deferred to a step boundary in double speed | `mod.rs:123-140, 346-372, 377-390, 425-427` | gambatte `sound.cpp` PSG::generateSamples | **gambatte**, derived |
 | NR52 power-on re-anchors the grid a dot short in single speed | `mod.rs:810-812` | gambatte `sound.cpp` `PSG::reset` | **gambatte**, derived |
-| Revision predicate `le_cgb_c` | `mod.rs:30-34, 74-78` | SameBoy `model <= GB_MODEL_CGB_C` | port |
-| Frame sequencer body, power-on skip state, secondary (rising-edge) event, `lf_div` | `mod.rs:45-69, 102-113, 338-344, 384-411, 454-460, 482-546, 813-821` | `GB_apu_init`, `GB_apu_div_event`, `GB_apu_div_secondary_event`, `GB_apu_run` | port |
-| Sweep calculation lead on a DIV write | `mod.rs:486-490, 539-544`; `pulse.rs:384-393` | `trigger_sweep_calculation` (`during_div_write`) | derived |
-| PCM12/PCM34 read masks (CPU CGB C) | `mod.rs:79-84, 326, 417-419, 514-529, 900-922` | `memory.c` PCM reads, `pcm_mask`, `tick_*_envelope` | port |
-| Pulse countdown, sample latch, suppression, NRx3/NRx4 writes, trigger delays, CGB D/E trigger advance | `pulse.rs:9-14, 50-74, 156-232, 468-538`; `mod.rs:474-480, 824-827` | `apu.c` square channel code | port |
-| Sweep unit: nine countdown fields, NR10 write and its two glitch forms, delayed overflow calculation, trigger tail, restart hold | `pulse.rs:81-121, 234-466`; `mod.rs:644-669` | "field-by-field port" of `apu.c` | port |
-| Noise: 14-bit counter, LFSR polarity, counter smear tables, NR43 write step, NR44 trigger alignment, DMG delayed start, DMG free-running counter | `noise.rs:4-290` | "Port of SameBoy 1.0.2 apu.c" | port, three small tables transcribed |
-| Envelope: countdown, arm on the rising edge, rail lock, NRx2 write glitch (twice on CPU CGB C) | `envelope.rs:4-201` | `set_envelope_clock`, `tick_*_envelope`, `nrx2_glitch` | port |
+| Revision predicate (CPU CGB C and older) | `mod.rs:30-34, 74-78` | SameBoy `model <= GB_MODEL_CGB_C` | port |
+| Frame sequencer body, power-on skip state, secondary (rising-edge) event, the 2 MHz phase bit | `mod.rs:45-69, 102-113, 338-344, 384-411, 454-460, 482-546, 813-821` | GB_apu_init, GB_apu_div_event, GB_apu_div_secondary_event, GB_apu_run | port |
+| Sweep calculation lead on a DIV write | `mod.rs:486-490, 539-544`; pulse.rs:384-393 | `trigger_sweep_calculation` (the DIV-write compensation) | derived |
+| PCM12/PCM34 read masks (CPU CGB C) | `mod.rs:79-84, 326, 417-419, 514-529, 900-922` | `memory.c` PCM reads and their mask, `tick_*_envelope` | port |
+| Pulse countdown, sample latch, suppression, NRx3/NRx4 writes, trigger delays, CGB D/E trigger advance | pulse.rs:9-14, 50-74, 156-232, 468-538; `mod.rs:474-480, 824-827` | `apu.c` square channel code | port |
+| Sweep unit: nine countdown fields, NR10 write and its two glitch forms, delayed overflow calculation, trigger tail, restart hold | pulse.rs:81-121, 234-466; `mod.rs:644-669` | "field-by-field port" of `apu.c` | port |
+| Noise: 14-bit counter, LFSR polarity, counter smear tables, NR43 write step, NR44 trigger alignment, DMG delayed start, DMG free-running counter | noise.rs:4-290 | "Port of SameBoy 1.0.2 apu.c" | port, three small tables transcribed |
+| Envelope: countdown, arm on the rising edge, rail lock, NRx2 write glitch (twice on CPU CGB C) | envelope.rs:4-201 | the envelope clock setter, `tick_*_envelope`, the NRx2 glitch routine | port |
 
 Clean (hardware documents and ROM rows only, no change planned):
 `wave.rs`, `length.rs`, `output.rs`, the register read masks and power
 gating in `mod.rs`, the speed-switch dot counts (`mod.rs:115-122, 301-311,
 430-452`), the CGB C/E trigger-ahead and off-phase rules (`mod.rs:462-472,
 773-787`), the lost envelope and sweep clocks inside a restart
-(`pulse.rs:75-80`, `mod.rs:533-538`).
+(pulse.rs:75-80, `mod.rs:533-538`).
 
 Live: everything above, on every machine (the PCM masks on `Model::Cgb`).
 
@@ -60,7 +60,7 @@ what hardware returned); gambatte `test/hwtests/sound/*.asm` with the expected
 value in each name; blargg's test sources and readme; `docs/hardware-state/apu.md`
 sections "Derived instants" (written from captures); black-box runs of the
 oracle. Forbidden: SameBoy `Core/apu.c`, `timing.c`, `memory.c`; gambatte
-`libgambatte/src/sound*`; the text of `pulse.rs`, `noise.rs`, `envelope.rs`
+`libgambatte/src/sound*`; the text of pulse.rs, noise.rs, envelope.rs
 and the ported ranges of `mod.rs` (removed from the implementer's worktree;
 `wave.rs`, `length.rs`, `output.rs` stay). The specification names no upstream
 identifier: fields are named for what they count.
@@ -138,7 +138,7 @@ that behaviour is recorded as an artefact of the port with its counter-rows.
 3. Implementation in a new module tree `apu/derived/` behind a constructor
    switch read from `SLOPGB_APU=port` (harness only, as the line clock's
    switch was); the default flips when the differential is clean; then
-   `pulse.rs`, `noise.rs`, `envelope.rs` and the ported `mod.rs` ranges are
+   pulse.rs, noise.rs, envelope.rs and the ported `mod.rs` ranges are
    deleted with their SameBoy-quoting tests rewritten against rows.
 4. Save states: the channel fields change, so `STATE_VERSION` goes up. A v35
    stream's countdowns map onto the new dividers exactly when the mapping is

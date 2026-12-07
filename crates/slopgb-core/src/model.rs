@@ -76,30 +76,20 @@ pub struct PostBootState {
     /// Initial values for FF00..=FF7F and FFFF where they differ from the
     /// peripheral reset defaults: (address, value) pairs applied in order.
     pub hwio: &'static [(u16, u8)],
-    /// 2 MHz cycles of extra channel-1 duty advance at hand-off, on top of
-    /// the fixed envelope-decay warmup: the boot ROM's chime plays millions
-    /// of cycles before PC=$0100 and leaves the beep mid-duty-cycle. The
-    /// DMG-cart value on CGB, like `lcd_phase_dots`.
+    /// 2 MHz cycles of extra channel-1 duty advance the install passes to
+    /// the APU at hand-off: the boot ROM's chime leaves the beep
+    /// mid-duty-cycle. The DMG-cart value on CGB, like `lcd_phase_dots`.
     ///
-    /// Pinned two-sided on both models by gambatte `sound/ch1_init_pos_1..8`,
-    /// which retriggers the still-running beep (freezing its duty position,
-    /// since the retrigger period is far shorter than the `freq = $7C1`
-    /// step) and reads the frozen output level: each of the ladder's four
-    /// rung pairs is one machine cycle wide, and DMG wants sound on rungs
-    /// 2-5 where CGB wants it on 8-3.
+    /// Pinned two-sided on both models by gambatte `sound/ch1_init_pos_1..8`:
+    /// DMG wants sound on rungs 2-5 where CGB wants it on 8-3.
     pub beep_duty_advance: u16,
-    /// Frame-sequencer step (`Apu::div_divider`) at hand-off on the DMG
-    /// family. The DIV-APU divider has been counting since the boot ROM
-    /// powered the APU on, so it is not 0 at PC=$0100 and the phase decides
-    /// every envelope/length/sweep race a game sets up in its first frame.
-    /// The CGB / AGB install derives it from DIV instead
+    /// Frame-sequencer step (`Apu::set_post_boot_div_step`) the install
+    /// passes at hand-off on the DMG family; it is not 0 at PC=$0100. The
+    /// CGB / AGB install derives it from DIV instead
     /// (`Interconnect::apply_post_boot_state`), which this field leaves unused.
     ///
-    /// Pinned two-sided by gambatte `sound/ch2_init_env_counter_timing_1..4`,
-    /// whose four one-machine-cycle rungs straddle the volume step of a
-    /// period-1 envelope: DMG wants the step before rung 2 and CGB before
-    /// rung 4, and on each model the neighbouring step values fail on
-    /// opposite sides.
+    /// Pinned two-sided by gambatte `sound/ch2_init_env_counter_timing_1..4`:
+    /// DMG wants step before rung 2 and CGB before rung 4.
     pub apu_div_step: u8,
     /// PPU position at hand-off, in dots from the start of a steady frame
     /// (line = dots / 456, dot-in-line = dots % 456). The boot ROM enabled

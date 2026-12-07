@@ -411,7 +411,7 @@ evidence, in that suite's module. The history of the former failure floor
 | Timer/serial/joypad | `src/timer.rs`, `src/serial.rs`, `src/joypad.rs` |
 | Cartridge | `src/cartridge.rs` + `src/cartridge/` (`banking`/`header`/`mbc6`/`rtc`/`save`/`state`) |
 | PPU | `src/ppu/mod.rs` (struct + driver) + submodules below |
-| APU | `src/apu/mod.rs` + `envelope`/`length`/`noise`/`output`/`pulse`/`wave` |
+| APU | `src/apu/mod.rs` + `length`/`output`/`wave` |
 | Interconnect | `src/interconnect.rs` (struct + sub-dot machinery) + submodules below, `src/model.rs`, `src/lib.rs` + `src/lib/`, `tests/` |
 | SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`hle`/`transfer`/`fade`/`defaults`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
 

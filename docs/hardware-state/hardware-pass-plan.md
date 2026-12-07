@@ -75,10 +75,9 @@ same-suite `channel_1_align_cpu` would settle it).
 
 Derive, from the passing siblings of each ladder (`_1`, `_3`, … and the
 `same-suite` APU ROMs, which all pass), the instants of: the duty-step clock
-relative to the CPU write sample; the DIV-APU frame-sequencer event relative
-to DIV across a speed switch's pause (the APU keeps or loses a clock during
-STOP — `apu.set_double_speed_lag`); the sweep/envelope reload on trigger; the
-NR52 power-off edge. Start with `ch2_late_reset_nr52` (one write, hex verdict,
+relative to the CPU write sample; the frame sequencer relative to DIV across a
+speed switch's pause (the APU is told of the switch: `apu.set_double_speed_lag`);
+the NR52 power-off edge. Start with `ch2_late_reset_nr52` (one write, hex verdict,
 both models) as the anchor, then the counter resets, then the switch rows.
 Independent of every other workstream.
 

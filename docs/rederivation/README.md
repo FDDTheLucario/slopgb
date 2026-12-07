@@ -40,7 +40,7 @@ GPL-3.0-or-later, both verified ([snes-audio.md](snes-audio.md)).
 | Acknowledge windows, HALT sampling and entry, STOP / speed switch, LCD-off alignment shadow | `interconnect/speed.rs`, `interconnect/tick.rs`, `interconnect/bus.rs`, `cpu/mod.rs` | gambatte `Memory::ackIrq`, `Memory::stop`; SameBoy `sm83_cpu.c` | port, derived | live; the alignment shadow unobserved | `gambatte/{halt, irq_precedence, lcdirq_precedence, speedchange, tima, serial}`, mooneye, gbmicrotest, age | **yes** | [interrupts-halt-stop](interrupts-halt-stop.md) |
 | Window machine | `ppu/render/window.rs`, `ppu/render.rs`, `ppu/engine.rs`, `ppu/line_setup.rs` | gambatte `ppu.cpp`; SameBoy `wy_check`, `check_window` | port, derived | live | `gambatte/window` (478), mealybug, acid tests | **yes** | [ppu-window](ppu-window.md) |
 | Pipeline sampling instants, object fetch and abort rules, CGB write delays, mode-3 end anchors | `ppu/render.rs`, `ppu/render/mode0.rs`, `ppu/render/sprite.rs`, `ppu/regs/stage.rs` | SameBoy `display.c`, `sm83_cpu.c`; gambatte for two pieces | port, derived | live | `gambatte/{sprites, scx_during_m3, scy, m0enable, …}`, mealybug photos | two pieces | [ppu-pipeline](ppu-pipeline.md) |
-| APU channels 1, 2, 4, envelope, frame sequencer; the granule grid | `apu/pulse.rs`, `apu/noise.rs`, `apu/envelope.rs`, `apu/mod.rs` | SameBoy `apu.c`; gambatte `sound.cpp` for the grid | port, data, derived | live | SameSuite `apu` (hardware on CPU CGB E; **SameBoy's verdict** on CPU CGB C, 43 ROMs), `gambatte/sound` (300), blargg | the grid: **yes** | [apu](apu.md) |
+| APU channels 1, 2, 4, envelope, frame sequencer; the granule grid | apu/pulse.rs, apu/noise.rs, apu/envelope.rs, `apu/mod.rs` | SameBoy `apu.c`; gambatte `sound.cpp` for the grid | port, data, derived | live | SameSuite `apu` (hardware on CPU CGB E; **SameBoy's verdict** on CPU CGB C, 43 ROMs), `gambatte/sound` (300), blargg | the grid: **yes** | [apu](apu.md) |
 | STAT interrupt engine (the FF0F read arm deleted 2026-12-08: [stat-irq](stat-irq.md), Implementation status) | `ppu/stat_engine.rs` (boundary only) | SameBoy `GB_STAT_update` | port, derived | live | `gambatte/{miscmstatirq, lycEnable, m1, m0enable, m2enable, …}`, mooneye, gbmicrotest | no | [stat-irq](stat-irq.md) |
 | SGB packets, commands, border composite | `joypad.rs`, `ppu/sgb.rs`, `ppu/sgb/{commands,transfer,border}.rs` | SameBoy `sgb.c` | port | live on SGB | same-suite `sgb`, unit tests | no | [sgb-hle](sgb-hle.md) |
 | Serial clock, OAM-bug triggers, MBC30 and MBC1-multicart detection, bus corners | `serial.rs`, `cpu/execute.rs`, `ppu/blocking.rs`, `cartridge.rs`, `interconnect/memory.rs` | SameBoy; mooneye-gb; one quoted gambatte formula | port, derived | live | see the plan | one comment | [small-items](small-items.md) |
@@ -369,7 +369,7 @@ line; 119 files today: 89 name SameBoy, 50 gambatte, 11 `snes_spc`, 6 bsnes,
 are its function names (`GB_` and a lowercase letter), its `GB_MODEL_` /
 `GB_CONFLICT_` / `GB_IO_` / `GB_FETCHER_` / `GB_FRAMESKIP_` / `GB_SQUARE_`
 families and a few other macros, its `Core/` file names, and the private
-names the plans list (`wy_check`, `pcm_mask`, ...);
+names the plans list (`wy_check`, ...);
 bsnes `instruction`/`algorithm` method names and `SMP::`; `snes_spc`
 `SPC_DSP`, `counter_rates`, `counter_offsets`, `new_kon`; mooneye-gb
 `prefetch_next`. Emulator names and test-ROM names are not markers, so the

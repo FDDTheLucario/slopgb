@@ -342,8 +342,8 @@ impl Interconnect {
                     // start83_late_div_write_*).
                     let iff = self.serial.div_write(self.timer.div_counter());
                     self.intf |= iff & IF_MASK;
-                    // Same for the frame sequencer: the reset's DIV-APU
-                    // falling edge lands in this cycle (`Apu::div_write`).
+                    // Same for the APU: it is told of the reset in this
+                    // cycle (`Apu::div_write`).
                     self.apu.div_write(self.double_speed);
                 }
                 self.timer.write(addr, value)

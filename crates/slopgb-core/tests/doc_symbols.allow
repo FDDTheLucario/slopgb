@@ -43,6 +43,13 @@ _ds_lcdoffset1
 ch2_init_env_counter_timing
 channel_4_align
 channel_4_freq_change
+ch2_late_reset_nr52
+channel_1_align_cpu
+channel_1_sweep
+channel_1_sweep_restart
+channel_1_volume
+gdma_cycles_long
+gdma_cycles_short
 halt_op_dupe
 hblank_ly_scx_timing_nops
 int_lyc_halt

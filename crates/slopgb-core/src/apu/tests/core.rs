@@ -82,64 +82,6 @@ fn writes_ignored_while_powered_off() {
 }
 
 #[test]
-fn dmg_length_counters_writable_while_off() {
-    let mut h = H::dmg();
-    h.w(0xFF26, 0x00);
-    h.w(0xFF11, 64 - 12);
-    h.w(0xFF1B, 0x00); // wave: 256
-    assert_eq!(h.apu.ch1.length.counter, 12);
-    assert_eq!(h.apu.ch3.length.counter, 256);
-    // The duty bits are NOT stored.
-    h.w(0xFF26, 0x80);
-    assert_eq!(h.r(0xFF11), 0x3F);
-}
-
-#[test]
-fn cgb_length_writes_ignored_and_counters_cleared_while_off() {
-    let mut h = H::cgb();
-    h.w(0xFF11, 64 - 12); // counter 12 while on
-    h.w(0xFF26, 0x00);
-    assert_eq!(h.apu.ch1.length.counter, 0, "CGB power-off clears");
-    h.w(0xFF11, 64 - 30);
-    assert_eq!(h.apu.ch1.length.counter, 0, "write while off ignored");
-}
-
-#[test]
-fn dmg_length_counters_survive_power_off() {
-    let mut h = H::dmg();
-    h.w(0xFF11, 64 - 12);
-    h.w(0xFF26, 0x00);
-    assert_eq!(h.apu.ch1.length.counter, 12);
-}
-
-#[test]
-fn power_on_resets_frame_sequencer_duty_and_wave_buffer() {
-    let mut h = H::dmg();
-    h.start_ch1();
-    h.ticks(2048 * 3 + 100); // div_divider 3, duty somewhere
-    h.apu.ch3.sample_byte = 0xAA;
-    h.w(0xFF26, 0x00);
-    h.w(0xFF26, 0x80);
-    assert_eq!(h.apu.div_divider, 0);
-    assert_eq!(h.apu.ch1.duty_pos, 0);
-    assert_eq!(h.apu.ch2.duty_pos, 0);
-    assert_eq!(h.apu.ch3.sample_byte, 0);
-}
-
-#[test]
-fn frame_sequencer_does_not_run_while_off() {
-    let mut h = H::dmg();
-    h.w(0xFF26, 0x00);
-    // Re-arm a length counter on DMG and make sure nothing clocks it.
-    h.w(0xFF11, 63);
-    for _ in 0..32 {
-        h.fs_edge();
-    }
-    assert_eq!(h.apu.ch1.length.counter, 1);
-    assert_eq!(h.apu.div_divider, 0);
-}
-
-#[test]
 fn wave_ram_writable_while_powered_off() {
     let mut h = H::dmg();
     h.w(0xFF26, 0x00);
@@ -210,19 +152,6 @@ fn all_four_status_bits() {
     h.w(0xFF21, 0xF0);
     h.w(0xFF23, 0x80);
     assert_eq!(h.r(0xFF26), 0xFF);
-}
-
-#[test]
-fn dac_off_kills_channel_and_trigger_cannot_revive() {
-    let mut h = H::dmg();
-    h.start_ch1();
-    assert!(h.ch_on(1));
-    h.w(0xFF12, 0x00); // DAC off
-    assert!(!h.ch_on(1));
-    h.w(0xFF14, 0x80); // trigger with DAC off
-    assert!(!h.ch_on(1));
-    // But trigger side effects still ran: zero length reloaded.
-    assert_eq!(h.apu.ch1.length.counter, 64);
 }
 
 #[test]

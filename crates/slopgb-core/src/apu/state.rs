@@ -9,38 +9,28 @@ use super::*;
 use crate::state::{Reader, StateError};
 
 impl Apu {
+    /// The channel and sequencer portion of the stream. Written right after
+    /// the machine's `cgb` flag and before the output stage's `sample_frac`
+    /// (the resampler sums and the high-pass capacitor follow). Carries the
+    /// outside fields `ch3` (`Wave::write_state`), `nr50`, `nr51` and
+    /// `mute_mask` alongside the removed mechanism's own state.
+    fn write_channel_state(&self, _w: &mut crate::state::Writer) {
+        todo!("rederive: apu state")
+    }
+
+    /// Reads what [`Self::write_channel_state`] wrote, for every stream
+    /// version the loader accepts; fields a version lacks keep a fresh
+    /// machine's values.
+    fn read_channel_state(
+        &mut self,
+        _r: &mut crate::state::Reader<'_>,
+    ) -> Result<(), crate::state::StateError> {
+        todo!("rederive: apu state")
+    }
+
     pub(crate) fn write_state(&self, w: &mut crate::state::Writer) {
         w.bool(self.cgb);
-        w.bool(self.power);
-        self.ch1.write_state(w);
-        self.ch2.write_state(w);
-        self.ch3.write_state(w);
-        self.ch4.write_state(w);
-        w.u8(self.nr50);
-        w.u8(self.nr51);
-        w.u8(self.mute_mask);
-        w.u8(self.div_divider);
-        w.u8(match self.skip_div_event {
-            SkipDivEvent::Inactive => 0,
-            SkipDivEvent::Skip => 1,
-            SkipDivEvent::Skipped => 2,
-        });
-        w.u8(self.phase);
-        w.u16(self.prev_div);
-        w.bool(self.last_double_speed);
-        w.u8(self.lag as u8);
-        w.u8(self.pulse_rise);
-        match self.pending_edge {
-            None => w.u8(0),
-            Some((offset, DivEdge::Falling)) => {
-                w.u8(1);
-                w.u8(offset as u8);
-            }
-            Some((offset, DivEdge::Rising)) => {
-                w.u8(2);
-                w.u8(offset as u8);
-            }
-        }
+        self.write_channel_state(w);
         w.u64(self.sample_frac.to_bits());
         w.u32(self.sum_l.to_bits());
         w.u32(self.sum_r.to_bits());
@@ -60,38 +50,7 @@ impl Apu {
         r: &mut crate::state::Reader<'_>,
     ) -> Result<(), crate::state::StateError> {
         self.cgb = r.bool()?;
-        self.power = r.bool()?;
-        self.ch1.read_state(r)?;
-        self.ch2.read_state(r)?;
-        self.ch3.read_state(r)?;
-        self.ch4.read_state(r)?;
-        self.nr50 = r.u8()?;
-        self.nr51 = r.u8()?;
-        self.mute_mask = r.u8()?;
-        self.div_divider = r.u8()?;
-        self.skip_div_event = match r.u8()? {
-            0 => SkipDivEvent::Inactive,
-            1 => SkipDivEvent::Skip,
-            _ => SkipDivEvent::Skipped,
-        };
-        self.phase = r.u8()?;
-        self.prev_div = r.u16()?;
-        self.last_double_speed = r.bool()?;
-        if r.version() >= 18 {
-            // v31 counts the grid offset in dots, v18-v30 in CPU cycles: the
-            // same at single speed. In double speed a machine cycle is one
-            // granule in both units and an offset of 0 or 1 lands a raised
-            // DIV-APU edge in the same granule, so the value carries over.
-            self.lag = r.u8()? as i8;
-            if r.version() >= 31 {
-                self.pulse_rise = r.u8()?;
-            }
-            self.pending_edge = match r.u8()? {
-                1 => Some((r.u8()? as i8, DivEdge::Falling)),
-                2 => Some((r.u8()? as i8, DivEdge::Rising)),
-                _ => None,
-            };
-        }
+        self.read_channel_state(r)?;
         self.sample_frac = f64::from_bits(r.u64()?);
         self.sum_l = f32::from_bits(r.u32()?);
         self.sum_r = f32::from_bits(r.u32()?);

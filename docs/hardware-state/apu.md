@@ -104,14 +104,11 @@ sample; `examples/probe_iotrace` prints the write's cycle). The DIV-APU bit
 
 ### The frame sequencer first samples the DIV-APU bit one machine cycle after power-on
 
-`Apu::power_on`. The sequencer's edge detector leaves reset holding "bit
+The NR52 power-on write. The sequencer's edge detector leaves reset holding "bit
 high": powered on with the bit low the release itself is its first event,
-powered on with the bit high the first falling edge is (SameBoy's
-`skip_div_event` counts the same thing from the other side). The level it
+powered on with the bit high the first falling edge is. The level it
 starts from is the counter **after its next increment**, and that increment is
-no edge to it. Unit tests
-`power_on_samples_the_div_apu_bit_after_the_counters_next_increment`,
-`power_on_a_cycle_before_the_falling_edge_starts_from_bit_low`.
+no edge to it. The rows below pin it.
 
 | rows | NR52 write ends at | bit after the next increment | captured |
 |---|---|---|---|
@@ -135,12 +132,10 @@ clock.
 
 ### A trigger's restart holds the envelope and sweep counters
 
-`Apu::div_event` (`Pulse::envelope_hold`, `Pulse::sweep_restart_hold`). An
+An
 NRx4 trigger loads the envelope's period counter and the sweep's 128 Hz counter, and holds
 them at that load until its restart completes: a frame-sequencer clock
-landing inside the hold is lost. Unit tests
-`an_envelope_clock_inside_the_trigger_restart_hold_is_lost`,
-`a_sweep_clock_inside_the_trigger_restart_hold_is_lost`.
+landing inside the hold is lost.
 
 | rows | trigger write ends at | clock | captured |
 |---|---|---|---|
@@ -153,13 +148,10 @@ landing inside the hold is lost. Unit tests
 | `_{10,11,12}` cgb04c | `$7FF8` | 8 T later: **lost** | overflows at the following `$8000` |
 
 So the hold covers the sequencer clock 4 T after the write's cycle and not the
-one 8 T after — the first 2 MHz cycle after the write, `2 - lf_div` — for the
+one 8 T after — the first 2 MHz cycle after the write — for the
 envelope on both models and for the sweep on the DMG, and two 2 MHz cycles
-more for the sweep on CPU CGB C. Those are the lengths
-`Pulse::trigger_sweep` already gave `sweep_restart_hold` (from the same-suite
-`channel_1_sweep_restart` shadow-register behaviour): the gambatte ladders
-bracket each to one machine cycle on hardware, and the sweep clock now honours
-the hold it sits in. The envelope's hold is `Pulse::envelope_hold`.
+more for the sweep on CPU CGB C. The gambatte ladders bracket each length
+to one machine cycle on hardware.
 
 The write's *own* sample of the sequencer is not late:
 `ch2_init_reset_length_counter_timing_{1..4}` dmg08 take the NRx4 extra length
@@ -191,7 +183,7 @@ lies after the `_1` retrigger write and not after the `_2` one.
 
 ### The APU keeps real time through a speed switch
 
-`Apu::set_double_speed_lag`, `Apu::leave_double_speed`. With every CPU instant
+The entry points are `Apu::set_double_speed_lag` and `Apu::leave_double_speed`. With every CPU instant
 taken from `probe_iotrace`, the 44 rows were searched exhaustively at half-dot
 resolution (a throwaway fit script) over a model with
 five free quantities: how much longer than its machine cycles an entering and
@@ -209,11 +201,10 @@ So the APU counts the same real time across a switch as the PPU, whose values
 come from the `lcd_offset` and `speedchange` mode-3 rows: nothing about the
 pause is APU-specific. In this model's dots the entering pause's first cycle
 hands the 2 MHz grid one extra cycle, and the leaving STOP moves the grid a
-dot against the CPU's (`Apu::lag`) — with the two in step that dot comes out
+dot against the CPU's — with the two in step that dot comes out
 of a whole cycle. `speedchange2_…_ds_1` (three rows),
 `speedchange_…_nop_ds_1`, `speedchange4_…_nop_1` and `speedchange5_…_1`
-(three) need the lost cycle; their `_2` siblings bracket it. Unit test
-`leaving_double_speed_takes_a_dot_off_the_apu_clock`.
+(three) need the lost cycle; their `_2` siblings bracket it.
 
 Not measured: the wave and noise units across a switch (they share the grid),
 and a switch taken with an interrupt pending (it has no pause; the leave moves
@@ -221,7 +212,7 @@ the grid all the same).
 
 ### The step grid, and CPU CGB C one cycle ahead of CPU CGB E
 
-`Apu::trigger_ahead`, `Apu::phase_runs_while_off`. A triggered pulse takes its
+A triggered pulse takes its
 first step on a 1 MHz grid, so a trigger written a cycle later steps on the
 same grid point. Double-speed captures, in machine cycles:
 
@@ -241,15 +232,12 @@ same grid point. Double-speed captures, in machine cycles:
   even: shorter; 29, odd: longer). So on CPU CGB C the 1 MHz phase restarts at
   the power-off write and runs on while the APU is off.
 - Counted that way CPU CGB C is one cycle ahead of CPU CGB E at both phases: a
-  start delay of `5 - lf_div` against `6 - lf_div`.
+  start delay one 2 MHz cycle shorter.
 
 In single speed the cycle is invisible — both instants lie in the machine
 cycle every access sees whole — until a switch into double speed, where a
 cycle is a machine cycle: with CPU CGB E's delay 18 of the 44 rows fail,
 `speedchange4_…_2` and the three `speedchange5_…_2` among them.
-
-Unit tests `the_power_off_write_anchors_the_pulse_step_grid`,
-`cgb_c_frequency_change_rows_match_the_capture`.
 
 **Not pinned on CPU CGB C itself:** no CPU CGB C capture moves the power-off
 against the power-on inside one kernel. The power-off anchor is what makes the
@@ -263,7 +251,7 @@ fits).
 
 ### The frequency-high write race and the PCM12 hide
 
-`Apu::step_back_any_parity`, `Apu::read_mask`. Same-suite
+Same-suite
 `channel_1_freq_change_timing` triggers at `$7FC` (a step every 8 cycles),
 clears the frequency's high bits with a second NR14 write `d + 2` machine
 cycles later, and reads PCM12 two machine cycles after that write (high
@@ -292,158 +280,11 @@ With the same-suite power cycle (4 machine cycles) this model and the one it
 replaces read alike through PCM12 — a step a cycle earlier, hidden a cycle
 longer — so no same-suite verdict moves.
 
-## SameBoy countdown model
+## Channel, sequencer and clock-grid state
 
-The APU follows SameBoy 1.0.2's countdown model (`src/apu/`):
-
-- Pulse/noise step on a machine 2 MHz grid (`Apu::phase`, bit 1 = `lf_div`); triggers anchor to that grid.
-- The duty bit / LFSR sample is LATCHED at expiries.
-- NR52 power-on restarts the frame sequencer (with the DIV-event skip glitch when the DIV-APU bit is high) and, except on CPU CGB C, the 1 MHz phase (see "The pulse step clock").
-- Envelopes use the countdown + rising-edge-arming + lock scheme.
-- Noise runs a 14-bit counter that triggers do NOT reset; on CGB it only counts while the channel is on, on the DMG family always (and the LFSR steps with it).
-
-## CGB revisions: CPU CGB C (`Model::Cgb`) vs CPU CGB E (`Model::CgbE`) (2026-12-05)
-
-Every APU behaviour that differs between CGB revisions (SameBoy 1.0.2 agrees on
-the split), and which branch each model takes. "`<= C`" includes the DMG family;
-`Model::Agb` takes the AGB side unless noted.
-
-| Behaviour | Split | `Cgb` | `CgbE` | Notes |
-|---|---|---|---|---|
-| PCM12/PCM34 reads ANDed with the glitch mask | `<= C` | masked | unmasked | the glitch below |
-| square/noise step on the batch's last 2 MHz cycle from a 0 sample | (mask source) | noise steps as on hardware; pulse hidden for two cycles (`Apu::pulse_rise`) | — | `Apu::run_granule`; see "The pulse step clock" |
-| double-speed envelope step masks PCM12 by the pre-step volume | (mask source) | modelled | — | noise masks PCM12 too |
-| mask reset at each machine-cycle advance | — | per `Apu::tick` | — | |
-| NRx2 write glitch | `<= C`: old→$FF→value | twice | once | DMG family keeps once (pre-CGB $x0 writes are per-unit non-deterministic on hardware) |
-| NR10 write glitch | `<= C` / `> C` branch | C branch (its double-speed corruption-table cell, instance-specific, unmodelled) | D/E branch | DMG: C branch |
-| NR10 `old_negate` forced set | `<= C` | forced | written bit | DMG keeps the written bit |
-| NRx4 freq-high step-back | `== D/E \|\| countdown & 1` | always | always | Agb: odd countdown (`Apu::step_back_any_parity`) |
-| trigger start delay | — | `5 - lf_div` (retrigger `3 - lf_div`) | `6 - lf_div` (`4 - lf_div`) | `Apu::trigger_ahead`; SameBoy 1.0.2 has no such split |
-| the 1 MHz phase restarts | — | at the NR52 power-off write, running on while off | at the power-on write | `Apu::phase_runs_while_off`; SameBoy 1.0.2 has no such split |
-| inactive trigger: position +1, unsuppressed | `== D/E` | no | yes | needs `Pulse::delay`; power-on countdown -1 |
-| active trigger: position +1, or +2 start delay onto $7FF | `== D/E` | no | yes | |
-| sweep reload timer 3 | `<= C` | yes | no | |
-| restart hold `+2` | `!= D` | +2 | +2 | C = E |
-| noise effective counter | per revision | C table | E table | DMG: C table; Agb: none |
-| NR43 countdown reload `{2,1,4,3}` / `{2,1,0,3}` | `> C` | `{2,1,4,3}` | `{2,1,0,3}` | |
-| NR43 LFSR step | `!old_bit \|\| <= C` (7-bit on C) | modelled | modelled | |
-| NR44 countdown corrections | `<= C` / `> C` | modelled | modelled | |
-| NR30 stale byte from `pc & 0xF` | `<= E` | — | — | C = E; unmodelled (the wave engine is the gbdev-wiki one) |
-| NR30 stale byte from wave RAM $3A | `<= C` | unmodelled | — | no test pins it |
-| length-enable glitch | `<= B` | — | — | C = E |
-| AGB vs CGB differences | `<= E` / `> E` | — | — | digital mixing, wave RAM reads $FF, ...; unmodelled for Agb |
-| NR10 double-speed sweep-stepping disable | `<= C` | — | — | no observable effect |
-
-**The PCM12/PCM34 read glitch** (same-suite apu/README "To Do": PCM12/PCM34
-report a glitched amplitude for channels 1, 2 and 4 when read in the M-cycle
-they change, CGB C and older). The model: the mask resets to $FF at
-every machine-cycle advance; a square or noise step that lands on the last 2 MHz
-cycle of that advance, from a 0 sample, clears the channel's nibble; a
-double-speed envelope step clears volume bits. A read in the same M-cycle ANDs
-the mask in. Under tick-then-access a read's advance is the read's own
-`Apu::tick`, whose last granule holds the last 2 MHz cycle. The noise channel
-keeps that rule; a pulse channel's rising step is hidden for two 2 MHz cycles
-(`Apu::pulse_rise`, "The pulse step clock" above).
-
-**The noise channel follows SameBoy 1.0.2's behaviour** (counter, NR43
-effective counter, NR44 corrections), not a later SameBoy whose
-trigger corrections land the first counter increment 2 MHz cycles away from
-1.0.2's (a divisor-2 trigger: 1.0.2-C 4 cycles, 1.0.2-E 6, the later one 6 on
-every revision). Without the read glitch the two are indistinguishable on the
-CGB-E rows (the LFSR state at each read matches); with it, the step lands on
-the read's own M-cycle in one and the M-cycle before in the other. Measured
-with a SameBoy 1.0.2 PCM-read tracer (the read's raw value, mask, countdown,
-counter, LFSR) against ours.
-
-### Test status (same-suite apu)
-
-All 70 APU ROMs match SameBoy 1.0.2's verdict at both revisions (`mooneyerun
---cgbc` / `--cgb`): `Cgb` passes channel 3, the top-level tests and
-`-cgb0BC`, plus 11 unsuffixed channel 1/2/4 rows, and fails the other 32 (and
-`-cgbDE`) like SameBoy-C
-(`same_suite_cgb_c_matches_sameboy` pins it); `CgbE` passes every unsuffixed
-ROM and `-cgbDE`, including `channel_4_align`/`channel_4_freq_change` (the
-NR43 effective-counter tables) and `channel_1_sweep_restart_2`.
-
-## Ch1 sweep (`pulse.rs`)
-
-Ch1 sweep is SameBoy's calculation-countdown machinery:
-
-- The 128 Hz fire writes the frequency at once, but the shadow/addend refresh + overflow check complete only `reload_timer + shift` 1 MHz cycles later (this kills trail fires/triggers by several M-cycles).
-- NR10 writes hit the live machinery: zombie step, cleared-shift pause, and the completed-addend negate-clear kill (CGB C forces the old negate bit — see the revision table).
-- Triggers hold shadow refreshes for a fixed number of 2 MHz cycles.
-
-### Test status / residual
-
-- Same-suite `channel_1_sweep` + `restart` + `restart_2` (the README's "even SameBoy-E fails it" ROM) pass on `CgbE`; on `Cgb` they fail, as on SameBoy-C.
-- gambatte `ch1_init_reset_sweep_counter_timing_{1..12}` pass on both models: a sweep clock inside the trigger's restart hold is lost (see "A trigger's restart holds the envelope and sweep counters").
-- Parked: whole-M-cycle ordering tweaks — they break same-suite.
-
-## Speed switch
-
-- The DIV reset of a STOP that **leaves** double speed restarts the counter but
-  emits **no** frame-sequencer edge (`Apu::div_write_switching`, called by
-  the STOP's DIV reset): the DIV-APU tap is moving from bit 13 back to bit
-  12 in that instant and neither tap explains the corpus alone. The gambatte
-  `speedchange*_ch2_nr52` `a` rungs stop on the two adjacent DIV values `1FFC`
-  (one below the bit-13 boundary) and `2000` (exactly on it) and both must leave
-  the length counter unclocked — bit 12 fires on the first, bit 13 on the second.
-  Entering double speed, and a non-switching (deep) STOP, keep the ordinary
-  `Apu::div_write` falling-edge test. Unit test:
-  `leaving_double_speed_restarts_div_without_a_frame_event`.
-
-- How long a switch lasts for the APU — two dots longer than its machine
-  cycles entering, one dot shorter leaving — is derived under "The pulse step
-  clock" above.
-
-## The granule grid (2026-08-05)
-
-The APU does not advance a machine cycle at a time. It advances in whole 2 MHz
-**granules** of two dots — two per single-speed machine cycle, one per
-double-speed one — off a grid that can sit a dot away from the CPU's own.
-`Apu::lag` holds that remainder (0 or 1 dot at a machine-cycle boundary), and
-whatever falls inside the unfinished granule is not observable yet.
-
-The APU advances by whole granules: the elapsed CPU cycles are shifted down by
-`1 + double_speed` and the clock moves by the truncated whole count. An
-implementation may advance lazily at `0xFF10..=0xFF3F` accesses, but the call
-sites are not the mechanism. The advance is monotone
-in `cc` and idempotent, so running it once per machine cycle (as
-`Interconnect::tick_machine` already does) hands every observer at a
-machine-cycle boundary the same state a per-access advance would, and under
-tick-then-access every slopgb access is at one. The truncation is the mechanism.
-
-**A DIV-APU edge is deferred to a granule boundary.** `Apu::pending_edge` holds
-the edge with how far ahead of the APU's clock it was raised; `Apu::run_granule`
-fires it at the first boundary at or past that point. In double speed a granule
-*is* a machine cycle, so an edge raised on a trailing grid lands in the next
-machine cycle — which is how two FF26 reads a machine cycle apart straddle the
-length clock that disables channel 2 (`gambatte/speedchange/*ch2_nr52_1a` reads
-the channel still on, `_1b` reads it off). All six of those rows pass, and
-age `spsw-ch2-lc-delay-cgbBCE` comes with them.
-
-The deferral is scoped to **double speed** (`Apu::raise_edge`). At single speed
-both granules of a machine cycle sit inside the cycle that raised the edge, so
-moving the step from the first to the second changes no observation the machine
-can make — but it does move the step against the channels, and that costs
-same-suite `channel_1_sweep_restart_2`.
-
-**Three events move the grid:**
-
-| event | effect | from |
-|---|---|---|
-| NR52 power-on | the grid trails by a dot in single speed, is in step in double | the power-on rounds the grid up to a multiple of 4 dots, less one dot in single speed. The power-on does it, not the power-off: `sound/ch2_late_reset_nr52_ds_{1,2}b` (off in single speed, on in double) fail on a grid carried over from the power-off |
-| STOP *entering* double speed | one extra granule (`Apu::set_double_speed_lag`) | "The pulse step clock" |
-| STOP *leaving* double speed | the grid moves a dot, and gives up a granule when it was in step (`Apu::leave_double_speed`) | "The pulse step clock" |
-
-Save state carries `lag`, the pending edge and `pulse_rise`.
-
-### What is already ruled out
-
-Do not retry these; each was measured against the `speedchange*_ch2_nr52` rows
-before the granule grid lifted them: deferring the length clock a machine cycle, deferring the whole APU step,
-snapshotting pre-clock bits at the read (plain, cycle-keyed, speed-scoped and
-granule-scoped), shifting the APU's divider view, moving the div_write edge,
-suppressing the entering-side div event, and stepping the frame sequencer at
-T-cycle granularity. The last of those is the useful negative: resolution is not
-the problem, the observation point is.
+Being re-derived from hardware evidence ([`docs/rederivation/apu.md`](../rederivation/apu.md)).
+The port's channel units, frame sequencer, 2 MHz clock grid, revision splits
+and PCM read masks are removed from the tree; the instants above, the post-boot
+rows and the evidence map in the plan are what the new mechanism is measured
+against. The wave channel, the length counter and the output stage are not
+part of the rederivation.
