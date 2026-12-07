@@ -73,6 +73,13 @@ impl Cartridge {
                     m.rom_bank()
                 }
             }
+            Mapper::HuC3(ref h) => {
+                if low_area {
+                    0
+                } else {
+                    h.rom_bank()
+                }
+            }
             Mapper::Mbc5 { romb0, romb1, .. } => {
                 if low_area {
                     0
@@ -362,6 +369,7 @@ impl Cartridge {
                 _ => {}
             },
             Mapper::Mbc7(m) => m.write_rom(addr, value),
+            Mapper::HuC3(h) => h.write_rom(addr, value),
             // Dispatched to mbc6_write_rom above.
             Mapper::Mbc6 { .. } => unreachable!("MBC6 writes handled by mbc6_write_rom"),
         }
@@ -414,6 +422,7 @@ impl Cartridge {
             Mapper::Mbc5 { ramg, ramb, .. } => ramg.then_some(RamTarget::Ram(usize::from(*ramb))),
             // A register file, not RAM: read_ram/write_ram dispatch it.
             Mapper::Mbc7(_) => None,
+            Mapper::HuC3(h) => h.ram_bank().map(RamTarget::Ram),
             Mapper::Mbc6 {
                 ramg,
                 ramb_a,
@@ -449,6 +458,12 @@ impl Cartridge {
         if let Mapper::Mbc7(m) = &self.mapper {
             return m.read(addr).map_or((open_bus, false), |v| (v, true));
         }
+        if let Some(io) = match &self.mapper {
+            Mapper::HuC3(h) => h.read_io(open_bus),
+            _ => None,
+        } {
+            return io;
+        }
         let ram = |i: Option<usize>| i.map_or((open_bus, false), |i| (self.ram[i], true));
         match self.ram_target(addr) {
             None => (open_bus, false),
@@ -476,11 +491,11 @@ impl Cartridge {
 
     /// Write 0xA000-0xBFFF.
     pub fn write_ram(&mut self, addr: u16, value: u8) {
-        if let Mapper::Camera { .. } = self.mapper {
-            return self.camera_write_ram(addr, value);
-        }
-        if let Mapper::Mbc7(m) = &mut self.mapper {
-            return m.write(addr, value);
+        match &mut self.mapper {
+            Mapper::Camera { .. } => return self.camera_write_ram(addr, value),
+            Mapper::Mbc7(m) => return m.write(addr, value),
+            Mapper::HuC3(h) if !h.ram_writable() => return h.write_io(value),
+            _ => {}
         }
         match self.ram_target(addr) {
             None => {}

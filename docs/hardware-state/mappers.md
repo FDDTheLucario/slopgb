@@ -1,6 +1,6 @@
 # Special-hardware mappers
 
-MBC7, HuC1 and HuC3. MBC1-6 live in [io-misc.md](io-misc.md) and the
+MBC7 and HuC3. MBC1-6 live in [io-misc.md](io-misc.md) and the
 cartridge module docs. No golden or suite ROM uses these mappers; each is
 pinned by its unit suite under `crates/slopgb-core/src/cartridge_tests/`.
 No hardware-verified test ROM exists for any of them (checked: the gbtr v7.0
@@ -54,3 +54,42 @@ Microchip DS21712C (93LC46/56/66), gbhwdb (DMG-A47-01 boards).
 - **Real game:** Kirby Tilt 'n' Tumble (USA) boots on CGB, passes the
   "hold flat" calibration, writes its EEPROM, reaches level 1 and rolls with
   tilt; the saved EEPROM reloads unchanged; a save state round-trips.
+
+## HuC3 (type $FE, `cartridge/huc3.rs`)
+
+Sources: Pan Docs "HuC-3" and the gbdev forum thread it cites (topic 744:
+endrift, CasualPokePlayer and cuavas hardware probes on Robopon and Pocket
+Family GB2).
+
+- **Banking:** 2000-3FFF is a 7-bit ROM bank, bank 0 maps as itself;
+  4000-5FFF the RAM bank, mirrored at the RAM size.
+- **Modes** (0000-1FFF, low nibble): $0 RAM read-only, $A RAM read/write,
+  $B mailbox write, $C mailbox read, $D semaphore, $E IR; any other value
+  leaves A000-BFFF undriven and drops writes. A12-A0 are not decoded.
+- **Register reads:** D7 is not connected, so bit 7 reads open bus. One
+  7-bit mailbox backs $B and $C (command in bits 6-4, argument or response
+  in 3-0). $D reads mailbox bits 6-2, bit 1 high and the ready bit 0; $E reads
+  mailbox bits 6-2 and bits 1-0 = 0.
+- **MCU commands** (a $D write with bit 0 clear runs the mailbox): $0/$1
+  read the nybble at the access address (into the response; $1 then
+  increments), $2/$3 write the argument ($3 increments), $4/$5 set the
+  address's low/high nybble, $6 extended, $7 nothing. $08-$1F ignore
+  writes; $07 keeps only bit 0.
+- **Extended:** $0 copies the clock ($10-$15) into $00-$05; $1 loads the
+  clock from $00-$05 only when $06 = 1 and $07 = 0, then clears $06, moves the
+  event time ($58-$5D) by the same delta, and restarts the minute; $2
+  answers 1 (the games refuse to start otherwise); $E and the rest do nothing.
+- **Clock:** minute of day ($10-$12, rolls at 1440) and a 12-bit day count
+  ($13-$15) that wraps, advanced from `tick_time` dots, never the host clock.
+- **Power-on memory:** all zero except the read-only constants seen in a
+  hardware dump: $09 = 1, $1E = $E, $1F = 1.
+- **Approximations:** commands finish at once, so the semaphore never reads
+  busy (hardware latency varies and was never measured). The tone generator
+  is silent: no source gives its waveforms. Alarms are not modelled (they
+  fire off console power, or with $07 set). The other firmware bookkeeping in $08-$1F
+  (alarm pointers, last tone) is not modelled.
+- **IR:** no partner: bit 0 of $E reads 0. Writes to $E reach nothing.
+- **Battery image:** SRAM, then 132 bytes: the 256 nybbles packed two per
+  byte (even address in the low half, mGBA's packing) and the sub-minute dot
+  counter (LE u32). mGBA's 136-byte footer (same 128 bytes + a 64-bit host
+  timestamp, ignored) also loads; an SRAM-only `.sav` loads its RAM alone.

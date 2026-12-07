@@ -43,7 +43,10 @@ impl Cartridge {
     /// 1 MiB array, the 256-byte hidden region, and one protect-flag byte
     /// (Pan Docs "MBC6": the Protect Sector 0 state "is stored non-volatile").
     /// For MBC7 (no SRAM) the image is the 256-byte EEPROM, each 16-bit word
-    /// high byte first — mGBA's MBC7 `.sav` layout.
+    /// high byte first — mGBA's MBC7 `.sav` layout. HuC3 appends its RTC
+    /// microcontroller: the 256 memory nybbles packed two per byte (even
+    /// address in the low half, mGBA's packing) and the sub-minute dot
+    /// counter as LE u32.
     pub fn save_data(&self) -> Option<Vec<u8>> {
         if !self.has_battery {
             return None;
@@ -64,6 +67,9 @@ impl Cartridge {
         }
         if let Mapper::Mbc7(m) = &self.mapper {
             data.extend_from_slice(m.eeprom());
+        }
+        if let Mapper::HuC3(h) = &self.mapper {
+            data.extend_from_slice(&h.save_block());
         }
         Some(data)
     }
@@ -87,7 +93,8 @@ impl Cartridge {
         self.ram.copy_from_slice(ram);
         let trailer_restored = self.load_rtc_trailer(trailer)
             || self.load_mbc6_trailer(trailer)
-            || self.load_mbc7_trailer(trailer);
+            || self.load_mbc7_trailer(trailer)
+            || self.load_huc3_trailer(trailer);
         !self.ram.is_empty() || trailer_restored
     }
 
@@ -121,6 +128,15 @@ impl Cartridge {
         };
         *m.eeprom_mut() = image;
         true
+    }
+
+    /// Restore a HuC3 RTC block: ours, or mGBA's footer (see
+    /// [`Self::save_data`]).
+    fn load_huc3_trailer(&mut self, trailer: &[u8]) -> bool {
+        match &mut self.mapper {
+            Mapper::HuC3(h) => h.load_block(trailer),
+            _ => false,
+        }
     }
 
     /// Set the MBC7 accelerometer input: signed offsets from the 0 g reading
@@ -175,7 +191,7 @@ impl Cartridge {
     /// Advance the cartridge's wall-time devices by `t_cycles` T-cycles
     /// (dots) of wall-clock time (4_194_304 per second; in CGB double speed
     /// mode pass dots, not CPU cycles, so wall time stays correct): the
-    /// MBC3 real-time clock and the MBC6 flash / MBC7 EEPROM busy
+    /// MBC3 and HuC3 real-time clocks and the MBC6 flash / MBC7 EEPROM busy
     /// timers. Deterministic — never reads the host clock. No-op for carts
     /// without such a device.
     pub fn tick_time(&mut self, t_cycles: u32) {
@@ -185,6 +201,7 @@ impl Cartridge {
                 flash.busy = flash.busy.saturating_sub(t_cycles);
             }
             Mapper::Mbc7(m) => m.tick(t_cycles),
+            Mapper::HuC3(h) => h.tick(t_cycles),
             _ => {}
         }
     }
