@@ -167,6 +167,12 @@ impl App {
                 })
             }
             tilt::TiltSource::Keys => tilt::from_keys(self.tilt_keys),
+            // The controller focus gate applies to the stick as to buttons.
+            tilt::TiltSource::Stick
+                if self.settings.gamepad_needs_focus && !self.window_focused =>
+            {
+                (0.0, 0.0)
+            }
             tilt::TiltSource::Stick => tilt::from_stick(self.gamepad.right_stick()),
         };
         let (x, y) = tilt::offsets(right, up);

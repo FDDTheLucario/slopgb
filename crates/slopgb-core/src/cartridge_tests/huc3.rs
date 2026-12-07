@@ -270,3 +270,22 @@ fn huc3_save_state_round_trip() {
     cmd(&mut d, 0x60);
     assert_eq!(peek(&mut d, 0x00, 1), [1], "sub-minute kept");
 }
+
+#[test]
+fn huc3_set_clock_handles_out_of_range_fields() {
+    let mut c = huc3();
+    // Minute field $FFF (> 1439) and day $FFF, then back to 0 with the
+    // event at 0: the delta wraps instead of underflowing.
+    poke(&mut c, 0x00, &[0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 1]);
+    cmd(&mut c, 0x61);
+    poke(&mut c, 0x58, &[0; 6]);
+    poke(&mut c, 0x00, &[0, 0, 0, 0, 0, 0, 1]);
+    cmd(&mut c, 0x61);
+    let event = peek(&mut c, 0x58, 6);
+    let minutes = |n: &[u8]| n.iter().rev().fold(0u32, |v, &d| v << 4 | u32::from(d));
+    let total = minutes(&event[3..]) * 1440 + minutes(&event[..3]);
+    assert_eq!(
+        total,
+        1440 * 0x1000 - (0xFFF * 1440 + 0xFFF - 1440 * 0x1000)
+    );
+}

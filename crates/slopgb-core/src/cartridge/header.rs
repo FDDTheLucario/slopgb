@@ -105,7 +105,8 @@ impl Cartridge {
             ram: vec![0xFF; ram_len],
             mapper,
             // 0x20 (MBC6): the type byte doesn't say "+BATTERY", but the
-            // only MBC6 cart (Net de Get) has battery-backed SRAM.
+            // only MBC6 cart (Net de Get) has battery-backed SRAM. 0xFE
+            // (HuC3) likewise: its coin cell backs the RAM and the RTC.
             has_battery: matches!(
                 cart_type,
                 0x03 | 0x06

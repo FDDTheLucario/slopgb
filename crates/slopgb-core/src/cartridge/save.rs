@@ -84,7 +84,8 @@ impl Cartridge {
     /// live registers, five 4-byte LE latched registers, 32/64-bit
     /// timestamp). An unknown trailer size skips only the RTC restore, so
     /// e.g. a Pokemon G/S/C save imported from another emulator never loses
-    /// its RAM. Data shorter than the RAM is rejected (returns false).
+    /// its RAM. MBC6, MBC7 and HuC3 trailers parse the same way (see
+    /// [`Self::save_data`]). Data shorter than the RAM is rejected.
     pub fn load_save_data(&mut self, data: &[u8]) -> bool {
         if !self.has_battery || data.len() < self.ram.len() {
             return false;

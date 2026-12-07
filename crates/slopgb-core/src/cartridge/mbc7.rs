@@ -208,13 +208,13 @@ impl Eeprom {
             Phase::Idle | Phase::Pending(_) | Phase::Done => {}
             Phase::Command => {
                 self.shift_in(di);
-                if self.bits == 10 {
+                if self.bits >= 10 {
                     self.decode();
                 }
             }
             Phase::Data(addr) => {
                 self.shift_in(di);
-                if self.bits == 16 {
+                if self.bits >= 16 {
                     self.phase = Phase::Pending(match addr {
                         Some(addr) => Prog::Write(addr, self.shift),
                         None => Prog::Wral(self.shift),
@@ -407,8 +407,8 @@ impl Mbc7 {
         e.di = r.bool()?;
         e.phase = Phase::read_state(r)?;
         e.shift = r.u16()?;
-        // At most 16 bits are ever pending; clamp so a corrupt state cannot
-        // make `bits == 10`/`16` unreachable.
+        // A corrupt count only ends the phase at the next clock (`clk_rise`
+        // compares with `>=`), so it cannot run the counter past u8.
         e.bits = r.u8()?.min(16);
         e.write_enable = r.bool()?;
         e.busy = r.u32()?;

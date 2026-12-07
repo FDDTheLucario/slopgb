@@ -183,8 +183,10 @@ impl HuC3 {
         let old = self.total(CLOCK);
         self.mem.copy_within(SCRATCH..SCRATCH + 6, CLOCK);
         let new = self.total(CLOCK);
-        let event = self.total(EVENT);
-        self.store(EVENT, (event + new + DAY * DAYS - old) % (DAY * DAYS));
+        // Fields past 1439 minutes can make `old` exceed the wrap: go signed.
+        let delta = i64::from(new) - i64::from(old);
+        let event = (i64::from(self.total(EVENT)) + delta).rem_euclid(i64::from(DAY * DAYS));
+        self.store(EVENT, event as u32);
         self.mem[0x06] = 0;
         self.subminute = 0;
     }

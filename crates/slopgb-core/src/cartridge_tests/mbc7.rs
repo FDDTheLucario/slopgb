@@ -301,3 +301,24 @@ fn mbc7_save_state_round_trips_mid_instruction() {
         "15 data bits left, then word 0x11's MSB"
     );
 }
+
+#[test]
+fn mbc7_corrupt_bit_count_in_a_state_cannot_overflow() {
+    let c = mbc7();
+    let mut w = crate::state::Writer::new();
+    c.write_state(&mut w);
+    let mut bytes = w.into_vec();
+    // Tail: phase (5) shift (2) bits (1) EWEN (1) busy (4) status (1).
+    let n = bytes.len();
+    bytes[n - 14] = 1; // Phase::Command
+    bytes[n - 7] = 0xFF; // clamped to 16, past the 10 a command needs
+    let mut d = cart(0x22, 64, 0);
+    d.read_state(&mut crate::state::Reader::new(&bytes))
+        .unwrap();
+    pins(&mut d, 0x80);
+    for _ in 0..300 {
+        clock(&mut d, false);
+    }
+    pins(&mut d, 0x00);
+    assert_eq!(read_word(&mut d, 0), 0xFFFF, "chip still answers");
+}

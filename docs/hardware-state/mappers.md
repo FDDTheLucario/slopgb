@@ -93,6 +93,10 @@ Family GB2).
   byte (even address in the low half, mGBA's packing) and the sub-minute dot
   counter (LE u32). mGBA's 136-byte footer (same 128 bytes + a 64-bit host
   timestamp, ignored) also loads; an SRAM-only `.sav` loads its RAM alone.
+- **Real game:** Robopon Sun (USA) boots on CGB, passes the status check,
+  opens Set Date/Time and reaches gameplay from New Game. It writes 8 to
+  $72 (the alarm-list terminator the forum describes) and latches the
+  running clock: after about 160 s its $00 scratch holds minute 2.
 
 ## HuC1 (type $FF, `cartridge/huc1.rs`)
 

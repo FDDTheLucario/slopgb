@@ -5,8 +5,8 @@
 //!
 //! Supported mappers: none (32 KiB), MBC1 (incl. 8 Mbit multicart detection),
 //! MBC2, MBC3 (+RTC), MBC5, MBC6 (+flash), MBC7 (+accelerometer, EEPROM),
-//! HuC1 (+IR), HuC3 (+RTC MCU, IR), Game Boy Camera. Mooneye `emulator-only/` is the
-//! oracle for banking edge cases (register bit widths, RAMG gating, bank-0
+//! HuC1 (+IR), HuC3 (+RTC MCU, IR), Game Boy Camera. Mooneye `emulator-only/`
+//! is the oracle for banking edge cases (register bit widths, RAMG gating, bank-0
 //! aliasing, mode 1 behavior, unused-bit masking); the committed `roms/mbc6`
 //! exerciser pins MBC6.
 
