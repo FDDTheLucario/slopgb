@@ -259,8 +259,6 @@ pub enum SubChoice {
     LinkDisconnect,
     /// Link → "Cancel listen": stop a listening (not-yet-connected) link.
     LinkCancelListen,
-    /// Link → "BGB protocol" (a slopgb extra): toggle the next link's protocol.
-    LinkToggleBgb,
     /// Link → "Attach printer...": pick the printout folder, then plug the
     /// virtual Game Boy Printer into the port.
     PrinterAttach,
@@ -335,17 +333,14 @@ impl SubMenu {
     }
 
     /// Open the [`SubKind::Link`] submenu (`main-sub-link.png`): Listen /
-    /// Connect / Disconnect / Cancel listen, then slopgb's BGB-protocol and
-    /// printer rows. Rows grey by link state — Listen/Connect only while idle,
-    /// Cancel listen only while `listening`, Disconnect whenever a socket is
-    /// `active` but not listening (so a pending dial can be aborted as well as
-    /// a live connection torn down). The `printer` occupies the port like a
-    /// socket; `bgb` checks the protocol row.
+    /// Connect / Disconnect / Cancel listen, then slopgb's printer rows. Rows
+    /// grey by link state — Listen/Connect only while idle, Cancel listen only
+    /// while `listening`, Disconnect whenever a socket is `active` but not
+    /// listening (so a pending dial can be aborted as well as a live
+    /// connection torn down). The `printer` occupies the port like a socket.
     #[must_use]
-    pub fn link(parent_row: Rect, active: bool, listening: bool, printer: bool, bgb: bool) -> Self {
-        let (items, choices) = link_items(active, listening, printer, bgb)
-            .into_iter()
-            .unzip();
+    pub fn link(parent_row: Rect, active: bool, listening: bool, printer: bool) -> Self {
+        let (items, choices) = link_items(active, listening, printer).into_iter().unzip();
         Self::hang(SubKind::Link, parent_row, items, choices)
     }
 
@@ -544,16 +539,10 @@ fn state_items() -> Vec<(MenuItem, Option<SubChoice>)> {
 /// Listen/Connect while idle (no socket, no printer), Cancel listen while
 /// `listening`, Disconnect whenever a socket is `active` but not listening (a
 /// pending dial or a live connection); the rest render greyed — bgb's
-/// enable/grey behavior. bgb has neither of slopgb's extras: the BGB-protocol
-/// row (checked by `bgb`) and, after a separator, the two printer rows. The
-/// protocol row and Attach printer are both live only while idle, so each
-/// greys while the other's peer holds the port.
-fn link_items(
-    active: bool,
-    listening: bool,
-    printer: bool,
-    bgb: bool,
-) -> Vec<(MenuItem, Option<SubChoice>)> {
+/// enable/grey behavior. After a separator come slopgb's two printer rows,
+/// which bgb does not have; Attach printer is live only while idle, so it
+/// greys while a socket holds the port.
+fn link_items(active: bool, listening: bool, printer: bool) -> Vec<(MenuItem, Option<SubChoice>)> {
     let idle = !active && !printer;
     let row = |label: &str, enabled: bool, choice: SubChoice| {
         if enabled {
@@ -571,10 +560,6 @@ fn link_items(
             SubChoice::LinkDisconnect,
         ),
         row("Cancel listen", listening, SubChoice::LinkCancelListen),
-        {
-            let (item, choice) = row("BGB protocol", idle, SubChoice::LinkToggleBgb);
-            (item.checked(bgb), choice)
-        },
         (MenuItem::separator(), None),
         row("Attach printer...", idle, SubChoice::PrinterAttach),
         row("Detach printer", printer, SubChoice::PrinterDetach),

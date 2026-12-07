@@ -280,10 +280,11 @@ const LINK_FRAME_WALL: Duration = Duration::from_millis(64);
 /// `self`. `link.pump` is a no-op when no peer is connected. Returns whether a
 /// breakpoint stopped the frame.
 ///
-/// **Lockstep:** a connected master that runs out of peer bytes *stalls* and
+/// **Master stall:** a connected master that runs out of peer bytes *stalls* and
 /// `run_slice`/`run_frame` yields; we pump, then block briefly for the peer's
 /// reply. When a peer is connected we run the frame in [`LINK_CHUNK_CYCLES`]
-/// slices, pumping between each, so a slave (which never stalls) exchanges many
+/// slices, each also bounded by the BGB window (`Link::next_slice`), pumping
+/// between each, so a slave (which never stalls) exchanges many
 /// bytes per frame while still running a full slice of cycles per byte. With no
 /// peer the path is byte-for-byte the old `run_frame` (golden-safe). The
 /// debugger path stays a single breakpoint-aware frame.
@@ -394,7 +395,6 @@ mod tests {
             cgb_palette: Vec::new(),
             plugin_flags: Vec::new(),
             printer: None,
-            link_protocol: None,
             headless: None,
             argv: Vec::new(),
         };

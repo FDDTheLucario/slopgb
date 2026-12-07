@@ -203,9 +203,6 @@ impl Bgb {
             }
             return Ok(());
         }
-        if (p.b2, p.b3, p.b4) == super::SLOPGB_VERSION {
-            return Err("peer uses the slopgb link protocol".into());
-        }
         Err(format!(
             "peer speaks link protocol {}.{}.{}, not BGB 1.4",
             p.b2, p.b3, p.b4
@@ -326,7 +323,7 @@ impl Bgb {
 
 /// The BGB side of [`Link`]: the pump and the waits behind its window.
 impl Link {
-    /// [`Link::pump`] on a BGB link: advance our clock, apply the peer's
+    /// The packet half of [`Link::pump`]: advance our clock, apply the peer's
     /// packets, run due transfers and send what the session queued. A
     /// protocol fault drops the link with its reason.
     pub(super) fn pump_bgb(&mut self, gb: &mut GameBoy) {
@@ -354,7 +351,7 @@ impl Link {
         }
     }
 
-    /// [`Link::pump_blocking`] on a BGB link: wait up to [`STALL_POLL`] for the
+    /// The wait behind [`Link::pump_blocking`]: wait up to [`STALL_POLL`] for the
     /// peer's next packet, then pump. A peer that says it is running but stays
     /// silent times out and the link drops.
     pub(super) fn wait_bgb(&mut self, gb: &mut GameBoy) {
@@ -376,8 +373,8 @@ impl Link {
         }
     }
 
-    /// Dots the frame loop may run before its next pump: `max`, or on a BGB
-    /// link no more than its window allows, after waiting up to [`STALL_POLL`]
+    /// Dots the frame loop may run before its next pump: `max`, or while linked
+    /// no more than the BGB window allows, after waiting up to [`STALL_POLL`]
     /// for the peer when we are already at the window's end. `None` means we
     /// still are: end the frame early and retry on the next one.
     pub fn next_slice(&mut self, gb: &mut GameBoy, max: u32) -> Option<u32> {
@@ -388,8 +385,8 @@ impl Link {
         (dots > 0).then_some(dots)
     }
 
-    /// `dots` capped, without waiting, to what a BGB link's window allows:
-    /// for paths that advance the machine outside the frame loop.
+    /// `dots` capped, without waiting, to what the BGB window allows while
+    /// linked: for paths that advance the machine outside the frame loop.
     #[must_use]
     pub fn window_cap(&self, dots: u32) -> u32 {
         self.bgb

@@ -98,10 +98,6 @@ pub fn from_ini(f: &Ini) -> Settings {
         ff_speed: int("UndelayedSpeed", i64::from(d.ff_speed)).clamp(1, 20) as u32,
         framerate_limit: int("FrameRate", i64::from(d.framerate_limit)).max(0) as u32,
         show_framerate: boolean("SlopgbShowFramerate", d.show_framerate),
-        link_protocol: f
-            .get("SlopgbLinkProtocol")
-            .and_then(|v| crate::link::Protocol::from_key(v.trim()))
-            .unwrap_or(d.link_protocol),
         freeze_recent: boolean("RecentFrozen", d.freeze_recent),
         pause_on_focus_loss: boolean("PauseOnDefocus", d.pause_on_focus_loss),
         show_errors_on_rom_load: boolean("SlopgbShowRomErrors", d.show_errors_on_rom_load),
@@ -196,7 +192,6 @@ pub fn to_ini(s: &Settings, f: &mut Ini) {
         ff_speed: _,
         framerate_limit: _,
         show_framerate: _,
-        link_protocol: _,
         freeze_recent: _,
         pause_on_focus_loss: _,
         show_errors_on_rom_load: _,
@@ -341,7 +336,6 @@ pub fn to_ini(s: &Settings, f: &mut Ini) {
     f.set("SlopgbTileHex8bit", ini::fmt_bool(s.tile_hex_8bit));
     f.set("SlopgbMemoryWindow", ini::fmt_bool(s.memory_window));
     f.set("SlopgbShowFramerate", ini::fmt_bool(s.show_framerate));
-    f.set("SlopgbLinkProtocol", s.link_protocol.key());
     f.set("SlopgbBreakLdBB", ini::fmt_bool(s.break_ld_b_b));
     f.set("SlopgbBreakEchoRam", ini::fmt_bool(s.break_echo_ram));
     f.set("SlopgbTheme", &s.theme.to_key());

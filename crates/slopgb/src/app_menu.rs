@@ -419,7 +419,6 @@ impl App {
                 self.link.is_active(),
                 self.link.is_listening(),
                 self.link.is_printer(),
-                self.link.protocol() == crate::link::Protocol::Bgb,
             ),
             SubKind::Mcp => SubMenu::mcp(row, self.mcp.is_active()),
             SubKind::Plugins => SubMenu::plugins(row, &self.plugin_rows()),
@@ -599,21 +598,6 @@ impl App {
                 self.open_path_prompt("Printer output folder", crate::PathPurpose::PrinterDir);
             }
             SubChoice::PrinterDetach => self.detach_printer(),
-            // The protocol the next Listen / Connect speaks, kept in the settings.
-            SubChoice::LinkToggleBgb => {
-                let next = match self.link.protocol() {
-                    crate::link::Protocol::Slopgb => crate::link::Protocol::Bgb,
-                    crate::link::Protocol::Bgb => crate::link::Protocol::Slopgb,
-                };
-                self.link.set_protocol(next);
-                self.settings.link_protocol = next;
-                // An open Options dialog commits its whole copy on OK.
-                if let Some(o) = &mut self.options {
-                    o.working.link_protocol = next;
-                    o.baseline.link_protocol = next;
-                }
-                self.persist_settings();
-            }
             // MCP submenu: start (via the shared port modal) / stop the server.
             SubChoice::McpStart => {
                 self.open_path_prompt("MCP server port", crate::PathPurpose::McpStart);

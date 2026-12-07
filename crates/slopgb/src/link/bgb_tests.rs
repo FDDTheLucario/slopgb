@@ -14,7 +14,6 @@ use slopgb_core::{GameBoy, Model};
 use super::super::tests::{
     armed_slave_gb, master_xfer_rom, multi_xfer_rom, slave_arm_rom, wait_until,
 };
-use super::super::{Protocol, SLOPGB_VERSION};
 use super::*;
 
 fn stamped(cmd: u8, b2: u8, timestamp: u32) -> Packet {
@@ -68,11 +67,11 @@ fn version_mismatch_and_early_packets_drop_the_link() {
         .on_packet(&mut gb, Packet::new(cmd::VERSION, 1, 5, 0))
         .unwrap_err();
     assert!(err.contains("1.5.0"), "{err}");
-    let (a, b, c) = SLOPGB_VERSION;
+    // b4 counts too: 1.4 with a nonzero patch byte is another protocol.
     let err = Bgb::new(&gb)
-        .on_packet(&mut gb, Packet::new(cmd::VERSION, a, b, c))
+        .on_packet(&mut gb, Packet::new(cmd::VERSION, 1, 4, b'S'))
         .unwrap_err();
-    assert!(err.contains("slopgb link protocol"), "{err}");
+    assert!(err.contains("1.4.83"), "{err}");
     let err = Bgb::new(&gb)
         .on_packet(&mut gb, stamped(cmd::SYNC3, 0, 5))
         .unwrap_err();
@@ -353,16 +352,6 @@ fn wantdisconnect_needs_the_peers_reconnect_flag() {
 }
 
 #[test]
-fn the_title_tag_follows_the_live_socket_not_the_next_choice() {
-    let mut link = Link::new();
-    link.set_protocol(Protocol::Bgb);
-    link.listen_on(0).unwrap();
-    link.set_protocol(Protocol::Slopgb);
-    let label = link.status_label().unwrap();
-    assert!(label.ends_with("(BGB)"), "{label}");
-}
-
-#[test]
 fn the_window_caps_steps_taken_outside_the_frame_loop() {
     let mut gb = GameBoy::new(Model::Dmg, master_xfer_rom()).unwrap();
     let mut link = Link::new();
@@ -407,7 +396,6 @@ fn a_version_mismatch_over_the_wire_drops_with_its_reason() {
         std::thread::sleep(Duration::from_secs(2));
     });
     let mut link = Link::new();
-    link.set_protocol(Protocol::Bgb);
     link.connect("127.0.0.1".into(), port).unwrap();
     assert_eq!(
         pump_until_dropped(&mut link),
@@ -423,7 +411,6 @@ fn a_peer_closing_mid_link_drops_with_a_message() {
         std::thread::sleep(Duration::from_millis(200));
     });
     let mut link = Link::new();
-    link.set_protocol(Protocol::Bgb);
     link.connect("127.0.0.1".into(), port).unwrap();
     assert_eq!(
         pump_until_dropped(&mut link),
@@ -449,7 +436,6 @@ fn a_slow_peer_shortens_the_frame_instead_of_blocking_it() {
         }
     });
     let mut link = Link::new();
-    link.set_protocol(Protocol::Bgb);
     link.connect("127.0.0.1".into(), port).unwrap();
     wait_until("connected", || link.is_connected());
     // A waiting slave: no master transfer to hold the frame on its own.
@@ -473,7 +459,7 @@ fn a_slow_peer_shortens_the_frame_instead_of_blocking_it() {
     );
 }
 
-// ---- loopback: two machines through the BGB protocol ----
+// ---- loopback: two slopgb machines linked through the BGB protocol ----
 
 /// Where [`multi_xfer_rom`] loops after its last transfer.
 const MULTI_XFER_DONE_PC: u16 = 0x011B;
@@ -498,13 +484,11 @@ fn run_side(mut link: Link, rom: Vec<u8>, count: u16, finished: Arc<AtomicUsize>
 
 #[test]
 fn two_machines_exchange_a_block_through_the_bgb_protocol() {
-    const COUNT: u8 = 32;
+    const COUNT: u8 = 64;
     let mut master = Link::new();
-    master.set_protocol(Protocol::Bgb);
     master.listen_on(0).unwrap();
     let port = master.port().unwrap();
     let mut slave = Link::new();
-    slave.set_protocol(Protocol::Bgb);
     slave.connect("127.0.0.1".into(), port).unwrap();
     wait_until("both connected", || {
         master.is_connected() && slave.is_connected()

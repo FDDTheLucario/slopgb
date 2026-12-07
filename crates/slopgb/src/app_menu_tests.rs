@@ -27,7 +27,6 @@ fn blank_app() -> App {
         cgb_palette: Vec::new(),
         plugin_flags: Vec::new(),
         printer: None,
-        link_protocol: None,
         headless: None,
         argv: Vec::new(),
     };

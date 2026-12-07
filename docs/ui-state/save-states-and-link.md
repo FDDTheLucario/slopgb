@@ -85,30 +85,27 @@ with rewind enabled or the debugger open, so fast-forward never pays it.
 ## Link submenu (`SubKind::Link`) — serial link cable over TCP
 
 Rows (`main-sub-link.png`) grey by state via
-`link_items(active, listening, printer, bgb)`: Listen/Connect while idle (no socket,
+`link_items(active, listening, printer)`: Listen/Connect while idle (no socket,
 no printer), Disconnect while a socket is active, Cancel listen while listening,
-then rows bgb does not have: **BGB protocol** (it speaks one protocol), checked
-when selected, and after a separator Attach printer... / Detach printer. The
-protocol row and Attach printer are live only while idle, so each greys while the
-other's peer holds the port. Title bar shows the link
-status (`linked`/`listening :port`/`connecting :port`, tagged `(BGB)` on the BGB
-protocol), or `link dropped: <why>` after a peer close, protocol fault or timeout
+then, after a separator, rows bgb does not have: Attach printer... / Detach
+printer. Attach printer is live only while idle, so it greys while a socket holds
+the port. Title bar shows the link status (`linked`/`listening :port`/`connecting
+:port`), or `link dropped: <why>` after a peer close, protocol fault or timeout
 until the next Listen / Connect. Connect opens a `host:port` modal
 (`PathPurpose::LinkConnect`, bracket-stripped IPv6).
 
-### Protocol choice
+### Protocol
 
-`link::Protocol` picks the wire protocol of the next Listen / Connect; a live link
-keeps the one it started with. The menu row toggles it and saves it (`[link]
-protocol = slopgb|bgb` in `slopgb.conf`, `SlopgbLinkProtocol` in an exported
-bgb.ini); `--link-protocol slopgb|bgb` (or `SLOPGB_LINK_PROTOCOL`) overrides it for
-one run without saving. Default `slopgb`.
-
-- **slopgb** — the byte-level lockstep below; links only with another slopgb. Its
-  `VERSION` packet carries `b4 = 'S'` (1.4 with a tag), so BGB refuses it instead of
-  linking with a protocol it cannot pace, and a BGB-mode slopgb names the mismatch.
-- **BGB** — the BGB link protocol 1.4 (<https://bgb.bircd.org/bgblink.html>), in
-  `link/bgb.rs`. Both use the same socket threads and 8-byte framing.
+Listen and Connect speak the BGB link protocol 1.4
+(<https://bgb.bircd.org/bgblink.html>, `link/bgb.rs`), the only wire protocol: a
+slopgb links with BGB, with the emulators that implement its protocol, and with
+another slopgb. There is no protocol setting. A config from before the BGB-only
+link may still hold `[link] protocol` (`slopgb.conf`) or `SlopgbLinkProtocol` (an
+exported bgb.ini); both load as unknown keys and are ignored
+(`a_retired_link_protocol_key_is_ignored`). `--link-protocol` is gone, so passing
+it is an `unknown option` error. A slopgb from before the change, set to its own
+protocol, sends version 1.4 with `b4 = 'S'`, which drops the link with `peer speaks
+link protocol 1.4.83, not BGB 1.4`.
 
 ### Core: byte-level lockstep hook on `Serial` (golden-safe)
 
@@ -147,14 +144,13 @@ full slice of emulated cycles per byte.
 immediately via `out_rx.recv_timeout` — UI over mpsc, bounded inbound
 `sync_channel`+`try_send`, unbounded outbound; bounded
 `connect_timeout`/`set_write_timeout`/stop-flag so a `drop`-join can't hang on a
-black-holed peer. Protocol:
+black-holed peer. Lifecycle:
 
-- `pump` ships master bytes as SYNC1; routes an incoming SYNC1 to an armed slave
-  (reply SYNC2) **or** a bounded frontend `pending_master` buffer (never the core
-  `link_in` — no cross-contamination); SYNC2→`push_recv` only when a master is
-  stalled (stale replies dropped).
-- `drain_pending` dispatches buffered bytes once the port is ready (slave arms /
-  master stalls).
+- The first `pump` after the socket connects attaches the core peer and starts the
+  BGB session (`Link::bgb`, which also marks the link attached); later pumps
+  re-attach a fresh machine after a reset or ROM change and hand the packets to
+  `pump_bgb` (below). A dead socket (peer close, or a worker that exited before
+  connecting) drops the link with its reason.
 - `run_one_frame` (in `app_pacing.rs`, which owns `LINK_CHUNK_CYCLES`) runs the
   frame in 4096-cycle slices pumping between each — the
   master stall breaks a slice early (`pump_blocking` waits ≤16 ms `poll_blocking`/
@@ -169,9 +165,6 @@ black-holed peer. Protocol:
 (exclusive; Link → Attach printer...): the pump answers each master byte
 through it. See [`printer.md`](printer.md).
 
-Verified by 8- and 64-byte real-socket exchanges, a 16-byte no-socket loopback and a
-full live Crystal trade (2281 byte exchanges).
-
 ### BGB link protocol (`link/bgb.rs`)
 
 `Bgb` is a socket-free session; `Link::pump_bgb` / `wait_bgb` feed it packets and
@@ -180,8 +173,7 @@ send what it queues. The core API needed no change: `cycles()` is the clock,
 
 - **Handshake:** both send `version` 1.4.0 on connect; `version` is answered with
   `status` (running) and our first stamp. Another version drops the link (`peer
-  speaks link protocol x.y.z, not BGB 1.4`, or `peer uses the slopgb link
-  protocol`), as does any packet before it.
+  speaks link protocol x.y.z, not BGB 1.4`), as does any packet before it.
 - **Clock:** stamps are 2 MiHz ticks, `GameBoy::cycles() / 2` (the dot clock, so
   double speed keeps the rate), low 31 bits. The session's clock is monotonic: a
   backward step or one over two frames (reset, ROM change, state load) keeps the
@@ -244,7 +236,7 @@ wine; the spec is silent on these):
 | Peer | Result |
 |---|---|
 | BGB 1.6.4 (wine) | Test ROM (master probes until it reads a byte other than `$FF`, then 64 bytes each way, both sides check): passes on both screens in all four combinations — slopgb listening or connecting, as master or slave. Tetris (World) (Rev 1) 2-player, both ways: slopgb connecting and pressing START as master (608 transfers answered, 0 `sync3` nacks), and slopgb listening with BGB as master (861 transfers answered, 0 nacks). Each reached the title handshake, music select, MARIO vs LUIGI height select and the game screen on both; with BGB as master the first piece falls with the same next piece on both. |
-| slopgb (BGB mode) | `two_machines_exchange_a_block_through_the_bgb_protocol` (32 bytes each way through the real frame loop over localhost). |
+| slopgb | `two_machines_exchange_a_block_through_the_bgb_protocol` (64 bytes each way through the real frame loop over localhost). |
 | Others | Not tested. Source implementing the protocol: the Rust emulators vibeEmu, missingno and lameboy and the C3 emulator wer, plus printer and Pokémon trade servers (mwpenny/gbplay, PokemonGB_Online_Trades_and_Battles, pyBGBLink). Emulicious is closed source and its docs do not say; unverified. |
 
 **Ceilings:** our `status` always says running (a paused slopgb just stops stamping,

@@ -19,7 +19,6 @@
 //! 0 = /roms/game.gbc
 //! ```
 
-use crate::link::Protocol;
 use crate::tilt::TiltSource;
 use crate::ui::{CustomThemes, Theme, ThemeChoice};
 use crate::windows::options::{ModelChoice, PluginConfig, SCHEMES, ScreenshotFormat, Settings};
@@ -305,10 +304,6 @@ pub fn from_doc(d: &Doc) -> (Settings, Vec<String>) {
         ff_speed: i("misc", "ff_speed", i64::from(def.ff_speed)).clamp(1, 20) as u32,
         framerate_limit: i("misc", "framerate_limit", i64::from(def.framerate_limit)).max(0) as u32,
         show_framerate: b("misc", "show_framerate", def.show_framerate),
-        link_protocol: d
-            .get("link", "protocol")
-            .and_then(Protocol::from_key)
-            .unwrap_or(def.link_protocol),
         freeze_recent: b("misc", "freeze_recent", def.freeze_recent),
         pause_on_focus_loss: b("misc", "pause_on_focus_loss", def.pause_on_focus_loss),
         show_errors_on_rom_load: b(
@@ -415,7 +410,6 @@ pub fn to_doc(settings: &Settings, recent: &[String], d: &mut Doc) {
         ff_speed: _,
         framerate_limit: _,
         show_framerate: _,
-        link_protocol: _,
         freeze_recent: _,
         pause_on_focus_loss: _,
         show_errors_on_rom_load: _,
@@ -549,7 +543,6 @@ pub fn to_doc(settings: &Settings, recent: &[String], d: &mut Doc) {
         &settings.framerate_limit.to_string(),
     );
     d.set("misc", "show_framerate", fb(settings.show_framerate));
-    d.set("link", "protocol", settings.link_protocol.key());
     d.set("misc", "freeze_recent", fb(settings.freeze_recent));
     d.set(
         "misc",

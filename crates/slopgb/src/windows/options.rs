@@ -256,8 +256,6 @@ pub struct Settings {
     pub framerate_limit: u32,
     /// Misc → show the framerate in the title bar.
     pub show_framerate: bool,
-    /// Link → "BGB protocol" (a slopgb extra): the next link's wire protocol.
-    pub link_protocol: crate::link::Protocol,
     /// Misc → freeze the Recent ROMs menu (stop auto-updating it).
     pub freeze_recent: bool,
     /// Misc → pause emulation when the window loses focus.
@@ -411,7 +409,6 @@ impl Default for Settings {
             ff_speed: 10,
             framerate_limit: 0,
             show_framerate: false,
-            link_protocol: crate::link::Protocol::Slopgb,
             freeze_recent: false,
             pause_on_focus_loss: false,
             // bgb ships "Show errors on ROM load" checked.

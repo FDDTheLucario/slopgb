@@ -208,12 +208,11 @@ impl App {
     }
 
     /// Adopt a bgb.ini's settings and recent ROMs (Other -> Import), applying
-    /// them live, the link protocol included, and saving them natively.
+    /// them live and saving them natively.
     fn import_bgb_settings(&mut self, path: &Path) {
         let loaded = crate::settings_file::import_bgb(path);
         self.settings = loaded.settings;
         self.recent = loaded.recent;
-        self.link.set_protocol(self.settings.link_protocol);
         self.apply_settings();
         println!("slopgb: imported settings from {}", path.display());
     }

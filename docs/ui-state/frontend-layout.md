@@ -33,5 +33,8 @@ under 2000). The frontend splits:
   `camera/image.rs` (PGM/PPM/BMP decoders) + `camera/webcam.rs` (the capture
   worker: `linuxvideo` on Linux, `slopcam` on Windows and macOS; `webcam`
   feature); see [camera.md](camera.md).
+- `link.rs` (TCP socket threads + the `Link` lifecycle) → `link/bgb.rs` (the BGB
+  link protocol 1.4 session + its `impl Link` pump and window); see
+  [save-states-and-link.md](save-states-and-link.md).
 - Each module externalizes its tests to a `#[path]` `*_tests.rs` sibling (e.g.
   `debugger_misc_tests.rs`).

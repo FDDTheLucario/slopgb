@@ -264,3 +264,14 @@ fn recents_translate_wine_and_posix_paths() {
     let p = Path::new("/x/y z/game (u).gbc");
     assert_eq!(bgb_path_to_posix(&posix_to_bgb_path(p)), p);
 }
+
+/// The link speaks only the BGB protocol now; an old config's protocol choice
+/// (`[link] protocol` natively, `SlopgbLinkProtocol` in a bgb.ini) loads as if
+/// absent instead of failing.
+#[test]
+fn a_retired_link_protocol_key_is_ignored() {
+    let old = native::Doc::parse("version = 1\n[link]\nprotocol = slopgb\n");
+    assert_eq!(native::from_doc(&old).0, Settings::default());
+    let old_ini = ini::Ini::parse("SlopgbLinkProtocol=slopgb\n");
+    assert_eq!(bgb::from_ini(&old_ini), bgb::from_ini(&ini::Ini::parse("")));
+}

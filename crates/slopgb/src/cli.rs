@@ -67,12 +67,8 @@ OPTIONS:
 // No `"\` opening continuation here (unlike `USAGE_HEAD`): that continuation
 // trims ALL leading whitespace off the line right after it, and this tail's
 // very first line legitimately needs its 4-space `OPTIONS` indent kept.
-const USAGE_TAIL: &str = "    --link-protocol <P>
-                      Serial link wire protocol: slopgb (default, links with
-                      slopgb) or bgb (BGB link protocol 1.4, links with BGB).
-                      Overrides the Link menu's saved choice for this run.
-                      Also via SLOPGB_LINK_PROTOCOL
-    --ram-init <SPEC> Power-on RAM: poweron[:seed] the patterns measured on
+const USAGE_TAIL: &str =
+    "    --ram-init <SPEC> Power-on RAM: poweron[:seed] the patterns measured on
                       real hardware (default, fixed seed); fill:HH one byte
                       everywhere (fill:00 zeroes); random[:seed] unstructured
                       noise. A .sav still overrides cart SRAM.
@@ -97,9 +93,9 @@ for its context menu.
 
 A ROM file dropped onto the window is loaded in place of the current one.
 Set SLOPGB_OPEN_TOOLS=debugger,vram,iomap to open debug windows at startup.
-Serial link cable: open the game-window right-click Link menu (Listen / Connect,
-BGB protocol), or set SLOPGB_LINK_LISTEN=1 / SLOPGB_LINK_CONNECT=host:port to
-link at startup.
+Serial link cable (BGB link protocol 1.4: links with BGB or another slopgb):
+open the game-window right-click Link menu (Listen / Connect), or set
+SLOPGB_LINK_LISTEN=1 / SLOPGB_LINK_CONNECT=host:port to link at startup.
 ";
 
 /// The full `--help` text: the built-in `OPTIONS` block plus whatever the
@@ -215,9 +211,6 @@ pub(crate) struct Options {
     /// value (`Session::set_plugin_flags`); the frontend keeps no typed field.
     /// A flag with `arg == "none"` is recorded with an empty value.
     pub(crate) plugin_flags: Vec<(String, String)>,
-    /// `--link-protocol slopgb|bgb`: the serial link's wire protocol for this
-    /// run (`None` = the saved Link menu choice).
-    pub(crate) link_protocol: Option<crate::link::Protocol>,
     /// The slopscript case to run non-interactively (`--headless <path>`).
     /// `PathBuf::from("-")` means "read the script from stdin" — the runner
     /// interprets that literal, `parse` just stores it. `None` = the normal
@@ -267,7 +260,6 @@ impl Options {
         let mut plugin_flags = Vec::new();
         let mut headless = None;
         let mut printer = None;
-        let mut link_protocol = None;
         // Every bare argument, in order; what it means (a ROM path, or the
         // headless script's argv) is decided once at the end, since
         // `--headless` may appear before or after them.
@@ -297,10 +289,6 @@ impl Options {
                 }
                 s if s.starts_with("--printer") => printer = Some(printer_dir(s)?),
                 "--model" => model = Some(parse_model(&value(&mut args, "--model")?)?),
-                "--link-protocol" => {
-                    link_protocol =
-                        Some(parse_link_protocol(&value(&mut args, "--link-protocol")?)?)
-                }
                 "--ram-init" => ram_init = Some(parse_ram_init(&value(&mut args, "--ram-init")?)?),
                 "--cgb-palette" => {
                     cgb_palette = parse_cgb_palette(&value(&mut args, "--cgb-palette")?)?
@@ -351,7 +339,6 @@ impl Options {
             cgb_palette,
             plugin_flags,
             printer,
-            link_protocol,
             headless,
             argv,
         }))
@@ -406,12 +393,6 @@ fn printer_dir(arg: &str) -> Result<Option<PathBuf>, String> {
 fn value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
     args.next()
         .ok_or_else(|| format!("{flag} requires a value"))
-}
-
-/// Parse a `--link-protocol` value.
-fn parse_link_protocol(v: &str) -> Result<crate::link::Protocol, String> {
-    crate::link::Protocol::from_key(v)
-        .ok_or_else(|| format!("invalid --link-protocol '{v}' (expected slopgb or bgb)"))
 }
 
 /// Default xorshift seed for a bare `--ram-init random` — a fixed value so
