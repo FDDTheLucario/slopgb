@@ -1,0 +1,14 @@
+model	header_0143	as_found	wrote_00	wrote_01	wrote_02	wrote_10	wrote_3C	wrote_C0	wrote_C1	wrote_FF	evidence
+dmg0	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+dmg	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+mgb	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+sgb	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+sgb2	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+cgb	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+cgbe	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+agb	00	FF	FF	FF	FF	FF	FF	FF	FF	FF	oracle probe
+cgb	80	3E	3E	3F	3E	3E	3E	FE	FF	FF	oracle probe
+cgbe	80	2E	2E	2F	2E	2E	2E	EE	EF	EF	oracle probe
+agb	80	3E	3E	3F	3E	3E	3E	FE	FF	FF	oracle probe
+CGB (cgb04c capture)	80	3E	3E								gambatte hwtests fexx_ffxx_dumper_cgb.bin (as found, offset 0x156) and ioregs_reset_dumper_cgb.bin (after writing 00, offset 0x56)
+DMG (dmg08 capture)	80	FF	FF								same dumpers, _dmg08.bin
