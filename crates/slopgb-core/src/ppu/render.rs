@@ -397,9 +397,8 @@ impl Render {
 /// model families they cohere on entry 0 latching on dot 3 or 4 — the
 /// slot-39 rows (78-dot grid span vs 80-dot delay span) cut each
 /// family's window to {3,4}, indistinguishable at the single-speed
-/// M-cycle granularity; 3 is taken as the canonical anchor. The `_ds`
-/// siblings miss by a whole double-speed M-cycle at either anchor (the
-/// late double-speed write, docs/hardware-state/ppu-render.md). The last
+/// M-cycle granularity; 3 is taken as the canonical anchor, and the `_ds`
+/// siblings pass on it too (docs/hardware-state/ppu-render.md). The last
 /// entry's latch (dot 81) lands before mode 3 consumes the selection at
 /// dot 84.
 const SCAN_OFF: u16 = 3;

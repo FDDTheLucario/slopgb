@@ -3,10 +3,10 @@
 
 //! CGB speed-switch / halt-wake / dispatch engine bodies (the `Bus` trait
 //! impl in the parent delegates here — a trait impl cannot split across
-//! files; CLAUDE.md <1000-line cap). Holds `stop` (the STOP dance: gambatte
-//! pause + the leave advance + the exit-table latches), the halt-wake
-//! samplers, the IF ack (per-source ack windows), the dispatch retime
-//! (carried-read arming) and the halt-entry view.
+//! files; CLAUDE.md <1000-line cap). Holds `stop` (the STOP dance: the
+//! speed toggle around gambatte's pause, the DIV reset and the HBlank-DMA
+//! hand-over), the halt-wake samplers, the IF ack (per-source ack windows)
+//! and the halt-entry view with its IME=1 rewind.
 
 use super::*;
 
@@ -37,18 +37,16 @@ impl Interconnect {
         // later than a running-CPU dispatch would (gambatte tima/tc*_irq_*
         // on both models; wilbertpol timer_if rounds 5/6 vs 3/4).
         //
-        // The STAT bit joins the mask per event, not wholesale: the PPU
-        // flags its second-half IF commits (line-start OAM pulses, mode-0
-        // rises on dots ≡ 3,0 mod 4) via `Ppu::take_stat_halt_late`, which
-        // ORs IF_STAT into `if_late` for exactly those cycles — the
-        // gbmicrotest int_oam_*/int_hblank_halt_scx* grids and the
-        // mooneye/wilbertpol hblank halt groupings pin the law, while
+        // The PPU bits join the mask per model (`fold_ppu_events`). CGB/AGB:
+        // every STAT or VBlank rise inside the M-cycle, a halted CGB waking
+        // on a flag set a whole M-cycle before the dispatch sample (gambatte
+        // halt/*_cgb04c rows, wilbertpol hblank_ly_scx_timing-C). DMG family:
+        // only the second-half STAT commits the PPU tags (line-start OAM
+        // pulses via `Ppu::take_stat_halt_late`, second-half mode-0 rises via
+        // `Ppu::take_m0_rise`) — the gbmicrotest int_oam_*/int_hblank_halt_scx*
+        // grids and the mooneye hblank halt groupings pin the law, while
         // first-half STAT commits and the vblank IF stay live
-        // (halt_ime1_timing2-GS, vblank, DMG). The known unmodelled
-        // remainder is the CGB/AGB start-of-cycle staleness for first-half
-        // PPU commits (halt_ime1_timing2-GS's "fail: CGB, AGB, AGS";
-        // gambatte halt/*_cgb04c split rows): closing it needs a per-model
-        // widening of the halt-late mask.
+        // (halt_ime1_timing2-GS).
         (self.intf & !self.if_late) & self.ie & IF_MASK
     }
 

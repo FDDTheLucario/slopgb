@@ -191,10 +191,10 @@ impl LoadedCoprocessor {
     }
 
     /// Drain the stereo PCM the chip synthesized since the last drain, oldest
-    /// first — the host mixes this into the Game Boy stream like the built-in
-    /// `mix_into`. Empty for a non-audio coprocessor. The plugin ships the
-    /// samples over the emit channel (interleaved LE `i16` L,R pairs); this
-    /// decodes them back.
+    /// first — the host mixes this into the Game Boy stream
+    /// (`AudioCoprocessor::mix_into` in the SGB coprocessor). Empty for a
+    /// non-audio coprocessor. The plugin ships the samples over the emit
+    /// channel (interleaved LE `i16` L,R pairs); this decodes them back.
     pub fn drain_pcm(&mut self) -> Result<Vec<(i16, i16)>, LoadError> {
         self.store.data_mut().emitted = None;
         let pairs = self.drain_pcm.call(&mut self.store, ())?.max(0) as usize;

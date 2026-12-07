@@ -109,11 +109,10 @@ impl Ppu {
                 // Record the pipe-end dot for the palette unblock law
                 // (see `Ppu::pal_open_dot`).
                 self.pal_open_dot = self.dot;
-                // The CGB palette-RAM unblock (this `render_finished` rise)
-                // is half-classified by the interconnect for the cc+2
-                // MID-phase FF69/FF6B read (sub-dot event-phase model);
-                // bare steady-state lines only. The `lead_eighths` carried
-                // here is 0 (net-zero whole-M-cycle commit).
+                // The CGB palette-RAM unblock (this `render_finished` rise),
+                // bare steady-state lines only, for the interconnect's
+                // `pal_access_edge` stamp. The `lead_eighths` carried here
+                // is 0.
                 self.pal_access_flip =
                     (self.render.fetched == 0 && !self.render.win_active && !self.glitch_line)
                         .then_some(0i8);

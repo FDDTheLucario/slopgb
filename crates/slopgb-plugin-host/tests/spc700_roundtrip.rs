@@ -77,8 +77,8 @@ fn spc700_ipl_and_dsp_run_in_wasm() {
 /// The tier-3 PCM-drain path: the stereo stream the S-DSP synthesized in wasm
 /// crosses back to the host with the right sample count, oldest-first, and the
 /// drain consumes the buffer (a second drain with no clocking is empty). This is
-/// the plumbing an SGB audio backend needs to mix a plugin like the built-in
-/// `mix_into`; whether the samples are silent depends on the driver loaded (the
+/// the plumbing the SGB coprocessor's `AudioCoprocessor::mix_into` needs to mix
+/// a plugin; whether the samples are silent depends on the driver loaded (the
 /// bare IPL keys on no voice), which this does not assert.
 #[test]
 fn spc700_pcm_drains_to_the_host() {

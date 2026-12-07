@@ -115,7 +115,8 @@ pub trait Coprocessor {
     fn port_read(&mut self, port: u8) -> u8;
 
     /// Take the stereo PCM synthesized since the last drain, oldest first. The
-    /// host pulls this each frame and mixes it (like the built-in `mix_into`).
+    /// host pulls this each frame and mixes it into the Game Boy stream
+    /// (`AudioCoprocessor::mix_into` in the SGB coprocessor).
     /// Default: none — a non-audio coprocessor (e.g. the 65C816 CPU) makes no
     /// PCM. The generated `slopgb_drain_pcm` export ships it over the emit
     /// channel as [`EMIT_KIND_PCM`] and returns the pair count.

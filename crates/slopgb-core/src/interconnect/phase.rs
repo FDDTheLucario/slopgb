@@ -18,8 +18,9 @@ pub(super) const MID_PHASE: u8 = 4;
 
 /// The M-cycle END phase (cc+4 = 8 eighths) — [`edge_eighth`]'s last-dot value
 /// for both speeds. An event committing here is past every observer (it blocks
-/// the whole M-cycle and is visible only next M-cycle); the CGB palette unblock
-/// commits here (`event_phase(EdgeKind::PalAccess, ..)`).
+/// the whole M-cycle and is visible only next M-cycle). Also the stop cycle's
+/// end when entering double speed (`stop_operand_cycle`) and the phase
+/// `event_phase(EdgeKind::PalAccess, ..)` stamps.
 pub(super) const END_PHASE: u8 = 8;
 
 /// The dot-END commit phase (in eighths of an M-cycle) of an event that
@@ -64,7 +65,9 @@ pub(super) fn obs_pre_edge(obs: u8, edge: u8) -> bool {
 pub(super) enum EdgeKind {
     /// The mode-0 STAT IRQ rise (consumed by the halt-exit sampler, not stamped).
     M0Rise,
-    /// The CGB palette-RAM pipe-end unblock (`pal_access_edge`).
+    /// The CGB palette-RAM pipe-end unblock, stamped into `pal_access_edge`.
+    /// No read consults that stamp: the FF69/FF6B lock is
+    /// `Ppu::derived_pal_blocked`.
     PalAccess,
     /// The HBlank-DMA block request's trigger (`hdma_trigger_edge`), at its
     /// dot-END eighth.
@@ -84,16 +87,11 @@ pub(super) enum EdgeKind {
 #[inline]
 pub(super) fn event_phase(kind: EdgeKind, cc: u8, lead_eighths: i8) -> u8 {
     let base = match kind {
-        // The CGB palette-RAM unblock commits at the M-cycle END (phase 8 =
-        // cc+4), one observer grid later than OAM/VRAM's dot-split: a cc+2 MID
-        // FF69/FF6B read stays blocked for the ENTIRE straddle M-cycle and reads
-        // $FF until the next M-cycle, regardless of which dot lx==160 lands on.
-        // The dot-split half-classification under-blocked the geometries where
-        // lx==160 falls in the M-cycle's first half — gambatte cgbpal_m3end
-        // scx2_1/scx5_1/scx5_ds_1 (out7) pin the late effect across SCX. The
-        // palette unblock physically lags the pixel-pipe end (gambatte
-        // cgbpAccessible vs m0Time), so it gets the whole-M-cycle block where
-        // OAM/VRAM only get the second half.
+        // The CGB palette-RAM unblock is stamped at the M-cycle END (phase 8 =
+        // cc+4): the palette unblock lags the pixel-pipe end (gambatte
+        // cgbpAccessible vs m0Time). Only `pal_access_edge` records it; the
+        // FF69/FF6B read lock itself is `Ppu::derived_pal_blocked`, which
+        // places the open dot per SCX (gambatte `cgbpal_m3end`).
         EdgeKind::PalAccess => END_PHASE,
         // Every other event commits at its dot-END eighth.
         _ => cc_eighth(cc),

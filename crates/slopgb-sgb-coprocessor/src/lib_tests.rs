@@ -422,8 +422,8 @@ fn jump_redirects_the_snes_cpu() {
         }),
         ..Default::default()
     };
-    // The transfer/flag getters are polled every 64th call (matching the built-in
-    // throttle); loop until the window opens and JUMP redirects the PC.
+    // The transfer/flag getters are polled every 64th call; loop until the
+    // window opens and JUMP redirects the PC.
     for _ in 0..64 {
         cop.poll(&mut cmds);
     }
@@ -476,8 +476,7 @@ fn save_state_round_trips() {
     assert_eq!(bytes, w2.into_vec(), "state re-serializes identically");
 }
 
-/// Cloning is independent (fresh plugin instances with the state copied in), like
-/// the built-in.
+/// Cloning is independent (fresh plugin instances with the state copied in).
 #[test]
 fn clone_is_independent() {
     let Some(cop) = build_cop(48_000) else {

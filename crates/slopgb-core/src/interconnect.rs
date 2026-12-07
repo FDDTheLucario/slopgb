@@ -262,13 +262,11 @@ pub struct Interconnect {
     /// dispatch, so it is always false at an instruction boundary.
     dma_dispatch_hold: bool,
     stat_vis_from_t: u64,
-    /// The CGB palette-RAM unblock for the current M-cycle (anchored at
-    /// the pipe end / `render_finished`, one dot after the m0 flip). It
-    /// commits at the M-cycle END
-    /// ([`event_phase`] gives `PalAccess` phase 8 = the whole-M-cycle block):
-    /// a cc+2 MID-phase FF69/FF6B read reads $FF for the
-    /// ENTIRE straddle M-cycle, not just its second half (gambatte
-    /// `cgbpal_m3end` `scx2_1`/`scx5_1`/`scx5_ds_1`). See `Ppu::pal_access_flip`.
+    /// The CGB palette-RAM unblock's commit phase for the current M-cycle
+    /// (anchored at the pipe end / `render_finished`; [`event_phase`] gives
+    /// `PalAccess` phase 8, the M-cycle end). Cleared every tick and saved in
+    /// states; no read consults it — the FF69/FF6B lock is
+    /// `Ppu::derived_pal_blocked`. See `Ppu::pal_access_flip`.
     pal_access_edge: Option<u8>,
     /// Dispatch-ack source sync-ahead (gambatte-core memory.cpp
     /// `Memory::ackIrq`): a dispatch's IF clear lands slightly *into* the

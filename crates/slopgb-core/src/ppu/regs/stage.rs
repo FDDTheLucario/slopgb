@@ -58,8 +58,8 @@ impl Ppu {
             // comparator) survives the arch write and strobe-commits at the
             // production frame — leading+2 at BOTH speeds. stage_write adds the
             // FF4B +1 (WX one dot later than the palette class) → final 2 ==
-            // leading+2. The un-catch READ law (`wx_write_dot`, FF41 mode-3
-            // length) keeps its cc+0 input in regs.rs (the split).
+            // leading+2. The WX un-catch (`wx_write_dot`, read by
+            // `window_wx_uncatch`) keeps its cc+0 input in regs.rs (the split).
             0
         } else if double_speed {
             1

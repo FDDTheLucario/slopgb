@@ -77,8 +77,10 @@ impl Ppu {
                 self.ack_squash_ppu = 0;
             } else {
                 self.pending_if |= IF_STAT;
-                // Tag the line-0 dot-4 OAM pulse for the
-                // co-instant FF0F read-view mask (`ly0_pulse_age`).
+                // Tag a line-0 OAM rise on dot 4 for the co-instant FF0F
+                // read-view mask (`ly0_pulse_age`). Line 0's OAM source rises
+                // at `line_clock::LINE_IRQ_DOT` (dot 2) and is NONE by dot 4,
+                // so this arm does not fire on the current timeline.
                 if self.line == 0 && self.dot == 4 && mfi == 2 {
                     // 2: survives this tick's own end-of-tick decrement so
                     // the post-advance deferred read on the same dot sees it
@@ -263,63 +265,39 @@ impl Ppu {
                 3
             }
         } else if self.line >= 144 {
-            // VBlank. The visible mode IS the IRQ mode here: `vis_mode` already
-            // yields line 144's HBlank carryover (mode 0, dots 0-3) flipping to
-            // the VBlank source (mode 1) at the vblank-entry step
-            // (`display.c:2178`, ~dot 4), and mode 1 for every later vblank line
+            // VBlank. The visible mode IS the IRQ mode here:
+            // `line_clock::line_start_mode` yields line 144's HBlank carryover
+            // (mode 0) flipping to the VBlank source (mode 1) at `p (3, 4]`
+            // (`LINE_IRQ_DOT`), and mode 1 for every later vblank line
             // (145-153) — there is no mode-2 carryover into vblank
             // (`display.c:2138` skips `LINES-1`) and no `-1` gap. The per-line
             // DMG OAM vblank pulses + the line-144 OAM IF pokes are direct
             // `IF |= 2` writes (`display.c:2160`, `:2185`), handled in the STAT
-            // engine, not `mode_for_interrupt` transitions. Mode 1 (and its
-            // STAT source) starts at `p (3, 4]` of line 144.
+            // engine, not `mode_for_interrupt` transitions.
             line_clock::line_start_mode(self.ly_late(), self.line, self.dot).unwrap_or(1)
         } else if self.dot < 84 {
-            // Mode-2 region. SameBoy holds the OAM STAT source high across the
-            // line-start window, then sets `mode_for_interrupt = -1` (NONE) for
-            // the rest of the OAM search (`display.c:1781` → `:1799`) — so the
-            // source level falls and a later LYC rise can re-fire (STAT
-            // blocking), rather than staying high across all of mode 2. On lines
-            // 1-143 the source is carried high across dots 0-3 (set at the prior
-            // line's end `display.c:2138`, re-set at the line top `:1781`) — the
-            // "OAM int 1 T-cycle before STAT" lead (`display.c:1778`) as a
-            // sustained window, leading the visible mode→2 edge at dot 4. Line 0
-            // has no prior-line carryover and no early lead ("except on line
-            // 0"), but SameBoy's `GB_SLEEP 7,1` step (`display.c:1789`) still
-            // sets `mode_for_interrupt = 2` unconditionally (`:1781`) at the
-            // step the visible byte flips to 2 (`:1792`), so line 0 pulses *at*
-            // dot 4 — matching `ModeTimeline::mode2_irq_offset(0) == 0`. (Whole-
-            // dot caveat for the engine wiring: SameBoy drops the source back to -1
-            // at the *same* cycle as the line-0 rise, so its NONE/re-fire window
-            // opens a dot earlier than this pulse — revisit if a line-0 dot-4
-            // LYC=0 re-fire ever needs it.)
-            // Line 0's OAM rise: `p (3, 4]`.
+            // Mode-2 region, in dots (`dot = p - 2`; the line-start table of
+            // `docs/hardware-state/line-start-timeline.md`). The OAM source is
+            // high on dots 0-3 and NONE for the rest of the OAM scan, so a later
+            // LYC rise can still fire (STAT blocking) — SameBoy likewise drops
+            // `mode_for_interrupt` to -1 after its line-start step
+            // (`display.c:1781` → `:1799`).
             let line0_dot = line_clock::LINE_IRQ_DOT;
             if self.line == 0 {
-                // Line 0: no prior-line OAM carryover (line 153 runs no
-                // `display.c:2138` set) and no early lead (`display.c:1778`
-                // "except on line 0"). Its OWN OAM pulse fires AT the visible
-                // mode→2 edge (dot 4, the unconditional `:1792`/`:1781` set),
-                // then falls to NONE.
+                // Line 0 has no carry from line 153: its OAM source rises at
+                // `p (3, 4]` (`LINE_IRQ_DOT`), a dot after STAT reads mode 2,
+                // and holds to dot 3 like lines 1-143.
                 //
-                // The line-0 VBlank carry.
-                // Dots 0-3 carry the **VBlank (mode-1) source**, not `vis_mode`.
-                // SameBoy never re-sets `mode_for_interrupt` between the line-144
-                // entry (`display.c:2215`, `= 1`) and line 0's `GB_SLEEP 7,1` OAM
-                // step (`:1828`, `= 2`): it holds 1 across all of vblank AND line
-                // 0's first dots. So when VBlank is enabled the STAT line stays
-                // continuously HIGH from line 144 through the line-0 OAM rise —
-                // the dot-4 OAM pulse joins an already-high line and raises NO
-                // fresh 0→1 edge (`m1/m2m1irq_ifw_2`: SameBoy fires ly1-143, NOT
-                // ly0; slopgb's `vis_mode`=0 here dropped the line at dot 0 and
-                // re-raised it at dot 4 → spurious ly0 OAM IRQ → `got=3` for
-                // `want=1`). With VBlank disabled the carried mode-1 source
-                // contributes nothing, so the line is low into dot 4 and the OAM
-                // pulse fires its real edge (matching SameBoy's vblank-off rows).
-                // `vis_mode` differs only for DMG (CGB line-0 dots 0-3 already
-                // read mode 1); the IRQ side is decoupled from the FF41 read, so
-                // the visible DMG line-0 mode-0 window is untouched.
-                // The source stays up to the dot lines 1-143 drop theirs on
+                // Before that it carries the VBlank (mode-1) source. SameBoy
+                // holds `mode_for_interrupt = 1` from the line-144 entry
+                // (`display.c:2215`) to line 0's OAM step (`:1828`), so with
+                // VBlank enabled the STAT line stays high from line 144 through
+                // the OAM rise and no fresh edge fires (`m1/m2m1irq_ifw_2`:
+                // OAM IRQs on ly1-143, not ly0). With VBlank disabled the carried
+                // source contributes nothing and the OAM rise fires its own
+                // edge. The IRQ side is decoupled from the FF41 read.
+                //
+                // The source drops on the dot lines 1-143 drop theirs
                 // (`m2enable/late_enable_ly0_{1,2}`: an enable sampled on dot 0
                 // still fires, one on dot 4 does not).
                 let held = self.dot > line0_dot && self.dot < 4;
@@ -331,14 +309,12 @@ impl Ppu {
                     crate::stat_update::MODE_FOR_INTERRUPT_NONE
                 }
             } else if self.dot < 4 {
-                // Lines 1-143: the OAM (mode-2) IRQ source is carried high
-                // across the whole line-start window (dots 0-3). SameBoy sets
-                // `mode_for_interrupt = 2` at the prior line's end
-                // (`display.c:2138`, skipped only for `LINES-1`) and re-sets it
-                // at the line top (`display.c:1781`), so the source leads the
-                // visible mode→2 edge (dot 4) by the entire window — the "OAM
-                // int 1 T-cycle before STAT" glitch (`display.c:1778`) seen as a
-                // sustained carryover, not only the dot-3 lead.
+                // Lines 1-143: the OAM source rises at `p (1, 2]` (dot 0), a
+                // dot before STAT reads mode 2 (`MODE2_DOT`), and stays high to
+                // dot 3. SameBoy sets `mode_for_interrupt = 2` at the prior
+                // line's end (`display.c:2138`, skipped only for `LINES-1`) and
+                // again at the line top (`:1781`), the "OAM int 1 T-cycle
+                // before STAT" lead (`display.c:1778`).
                 2
             } else {
                 crate::stat_update::MODE_FOR_INTERRUPT_NONE // OAM-search body: no source

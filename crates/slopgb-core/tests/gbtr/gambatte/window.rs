@@ -5,13 +5,11 @@
 
 use super::*;
 
-/// DMG late-WY write-side latches in FF4A writes: the head-write cross-line
-/// extend (`value + 1 == line` → `wy_xline_trig`, feeds arm 7) and the
-/// single-speed trigger-line un-latch (`old_wy == ly && value != ly` →
-/// `wy_trig_sb_raw = false`, feeds arm D6). Pins the `_2` boundary pairs:
-/// `late_wy_10to0_ly1_2`/`FFto0_ly2_2`/`FFto1_ly2_2` (out3),
-/// `1toFF_2`/`2toFF_2` (out0). The `_1` siblings are baselined (floor-class
-/// index).
+/// DMG late-WY writes at the line boundary against the window-Y compare
+/// (`Ppu::wy_check` on `line_clock::wy_compare_dot`;
+/// `docs/hardware-state/ppu-window-wy.md`, "When it compares"). Pins the `_2`
+/// rungs: `late_wy_10to0_ly1_2`/`FFto0_ly2_2`/`FFto1_ly2_2` (out3),
+/// `1toFF_2`/`2toFF_2` (out0).
 #[test]
 fn eager_dmg_late_wy_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -52,19 +50,10 @@ fn eager_dmg_late_wy_passes() {
     }
 }
 
-/// DMG late-WY `_1` boundary siblings. The `_1` writes commit one dot past the
-/// head, so the write-latch alone (`eager_dmg_late_wy_passes`) does not cover
-/// them; two DMG-scoped mechanisms close the gap. UN-trigger (`1toFF_1` /
-/// `2toFF_1`, out0): the dot-0 WY→FF write latched the wy2-lagged shadow
-/// (`wy_trig_sb`) at line start; the render never draws (`win_active` false),
-/// so the sticky shadow blocked the arm-8 emergent bare exit and the read
-/// over-held — the `regs.rs` single-speed un-latch releases the shadow +
-/// commits wy2 (mirror of the DS un-latch). EXTEND (`10to0_ly1_1` /
-/// `FFto0_ly2_1` / `FFto1_ly2_1`, out3): the render over-triggers the
-/// cross-line seam (`win_active`), so arm D1 uses the cross-line 263 (not the
-/// steady 259) when `wy_xline_trig`. The `scx2`/`scx3` extend siblings and the
-/// `late_disable`/`reenable`/`m2int` window residual are baselined (floor-class
-/// index).
+/// DMG late-WY `_1` rungs, the same kernels as `eager_dmg_late_wy_passes`
+/// with the WY write one M-cycle from the `_2` one: `1toFF_1`/`2toFF_1` (out0),
+/// `10to0_ly1_1`/`FFto0_ly2_1`/`FFto1_ly2_1` (out3), against the same
+/// compare cadence.
 #[test]
 fn eager_dmg_late_wy1_rehost_passes() {
     let Some(root) = common::gbtr_root() else {

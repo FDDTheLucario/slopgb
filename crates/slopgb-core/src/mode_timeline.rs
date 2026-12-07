@@ -5,13 +5,10 @@
 //! a visible line, on a finer (sub-dot) grid than the live PPU's whole-dot
 //! `vis_mode` + `m0_src`/`m0_rise_dot` model.
 //!
-//! **Test-only cross-check oracle** (`#[cfg(test)]`, companion to
-//! [`crate::cycle_clock`]): the live PPU never consults it — it keeps its
-//! whole-dot `vis_mode` + `m0_src`/`m0_rise_dot` anchor — so this encodes the
-//! finer-resolution timeline purely as an independent check the unit tests
-//! compare against (see `ppu/mod_tests/stat.rs`). It captures the two structural
-//! degrees of freedom the whole-dot model folds together (matching SameBoy
-//! `display.c`):
+//! **Test-only** (`#[cfg(test)]` in `lib.rs`): no production code consults
+//! it; only its own tests (`mode_timeline_tests.rs`) exercise it. It captures
+//! the two structural degrees of freedom the whole-dot model folds together
+//! (matching SameBoy `display.c`):
 //!
 //! 1. **Two separate fields** — the CPU-visible STAT mode (`io[STAT]&3`) and
 //!    the interrupt-facing `mode_for_interrupt` — updated on *different* dots
@@ -29,7 +26,7 @@
 //! Scope is the visible-line spine only: the line-start mode-0/1 window (dots
 //! 0-3), the VBlank lines, and SameBoy's `mode_for_interrupt == -1` "no source"
 //! gaps (`display.c:1799`) stay with the live STAT engine.
-#![allow(dead_code)] // Inert staged-port foundation; see the module doc above.
+#![allow(dead_code)] // Test-only; see the module doc above.
 
 /// PPU mode as read through FF41 bits 0-1.
 pub(crate) const MODE_HBLANK: u8 = 0;

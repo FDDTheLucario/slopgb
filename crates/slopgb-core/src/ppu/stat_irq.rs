@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! STAT IRQ event engine: per-source predicates (m0/m1/m2/LYC) with delayed FF41/FF45 copies, mode readout, FF41-write trigger tables, edge/IF takers. Port of gambatte mstat_irq.h. Oracle: gbtr m2int/m0irq/lycm2int, gbmicrotest hblank_int/oam_int, mooneye intr_2_*/stat_irq_blocking.
+//! STAT-side views the IRQ engine (`stat_irq/reclock.rs`) and the
+//! interconnect consult: the leading-edge (cc+0) mode view for the debugger,
+//! the projected mode-0 flip and the halt-wake peeks built on it, and the
+//! per-tick drains (`take_stat_halt_late`, `take_m0_rise`,
+//! `take_pal_access_flip`). FF41/FF45 writes are `stat_write.rs`; the FF41
+//! read is `Ppu::derived_stat`.
 
 use super::*;
 
@@ -149,9 +154,7 @@ impl Ppu {
 
     /// The CGB palette-RAM unblock's `lead_eighths` `Some(_)` if it fired on
     /// the dot just stepped, else `None` (see the `pal_access_flip` field
-    /// docs). The interconnect stamps the edge at
-    /// `event_phase(PalAccess, cc, lead)` so a cc+2 MID-phase FF69/FF6B read
-    /// still reads $FF while the palette is blocked.
+    /// docs). The interconnect stamps it into `pal_access_edge`.
     pub(crate) fn take_pal_access_flip(&mut self) -> Option<i8> {
         self.pal_access_flip.take()
     }

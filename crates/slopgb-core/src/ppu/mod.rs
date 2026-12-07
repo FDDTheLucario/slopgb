@@ -102,10 +102,9 @@
 //!   granularity, oamdma_late_halt_stat the freeze persistence, and the
 //!   strikethrough.gb reference the per-slot vanishing (its residual
 //!   7-pixel glitch-sprite cell is undocumented DMA-driver residue —
-//!   see the baseline note in tests/gbtr/smallsuites.rs). The `_ds`
-//!   siblings miss both edges by one whole double-speed M-cycle: the
-//!   late double-speed write that also parks sprites/late_sizechange*_ds_1
-//!   (docs/hardware-state/ppu-render.md "CGB fetches with LCDC.1 clear").
+//!   see the note in tests/gbtr/smallsuites.rs). The `_ds` siblings pass on
+//!   the same window (docs/hardware-state/ppu-render.md "Dot-serial OAM
+//!   scan").
 //! * The per-entry LCDC.2 sample (8×16 selection) happens at each
 //!   entry's latch dot (gambatte OamReader lsbuf_), which the gambatte
 //!   sprites/late_sizechange* families race per slot.
@@ -297,13 +296,13 @@ pub struct Ppu {
     /// acked bit.
     ack_squash_ppu_mask: u8,
     ack_squash_ppu: u8,
-    /// The line-0 dot-4 OAM pulse's read-view age: armed (1)
-    /// when that pulse's engine rise fires, decremented per dot. A deferred
-    /// FF0F read landing on the SAME dot masks the just-folded bit from its
-    /// VERDICT (CPU-read-first at the shared instant — measured on SameBoy:
-    /// `SBREAD ff0f` at the rise fp reads clear; `lyc153int_m2irq_1` reads
-    /// line-0 dot 4 co-instant with the pulse and wants 0, its `_2` sibling
-    /// reads 4 dots later and sees it). Verdict-only; `intf` keeps the bit.
+    /// The read-view age of a line-0 OAM rise on dot 4: armed (2) when that
+    /// rise fires, decremented per dot. A deferred FF0F read landing on the
+    /// SAME dot masks the just-folded bit from its VERDICT (CPU-read-first at
+    /// the shared instant, SameBoy-measured: `lyc153int_m2irq_1` wants 0, its
+    /// `_2` sibling reads 4 dots later and sees it). Verdict-only; `intf`
+    /// keeps the bit. Line 0's OAM rise sits at `line_clock::LINE_IRQ_DOT`
+    /// (dot 2), so the dot-4 arm in `reclock.rs` never sets it.
     ly0_pulse_age: u8,
     scy: u8,
     scx: u8,
@@ -471,14 +470,11 @@ pub struct Ppu {
     m0_rise: bool,
     /// The CGB palette-RAM unblock fired on the current dot
     /// (`render_finished` set true at the pipe end, one dot after the
-    /// HDMA trigger `hdma_lead`), anchored at the palette/render-end edge:
-    /// a CPU FF69/FF6B read samples at the cc+2
-    /// MID phase, so it still reads $FF when the unblock lands in the
-    /// M-cycle's second half. Drained via [`Self::take_pal_access_flip`]
-    /// (sub-dot event-phase model; routes only the CGB palette read).
-    /// `Some(lead_eighths)` when the flip lands this dot (the per-SCX
-    /// palette-unblock sub-dot offset is carried here; `Some(0)` = net-zero
-    /// whole-M-cycle commit), `None` otherwise.
+    /// HDMA trigger `hdma_lead`) on a bare line: `Some(lead_eighths)`
+    /// (always `Some(0)`), else `None`. Drained via
+    /// [`Self::take_pal_access_flip`] into the interconnect's
+    /// `pal_access_edge` stamp, which no read consults: the FF69/FF6B lock
+    /// is [`Self::derived_pal_blocked`].
     pal_access_flip: Option<i8>,
     /// A CGB FF45 write with the LCD on, on its way: `(value, dots)`, it
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).
@@ -526,7 +522,7 @@ pub struct Ppu {
     /// left (`line_clock::cgb_write_lag_hd`).
     wy_check_in: u8,
     /// The most recent staged rendering write was double-speed (1-dot)
-    /// staging — used to pick the wy2 catch-up delay.
+    /// staging. Set by `stage_write` and saved in states; nothing reads it.
     staged_ds: bool,
     /// CGB double speed is engaged (set by the interconnect at the STOP
     /// speed switch): the CPU's bus-access offset halves, so the mode-0

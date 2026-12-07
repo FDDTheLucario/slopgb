@@ -162,10 +162,9 @@ impl Interconnect {
                 }
             }
             if let Some(lead) = self.ppu.take_pal_access_flip() {
-                // The CGB palette-RAM unblock commits at the M-cycle end
-                // ([`event_phase`] gives `PalAccess` the whole-M-cycle block):
-                // the FF69/FF6B read stays $FF for the entire straddle M-cycle,
-                // not just its second half (gambatte cgbpal_m3end).
+                // Stamp the CGB palette-RAM unblock's commit phase (the
+                // M-cycle end, see [`event_phase`]). The FF69/FF6B lock does
+                // not read the stamp: it is `Ppu::derived_pal_blocked`.
                 self.pal_access_edge = Some(event_phase(EdgeKind::PalAccess, cc, lead));
             }
             // Dot-exact mode-0 entry: each visible line's hblank start

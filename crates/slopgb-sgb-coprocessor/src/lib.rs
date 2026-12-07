@@ -4,9 +4,9 @@
 //! Combined SGB SNES-side audio coprocessor, driving the SNES CPU (65C816) and
 //! audio subsystem (SPC700 + S-DSP) as **loaded wasm coprocessor plugins**.
 //!
-//! Where the built-in HLE [`slopgb_core::sgb`] path never runs a 65C816 (so
-//! `DATA_SND`/`JUMP` are no-ops and only a self-uploaded `SOU_TRN` driver makes
-//! sound), this backend loads two real chips —
+//! Core's SGB handling ([`slopgb_core::sgb`]) is HLE and runs no SNES chip, so
+//! without a coprocessor `DATA_SND`/`JUMP`/`SOU_TRN`/`SOUND` make no sound.
+//! This backend loads two real chips —
 //! [`slopgb-w65c816-plugin`](../slopgb_w65c816_plugin/index.html) (the SNES CPU)
 //! and [`slopgb-spc700-plugin`](../slopgb_spc700_plugin/index.html) (the audio
 //! subsystem) — through [`LoadedCoprocessor`], and orchestrates them: it installs
@@ -435,7 +435,7 @@ pub struct SgbCoprocessor {
     msu_playing: bool,
 
     /// Command-poll throttle for the transfer getters (they persist between
-    /// transfers, so edge-detect by checksum — same policy as the built-in).
+    /// transfers, so edge-detect by checksum).
     poll_ctr: u32,
     sou_trn_sig: u64,
     data_trn_sig: u64,

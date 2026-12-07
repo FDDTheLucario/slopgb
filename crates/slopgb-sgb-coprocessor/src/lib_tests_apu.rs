@@ -41,7 +41,7 @@ fn sound_command_drives_the_firmware_chain_to_audio() {
     assert_ne!(cop.to_spc[1], 0x00, "shim forwarded the trigger to APUIO1");
 }
 /// A game that ships its own SPC700 driver via SOU_TRN still plays — the upload
-/// replaces the resident driver and starts it (the path the built-in also has).
+/// replaces the resident driver and starts it.
 #[test]
 fn sou_trn_game_driver_still_plays() {
     let Some(mut cop) = build_cop(48_000) else {

@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Richard Moch
 
 //! Coprocessor plugin wrapping the SNES SPC700 (S-SMP) + S-DSP audio subsystem
-//! (`slopgb-snes-apu`) — the exact same code the `slopgb-core` built-in SGB
-//! audio path runs, compiled to wasm and driven by the host through the tier-3
-//! [`Coprocessor`] interface.
+//! (`slopgb-snes-apu`), compiled to wasm and driven by the host through the
+//! tier-3 [`Coprocessor`] interface. It is the only place that chip code runs:
+//! `slopgb-core` takes nothing from `slopgb-snes-apu` but its save-state codec.
 //!
 //! ## Comm ports
 //!
@@ -162,7 +162,7 @@ impl Coprocessor for Spc700Cop {
 
     /// Serialize the SPC700 + S-DSP + the host-side cycle/sample accumulators.
     /// The transient undrained `pcm` is not persisted (audio the host has yet to
-    /// pull), matching the built-in path that clears it on restore.
+    /// pull); a restore starts with it empty.
     fn save_state(&self) -> Vec<u8> {
         let mut w = Writer::new();
         self.spc.write_state(&mut w);
