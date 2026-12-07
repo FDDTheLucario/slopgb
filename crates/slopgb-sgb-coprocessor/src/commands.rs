@@ -21,12 +21,12 @@ impl SgbCoprocessor {
             // byte-identical to its predecessor (no signature edge) — the
             // current capture holds those same bytes, so pairing is exact.
             if p[0] >> 3 == 0x10 {
-                if !self.pending_trn.is_empty() {
-                    if let Some(data) = cmds.data_trn_data() {
-                        self.data_trn_sig = checksum(data);
-                        let data = data.to_vec();
-                        self.apply_pending_trn(&data);
-                    }
+                if !self.pending_trn.is_empty()
+                    && let Some(data) = cmds.data_trn_data()
+                {
+                    self.data_trn_sig = checksum(data);
+                    let data = data.to_vec();
+                    self.apply_pending_trn(&data);
                 }
                 while self.pending_trn.len() >= PACKET_QUEUE_CAP {
                     self.pending_trn.pop_front();
@@ -225,23 +225,23 @@ impl SgbCoprocessor {
 
     /// JUMP ($12): redirect the 65C816 to the SNES program target.
     fn apply_flags(&mut self, flags: SgbFlags) {
-        if let Some(target) = flags.jump {
-            if self.jump != Some(target) {
-                self.jump = Some(target);
-                // The BIOS hands a JUMP target control in native mode (the
-                // pilot's dispatcher REP #$30 pins it): CLC / XCE / JML.
-                let cpu = self.cpu.get_mut();
-                let tramp = [
-                    0x18, // CLC
-                    0xFB, // XCE -> native
-                    0x5C, // JML target
-                    target as u8,
-                    (target >> 8) as u8,
-                    (target >> 16) as u8,
-                ];
-                let _ = cpu.write_ram(JUMP_TRAMP, &tramp);
-                let _ = cpu.set_pc(JUMP_TRAMP);
-            }
+        if let Some(target) = flags.jump
+            && self.jump != Some(target)
+        {
+            self.jump = Some(target);
+            // The BIOS hands a JUMP target control in native mode (the
+            // pilot's dispatcher REP #$30 pins it): CLC / XCE / JML.
+            let cpu = self.cpu.get_mut();
+            let tramp = [
+                0x18, // CLC
+                0xFB, // XCE -> native
+                0x5C, // JML target
+                target as u8,
+                (target >> 8) as u8,
+                (target >> 16) as u8,
+            ];
+            let _ = cpu.write_ram(JUMP_TRAMP, &tramp);
+            let _ = cpu.set_pc(JUMP_TRAMP);
         }
     }
 
@@ -288,10 +288,10 @@ impl SgbCoprocessor {
         // (loaded to $2B00) for the already-running engine — re-entering its PC
         // would restart the chip and drop the driver state. Only a self-uploaded
         // driver (clean-room path) owns the entry point.
-        if let Some(e) = entry {
-            if !resident {
-                let _ = spc.set_pc(u32::from(e));
-            }
+        if let Some(e) = entry
+            && !resident
+        {
+            let _ = spc.set_pc(u32::from(e));
         }
     }
 }

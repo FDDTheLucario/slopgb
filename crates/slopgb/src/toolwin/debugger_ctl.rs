@@ -190,11 +190,11 @@ impl ToolWindows {
         let Some(view) = self.debugger_view_mut() else {
             return;
         };
-        if let WinState::Debugger(s) = &mut view.state {
-            if let Some(b) = s.bookmarks.get_mut(slot as usize) {
-                *b = Some(addr);
-                view.window.request_redraw();
-            }
+        if let WinState::Debugger(s) = &mut view.state
+            && let Some(b) = s.bookmarks.get_mut(slot as usize)
+        {
+            *b = Some(addr);
+            view.window.request_redraw();
         }
     }
 
@@ -301,26 +301,24 @@ impl ToolWindows {
     /// Push the disasm display options (Options → Debug) to the debugger view,
     /// repainting it if open. Inert when the debugger window isn't built yet.
     pub fn set_disasm_fmt(&mut self, fmt: debugger::DisasmFmt) {
-        if let Some(view) = self.debugger_view_mut() {
-            if let WinState::Debugger(s) = &mut view.state {
-                if s.disasm_fmt != fmt {
-                    s.disasm_fmt = fmt;
-                    view.window.request_redraw();
-                }
-            }
+        if let Some(view) = self.debugger_view_mut()
+            && let WinState::Debugger(s) = &mut view.state
+            && s.disasm_fmt != fmt
+        {
+            s.disasm_fmt = fmt;
+            view.window.request_redraw();
         }
     }
 
     /// Push the "Registers can be edited" option (Options → Debug) to the
     /// debugger view, repainting it if open. Inert when the window isn't built.
     pub fn set_registers_editable(&mut self, on: bool) {
-        if let Some(view) = self.debugger_view_mut() {
-            if let WinState::Debugger(s) = &mut view.state {
-                if s.registers_editable != on {
-                    s.registers_editable = on;
-                    view.window.request_redraw();
-                }
-            }
+        if let Some(view) = self.debugger_view_mut()
+            && let WinState::Debugger(s) = &mut view.state
+            && s.registers_editable != on
+        {
+            s.registers_editable = on;
+            view.window.request_redraw();
         }
     }
 

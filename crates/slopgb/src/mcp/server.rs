@@ -186,10 +186,10 @@ fn read_request(
         if t.is_empty() {
             break;
         }
-        if let Some(v) = t.split_once(':') {
-            if v.0.eq_ignore_ascii_case("content-length") {
-                content_len = v.1.trim().parse().unwrap_or(0);
-            }
+        if let Some(v) = t.split_once(':')
+            && v.0.eq_ignore_ascii_case("content-length")
+        {
+            content_len = v.1.trim().parse().unwrap_or(0);
         }
     }
     if content_len > MAX_BODY {

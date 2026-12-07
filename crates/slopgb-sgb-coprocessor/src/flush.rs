@@ -161,10 +161,8 @@ impl SgbCoprocessor {
             }
             if !self.pending_packets.is_empty() {
                 let clear = matches!(cpu.read_ram(HW_PACKET, 1).as_deref(), Ok([0]));
-                if clear {
-                    if let Some(p) = self.pending_packets.pop_front() {
-                        let _ = cpu.write_ram(HW_PACKET, &p);
-                    }
+                if clear && let Some(p) = self.pending_packets.pop_front() {
+                    let _ = cpu.write_ram(HW_PACKET, &p);
                 }
             }
         }
@@ -301,13 +299,12 @@ impl SgbCoprocessor {
             // The sticky written flag still gates the takeover as a whole —
             // before the SNES side writes a latch, the GB's local matrix
             // must stay live.
-            if let Ok(v) = cpu.read_ram(HW_PADS, 5) {
-                if let [p1, p2, p3, p4, written] = v[..] {
-                    if written != 0 {
-                        self.pads_taken = true;
-                        self.pads_shadow = [p1, p2, p3, p4];
-                    }
-                }
+            if let Ok(v) = cpu.read_ram(HW_PADS, 5)
+                && let [p1, p2, p3, p4, written] = v[..]
+                && written != 0
+            {
+                self.pads_taken = true;
+                self.pads_shadow = [p1, p2, p3, p4];
             }
             // Two-phase drain (see the MMIO ring): header probe first, sized read.
             let pad_pending = match cpu.read_ram(HW_PAD_RING, 2) {
@@ -320,20 +317,20 @@ impl SgbCoprocessor {
             } else {
                 Ok(Vec::new())
             };
-            if let Ok(ring) = pad_bulk {
-                if ring.len() >= 2 {
-                    let n = usize::from(ring[0]);
-                    let mut pads = self.feed_queue.back().copied().unwrap_or(self.pads_shadow);
-                    for i in 0..n {
-                        let (r, v) = (ring[2 + i * 2], ring[3 + i * 2]);
-                        if usize::from(r) < 4 {
-                            pads[usize::from(r)] = v;
-                            self.feed_queue.push_back(pads);
-                        }
+            if let Ok(ring) = pad_bulk
+                && ring.len() >= 2
+            {
+                let n = usize::from(ring[0]);
+                let mut pads = self.feed_queue.back().copied().unwrap_or(self.pads_shadow);
+                for i in 0..n {
+                    let (r, v) = (ring[2 + i * 2], ring[3 + i * 2]);
+                    if usize::from(r) < 4 {
+                        pads[usize::from(r)] = v;
+                        self.feed_queue.push_back(pads);
                     }
-                    while self.feed_queue.len() > FEED_QUEUE_CAP {
-                        self.feed_queue.pop_front();
-                    }
+                }
+                while self.feed_queue.len() > FEED_QUEUE_CAP {
+                    self.feed_queue.pop_front();
                 }
             }
         }
@@ -345,14 +342,14 @@ impl SgbCoprocessor {
         // From-start capture: once the resident engine has run a frame past the
         // play command (`nspc_flush` armed `capture_at`), the song-init has
         // finished — grab a self-sustaining snapshot for a from-the-top export.
-        if let Some(at) = self.capture_at {
-            if self.spc_pos >= at {
-                self.capture_at = None;
-                if let Ok(spc) = self.spc.borrow_mut().dump_spc() {
-                    if !spc.is_empty() {
-                        self.song_start_spc = Some(spc);
-                    }
-                }
+        if let Some(at) = self.capture_at
+            && self.spc_pos >= at
+        {
+            self.capture_at = None;
+            if let Ok(spc) = self.spc.borrow_mut().dump_spc()
+                && !spc.is_empty()
+            {
+                self.song_start_spc = Some(spc);
             }
         }
         tp.lap(6);

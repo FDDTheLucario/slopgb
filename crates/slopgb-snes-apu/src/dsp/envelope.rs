@@ -50,7 +50,7 @@ pub(super) fn fires(counter: u32, rate: u8) -> bool {
     if rate == 0 {
         return false; // frozen
     }
-    (counter + u32::from(OFFSET[rate])) % u32::from(RATE[rate]) == 0
+    (counter + u32::from(OFFSET[rate])).is_multiple_of(u32::from(RATE[rate]))
 }
 
 /// One envelope voice's ADSR/GAIN state.

@@ -94,10 +94,10 @@ impl TestBus {
     /// Start of every M-cycle: advance the simulated peripherals
     /// (tick-then-access, same ordering as the real interconnect).
     fn advance(&mut self) {
-        if let Some((at, bits)) = self.raise_if {
-            if at == self.cycles {
-                self.mem[0xFF0F] |= bits;
-            }
+        if let Some((at, bits)) = self.raise_if
+            && at == self.cycles
+        {
+            self.mem[0xFF0F] |= bits;
         }
         self.cycles += 1;
     }
@@ -158,14 +158,14 @@ impl Bus for TestBus {
 
     fn pending_halt_wake(&self) -> u8 {
         let mut p = self.pending();
-        if self.late_if {
-            if let Some((at, bits)) = self.raise_if {
-                // `advance` has already incremented `cycles`, so the bits
-                // raised during the current M-cycle (at == cycles - 1) are
-                // the ones the halt-exit sampling missed.
-                if at + 1 == self.cycles {
-                    p &= !bits;
-                }
+        if self.late_if
+            && let Some((at, bits)) = self.raise_if
+        {
+            // `advance` has already incremented `cycles`, so the bits
+            // raised during the current M-cycle (at == cycles - 1) are
+            // the ones the halt-exit sampling missed.
+            if at + 1 == self.cycles {
+                p &= !bits;
             }
         }
         p

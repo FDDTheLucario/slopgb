@@ -36,7 +36,7 @@ fn gen_record(out: &mut Vec<u8>, id: u16, amount: i16) {
 fn zstr_even(s: &str) -> Vec<u8> {
     let mut v = s.as_bytes().to_vec();
     v.push(0);
-    if v.len() % 2 != 0 {
+    if !v.len().is_multiple_of(2) {
         v.push(0);
     }
     v

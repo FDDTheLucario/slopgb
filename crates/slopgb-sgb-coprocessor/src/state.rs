@@ -143,10 +143,10 @@ impl SgbCoprocessor {
         if let Some(p) = &self.ppu {
             // A state saved without a PPU loads into a PPU-bearing machine
             // with the chip left at reset (nothing to restore).
-            if !ppu_state.is_empty() {
-                if let Err(e) = p.borrow_mut().load_state(&ppu_state) {
-                    eprintln!("slopgb: SGB coprocessor PPU load_state failed: {e}");
-                }
+            if !ppu_state.is_empty()
+                && let Err(e) = p.borrow_mut().load_state(&ppu_state)
+            {
+                eprintln!("slopgb: SGB coprocessor PPU load_state failed: {e}");
             }
         }
         self.ppu_row = r.u16()?.min(SNES_FB_H as u16);
@@ -213,12 +213,11 @@ impl SgbCoprocessor {
             self.ppu_wasm.as_deref(),
             self.out_rate,
         )?;
-        if let (Some(p), Some(state)) = (&fresh.ppu, &ppu_state) {
-            if !state.is_empty() {
-                if let Err(e) = p.borrow_mut().load_state(state) {
-                    eprintln!("slopgb: SGB coprocessor PPU load_state failed on clone: {e}");
-                }
-            }
+        if let (Some(p), Some(state)) = (&fresh.ppu, &ppu_state)
+            && !state.is_empty()
+            && let Err(e) = p.borrow_mut().load_state(state)
+        {
+            eprintln!("slopgb: SGB coprocessor PPU load_state failed on clone: {e}");
         }
         if let Err(e) = fresh.spc.get_mut().load_state(&spc_state) {
             eprintln!("slopgb: SGB coprocessor SPC700 load_state failed on clone: {e}");
@@ -285,14 +284,11 @@ impl SgbCoprocessor {
                 if let Some(dir) = &self.msu_pack_dir {
                     fresh.set_msu_pack(dir);
                 }
-                if let (Some(m), Some(state)) = (&fresh.msu, &msu_state) {
-                    if !state.is_empty() {
-                        if let Err(e) = m.borrow_mut().load_state(state) {
-                            eprintln!(
-                                "slopgb: SGB coprocessor MSU-1 load_state failed on clone: {e}"
-                            );
-                        }
-                    }
+                if let (Some(m), Some(state)) = (&fresh.msu, &msu_state)
+                    && !state.is_empty()
+                    && let Err(e) = m.borrow_mut().load_state(state)
+                {
+                    eprintln!("slopgb: SGB coprocessor MSU-1 load_state failed on clone: {e}");
                 }
             }
             fresh.msu_present = self.msu_present;

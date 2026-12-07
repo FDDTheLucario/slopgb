@@ -205,10 +205,10 @@ pub fn models_for(rel: &Path) -> Vec<Model> {
         return vec![Model::Dmg, Model::Cgb];
     }
     let stem = rel.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    if let Some((_, sfx)) = stem.rsplit_once('-') {
-        if let Some(models) = suffix_models(sfx) {
-            return models;
-        }
+    if let Some((_, sfx)) = stem.rsplit_once('-')
+        && let Some(models) = suffix_models(sfx)
+    {
+        return models;
     }
     let unsuffixed = rel.with_extension("");
     if let Some((_, models)) = UNSUFFIXED_PINS

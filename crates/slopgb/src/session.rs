@@ -428,10 +428,10 @@ impl Session {
         let mut cop =
             SgbCoprocessor::from_wasm_full(&spc, &cpu, ppu.as_deref(), DEFAULT_SAMPLE_RATE)
                 .map_err(|e| format!("cannot load SGB coprocessor plugins: {e}"))?;
-        if let Some(bytes) = optional(MSU_WASM) {
-            if let Err(e) = cop.attach_msu(&bytes) {
-                eprintln!("slopgb: MSU-1 plugin '{MSU_WASM}' present but failed to load: {e}");
-            }
+        if let Some(bytes) = optional(MSU_WASM)
+            && let Err(e) = cop.attach_msu(&bytes)
+        {
+            eprintln!("slopgb: MSU-1 plugin '{MSU_WASM}' present but failed to load: {e}");
         }
         Ok(cop)
     }
@@ -611,16 +611,15 @@ impl Session {
     /// this is the raw SRAM plus a wall-clock-stamped VBA footer (readable by
     /// VBA / mGBA / SameBoy); otherwise slopgb's own `save_data` block.
     fn save_image(&self) -> Option<Vec<u8>> {
-        if self.rtc_vba_export {
-            if let (Some(mut ram), Some((live, latched))) =
+        if self.rtc_vba_export
+            && let (Some(mut ram), Some((live, latched))) =
                 (self.gb.battery_sram(), self.gb.rtc_state())
-            {
-                let secs = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.as_secs());
-                ram.extend_from_slice(&crate::rtc_export::vba_footer(live, latched, secs));
-                return Some(ram);
-            }
+        {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            ram.extend_from_slice(&crate::rtc_export::vba_footer(live, latched, secs));
+            return Some(ram);
         }
         self.gb.save_data()
     }
@@ -678,10 +677,10 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     // Best effort: also persist the rename itself (the directory entry), so
     // power loss right after the rename can't roll back to the old contents.
     #[cfg(unix)]
-    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-        if let Ok(d) = fs::File::open(dir) {
-            let _ = d.sync_all();
-        }
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty())
+        && let Ok(d) = fs::File::open(dir)
+    {
+        let _ = d.sync_all();
     }
     Ok(())
 }

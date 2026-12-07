@@ -123,10 +123,11 @@ impl Doc {
     pub fn section_names_with_prefix(&self, prefix: &str) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
         for line in &self.lines {
-            if let Line::Section(s) = line {
-                if s.starts_with(prefix) && !out.contains(&s.as_str()) {
-                    out.push(s.as_str());
-                }
+            if let Line::Section(s) = line
+                && s.starts_with(prefix)
+                && !out.contains(&s.as_str())
+            {
+                out.push(s.as_str());
             }
         }
         out
@@ -141,11 +142,11 @@ impl Doc {
                 key: k,
                 val: v,
             } = line
+                && s == section
+                && k == key
             {
-                if s == section && k == key {
-                    *v = val.to_string();
-                    return;
-                }
+                *v = val.to_string();
+                return;
             }
         }
         let pair = Line::Pair {

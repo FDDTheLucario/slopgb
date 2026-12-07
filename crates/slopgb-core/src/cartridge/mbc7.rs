@@ -162,10 +162,10 @@ impl Eeprom {
     /// CS low resets the control logic; it also starts a loaded programming
     /// instruction if EWEN is in force (datasheet §2.6-2.9, §3.1).
     fn cs_fall(&mut self) {
-        if let Phase::Pending(prog) = self.phase {
-            if self.write_enable {
-                self.program(prog);
-            }
+        if let Phase::Pending(prog) = self.phase
+            && self.write_enable
+        {
+            self.program(prog);
         }
         self.phase = Phase::Idle;
         self.status = false;

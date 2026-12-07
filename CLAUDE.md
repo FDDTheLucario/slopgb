@@ -20,8 +20,10 @@ cargo run --release -- [game.gb]             # play
 - Missing ROMs skip; `SLOPGB_REQUIRE_ROMS=1` makes them fail.
 - Give each parallel cargo run its own `CARGO_TARGET_DIR=target/<name>`. Never
   `pkill` a build that shares one: it corrupts the target and fakes failures.
-- The toolchain is pinned in `rust-toolchain.toml`; bump it and fix the new
-  lints in the same PR.
+- The toolchain is pinned in `rust-toolchain.toml`, and the workspace
+  `rust-version` (MSRV) tracks it; bump both together and fix the new lints in
+  the same PR. `slopfp`, `slopgb-plugin-api` and the plugin fixtures keep their
+  own lower `rust-version`: they are built outside this workspace too.
 
 ## The golden-safe law
 

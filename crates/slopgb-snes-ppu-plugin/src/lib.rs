@@ -56,7 +56,7 @@ const STATE_LEN: usize = PPU_STATE_LEN + FB_BYTES + 8;
 /// cannot serve.
 fn fb_words(addr: u32, len: usize) -> Option<Range<usize>> {
     let off = addr.checked_sub(HW_FB)? as usize;
-    if off % 2 != 0 || len % 2 != 0 || off > FB_BYTES || len > FB_BYTES - off {
+    if !off.is_multiple_of(2) || !len.is_multiple_of(2) || off > FB_BYTES || len > FB_BYTES - off {
         return None;
     }
     Some(off / 2..(off + len) / 2)
@@ -134,7 +134,7 @@ impl Coprocessor for SnesPpuCop {
                     break;
                 }
                 let w = self.fb[off / 2];
-                *slot = if off % 2 == 0 {
+                *slot = if off.is_multiple_of(2) {
                     w as u8
                 } else {
                     (w >> 8) as u8

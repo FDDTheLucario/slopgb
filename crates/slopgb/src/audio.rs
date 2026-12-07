@@ -472,11 +472,11 @@ impl Resampler {
         }
         // Seed `prev` from the very first frame ever fed, so the first output
         // sample equals the first input sample rather than starting at 0.
-        if !self.primed {
-            if let Some(&first) = input.first() {
-                self.prev = first;
-                self.primed = true;
-            }
+        if !self.primed
+            && let Some(&first) = input.first()
+        {
+            self.prev = first;
+            self.primed = true;
         }
         let step = f64::from(self.src_rate) / f64::from(self.dst_rate);
         for &cur in input {

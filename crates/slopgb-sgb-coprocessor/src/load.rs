@@ -28,10 +28,10 @@ impl SgbCoprocessor {
         // The MSU-1 plugin is optional and loads from the *same* plugins dir as
         // the other coprocessor chips (its `.pcm` pack comes separately via
         // [`Self::set_msu_pack`]). Absent = no MSU-1.
-        if let Ok(bytes) = fs::read(dir.join(MSU_WASM)) {
-            if let Err(e) = me.attach_msu(&bytes) {
-                eprintln!("slopgb: MSU-1 plugin '{MSU_WASM}' present but failed to load: {e}");
-            }
+        if let Ok(bytes) = fs::read(dir.join(MSU_WASM))
+            && let Err(e) = me.attach_msu(&bytes)
+        {
+            eprintln!("slopgb: MSU-1 plugin '{MSU_WASM}' present but failed to load: {e}");
         }
         Ok(me)
     }
@@ -72,10 +72,10 @@ impl SgbCoprocessor {
                         cop.set_file(u32::from(track), data);
                         tracks += 1;
                     }
-                } else if name.ends_with(".msu") {
-                    if let Ok(data) = fs::read(&path) {
-                        cop.set_file(MSU_DATA_FILE_KEY, data);
-                    }
+                } else if name.ends_with(".msu")
+                    && let Ok(data) = fs::read(&path)
+                {
+                    cop.set_file(MSU_DATA_FILE_KEY, data);
                 }
             }
         }

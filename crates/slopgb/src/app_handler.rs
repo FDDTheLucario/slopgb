@@ -79,10 +79,10 @@ impl ApplicationHandler for App {
         // listens, `SLOPGB_LINK_CONNECT=host:port` dials. The Connect path
         // otherwise needs the keyboard modal, so this enables scripted /
         // screenshot-verified two-instance linking (mirrors SLOPGB_OPEN_TOOLS).
-        if env::var_os("SLOPGB_LINK_LISTEN").is_some() {
-            if let Err(e) = self.link.listen() {
-                eprintln!("slopgb: link listen failed: {e}");
-            }
+        if env::var_os("SLOPGB_LINK_LISTEN").is_some()
+            && let Err(e) = self.link.listen()
+        {
+            eprintln!("slopgb: link listen failed: {e}");
         }
         if let Ok(addr) = env::var("SLOPGB_LINK_CONNECT") {
             let (host, port) = link::parse_host_port(&addr);
@@ -94,19 +94,19 @@ impl ApplicationHandler for App {
         self.start_printer();
         // Optionally host the MCP debug server — `--mcp-port` or `SLOPGB_MCP_PORT`.
         // Guarded so a resume/suspend cycle doesn't restart it.
-        if !self.mcp.is_active() {
-            if let Some(port) = self.opts.mcp_port.or_else(|| {
+        if !self.mcp.is_active()
+            && let Some(port) = self.opts.mcp_port.or_else(|| {
                 env::var("SLOPGB_MCP_PORT")
                     .ok()
                     .and_then(|s| s.parse().ok())
-            }) {
-                match self.mcp.start(port) {
-                    Ok(()) => eprintln!(
-                        "slopgb: MCP server on http://127.0.0.1:{}/",
-                        self.mcp.port().unwrap_or(port)
-                    ),
-                    Err(e) => eprintln!("slopgb: MCP server failed on port {port}: {e}"),
-                }
+            })
+        {
+            match self.mcp.start(port) {
+                Ok(()) => eprintln!(
+                    "slopgb: MCP server on http://127.0.0.1:{}/",
+                    self.mcp.port().unwrap_or(port)
+                ),
+                Err(e) => eprintln!("slopgb: MCP server failed on port {port}: {e}"),
             }
         }
         // Auto-load a sidecar `.sym` for a ROM given on the command line
@@ -116,15 +116,15 @@ impl ApplicationHandler for App {
         // windows exist — so `load_symbols`' `set_symbols` reaches an
         // already-open window; a window opened later re-pulls via ToggleTool.
         // Absent sidecar = silent no-op.
-        if self.rom_loaded {
-            if let Some(rom) = self.opts.rom.clone() {
-                if let Some(sym) = crate::app_path::sym_sidecar(&rom) {
-                    self.load_symbols(&sym);
-                }
-                // Recovery save state for a CLI-launched ROM (drag-drop loads go
-                // through `load_dropped`, which arms it there).
-                self.arm_recovery(&rom);
+        if self.rom_loaded
+            && let Some(rom) = self.opts.rom.clone()
+        {
+            if let Some(sym) = crate::app_path::sym_sidecar(&rom) {
+                self.load_symbols(&sym);
             }
+            // Recovery save state for a CLI-launched ROM (drag-drop loads go
+            // through `load_dropped`, which arms it there).
+            self.arm_recovery(&rom);
         }
         // System → RTC save options: apply the persisted choices to the session
         // built for a CLI-launched ROM (drag-drop loads set them in
@@ -196,10 +196,9 @@ impl ApplicationHandler for App {
                     if self
                         .tools
                         .on_cursor_moved(window_id, position.x, position.y)
+                        && let Some(window) = &self.window
                     {
-                        if let Some(window) = &self.window {
-                            window.request_redraw();
-                        }
+                        window.request_redraw();
                     }
                 }
                 WindowEvent::CursorLeft { .. } => self.tools.on_cursor_left(window_id),
@@ -265,31 +264,25 @@ impl ApplicationHandler for App {
                         }
                         // A hex digit types over the cursor byte in place (never
                         // with Ctrl, so Ctrl+<letter> hotkeys are unaffected).
-                        if !self.modifiers.control_key() {
-                            if let Some(d) = event
+                        if !self.modifiers.control_key()
+                            && let Some(d) = event
                                 .text
                                 .as_ref()
                                 .and_then(|t| t.chars().next())
                                 .and_then(|ch| ch.to_digit(16))
+                        {
+                            if let Some((sel, addr, val)) =
+                                self.tools.mem_edit_digit(window_id, d as u8)
                             {
-                                if let Some((sel, addr, val)) =
-                                    self.tools.mem_edit_digit(window_id, d as u8)
-                                {
-                                    crate::windows::banked_write(
-                                        &mut self.session.gb,
-                                        sel,
-                                        addr,
-                                        val,
-                                    );
-                                }
-                                return;
+                                crate::windows::banked_write(&mut self.session.gb, sel, addr, val);
                             }
+                            return;
                         }
                         // Otherwise the window owns its arrow/Page nav keys.
-                        if let PhysicalKey::Code(code) = event.physical_key {
-                            if self.tools.mem_window_key(window_id, code, &self.session.gb) {
-                                return;
-                            }
+                        if let PhysicalKey::Code(code) = event.physical_key
+                            && self.tools.mem_window_key(window_id, code, &self.session.gb)
+                        {
+                            return;
                         }
                     }
                     // The debugger window gets bgb's debugger keys; the other tool
@@ -388,11 +381,11 @@ impl ApplicationHandler for App {
             .pump(&self.session.gb, &mut self.dbg, &self.symbols);
         // Reconcile a pending Options "memory viewer in own window" change now
         // that the event loop is available (open/close the standalone window).
-        if let Some(want) = self.pending_mem_window.take() {
-            if self.tools.is_open(ui::ToolWindow::MemoryViewer) != want {
-                self.tools.toggle(event_loop, ui::ToolWindow::MemoryViewer);
-                self.tools.set_symbols(self.symbols.clone());
-            }
+        if let Some(want) = self.pending_mem_window.take()
+            && self.tools.is_open(ui::ToolWindow::MemoryViewer) != want
+        {
+            self.tools.toggle(event_loop, ui::ToolWindow::MemoryViewer);
+            self.tools.set_symbols(self.symbols.clone());
         }
         // A debugger break freezes emulation exactly like pause: the LCD holds
         // its last frame and zero frames are emulated until F9/step. With no ROM
@@ -419,19 +412,20 @@ impl ApplicationHandler for App {
         // save-state ring on the forward-play frame grid (so it runs at 1×, not
         // the raw wake rate). Falls through to normal play when the ring is
         // exhausted.
-        if self.rewinding && self.settings.rewind_enabled {
-            if let Some((stepped, next)) = self.rewind_frames() {
-                self.flush_idle_input(); // don't feed presses into a rewound machine
-                if stepped > 0 {
-                    if let Some(window) = &self.window {
-                        window.request_redraw();
-                    }
-                    self.tools.request_redraw_all();
-                    self.update_fps(0);
+        if self.rewinding
+            && self.settings.rewind_enabled
+            && let Some((stepped, next)) = self.rewind_frames()
+        {
+            self.flush_idle_input(); // don't feed presses into a rewound machine
+            if stepped > 0 {
+                if let Some(window) = &self.window {
+                    window.request_redraw();
                 }
-                event_loop.set_control_flow(ControlFlow::WaitUntil(next));
-                return;
+                self.tools.request_redraw_all();
+                self.update_fps(0);
             }
+            event_loop.set_control_flow(ControlFlow::WaitUntil(next));
+            return;
         }
         // Rapid-fire (Joypad "Rapid speed") queues its A/B toggles into the same
         // deferred-input path, so drive it just before applying that input.
@@ -516,29 +510,25 @@ impl ApplicationHandler for App {
             .audio
             .as_ref()
             .is_some_and(crate::pacing::AudioPipe::is_recording)
-        {
-            if let Some(frames) = self
+            && let Some(frames) = self
                 .audio
                 .as_mut()
                 .map(crate::pacing::AudioPipe::take_record)
-            {
-                self.save_wav_recording(&frames);
-            }
+        {
+            self.save_wav_recording(&frames);
         }
         // Finalise an in-progress per-channel recording too.
         if self
             .audio
             .as_ref()
             .is_some_and(crate::pacing::AudioPipe::is_recording_channels)
-        {
-            if let Some(chans) = self
+            && let Some(chans) = self
                 .audio
                 .as_mut()
                 .map(crate::pacing::AudioPipe::take_record_channels)
-            {
-                self.session.gb.set_record_channels(false);
-                self.save_channel_recordings(&chans);
-            }
+        {
+            self.session.gb.set_record_channels(false);
+            self.save_channel_recordings(&chans);
         }
     }
 }

@@ -44,14 +44,14 @@ pub const DEFAULT_PORT: u16 = 8765;
 /// panics.
 #[must_use]
 pub fn parse_host_port(s: &str) -> (String, u16) {
-    if let Some(rest) = s.strip_prefix('[') {
-        if let Some((host, after)) = rest.split_once(']') {
-            let port = after
-                .strip_prefix(':')
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(DEFAULT_PORT);
-            return (host.to_string(), port);
-        }
+    if let Some(rest) = s.strip_prefix('[')
+        && let Some((host, after)) = rest.split_once(']')
+    {
+        let port = after
+            .strip_prefix(':')
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(DEFAULT_PORT);
+        return (host.to_string(), port);
     }
     match s.rsplit_once(':') {
         Some((host, port)) if !host.is_empty() => {
@@ -606,10 +606,9 @@ impl Link {
             .socket
             .as_ref()
             .and_then(|s| s.poll_blocking(STALL_POLL))
+            && let Some(reply) = self.apply_packet(gb, p)
         {
-            if let Some(reply) = self.apply_packet(gb, p) {
-                self.emit(reply);
-            }
+            self.emit(reply);
         }
         for reply in self.drain_pending(gb) {
             self.emit(reply);
@@ -647,10 +646,10 @@ impl Link {
                 // reply with our byte. Otherwise buffer it (FIFO) for
                 // `drain_pending` — so it never leaks into the core master queue
                 // and can't overtake an earlier buffered byte.
-                if self.pending_master.is_empty() {
-                    if let Some(out) = gb.link_slave_transfer(p.b2) {
-                        return Some(Packet::new(cmd::SYNC2, out, 0x80, 0));
-                    }
+                if self.pending_master.is_empty()
+                    && let Some(out) = gb.link_slave_transfer(p.b2)
+                {
+                    return Some(Packet::new(cmd::SYNC2, out, 0x80, 0));
                 }
                 // Bounded like the other link queues: a non-lockstep / flooding
                 // peer (a goal for future bgb-wire interop) can't grow it without

@@ -434,10 +434,10 @@ pub(crate) fn build_linker(engine: &Engine) -> Linker<HostState> {
                     // (an over-long read fails the bounds check below anyway).
                     let n = n.min(mem.data_size(&caller));
                     let mut buf = vec![0u8; n];
-                    if mem.read(&caller, off, &mut buf).is_ok() {
-                        if let Ok(s) = String::from_utf8(buf) {
-                            caller.data_mut().log.push(s);
-                        }
+                    if mem.read(&caller, off, &mut buf).is_ok()
+                        && let Ok(s) = String::from_utf8(buf)
+                    {
+                        caller.data_mut().log.push(s);
                     }
                 },
             )

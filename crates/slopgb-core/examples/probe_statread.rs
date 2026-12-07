@@ -80,26 +80,26 @@ fn main() {
                 0x7E | 0x77 | 0x2A | 0x22 | 0x3A | 0x32 => Some(("hl", hl)),
                 _ => None,
             };
-            if let Some((tag, p)) = ptr {
-                if (0xFE00..=0xFE9F).contains(&p) {
-                    let (ly, dot) = gb.ppu_scan_pos();
-                    // The load has not run yet, so A still holds the previous
-                    // value; stash the position and report the loaded byte
-                    // once the instruction has retired.
-                    pending = Some((pc, tag, p, ly, dot, gb.cycles()));
-                }
+            if let Some((tag, p)) = ptr
+                && (0xFE00..=0xFE9F).contains(&p)
+            {
+                let (ly, dot) = gb.ppu_scan_pos();
+                // The load has not run yet, so A still holds the previous
+                // value; stash the position and report the loaded byte
+                // once the instruction has retired.
+                pending = Some((pc, tag, p, ly, dot, gb.cycles()));
             }
         }
-        if let Some((lo, hi)) = window {
-            if (lo..=hi).contains(&pc) {
-                let r = gb.cpu_regs();
-                let (ly, dot) = gb.ppu_scan_pos();
-                eprintln!(
-                    "PC {pc:04X} a={:02X} ly={ly} dot={dot} cc={}",
-                    r.a,
-                    gb.cycles()
-                );
-            }
+        if let Some((lo, hi)) = window
+            && (lo..=hi).contains(&pc)
+        {
+            let r = gb.cpu_regs();
+            let (ly, dot) = gb.ppu_scan_pos();
+            eprintln!(
+                "PC {pc:04X} a={:02X} ly={ly} dot={dot} cc={}",
+                r.a,
+                gb.cycles()
+            );
         }
         gb.step();
         if let Some((ppc, tag, p, ly, dot, cc)) = pending.take() {

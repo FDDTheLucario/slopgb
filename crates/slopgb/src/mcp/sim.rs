@@ -81,13 +81,13 @@ impl Mcp {
     /// Start a `simulate` fork. Rejects a second start while one is still
     /// running; a finished-but-unpolled fork is replaced.
     pub(super) fn start_sim(&mut self, gb: &GameBoy, a: &SimArgs) -> Result<ToolResult, String> {
-        if let Some(job) = &self.sim {
-            if job.done.is_none() {
-                return Err(format!(
-                    "simulation job {} is still running; poll `sim-result` or wait",
-                    job.id
-                ));
-            }
+        if let Some(job) = &self.sim
+            && job.done.is_none()
+        {
+            return Err(format!(
+                "simulation job {} is still running; poll `sim-result` or wait",
+                job.id
+            ));
         }
         let (in_from, in_to) = addr::parse_range(&a.in_from, &a.in_to)?;
         let (out_from, out_to) = addr::parse_range(&a.out_from, &a.out_to)?;

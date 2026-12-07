@@ -174,15 +174,15 @@ fn main() {
             }
             _ => None,
         };
-        if let Some((k, addr, val)) = acc {
-            if traced(addr, mem) {
-                let (ly, dot) = gb.ppu_scan_pos();
-                println!(
-                    "{k} {} {mlen} {addr:04X} {val:02X} {ipc:04X} {ly} {dot}",
-                    t1 - mlen
-                );
-                budget -= 1;
-            }
+        if let Some((k, addr, val)) = acc
+            && traced(addr, mem)
+        {
+            let (ly, dot) = gb.ppu_scan_pos();
+            println!(
+                "{k} {} {mlen} {addr:04X} {val:02X} {ipc:04X} {ly} {dot}",
+                t1 - mlen
+            );
+            budget -= 1;
         }
     }
     println!(

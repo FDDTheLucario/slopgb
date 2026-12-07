@@ -373,10 +373,10 @@ impl App {
                 }
             }
             CheatButton::Edit => {
-                if let Some(c) = self.cheats.items().get(sel).cloned() {
-                    if let Some(d) = &mut self.cheat_dialog {
-                        d.open_edit(sel, &c.comment, &c.code);
-                    }
+                if let Some(c) = self.cheats.items().get(sel).cloned()
+                    && let Some(d) = &mut self.cheat_dialog
+                {
+                    d.open_edit(sel, &c.comment, &c.code);
                 }
             }
             CheatButton::Delete => {

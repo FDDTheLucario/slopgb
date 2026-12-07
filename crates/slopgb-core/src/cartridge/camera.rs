@@ -264,12 +264,11 @@ impl Cartridge {
     /// camera's capture timer uses it; when a capture ends its photo lands
     /// in RAM bank 0 at A100.
     pub fn tick_phi(&mut self) {
-        if let Mapper::Camera { cam, .. } = &mut self.mapper {
-            if cam.tick() {
-                if let Some(dst) = self.ram.get_mut(OUT_OFFSET..OUT_OFFSET + OUT_LEN) {
-                    dst.copy_from_slice(&cam.pending);
-                }
-            }
+        if let Mapper::Camera { cam, .. } = &mut self.mapper
+            && cam.tick()
+            && let Some(dst) = self.ram.get_mut(OUT_OFFSET..OUT_OFFSET + OUT_LEN)
+        {
+            dst.copy_from_slice(&cam.pending);
         }
     }
 

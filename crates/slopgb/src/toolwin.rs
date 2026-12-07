@@ -244,11 +244,11 @@ impl ToolWindows {
     /// the front when a breakpoint is hit, so the halt is visible even if the game
     /// window had focus. No-op when the debugger window isn't open.
     pub fn focus_debugger(&self) {
-        if let Some(id) = self.reg.id_of(ToolWindow::Debugger) {
-            if let Some(view) = self.views.get(&id) {
-                view.window.focus_window();
-                view.window.request_redraw();
-            }
+        if let Some(id) = self.reg.id_of(ToolWindow::Debugger)
+            && let Some(view) = self.views.get(&id)
+        {
+            view.window.focus_window();
+            view.window.request_redraw();
         }
     }
 
@@ -336,10 +336,10 @@ impl ToolWindows {
             }
             // Track the hovered row of an open context menu.
             WinState::Debugger(s) => {
-                if let Some(om) = &mut s.menu {
-                    if om.hover_at(px, py) {
-                        view.window.request_redraw();
-                    }
+                if let Some(om) = &mut s.menu
+                    && om.hover_at(px, py)
+                {
+                    view.window.request_redraw();
                 }
                 false
             }
@@ -541,11 +541,11 @@ impl ToolWindows {
 
     /// Open the `Go to…` dialog on the standalone memory window `id` (Ctrl+G).
     pub fn open_mem_goto(&mut self, id: WindowId) {
-        if let Some(view) = self.views.get_mut(&id) {
-            if let WinState::Memory(s) = &mut view.state {
-                s.goto = Some(InputDialog::new("Go to address or symbol", false));
-                view.window.request_redraw();
-            }
+        if let Some(view) = self.views.get_mut(&id)
+            && let WinState::Memory(s) = &mut view.state
+        {
+            s.goto = Some(InputDialog::new("Go to address or symbol", false));
+            view.window.request_redraw();
         }
     }
 
@@ -645,11 +645,11 @@ impl ToolWindows {
     /// viewer, repainting it on change. Inert when no VRAM window is open.
     pub fn set_tile_hex_8bit(&mut self, on: bool) {
         for view in self.views.values_mut() {
-            if let WinState::Vram(s) = &mut view.state {
-                if s.tile_hex_8bit != on {
-                    s.tile_hex_8bit = on;
-                    view.window.request_redraw();
-                }
+            if let WinState::Vram(s) = &mut view.state
+                && s.tile_hex_8bit != on
+            {
+                s.tile_hex_8bit = on;
+                view.window.request_redraw();
             }
         }
     }
@@ -681,10 +681,10 @@ impl ToolWindows {
         };
         view.cursor = None;
         let area = view.area();
-        if let WinState::Vram(s) = &mut view.state {
-            if vram::on_hover(s, area, -1, -1) {
-                view.window.request_redraw();
-            }
+        if let WinState::Vram(s) = &mut view.state
+            && vram::on_hover(s, area, -1, -1)
+        {
+            view.window.request_redraw();
         }
     }
 

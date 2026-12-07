@@ -34,17 +34,16 @@ pub struct Loaded {
 /// The config directory: `$XDG_CONFIG_HOME/slopgb`, else `%APPDATA%\slopgb` on
 /// Windows, else `~/.config/slopgb`. `None` if no home is discoverable.
 fn config_dir() -> Option<PathBuf> {
-    if let Ok(x) = std::env::var("XDG_CONFIG_HOME") {
-        if !x.is_empty() {
-            return Some(PathBuf::from(x).join("slopgb"));
-        }
+    if let Ok(x) = std::env::var("XDG_CONFIG_HOME")
+        && !x.is_empty()
+    {
+        return Some(PathBuf::from(x).join("slopgb"));
     }
-    if cfg!(windows) {
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            if !appdata.is_empty() {
-                return Some(PathBuf::from(appdata).join("slopgb"));
-            }
-        }
+    if cfg!(windows)
+        && let Ok(appdata) = std::env::var("APPDATA")
+        && !appdata.is_empty()
+    {
+        return Some(PathBuf::from(appdata).join("slopgb"));
     }
     std::env::var("HOME")
         .ok()
@@ -256,15 +255,15 @@ fn load_from_paths(native: Option<&Path>, bgb: Option<&Path>) -> Loaded {
         if np.exists() {
             return load_native(np);
         }
-        if let Some(bp) = bgb {
-            if bp.exists() {
-                let loaded = load_bgb(bp);
-                // Startup, before any window: the log is the only outlet.
-                if let Err(e) = save_native(np, &loaded.settings, &loaded.recent) {
-                    eprintln!("slopgb: bgb.ini migration not saved: {e}");
-                }
-                return loaded;
+        if let Some(bp) = bgb
+            && bp.exists()
+        {
+            let loaded = load_bgb(bp);
+            // Startup, before any window: the log is the only outlet.
+            if let Err(e) = save_native(np, &loaded.settings, &loaded.recent) {
+                eprintln!("slopgb: bgb.ini migration not saved: {e}");
             }
+            return loaded;
         }
     }
     Loaded {

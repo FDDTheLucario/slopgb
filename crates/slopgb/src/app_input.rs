@@ -34,10 +34,10 @@ impl App {
             // Resurrection (last-input priority): if the opposite direction is
             // still physically held, re-press it — releasing the newer key
             // returns control to the older one that was suppressed.
-            if let Some(opp) = keymap::socd_suppress(button, self.settings.allow_opposing) {
-                if self.buttons.is_held(opp) {
-                    self.queue_input(opp, true);
-                }
+            if let Some(opp) = keymap::socd_suppress(button, self.settings.allow_opposing)
+                && self.buttons.is_held(opp)
+            {
+                self.queue_input(opp, true);
             }
         }
     }
@@ -120,10 +120,10 @@ impl App {
             self.queue_input(button, true);
         } else {
             self.queue_input(button, false);
-            if let Some(opp) = keymap::socd_suppress(button, self.settings.allow_opposing) {
-                if self.gamepad_held[crate::gamepad::gb_index(opp)] {
-                    self.queue_input(opp, true);
-                }
+            if let Some(opp) = keymap::socd_suppress(button, self.settings.allow_opposing)
+                && self.gamepad_held[crate::gamepad::gb_index(opp)]
+            {
+                self.queue_input(opp, true);
             }
         }
     }
@@ -135,7 +135,7 @@ impl App {
     pub(crate) fn apply_autofire(&mut self) {
         self.rapid_counter = self.rapid_counter.wrapping_add(1);
         let period = self.settings.rapid_speed.max(1);
-        let on = (self.rapid_counter / period) % 2 == 0;
+        let on = (self.rapid_counter / period).is_multiple_of(2);
         if self.rapid_a {
             if on != self.rapid_a_on {
                 self.queue_input(Button::A, on);

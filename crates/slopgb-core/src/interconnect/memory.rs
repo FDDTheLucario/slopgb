@@ -240,31 +240,31 @@ impl Interconnect {
         // instead of OAM (gambatte-core memory.cpp nontrivial_write's
         // OAM-DMA conflict block; pinned by the gambatte
         // oamdma_srcXXXX_busypush/busypop matrix).
-        if let Some(c) = self.dma_conflict {
-            if self.in_dma_conflict_area(c.kind, addr) {
-                // The derailed byte rides the transfer's own OAM write
-                // slot, so it replaces the cycle's pending byte and lands
-                // at the same end-of-cycle commit point
-                // ([`Self::oam_dma_commit_pending`]).
-                if self.model.is_cgb() {
-                    if addr < 0xC000 {
-                        let byte = if c.kind == DmaSrcKind::Vram { 0 } else { value };
-                        self.dma_pending_oam = Some((c.idx, byte));
-                    } else if c.kind != DmaSrcKind::Wram {
-                        let i = self.dma_redirect_wram_index(&c, addr);
-                        self.wram[i] = value;
-                    }
-                    // WRAM source + WRAM region: the write is swallowed.
-                } else {
-                    let byte = if c.kind == DmaSrcKind::Wram {
-                        c.byte & value
-                    } else {
-                        value
-                    };
+        if let Some(c) = self.dma_conflict
+            && self.in_dma_conflict_area(c.kind, addr)
+        {
+            // The derailed byte rides the transfer's own OAM write
+            // slot, so it replaces the cycle's pending byte and lands
+            // at the same end-of-cycle commit point
+            // ([`Self::oam_dma_commit_pending`]).
+            if self.model.is_cgb() {
+                if addr < 0xC000 {
+                    let byte = if c.kind == DmaSrcKind::Vram { 0 } else { value };
                     self.dma_pending_oam = Some((c.idx, byte));
+                } else if c.kind != DmaSrcKind::Wram {
+                    let i = self.dma_redirect_wram_index(&c, addr);
+                    self.wram[i] = value;
                 }
-                return;
+                // WRAM source + WRAM region: the write is swallowed.
+            } else {
+                let byte = if c.kind == DmaSrcKind::Wram {
+                    c.byte & value
+                } else {
+                    value
+                };
+                self.dma_pending_oam = Some((c.idx, byte));
             }
+            return;
         }
         match addr {
             0x0000..=0x7FFF => self.cart.write_rom(addr, value),

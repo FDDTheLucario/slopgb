@@ -352,7 +352,7 @@ fn run_frames(gb: &mut GameBoy, n: usize) {
 fn encode_payload_to_screen(gb: &mut GameBoy, payload: &[u8]) {
     let n_tiles = payload.len() / 16;
     assert!(
-        payload.len() % 16 == 0 && n_tiles <= 256,
+        payload.len().is_multiple_of(16) && n_tiles <= 256,
         "payload = whole tiles"
     );
     gb.debug_write(0xFF40, 0x00); // LCD off: VRAM unlocked, clean re-enable

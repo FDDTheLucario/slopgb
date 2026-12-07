@@ -215,7 +215,7 @@ impl Sgb {
         } else if self.write_index < SGB_COMMAND_MAX * 8 {
             self.write_index += 1;
             self.ready_for_pulse = false;
-            if self.write_index % (SGB_PACKET_BYTES * 8) == 0 {
+            if self.write_index.is_multiple_of(SGB_PACKET_BYTES * 8) {
                 self.ready_for_stop = true;
             }
         }
@@ -235,7 +235,7 @@ impl Sgb {
             self.command[self.write_index / 8] |= 1 << (self.write_index & 7);
             self.write_index += 1;
             self.ready_for_pulse = false;
-            if self.write_index % (SGB_PACKET_BYTES * 8) == 0 {
+            if self.write_index.is_multiple_of(SGB_PACKET_BYTES * 8) {
                 self.ready_for_stop = true;
             }
         }
@@ -250,7 +250,7 @@ impl Sgb {
         // A reset pulse that discards the accumulator opens a fresh command
         // transfer (write_index 0 / mid-packet garbage / after a stop) — the
         // "SGB transfer start" edge; an inter-packet reset mid-command does not.
-        let started = self.write_index % (SGB_PACKET_BYTES * 8) != 0
+        let started = !self.write_index.is_multiple_of(SGB_PACKET_BYTES * 8)
             || self.write_index == 0
             || self.ready_for_stop;
         self.ready_for_write = true;
@@ -448,12 +448,11 @@ impl Joypad {
     /// nibble — $F for player 1 down to $C for player 4 (Pan Docs
     /// "Reading Multiple Controllers").
     pub fn read(&self) -> u8 {
-        if self.select == 0x30 {
-            if let Some(sgb) = &self.sgb {
-                if sgb.multiplayer() {
-                    return 0xF0 | (0x0F - sgb.current_player);
-                }
-            }
+        if self.select == 0x30
+            && let Some(sgb) = &self.sgb
+            && sgb.multiplayer()
+        {
+            return 0xF0 | (0x0F - sgb.current_player);
         }
         0xC0 | self.select | self.input_lines()
     }

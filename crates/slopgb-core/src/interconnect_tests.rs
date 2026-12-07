@@ -129,7 +129,7 @@ fn oam_snapshot(b: &Interconnect) -> [u8; 0xA0] {
 /// (every access advances the machine one M-cycle first, so park one
 /// row short).
 fn park_before_oam_row(b: &mut Interconnect, row: u8) {
-    assert!((0x10..=0x98).contains(&row) && row % 8 == 0);
+    assert!((0x10..=0x98).contains(&row) && row.is_multiple_of(8));
     for _ in 0..200_000 {
         if b.ppu.oam_bug_row() == Some(row - 8) {
             return;

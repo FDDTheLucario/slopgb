@@ -96,12 +96,10 @@ impl Ppu {
             && !(self.derived() && !self.model.is_cgb() && self.eff.wx == 166)
             && self.eng_stat & STAT_SRC_HBLANK != 0
             && (1..=143).contains(&self.line)
+            && let Some(r) = self.m0_flip_dot()
+                && self.dot + 2 >= r && self.dot < r
         {
-            if let Some(r) = self.m0_flip_dot() {
-                if self.dot + 2 >= r && self.dot < r {
-                    return IF_STAT;
-                }
-            }
+            return IF_STAT;
         }
         // (b) the LYC latch rise, half an M-cycle ahead.
         // The derived clock raises the LYC flag at its own dot: no look-ahead.
@@ -163,12 +161,10 @@ impl Ppu {
             && self.glitch_line
             && self.line < 144
             && self.eng_stat & STAT_SRC_HBLANK != 0
+            && let Some(rise) = self.m0_flip_dot()
+            && self.dot + 2 <= rise
         {
-            if let Some(rise) = self.m0_flip_dot() {
-                if self.dot + 2 <= rise {
-                    return IF_STAT;
-                }
-            }
+            return IF_STAT;
         }
         0
     }

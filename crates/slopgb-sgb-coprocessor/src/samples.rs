@@ -113,8 +113,8 @@ impl SgbCoprocessor {
                 return false;
             }
         }
-        if let Some(regions) = sf2 {
-            if spc
+        if let Some(regions) = sf2
+            && (spc
                 .write_ram(u32::from(SAMPLE_DIR_DEST), &regions.dir)
                 .is_err()
                 || spc
@@ -122,10 +122,9 @@ impl SgbCoprocessor {
                     .is_err()
                 || spc
                     .write_ram(u32::from(SAMPLE_BRR_DEST), &regions.brr)
-                    .is_err()
-            {
-                return false;
-            }
+                    .is_err())
+        {
+            return false;
         }
         let pc = match engine {
             Engine::Rom => entry,

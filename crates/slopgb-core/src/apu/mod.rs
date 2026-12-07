@@ -380,16 +380,16 @@ impl Apu {
     /// two dots of channel time the granule covers, which is also how far it
     /// carries a pending edge's countdown.
     fn run_granule(&mut self, last: bool) {
-        if let Some((offset, edge)) = self.pending_edge {
-            if offset <= 0 {
-                self.pending_edge = None;
-                match edge {
-                    DivEdge::Falling => self.div_event(false),
-                    DivEdge::Rising => {
-                        self.ch1.envelope.arm(self.ch1.enabled);
-                        self.ch2.envelope.arm(self.ch2.enabled);
-                        self.ch4.envelope.arm(self.ch4.enabled);
-                    }
+        if let Some((offset, edge)) = self.pending_edge
+            && offset <= 0
+        {
+            self.pending_edge = None;
+            match edge {
+                DivEdge::Falling => self.div_event(false),
+                DivEdge::Rising => {
+                    self.ch1.envelope.arm(self.ch1.enabled);
+                    self.ch2.envelope.arm(self.ch2.enabled);
+                    self.ch4.envelope.arm(self.ch4.enabled);
                 }
             }
         }
@@ -571,7 +571,7 @@ impl Apu {
     /// True when the next frame-sequencer step is one of 0/2/4/6. NRx4
     /// writes in the other phase produce the "extra length clock".
     fn next_step_clocks_length(&self) -> bool {
-        self.div_divider % 2 == 0
+        self.div_divider.is_multiple_of(2)
     }
 
     /// Read FF10-FF3F (unused bits read 1, wave RAM access rules apply).

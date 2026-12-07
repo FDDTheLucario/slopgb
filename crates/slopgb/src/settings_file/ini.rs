@@ -109,11 +109,11 @@ impl Ini {
     /// touched keys change; the rest of the file is untouched.
     pub fn set(&mut self, key: &str, val: &str) {
         for line in &mut self.lines {
-            if let LineKind::Pair { key: k, val: v } = &mut line.kind {
-                if k == key {
-                    *v = val.to_string();
-                    return;
-                }
+            if let LineKind::Pair { key: k, val: v } = &mut line.kind
+                && k == key
+            {
+                *v = val.to_string();
+                return;
             }
         }
         // Absent → append, preserving the file's trailing-newline state: if the

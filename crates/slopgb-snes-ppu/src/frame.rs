@@ -113,13 +113,13 @@ impl SnesPpu {
                     let mut i = 0;
                     while i < left {
                         let x = usize::from(open[i]);
-                        if let Some((c, p)) = bg[b][x] {
-                            if p == want {
-                                out[x] = c;
-                                left -= 1;
-                                open[i] = open[left];
-                                continue;
-                            }
+                        if let Some((c, p)) = bg[b][x]
+                            && p == want
+                        {
+                            out[x] = c;
+                            left -= 1;
+                            open[i] = open[left];
+                            continue;
                         }
                         i += 1;
                     }
@@ -128,13 +128,13 @@ impl SnesPpu {
                     let mut i = 0;
                     while i < left {
                         let x = usize::from(open[i]);
-                        if let Some((c, p)) = obj[x] {
-                            if p == want {
-                                out[x] = c;
-                                left -= 1;
-                                open[i] = open[left];
-                                continue;
-                            }
+                        if let Some((c, p)) = obj[x]
+                            && p == want
+                        {
+                            out[x] = c;
+                            left -= 1;
+                            open[i] = open[left];
+                            continue;
                         }
                         i += 1;
                     }

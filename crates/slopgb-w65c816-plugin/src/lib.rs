@@ -233,10 +233,10 @@ impl Bus for SnesBus {
 
         // WRAM short-circuit: banks $7E/$7F and the low-8K mirror never
         // reach the capture windows, ICD2 block, or APU ports.
-        if bank == 0x7E || bank == 0x7F {
-            if let Some(slot) = self.mem_slot(addr) {
-                return *slot;
-            }
+        if (bank == 0x7E || bank == 0x7F)
+            && let Some(slot) = self.mem_slot(addr)
+        {
+            return *slot;
         }
         if bank & 0x40 == 0 && low < 0x2000 {
             // Low-bank WRAM mirror ($0000-$1FFF in system banks).
@@ -257,10 +257,10 @@ impl Bus for SnesBus {
         if let Some(a) = Self::icd2_addr(addr) {
             return self.icd2.cpu_read(a);
         }
-        if Self::system_bank(addr) {
-            if let Some(v) = self.mmio.cpu_read(low) {
-                return v;
-            }
+        if Self::system_bank(addr)
+            && let Some(v) = self.mmio.cpu_read(low)
+        {
+            return v;
         }
         self.mem_slot(addr).map_or(0, |b| *b)
     }
@@ -390,7 +390,7 @@ impl W65816Cop {
                 let off = (a - HW_CHAR_ROWS) as usize;
                 // Row-aligned only (see HW_CHAR_ROWS): a misaligned write is
                 // a host bug, dropped rather than silently row-start-mapped.
-                if off % CHAR_ROW_LEN == 0 {
+                if off.is_multiple_of(CHAR_ROW_LEN) {
                     icd2.host_load_char_row(off / CHAR_ROW_LEN, bytes);
                 }
             }

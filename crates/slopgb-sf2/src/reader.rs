@@ -117,7 +117,7 @@ struct ShdrRec {
 }
 
 fn parse_shdr(data: &[u8]) -> Result<Vec<ShdrRec>, String> {
-    if data.len() % 46 != 0 || data.len() < 46 {
+    if !data.len().is_multiple_of(46) || data.len() < 46 {
         return Err(format!(
             "shdr chunk size {} is not a valid multiple of 46",
             data.len()
@@ -141,7 +141,7 @@ fn parse_shdr(data: &[u8]) -> Result<Vec<ShdrRec>, String> {
 }
 
 fn parse_inst(data: &[u8]) -> Result<Vec<InstRec>, String> {
-    if data.len() % 22 != 0 || data.len() < 44 {
+    if !data.len().is_multiple_of(22) || data.len() < 44 {
         return Err(format!(
             "inst chunk size {} is not a valid multiple of 22",
             data.len()
@@ -157,7 +157,7 @@ fn parse_inst(data: &[u8]) -> Result<Vec<InstRec>, String> {
 }
 
 fn parse_ibag(data: &[u8]) -> Result<Vec<IbagRec>, String> {
-    if data.len() % 4 != 0 {
+    if !data.len().is_multiple_of(4) {
         return Err(format!(
             "ibag chunk size {} is not a multiple of 4",
             data.len()
@@ -172,7 +172,7 @@ fn parse_ibag(data: &[u8]) -> Result<Vec<IbagRec>, String> {
 }
 
 fn parse_igen(data: &[u8]) -> Result<Vec<IgenRec>, String> {
-    if data.len() % 4 != 0 {
+    if !data.len().is_multiple_of(4) {
         return Err(format!(
             "igen chunk size {} is not a multiple of 4",
             data.len()

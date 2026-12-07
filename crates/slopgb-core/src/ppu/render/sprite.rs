@@ -58,7 +58,7 @@ impl Ppu {
     /// (84) of a visible non-glitch line.
     pub(in crate::ppu) fn oam_scan_step(&mut self) {
         let off = scan_latch_dot(0);
-        if self.dot < off || (self.dot - off) % 2 != 0 {
+        if self.dot < off || !(self.dot - off).is_multiple_of(2) {
             return;
         }
         let i = (self.dot - off) / 2;

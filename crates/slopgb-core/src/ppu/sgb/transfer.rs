@@ -202,10 +202,11 @@ impl Ppu {
     /// At a line-8k boundary on SGB, stream the just-completed character
     /// row (the ICD2 `$7800` feed). No-op off SGB — golden-safe.
     pub(crate) fn sgb_stream_char_row(&mut self, line: u8) {
-        if line % 8 == 0 && (8..=144).contains(&line) {
-            if let Some(s) = self.sgb.as_mut() {
-                s.stream_char_row(line / 8 - 1);
-            }
+        if line.is_multiple_of(8)
+            && (8..=144).contains(&line)
+            && let Some(s) = self.sgb.as_mut()
+        {
+            s.stream_char_row(line / 8 - 1);
         }
     }
 

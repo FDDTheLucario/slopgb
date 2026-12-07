@@ -150,10 +150,10 @@ impl Cartridge {
     /// Side-effect-free.
     #[must_use]
     pub fn rom_bank_at(&self, addr: u16) -> usize {
-        if let Mapper::Mbc6 { romb_b, .. } = self.mapper {
-            if addr >= 0x6000 {
-                return usize::from(romb_b >> 1) & self.rom_bank_mask();
-            }
+        if let Mapper::Mbc6 { romb_b, .. } = self.mapper
+            && addr >= 0x6000
+        {
+            return usize::from(romb_b >> 1) & self.rom_bank_mask();
         }
         self.cur_rom_bank()
     }

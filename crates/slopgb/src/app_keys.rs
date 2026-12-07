@@ -39,10 +39,11 @@ impl App {
         // Platform-independent key-repeat guard: some Wayland compositors don't
         // set winit's `repeat` flag, so a held step key (F7/F3/F8) would step
         // repeatedly. Drop a press for an already-held key; always honor releases.
-        if let PhysicalKey::Code(code) = key.physical_key {
-            if !nav && !input::accept_key(&mut self.held_keys, code, key.state.is_pressed()) {
-                return;
-            }
+        if let PhysicalKey::Code(code) = key.physical_key
+            && !nav
+            && !input::accept_key(&mut self.held_keys, code, key.state.is_pressed())
+        {
+            return;
         }
         // The key-rebind wizard (Joypad → "configure keyboard") is the topmost
         // game-window modal: every key is captured. Escape cancels the whole
@@ -74,10 +75,10 @@ impl App {
         // fire a hotkey); Enter accepts, Esc cancels. Checked before Options
         // because it can float over the dialog (the bootrom `...` browse).
         if focus == Focus::Game && key.state.is_pressed() && self.path_dialog.is_some() {
-            if let Some(dk) = dialog_key_from(key) {
-                if let Some(result) = self.path_dialog.as_mut().map(|d| d.on_key(dk)) {
-                    self.resolve_path_dialog(result);
-                }
+            if let Some(dk) = dialog_key_from(key)
+                && let Some(result) = self.path_dialog.as_mut().map(|d| d.on_key(dk))
+            {
+                self.resolve_path_dialog(result);
             }
             return;
         }
@@ -85,16 +86,15 @@ impl App {
         // modal above, translated through `file_picker::winit_key_to_picker`
         // instead of `dialog_key_from`.
         if focus == Focus::Game && key.state.is_pressed() && self.file_picker.is_some() {
-            if let PhysicalKey::Code(code) = key.physical_key {
-                if let Some(pk) =
+            if let PhysicalKey::Code(code) = key.physical_key
+                && let Some(pk) =
                     file_picker::winit_key_to_picker(code, key.text.as_deref(), self.modifiers)
-                {
-                    let outcome = self
-                        .file_picker
-                        .as_mut()
-                        .map(|fp| fp.feed_key_event(pk, key.repeat));
-                    self.resolve_file_picker(outcome);
-                }
+            {
+                let outcome = self
+                    .file_picker
+                    .as_mut()
+                    .map(|fp| fp.feed_key_event(pk, key.repeat));
+                self.resolve_file_picker(outcome);
             }
             return;
         }
@@ -134,12 +134,11 @@ impl App {
                             }
                         }
                         _ => {
-                            if let Some(ch) = key.text.as_ref().and_then(|t| t.chars().next()) {
-                                if !ch.is_control() {
-                                    if let Some(d) = &mut self.cheat_dialog {
-                                        d.type_char(ch);
-                                    }
-                                }
+                            if let Some(ch) = key.text.as_ref().and_then(|t| t.chars().next())
+                                && !ch.is_control()
+                                && let Some(d) = &mut self.cheat_dialog
+                            {
+                                d.type_char(ch);
                             }
                         }
                     }
@@ -190,14 +189,16 @@ impl App {
         // box peels first; the right-click popup (its own window) also closes on
         // its own Escape, but close it here too in case the game window kept focus.
         let overlay_open = self.info_box.is_some() || self.menu_popup.is_some();
-        if focus == Focus::Game && key.state.is_pressed() && overlay_open {
-            if let PhysicalKey::Code(KeyCode::Escape) = key.physical_key {
-                if self.info_box.take().is_none() {
-                    self.menu_popup = None;
-                }
-                self.request_game_redraw();
-                return;
+        if focus == Focus::Game
+            && key.state.is_pressed()
+            && overlay_open
+            && let PhysicalKey::Code(KeyCode::Escape) = key.physical_key
+        {
+            if self.info_box.take().is_none() {
+                self.menu_popup = None;
             }
+            self.request_game_redraw();
+            return;
         }
         // Modal capture: while the debugger's modal prompt (Go to… / edit
         // register) is open, every key goes to it (so typing an address can't
@@ -205,10 +206,10 @@ impl App {
         // register write, applied through the same path a menu/click uses.
         if focus == Focus::Debugger && key.state.is_pressed() && self.tools.debugger_modal_active()
         {
-            if let Some(dk) = dialog_key_from(key) {
-                if let Some(outcome) = self.tools.feed_debugger_dialog(dk) {
-                    self.apply_menu_outcome(outcome, event_loop);
-                }
+            if let Some(dk) = dialog_key_from(key)
+                && let Some(outcome) = self.tools.feed_debugger_dialog(dk)
+            {
+                self.apply_menu_outcome(outcome, event_loop);
             }
             return;
         }
@@ -222,11 +223,11 @@ impl App {
         // scroll the memory pane instead of moving the D-pad.
         if focus == Focus::Game {
             // MBC7 tilt keys (Options → Joypad, "keys" source) take I/J/K/L.
-            if self.settings.tilt_source == crate::tilt::TiltSource::Keys {
-                if let Some(slot) = crate::tilt::key_slot(code) {
-                    self.tilt_keys[slot] = pressed;
-                    return;
-                }
+            if self.settings.tilt_source == crate::tilt::TiltSource::Keys
+                && let Some(slot) = crate::tilt::key_slot(code)
+            {
+                self.tilt_keys[slot] = pressed;
+                return;
             }
             if let Some(b) = self.bindings.button_for(code) {
                 self.set_button(code, b, pressed);

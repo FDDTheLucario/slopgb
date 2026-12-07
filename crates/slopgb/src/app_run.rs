@@ -239,10 +239,10 @@ impl App {
             // pacing so the audio↔timer switch doesn't fast-forward a backlog.
             Action::ToggleSound => {
                 self.muted = !self.muted;
-                if !self.muted {
-                    if let Err(e) = self.try_open_audio() {
-                        self.show_error("Enable sound failed", e);
-                    }
+                if !self.muted
+                    && let Err(e) = self.try_open_audio()
+                {
+                    self.show_error("Enable sound failed", e);
                 }
                 self.resync_pacing();
             }
@@ -464,14 +464,14 @@ impl App {
         if !self.settings.recovery_save_state {
             return;
         }
-        if let Some(rp) = self.recovery_path.clone() {
-            if rp.exists() {
-                match self.session.load_state_from(&rp) {
-                    Ok(()) => {
-                        eprintln!("slopgb: recovered unsaved progress from {}", rp.display());
-                    }
-                    Err(e) => eprintln!("slopgb: recovery state ignored: {e}"),
+        if let Some(rp) = self.recovery_path.clone()
+            && rp.exists()
+        {
+            match self.session.load_state_from(&rp) {
+                Ok(()) => {
+                    eprintln!("slopgb: recovered unsaved progress from {}", rp.display());
                 }
+                Err(e) => eprintln!("slopgb: recovery state ignored: {e}"),
             }
         }
     }
@@ -614,10 +614,10 @@ impl App {
         if now < self.recovery_next {
             return;
         }
-        if let Some(rp) = self.recovery_path.clone() {
-            if let Err(e) = self.session.save_state_to(&rp) {
-                eprintln!("slopgb: recovery save failed: {e}");
-            }
+        if let Some(rp) = self.recovery_path.clone()
+            && let Err(e) = self.session.save_state_to(&rp)
+        {
+            eprintln!("slopgb: recovery save failed: {e}");
         }
         self.recovery_next = now + crate::RECOVERY_INTERVAL;
     }

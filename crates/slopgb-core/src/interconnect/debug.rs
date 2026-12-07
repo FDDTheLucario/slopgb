@@ -213,10 +213,10 @@ impl Interconnect {
         if self.cdl.is_none() {
             return;
         }
-        if let Some(i) = self.cdl_index(addr) {
-            if let Some(b) = &mut self.cdl {
-                b[i] |= flag;
-            }
+        if let Some(i) = self.cdl_index(addr)
+            && let Some(b) = &mut self.cdl
+        {
+            b[i] |= flag;
         }
     }
 
