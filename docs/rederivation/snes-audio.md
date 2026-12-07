@@ -101,6 +101,11 @@ stereo output, ENVX, OUTX and ENDX; reference traces per stage are in
 `SLOPGB_DSP_ORACLE=$HOME/.cache/slopgb-oracle/dsp_trace cargo test -p
 slopgb-snes-apu --test dsp_oracle -- --ignored` is the differential.
 
+The boot ROM has its own task and sessions, [IPL clean room](#ipl-clean-room):
+no other session reads fullsnes's "Boot ROM Disassembly" table or writes
+code into `ipl_rom`. Its oracle is `~/.cache/slopgb-oracle/spc_trace`, run,
+never read or disassembled (the binary holds the original bytes).
+
 ## Evidence map
 
 | Behaviour | Evidence | Status |
@@ -547,6 +552,62 @@ cargo tree --offline -p slopgb-core -e normal,dev --depth 1   # one path depende
 CARGO_TARGET_DIR=target/spec cargo test --offline -p slopgb-core --test doc_symbols  # 2 passed with this section
 ```
 
+## IPL clean room
+
+The SPC700's 64-byte boot ROM (the IPL) is Sony/Nintendo firmware under no
+licence. By the user's decision of 2026-12-07 it is replaced by a program
+written here, in a clean room. The preparation commit removed the bytes:
+`ipl_rom` in `crates/slopgb-snes-apu/src/spc700/ram.rs` is
+`todo!("rederive: ipl")`, so anything that boots the SPC700 panics until the
+replacement lands (the opcode, timer and `.spc` tests start from
+`Spc700::blank` and still run).
+
+**The bar.** Exactly today's behaviour as seen from outside the SPC700, for
+any port-write script: every value the SNES side can read from
+`$2140-$2143` at the same SPC cycle, every RAM byte written, every I/O and
+S-DSP write, and the registers when control passes to uploaded code. The
+oracle is `~/.cache/slopgb-oracle/spc_trace`, built from
+`rederive-tools/spc-oracle`; formats, the trace set and what the bar leaves
+out (writes of an unchanged value, execution outside the ROM and uploaded
+stubs, ROM entries other than `$FFC0` and `$FFC9`, reads of the ROM's own
+bytes) are in [snes-audio/ipl-traces](snes-audio/ipl-traces/README.md). The
+differential:
+
+```sh
+SLOPGB_SPC_ORACLE=$HOME/.cache/slopgb-oracle/spc_trace SLOPGB_SPC_FUZZ_N=100000 \
+  cargo test -p slopgb-snes-apu --test spc_oracle -- --ignored
+```
+
+**Roles.** Two sessions, never one, launched as their own clean rooms (not
+the plan's other snes-audio sessions).
+
+| Role | May read and run | Writes |
+|---|---|---|
+| Specification | fullsnes (`~/.cache/slopgb-evidence/fullsnes.htm`): the boot protocol and its notes ("SNES APU Main CPU Communication Port": the uploader, the caution, the entries at `$FFC0` and `$FFC9`, the fall from `$FFBF`) and the IPL listing there; `spc_trace` on any script, with the traces under `snes-audio/ipl-traces/` | a behavioural specification in this file, "### IPL specification" below: the reset state, the protocol per port and per cycle (each port change and how many cycles after which CPU-side write it comes, as a function of when the write lands), the RAM effects (what is cleared, where the destination is kept and when it changes), the I/O effects, and the state at each handoff (entry from reset, `$FFC0`, `$FFC9`, the fall from `$FFBF`). Behaviour only: no instruction listing, no opcode bytes, no addresses inside the ROM other than the documented entries and the reset vector's place, and nothing copied from the listing |
+| Implementation | the specification, the traces, `spc_trace` runs, the SPC700 core in the clone (its opcode table and cycle counts are the instruction reference) and the SingleStepTests vectors; **not** fullsnes: its settings deny `Read(~/.cache/slopgb-evidence/fullsnes.htm)` | the 64 bytes as `ipl_rom`'s body, with its own assembly listing as the comment, and tests: the trace set's seven scripts and the fuzz hashes reproduced, `ipl_matches_oracle` clean over 100 000 scripts |
+
+Launch notes for the parent session. The implementation clone's settings
+(`<clone>/.claude/settings.local.json` and `<clone>.settings.json`) get the
+fullsnes denial added before the session starts, plus a `Read` denial for
+every other clone under `~/rederive/`: any clone of another plan's
+preparation branch holds `ram.rs` with the original bytes, and the kit
+leaves those clones readable to every session. The specification clone is
+deleted before the implementation session starts, and the specification
+session keeps no excerpt of the listing in its clone. Until task 6 lands,
+`ADDW`, `SUBW`, `DIV`, `DAA`, `DAS` and `BRK` panic on this branch: the
+program cannot use them.
+
+**Similarity.** Equivalent behaviour at instruction-granular cycle
+equality, in 64 bytes, may force code close to the original: every polling
+loop's reaction to a write landing at any cycle fixes the loop's cycle
+shape, the RAM writes fix where the destination lives and when it moves,
+and the documented entries fix what must start at `$FFC0` and `$FFC9`. That
+is expected and is not by itself a finding. The audit (README, Clean-room
+procedure) compares the new bytes with the original byte by byte and
+instruction by instruction, and reports each stretch that matches together
+with the constraint of the bar that forced it, or "not forced" where the
+specification allowed another encoding with the same behaviour.
+
 ## Tasks
 
 ```xml
@@ -586,10 +647,15 @@ CARGO_TARGET_DIR=target/spec cargo test --offline -p slopgb-core --test doc_symb
     <test>all four crates' tests; the provenance check finds no emulator name in slopgb-snes-apu or slopgb-sf2</test>
     <done>green</done>
   </task>
+  <task id="8" model="opus" deps="none">
+    <do>IPL clean room: a specification session writes the boot program's behaviour from fullsnes's protocol and spc_trace runs; an implementation session, denied fullsnes, writes the 64 bytes from it; an audit compares them with the original</do>
+    <test>ipl_matches_oracle over 100 000 scripts; the seven hand traces and the 20 fuzz hashes of snes-audio/ipl-traces reproduced by spc_trace built from the new tree; the plugin and coprocessor IPL tests green</test>
+    <done>no Sony/Nintendo byte left in the tree; audit report with every matching stretch and the constraint that forced it</done>
+  </task>
 </plan>
 ```
 
-7 steps: 5 opus, 2 sonnet; no fable. Critical path 2 → 3/4 → 5 → 7.
+8 steps: 6 opus, 2 sonnet; no fable. Critical path 2 → 3/4 → 5 → 7; task 8 is independent.
 
 ## Risks and size
 
