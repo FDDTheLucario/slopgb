@@ -65,8 +65,10 @@ const OAM_CLEARED: &[&str] = &[
 /// alongside the pass/fail tests (the howto's protocol does not apply).
 /// None uses `test_end2`, and no image stores a verdict to $FF82 (no
 /// `LDH ($82),A` = E0 82, `LD ($FF82),A` = EA 82 FF or `LD HL,$FF82` =
-/// 21 82 FF), so no emulator fix can make them report. Everything else on
-/// disk is claimed by the matrix.
+/// 21 82 FF), so no emulator fix can make them report. `dma_basic.gb` does
+/// write $FF80-$FF83, but with the routine it then jumps to: E0 46
+/// (`LDH ($46),A`, start OAM DMA) and 18 FE (`JR` to itself), so $FF82 holds
+/// the `JR` opcode for good.
 const TESTBENCHES: &[&str] = &[
     "000-oam_lock.gb",
     "000-write_to_x8000.gb",
@@ -83,6 +85,7 @@ const TESTBENCHES: &[&str] = &[
     "803-ppu-latch-bgdisplay.gb",
     "audio_testbench.gb",
     "cpu_bus_1.gb",
+    "dma_basic.gb",
     "flood_vram.gb",
     "lcdon_write_timing.gb",
     "ly_while_lcd_off.gb",
@@ -98,6 +101,29 @@ const TESTBENCHES: &[&str] = &[
     "temp.gb",
     "toggle_lcdc.gb",
     "wave_write_to_0xC003.gb",
+];
+
+/// ROMs that compare against a value their own code path cannot produce, so
+/// $FF82 = $FF on any machine. Upstream ships them unchanged; the builds
+/// with the one operand corrected are [`CORRECTED_FIXTURES`]
+/// (`roms/gbmicrotest-fixed/README.md` has the derivations).
+///
+/// * `halt_op_dupe_delay.gb` wants DIV = $55 at a read 64 M-cycles after it
+///   resets DIV (`halt` with IME off and a STAT interrupt pending, the `nop`
+///   after it twice, 58 more, `ldh a,(DIV)`). DIV counts once per 64
+///   M-cycles: `div_inc_timing_b` reads 1 at that distance.
+/// * `stat_write_glitch_l154_d.gb` wants IF = $E0 a frame after it switches
+///   the LCD on, with IE 0, interrupts off and no IF write in between, so
+///   line 144's VBlank bit is still set. Its own header table records E1
+///   there, and `stat_write_glitch_l154_c` is the same read after a
+///   `clear_if`.
+const STALE_EXPECTATIONS: &[&str] = &["halt_op_dupe_delay.gb", "stat_write_glitch_l154_d.gb"];
+
+/// The [`STALE_EXPECTATIONS`] ROMs rebuilt from upstream's source with the
+/// expected value corrected, committed under `<repo>/roms/gbmicrotest-fixed/`.
+const CORRECTED_FIXTURES: &[&str] = &[
+    "halt_op_dupe_delay_fixed.gb",
+    "stat_write_glitch_l154_d_fixed.gb",
 ];
 
 /// Judge the HRAM result block: `status` ($FF82) $01 passes, $FF fails, any
@@ -170,8 +196,10 @@ fn file_name(rel: &str) -> &str {
     rel.rsplit('/').next().unwrap_or(rel)
 }
 
-fn is_testbench(rel: &str) -> bool {
-    TESTBENCHES.contains(&file_name(rel))
+/// Not run by the matrix: [`TESTBENCHES`] and [`STALE_EXPECTATIONS`].
+fn is_exempt(rel: &str) -> bool {
+    let name = file_name(rel);
+    TESTBENCHES.contains(&name) || STALE_EXPECTATIONS.contains(&name)
 }
 
 /// T-cycles from boot to run a [`LONG_RUNNERS`] ROM; `None` = two frames.
@@ -183,15 +211,14 @@ fn long_run(rel: &str) -> Option<u64> {
 
 /// Inventory hook for the coverage guard: (claimed, exempted)
 /// collection-relative paths of every `.gb`/`.gbc` under `gbmicrotest/`.
-/// Exempted = the documented no-verdict testbenches ([`TESTBENCHES`]);
-/// everything else produces exactly one DMG case.
+/// Exempted = [`is_exempt`]; everything else produces exactly one DMG case.
 pub fn inventory() -> (Vec<String>, Vec<String>) {
     let Some(root) = common::gbtr_root() else {
         return (Vec::new(), Vec::new());
     };
     suite_roms(&root)
         .into_iter()
-        .partition(|rel| !is_testbench(rel))
+        .partition(|rel| !is_exempt(rel))
 }
 
 /// Full matrix: every claimed ROM × DMG through the $FF82 protocol,
@@ -207,9 +234,9 @@ fn gbmicrotest_dmg_matrix() {
     };
     let mut results: Vec<CaseResult> = Vec::new();
     for rel in suite_roms(&root) {
-        if is_testbench(&rel) {
-            // Documented no-verdict testbench (see TESTBENCHES): $FF82 would
-            // be power-on HRAM.
+        if is_exempt(&rel) {
+            // No verdict to read (TESTBENCHES), or one that cannot be a pass
+            // (STALE_EXPECTATIONS).
             continue;
         }
         let path = root.join(&rel);
@@ -224,6 +251,23 @@ fn gbmicrotest_dmg_matrix() {
         &results,
         &harness::parse_baseline(BASELINE_TXT),
     );
+}
+
+/// The corrected builds of the [`STALE_EXPECTATIONS`] ROMs pass. They are
+/// committed, so this never skips.
+#[test]
+fn corrected_fixtures_pass() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../roms/gbmicrotest-fixed");
+    for name in CORRECTED_FIXTURES {
+        let path = dir.join(name);
+        let rom = std::fs::read(&path).unwrap_or_else(|e| {
+            panic!(
+                "cannot read {}: {e} (rebuild per roms/gbmicrotest-fixed/README.md)",
+                path.display()
+            )
+        });
+        assert_eq!(run_case(name, &rom), Ok(()), "{name}");
+    }
 }
 
 /// DMG sprite0 mode-3→0 boundary read (`ppu_sprite0_scx{2,6}_b`). Each `_b`
@@ -255,8 +299,8 @@ fn eager_dmg_sprite0_passes() {
 }
 
 /// Self-verifying coverage: claimed ∩ exempted = ∅ and claimed ∪ exempted
-/// equals the on-disk ROM set, with the suite size and testbench count
-/// pinned so a changed checkout or a typo in [`TESTBENCHES`] fails loudly.
+/// equals the on-disk ROM set, with the suite size and both exempt counts
+/// pinned so a changed checkout or a typo in an exempt list fails loudly.
 #[test]
 fn gbmicrotest_inventory_covers_directory() {
     let Some(root) = common::gbtr_root() else {
@@ -274,13 +318,19 @@ fn gbmicrotest_inventory_covers_directory() {
     union.sort();
     let on_disk = suite_roms(&root);
     assert_eq!(union, on_disk, "inventory does not cover gbmicrotest/");
-    // Every documented testbench must actually exist on disk (typo guard),
-    // and the partition sizes are pinned to the v7.0 release contents:
-    // 513 ROMs = 483 claimed pass/fail tests + 30 no-verdict testbenches.
-    assert_eq!(exempted.len(), TESTBENCHES.len(), "missing testbench ROM");
-    assert_eq!(TESTBENCHES.len(), 30, "testbench set changed");
+    // Every exempt name must actually exist on disk (typo guard), and the
+    // partition sizes are pinned to the v7.0 release contents: 513 ROMs =
+    // 480 claimed pass/fail tests + 31 no-verdict testbenches + 2 stale
+    // expectations.
+    assert_eq!(
+        exempted.len(),
+        TESTBENCHES.len() + STALE_EXPECTATIONS.len(),
+        "missing exempt ROM"
+    );
+    assert_eq!(TESTBENCHES.len(), 31, "testbench set changed");
+    assert_eq!(STALE_EXPECTATIONS.len(), 2, "stale-expectation set changed");
     assert_eq!(on_disk.len(), 513, "gbmicrotest ROM count changed");
-    assert_eq!(claimed.len(), 483);
+    assert_eq!(claimed.len(), 480);
 }
 
 #[cfg(test)]
@@ -325,7 +375,7 @@ mod tests {
             Some(DEADLINE_TCYCLES)
         );
         assert_eq!(long_run("gbmicrotest/ppu_sprite0_scx2_b.gb"), None);
-        assert!(!is_testbench("gbmicrotest/is_if_set_during_ime0.gb"));
+        assert!(!is_exempt("gbmicrotest/is_if_set_during_ime0.gb"));
     }
 
     #[test]

@@ -1,50 +1,7 @@
-# gbmicrotest known-failure baseline (ratchet) — one case key per line.
-# Discovered empirically on this emulator (Phase B); shrink as fixes land,
-# never grow.
+# gbmicrotest known-failure baseline (ratchet) — one case key per line;
+# never grow it.
 #
-# Floor classes (letters per the index in baselines/gambatte.txt):
-# dma_basic and oam_int_if_level_d are class F (asset defect / real
-# hardware divergence — never fix in core); the win*_b + ppu_sprite0_*_b
-# rows are class H one-dot conflicts (lift: sub-dot IF-flop modeling —
-# their gambatte window/late_* siblings pin the opposite dot, so don't
-# chase one-sidedly); the remaining oam_int/int_oam/lcdon/
-# stat_write_glitch rows are line-0/lcd-enable OAM-pulse chains
-# not yet derived. halt_op_dupe_delay and stat_write_glitch_l154_d are
-# asset defects (class F): the first expects DIV = $55 63 M-cycles after
-# a DIV reset, the second FF0F = $E0 a frame after its only FF0F write
-# with IE 0, against vblank2_int_if_b.
-#
-# Re-baselined 2026-06 twice: the DMG post-boot LCD phase pin (70164,
-# the poweron tables) + STAT mode-2 pulse wave flipped 60 rows, and the
-# mode-0 event-grid re-derivation (flip/IRQ at pipe end - 2; see
-# ppu/render.rs m0_flip_events) flipped 46 more (the hblank_int_scx*
-# dispatch/_if/_nops grids, int_hblank_* incl. all 8 halt rows,
-# hblank_int_l0, ppu_sprite0_scx1/2/5/6_b, sprite4_*, win*_a leftovers,
-# win10_scx3_b). The remaining win*_b rows want a 2-dot flip lead on the
-# lcd-enable line-1 window lines where the gambatte window/late_* rows
-# pin the 1-dot stalled-window lead we model — a documented one-dot
-# conflict (see baselines/gambatte.txt). lcdon_to_oam_int_l* and the
-# remaining oam_int/int_oam rows are line-0/lcd-enable OAM-pulse chains
-# not yet derived. dma_basic.gb can never report a verdict: it overwrites
-# the HRAM result block with its DMA routine, so after two frames $FF82
-# reads a code byte ($18) — a permanent no-verdict entry.
-gbmicrotest/dma_basic.gb [Dmg]
-# oam_int_if_level_d: an m2 enable committing one M-cycle after the
-# line-start pulse re-decides it on DMG (gambatte m2enable/late_enable_1
-# dmg08_out2, hardware-verified on DMG) but not on AGS — this ROM's
-# expectation header says "pass - ags" and only the (2,0) cell sibling
-# (oam_int_if_level_c, E2) is model-consistent. A real DMG-vs-AGS
-# divergence carried by the Dmg-modeled run; un-baselining it needs an
-# Agb-side STAT-event table.
-gbmicrotest/halt_op_dupe_delay.gb [Dmg]
-gbmicrotest/stat_write_glitch_l154_d.gb [Dmg]
-
-# win0-7_b (and win0_scx3_b): the same one-dot stalled-window-lead
-# conflict as the win8-15_b block above (these legs additionally carry
-# the WX<=7 6-dot-stall anchor pinned by mealybug m3_window_timing).
-# --- polled bare-line mode-0 read edge, DMG (2026-08-06) ---
-# ppu_sprite0_scx{3,7}_b lifted with the DMG side of the `flip - 5` polled read
-# edge (+6/-0 with the four wilbertpol hblank_ly_scx_timing_variant_nops legs).
-# scx{2,6}_b read exactly at `2*flip` and pass either way — they bound the
-# constant from above, not to 0. See docs/hardware-state/ppu-timing.md
-# "The FF41 read frame".
+# Empty: every ROM the matrix runs passes. The ROMs it does not run are
+# listed with their evidence in tests/gbtr/gbmicrotest.rs: TESTBENCHES (no
+# verdict is ever stored) and STALE_EXPECTATIONS (the expected value is
+# unreachable; the corrected builds in roms/gbmicrotest-fixed/ run instead).
