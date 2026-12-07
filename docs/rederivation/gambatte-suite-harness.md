@@ -270,8 +270,8 @@ check, which mirrored the old one. Its body was removed in the preparation
 commit 585e9c8b and rewritten by a sandboxed implementation session under the
 enforced clean room (`docs/rederivation/cleanroom/`) from a behaviour-only
 specification, with no access to the old code or history (2d20e38c). The
-re-check then found its doc comment and the kept test
-`blank_wants_a_paper_top_row_only` also identical to the honor-system
+re-check then found its doc comment and the kept
+test (blank_wants_a_paper_top_row_only, as of 94330653) also identical to the honor-system
 version; both were removed in the preparation commit b7404125 and rewritten
 in the clean room in 5b5d8b0b (the test is now
 `blank_judges_every_top_row_pixel_and_nothing_below`, beside
