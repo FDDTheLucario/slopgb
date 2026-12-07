@@ -41,7 +41,7 @@ fn kernel_pair_matches_sameboy_target() {
             // Same 16-frame protocol + OCR as `run_case`'s `Check::Hex` arm.
             let mut gb = harness::boot(&rom, model);
             run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-            check_hex_screen(gb.frame(), expect, model.is_cgb()).unwrap_or_else(|e| {
+            check_hex_screen(&rom, gb.frame(), expect).unwrap_or_else(|e| {
                 panic!("{rel} [{model:?}] expected out{expect} (flag-on): {e}")
             });
         }
@@ -72,7 +72,7 @@ fn eager_halt_entry_rewind_passes() {
     for model in [Model::Dmg, Model::Cgb] {
         let mut gb = harness::boot(&rom, model);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), "0A", model.is_cgb())
+        check_hex_screen(&rom, gb.frame(), "0A")
             .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out0A (eager): {e}"));
     }
 }
@@ -126,7 +126,7 @@ fn eager_halt_entry_m0_peek_passes_dmg() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }
@@ -175,7 +175,7 @@ fn eager_ds_mode3_entry_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager): {e}"));
     }
 }
@@ -234,7 +234,7 @@ fn eager_ff0f_read_peek_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, model);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, model.is_cgb())
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out{expect} (eager): {e}"));
     }
 }
@@ -291,7 +291,7 @@ fn eager_dmg_scx_m3_extend_bare_exit_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, model);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, model.is_cgb())
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out{expect}: {e}"));
     }
 }
@@ -511,7 +511,7 @@ fn eager_dispatch_samples_if_after_the_low_push() {
         for model in [Model::Dmg, Model::Cgb] {
             let mut gb = harness::boot(&rom, model);
             run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-            check_hex_screen(gb.frame(), expect, model.is_cgb())
+            check_hex_screen(&rom, gb.frame(), expect)
                 .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out{expect}: {e}"));
         }
     }
@@ -551,7 +551,7 @@ fn eager_dispatch_holds_the_vram_dma_block() {
         let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect}: {e}"));
     }
 }

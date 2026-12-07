@@ -52,6 +52,9 @@ fn shows_digit(rom: &[u8], frame: &[u32], i: usize, digit: usize) -> bool {
 /// `hex` (either case) printed from the left of the top tile row in `rom`'s
 /// own digit tiles.
 pub fn check_hex_screen(rom: &[u8], frame: &[u32], hex: &str) -> Result<(), String> {
+    if hex.len() > SCREEN_W / 8 {
+        return Err(format!("{hex} does not fit one tile row"));
+    }
     let printed = hex.chars().enumerate().all(|(i, c)| {
         let digit = c
             .to_digit(16)
@@ -178,6 +181,7 @@ mod tests {
         check_hex_screen(&rom, &frame, "E0").unwrap();
         check_hex_screen(&rom, &frame, "0E").unwrap_err();
         assert_eq!(read_hex_screen(&rom, &frame), "E0A");
+        check_hex_screen(&rom, &frame, &"0".repeat(SCREEN_W / 8 + 1)).unwrap_err();
     }
 
     #[test]

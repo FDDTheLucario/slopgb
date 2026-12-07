@@ -8,13 +8,15 @@
 //! (`docs/hardware-state/power-on-ram.md`). A reference that displays an OBJ
 //! colour its ROM never writes shows that unit's power-on value, so the
 //! machine judged against it must start with the same value. Measured over
-//! the v7.0 corpus (2026-12-07): replacing every OBJ palette byte with its
-//! complement moves the judged frame of exactly three cases, and only
-//! through OBJ palette 0 colour 2. No other entry is displayed or read by
-//! any judged case, so no other entry is installed; those keep the pinned
+//! the v7.0 corpus (2026-12-07): complementing all 64 OBJ palette bytes
+//! changes the judged frame of three cases and the verdict of no other, and
+//! complementing one entry at a time moves those three only through OBJ
+//! palette 0 colour 2. That entry is installed; the others keep the pinned
 //! power-on model.
 
 use super::*;
+use crate::common::framecmp;
+use slopgb_core::SCREEN_W;
 
 /// An OBJ palette entry a reference picture displays though its ROM never
 /// writes it.
@@ -40,9 +42,10 @@ const SHOWN_OBJ_COLOURS: [ShownColour; 1] = [ShownColour {
 }];
 
 /// A machine for one case: [`harness::boot`], then on a CGB running a
-/// CGB-flagged cart (header `$143` bit 7, Pan Docs "CGB Flag") the entries
+/// CGB-flagged cart (header `$143` bit 7, Pan Docs "CGB Flag") the colours
 /// of [`SHOWN_OBJ_COLOURS`], written through OCPS/OCPD with OCPS restored.
-/// In DMG compatibility mode the cart cannot reach OBJ palette RAM and
+/// Bit 15 of each entry is never displayed and keeps the power-on model's
+/// value. In DMG compatibility mode the cart cannot reach OBJ palette RAM and
 /// neither does this.
 pub(super) fn boot_on_reference_unit(rom: &[u8], model: Model) -> GameBoy {
     let mut gb = harness::boot(rom, model);
@@ -51,6 +54,7 @@ pub(super) fn boot_on_reference_unit(rom: &[u8], model: Model) -> GameBoy {
         for shown in &SHOWN_OBJ_COLOURS {
             let index = 8 * shown.palette + 2 * shown.colour;
             let [lo, hi] = shown.value.to_le_bytes();
+            let hi = hi | (gb.cgb_palette_ram().1[index + 1] & 0x80);
             gb.debug_write(0xFF6A, 0x80 | index as u8);
             gb.debug_write(0xFF6B, lo);
             gb.debug_write(0xFF6B, hi);

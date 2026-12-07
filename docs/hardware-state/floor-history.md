@@ -266,8 +266,8 @@ against SameBoy").
 
 The three `spx2` rows [Cgb] show OBJ palette 0 colour 2, which their ROM
 never writes: power-on palette RAM, per unit. They pass over the reference
-unit's image, which the suite starts CGB carts on (`gambatte.rs`
-`REFERENCE_OBJ_PALETTE_RAM`; docs/hardware-state/power-on-ram.md).
+unit's colour for that entry, which the suite starts CGB-flagged carts with
+(`SHOWN_OBJ_COLOURS`; docs/hardware-state/power-on-ram.md).
 `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30; `scx_0761c0/_ds_5/_6`
 [Cgb] by SameBoy's double-speed SCX instant with the map column formed on the
 fetch step's first dot.

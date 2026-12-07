@@ -197,15 +197,18 @@ one single-speed M-cycle), else $FF.
     stat-mode-sprites leaves 24 entries unwritten with objects on. Both fail
     over the dmg08 OAM and at every seed, and pass with OAM cleared. The age
     capture setup is undocumented.
-* The gambatte suite starts every CGB-flagged cart on CGB with OBJ palette
-  RAM holding `cgbObjpDump` (`gambatte.rs` `REFERENCE_OBJ_PALETTE_RAM`,
-  written through FF6A/FF6B at hand-off, OCPS left at the boot ROM's `$81`).
-  gambatte starts each CGB run from that image and its reference PNGs are its
-  own frames (white is its `#F8F8F8`), so a ROM that shows an OBJ colour it
-  never wrote shows that unit's cells; the model draws another unit's and
-  does not copy one unit's cells into every machine. Three ROMs show it, the
-  `scx_during_m3` `spx2` rows of the seed sweep. The core, the golden and the
-  other suites are not touched: there the seed decides.
+* The gambatte suite starts every CGB-flagged cart on CGB with OBJ palette 0
+  colour 2 = `$4261` (`SHOWN_OBJ_COLOURS`,
+  `tests/gbtr/gambatte/reference_unit.rs`, written through FF6A/FF6B at
+  hand-off, OCPS restored): the one power-on OBJ colour a reference shows,
+  read back from the reference pixel through the howto's colour conversion.
+  The references are frames over one unit's cells, so a ROM that shows an
+  OBJ colour it never wrote shows that unit's; the model draws another
+  unit's. Three ROMs show it, the `scx_during_m3` `spx2` rows of the seed
+  sweep. Complementing all 64 OBJ palette bytes changes no other judged
+  frame (2026-12-07), so the other entries and bit 15 keep the model. The
+  core, the golden and the other suites are not touched: there the seed
+  decides.
 * gbmicrotest's protocol: each verdict is one `test_end2` store to $FF82
   (`macros.inc`) and an endless loop, with no "not done" value, so every ROM
   runs the howto's two frames (`is_if_set_during_ime0`: 0.6 s) and $FF82 is
@@ -244,8 +247,8 @@ PNGs are gambatte's own frames over `cgbObjpDump` and want that unit's word,
 `$4261` (bytes 4-5). The model draws another word per seed (`$0462` at the
 pinned one), so over the model alone all three fail at the pinned seed and at
 all five, by those 8 pixels' colour alone; the chance a seed draws that
-15-bit word is 1 in 14 000. The gambatte suite therefore starts on the
-reference unit's image (below), and the three pass at every seed.
+15-bit word is 1 in 14 000. The gambatte suite therefore installs that word
+(below), and the three pass at every seed.
 
 `cargo test -p slopgb-core --test gbtr golden_seed_sweep -- --ignored
 --nocapture` lists the golden lines that move with the seed (the cases that

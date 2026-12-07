@@ -1293,7 +1293,7 @@ fails now). Population B, 4:
 | rows | count | needs |
 |---|---|---|
 | `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | out of the matrix: its picture is a drawing the `_cgb04c` capture of `scx_0360c0/scx_during_m3_ds_3` supersedes (see [Render-register writes](#render-register-writes), "Two pictures of one kernel") |
-| `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | not timing: pixel 0 is an object pixel in OBJ palette 0 colour 2, which the ROM never writes (`ppu-render.md`, "two pixel rows decide on an unwritten palette entry"); the harness starts CGB carts on gambatte's reference OBJ palette RAM (`REFERENCE_OBJ_PALETTE_RAM`, `tests/gbtr/gambatte.rs`) |
+| `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | not timing: pixel 0 is an object pixel in OBJ palette 0 colour 2, which the ROM never writes (`ppu-render.md`, "two pixel rows decide on an unwritten palette entry"); the harness starts CGB-flagged carts with the colour the references show for that entry (`SHOWN_OBJ_COLOURS`, `tests/gbtr/gambatte/reference_unit.rs`) |
 | `bgtiledata/bgtiledata_spx08_ds_4` | 1 | lifted: the LCDC.4 write lands on a tile-data read ([Render-register writes](#render-register-writes)) |
 
 Population C, 0: the eight `dma/hdma_*speedchange*` rows pass with the

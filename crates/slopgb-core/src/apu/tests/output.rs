@@ -239,7 +239,7 @@ fn high_pass_removes_dc_offset() {
 fn raw_tap_is_pre_average_pre_high_pass() {
     // Constant DC input (DAC on, channel silent): the raw pre-filter
     // tap must report bit-identical samples for the whole run —
-    // gambatte's testrunner judges silence by raw-sample equality —
+    // the gambatte harness judges silence by raw-sample equality —
     // while the filtered drain_samples output decays through the
     // output capacitor (i.e. varies).
     let mut h = H::dmg();

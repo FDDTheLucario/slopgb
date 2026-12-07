@@ -43,8 +43,8 @@ impl Apu {
     /// Move the raw audio tap into `out`: one stereo sample per dot,
     /// captured in [`Self::output_cycle`] straight off the channel mixer
     /// *before* the box-average resampler and the high-pass "output
-    /// capacitor". This is the stream gambatte's testrunner inspects for
-    /// its `_outaudio` sample-equality verdicts — equality there must not
+    /// capacitor". This is the stream the gambatte harness judges for its
+    /// `_outaudio` sample-equality verdicts — equality there must not
     /// be broken by a decaying high-pass tail (false "sound") or created
     /// by the filter flattening distinct inputs (false "silence"). Capped
     /// at [`RAW_SAMPLE_CAP`]; drain right before the frame under test.

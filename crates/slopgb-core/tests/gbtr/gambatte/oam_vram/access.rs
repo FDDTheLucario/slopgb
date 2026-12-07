@@ -37,7 +37,7 @@ fn sprite_kernel_pair_matches_sameboy_target() {
         for model in [Model::Dmg, Model::Cgb] {
             let mut gb = harness::boot(&rom, model);
             run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-            check_hex_screen(gb.frame(), expect, model.is_cgb())
+            check_hex_screen(&rom, gb.frame(), expect)
                 .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out{expect}: {e}"));
         }
     }
@@ -92,7 +92,7 @@ fn eager_ds_access_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager): {e}"));
     }
 }
@@ -159,7 +159,7 @@ fn eager_ss_access_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager): {e}"));
     }
 }

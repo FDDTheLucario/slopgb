@@ -22,14 +22,15 @@ pub enum CgbColorMap {
     /// FF/AA/55/00 greys for DMG (src/ppu/mod.rs) — the acid2s, mealybug,
     /// age, blargg, ...
     Identity,
-    /// The gambatte suite's PNGs are rendered through gambatte's own
-    /// CGB-to-RGB conversion; re-encode the emulator pixel the same way
-    /// before comparing (see [`gambatte_rgb`]).
+    /// The gambatte suite's PNGs are rendered through the CGB-to-RGB
+    /// conversion its howto states; re-encode the emulator pixel the same
+    /// way before comparing (see [`gambatte_rgb`]).
     Gambatte,
 }
 
-/// Re-encode one XRGB8888 emulator pixel through gambatte's CGB-to-RGB
-/// conversion (gambatte-core `gbcToRgb32`):
+/// Re-encode one XRGB8888 emulator pixel through the gambatte suite's
+/// CGB-to-RGB conversion, as the bundle's gambatte
+/// `game-boy-test-roms-howto.md` states it ("Screenshot Colors"):
 ///
 /// ```text
 /// r8 = (r5*13 + g5*2 + b5     ) / 2
@@ -44,9 +45,8 @@ pub enum CgbColorMap {
 /// to `x` (the `| (x >> 2)` part only fills the low 3 bits) —
 /// `five_bit_recovery_is_lossless` proves it exhaustively.
 ///
-/// Public for the gambatte suite's hex-screen comparator, which re-encodes
-/// emulator pixels through this conversion before masking
-/// (`gbtr/gambatte.rs::masked_pixel`).
+/// Public for the gambatte harness, which inverts it to read an OBJ palette
+/// entry back from a reference pixel (`gbtr/gambatte/reference_unit.rs`).
 pub fn gambatte_rgb(px: u32) -> u32 {
     let r5 = (px >> 19) & 0x1F;
     let g5 = (px >> 11) & 0x1F;

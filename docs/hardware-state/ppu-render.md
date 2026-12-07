@@ -159,8 +159,8 @@ palette RAM gambatte dumped from its CGB and starts every run from
 its `#F8F8F8`), so they show that unit. Ours is the power-on model's draw for
 another unit, `$0462` at the suites' pinned seed
 ([power-on-ram.md](power-on-ram.md)): the same 8 pixels differ, in colour
-only. The gambatte suite starts CGB carts on that unit's image instead, and
-there the row passes ("The residue is known", below).
+only. The gambatte suite installs that unit's word for this entry, and there
+the row passes ("Lifted in the harness", below).
 
 SameBoy does not reproduce it either — its tester disables `GB_random`, so its
 power-on palette fill is all zero and its pixel there is `(0,0,0)` against the
@@ -170,10 +170,10 @@ and the fine-scroll discard / mixer / attribute paths are all ruled out
 (`discard` is 0 on those lines; the mixer has the sprite winning with
 `sp0=2`, `sp_bgprio=false`, `bg_attr=00`, LCDC `93`).
 
-`bgtiledata_spx09_ds_4` [Cgb] is the same shape and the same verdict: 16 px,
-ours white against the reference's `$986098`, with every palette the ROM writes
-holding greys. Both rows pass: the gambatte suite starts CGB-flagged carts on
-the reference unit's OBJ palette RAM ("Lifted in the harness", below).
+`bgtiledata_spx09_ds_4` [Cgb] was the same shape: 16 px, ours white against
+the reference's `$986098`, with every palette the ROM writes holding greys. It
+passes now without any OBJ palette install: complementing all 64 OBJ palette
+bytes leaves its judged frame unchanged (2026-12-07).
 
 Re-ranking OUR frame against the reference the way SameBoy's frame is ranked
 separates this class mechanically, so a row with a raw mismatch and a ZERO rank mismatch is
@@ -1298,10 +1298,12 @@ every unit, so the model does not copy the dump and these rows do not follow
 from it: the suites' pinned seed draws `$0462` for the word the references
 show as `$4261`, and the same 8 pixels differ.
 
-**Lifted in the harness (2026-12-06).** gambatte's references are its own
-frames over that dump, so the gambatte suite starts CGB-flagged carts on the
-reference unit's OBJ palette RAM (`gambatte.rs` `REFERENCE_OBJ_PALETTE_RAM`).
-All three rows pass, at every seed; the core and the golden keep the model.
+**Lifted in the harness (2026-12-06, narrowed 2026-12-07).** The references
+are frames over one unit's cells, so the gambatte suite starts CGB-flagged
+carts with OBJ palette 0 colour 2 = `$4261`, read back from the reference
+pixel (`SHOWN_OBJ_COLOURS`, `tests/gbtr/gambatte/reference_unit.rs`); no
+other OBJ palette entry decides a judged frame. All three rows pass, at every
+seed; the core and the golden keep the model.
 
 #### Measured dead end: the CGB LCDC render-view delay (2026-07-31)
 
