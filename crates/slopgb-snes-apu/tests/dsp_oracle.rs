@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Richard Moch
+
+//! The S-DSP oracle differential (`docs/rederivation/snes-audio.md` task 2):
+//! seeded streams (`dsp_oracle/fuzz.rs`) run through the in-tree `SDsp` and
+//! through the `dsp_trace` example build that `SLOPGB_DSP_ORACLE` names, and
+//! every sample's stereo output, ENVX, OUTX and ENDX plus the final RAM must
+//! agree (`dsp_oracle/stream.rs`). On a difference both sides dump the stream
+//! and the failure names the first differing sample.
+//!
+//! ```sh
+//! SLOPGB_DSP_ORACLE=<dsp_trace> cargo test -p slopgb-snes-apu --test dsp_oracle -- --ignored
+//! ```
+//!
+//! `SLOPGB_DSP_FUZZ_N` streams (default 1000) from seed `SLOPGB_DSP_FUZZ_SEED`
+//! (default 0).
+
+#[path = "dsp_oracle/fuzz.rs"]
+mod fuzz;
+#[path = "dsp_oracle/stream.rs"]
+mod stream;
+
+use std::collections::HashSet;
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use stream::{Aram, Item, Stream};
+
+static ZERO: Aram = [0; 0x1_0000];
+
+/// Streams per oracle process.
+const BATCH: u64 = 100;
+
+fn env_u64(name: &str, default: u64) -> u64 {
+    std::env::var(name).map_or(default, |v| {
+        v.parse().unwrap_or_else(|_| panic!("{name}={v}"))
+    })
+}
+
+/// Run `streams` through the oracle binary with `args`; its stdout lines.
+fn oracle(bin: &Path, streams: &[Stream], args: &[&str]) -> Vec<String> {
+    let text: String = streams.iter().map(Stream::to_text).collect();
+    let mut child = Command::new(bin)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{}: {e}", bin.display()));
+    let mut stdin = child.stdin.take().expect("piped stdin");
+    let out = std::thread::scope(|s| {
+        s.spawn(move || stdin.write_all(text.as_bytes()));
+        child.wait_with_output().expect("oracle output")
+    });
+    assert!(
+        out.status.success(),
+        "oracle failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The first line where the two dumps of `s` differ, with the stream saved
+/// for a rerun by hand.
+fn locate(bin: &Path, s: &Stream) -> String {
+    let ours = stream::dump(s, &ZERO, true);
+    let theirs = oracle(bin, std::slice::from_ref(s), &["--voices"]);
+    let file = std::env::temp_dir().join(format!("dsp-oracle-{}.stream", s.name));
+    let _ = std::fs::write(&file, s.to_text());
+    let at = (0..ours.len().max(theirs.len()))
+        .find(|&i| ours.get(i) != theirs.get(i))
+        .unwrap_or(0);
+    format!(
+        "{} ({}): dump line {at}\n  ours:   {}\n  oracle: {}",
+        s.name,
+        file.display(),
+        ours.get(at).map_or("<end>", String::as_str),
+        theirs.get(at).map_or("<end>", String::as_str)
+    )
+}
+
+#[test]
+#[ignore = "needs SLOPGB_DSP_ORACLE=<dsp_trace binary>"]
+fn dsp_fuzz_matches_oracle() {
+    let bin = std::env::var_os("SLOPGB_DSP_ORACLE")
+        .expect("set SLOPGB_DSP_ORACLE to the oracle's dsp_trace binary");
+    let bin = Path::new(&bin);
+    let n = env_u64("SLOPGB_DSP_FUZZ_N", 1000);
+    let first = env_u64("SLOPGB_DSP_FUZZ_SEED", 0);
+    let next = AtomicU64::new(0);
+    let failed = Mutex::new(Vec::new());
+    let jobs = std::thread::available_parallelism().map_or(4, |j| j.get());
+    std::thread::scope(|s| {
+        for _ in 0..jobs {
+            s.spawn(|| {
+                loop {
+                    let b = next.fetch_add(BATCH, Ordering::Relaxed);
+                    if b >= n {
+                        break;
+                    }
+                    let seeds = first + b..first + n.min(b + BATCH);
+                    let streams: Vec<Stream> = seeds.clone().map(fuzz::stream).collect();
+                    let theirs = oracle(bin, &streams, &["--hash"]);
+                    assert_eq!(theirs.len(), streams.len(), "oracle line count");
+                    for ((seed, st), line) in seeds.zip(streams).zip(theirs) {
+                        if stream::hash_line(&st, &ZERO) != line {
+                            failed.lock().unwrap().push((seed, st));
+                        }
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort_by_key(|(seed, _)| *seed);
+    let shown: Vec<String> = failed.iter().take(5).map(|(_, s)| locate(bin, s)).collect();
+    assert!(
+        failed.is_empty(),
+        "{} of {n} streams differ from the oracle; first {}:\n{}",
+        failed.len(),
+        shown.len(),
+        shown.join("\n")
+    );
+}
+
+#[test]
+fn stream_text_round_trips() {
+    for seed in 0..20 {
+        let s = fuzz::stream(seed);
+        assert_eq!(stream::parse(&s.to_text()), Ok(vec![s]));
+    }
+    let bad = "stream a 8\nreg 5 4c 01\nreg 4 4c 01\n";
+    assert!(stream::parse(bad).is_err(), "decreasing sample index");
+    assert!(
+        stream::parse("stream a 8\nreg 8 4c 01\n").is_err(),
+        "past the end"
+    );
+}
+
+/// The fuzzer reaches every BRR filter × shift and end/loop form, both
+/// envelope kinds and all four GAIN modes, every noise rate and EDL, the
+/// echo, modulation and noise enables, soft reset, ENDX writes and the
+/// read-only mirror.
+#[test]
+fn fuzzer_covers_every_mode() {
+    let mut headers = HashSet::new();
+    let mut rng = fuzz::Rng(1);
+    for _ in 0..2000 {
+        let brr = fuzz::brr_source(&mut rng);
+        headers.extend(brr.chunks(9).map(|b| b[0]));
+    }
+    for filter_shift in 0..64u8 {
+        let (shift, filter) = (filter_shift >> 2, filter_shift & 3);
+        assert!(
+            headers
+                .iter()
+                .any(|h| h >> 4 == shift && h >> 2 & 3 == filter),
+            "BRR shift {shift} filter {filter}"
+        );
+    }
+    assert!(headers.iter().any(|h| h & 3 == 3) && headers.iter().any(|h| h & 3 == 1));
+
+    let mut writes = HashSet::new();
+    for seed in 0..300 {
+        for e in fuzz::stream(seed).events {
+            if let Item::Reg { reg, val } = e.item {
+                writes.insert((reg, val));
+            }
+        }
+    }
+    let any = |f: &dyn Fn(u8, u8) -> bool| writes.iter().any(|&(r, v)| f(r, v));
+    for rate in 0..32 {
+        assert!(
+            any(&|r, v| r == 0x6C && v & 0x1F == rate),
+            "noise rate {rate}"
+        );
+    }
+    for edl in 0..16 {
+        assert!(any(&|r, v| r == 0x7D && v & 0x0F == edl), "EDL {edl}");
+    }
+    // 0: direct; 4-7: GAIN bit 7 with mode bits 6-5.
+    let gain_mode = |v: u8| if v & 0x80 == 0 { 0 } else { 4 + (v >> 5 & 3) };
+    for mode in [0, 4, 5, 6, 7] {
+        assert!(
+            any(&|r, v| r < 0x80 && r & 0x0F == 7 && gain_mode(v) == mode),
+            "GAIN mode {mode}"
+        );
+    }
+    assert!(
+        any(&|r, v| r < 0x80 && r & 0x0F == 5 && v & 0x80 != 0),
+        "ADSR"
+    );
+    assert!(
+        any(&|r, v| r < 0x80 && r & 0x0F == 5 && v & 0x80 == 0),
+        "GAIN"
+    );
+    assert!(any(&|r, v| r == 0x4C && v != 0), "KON");
+    assert!(any(&|r, v| r == 0x5C && v != 0), "KOF");
+    assert!(any(&|r, v| r == 0x2D && v & 0xFE != 0), "PMON");
+    assert!(any(&|r, v| r == 0x3D && v != 0), "NON");
+    assert!(any(&|r, v| r == 0x4D && v != 0), "EON");
+    assert!(any(&|r, v| r == 0x0D && v != 0), "EFB");
+    assert!(any(&|r, v| r == 0x6C && v & 0x80 != 0), "soft reset");
+    assert!(any(&|r, _| r == 0x7C), "ENDX write");
+    assert!(any(&|r, _| r >= 0x80), "mirror");
+}

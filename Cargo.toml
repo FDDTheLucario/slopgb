@@ -50,3 +50,10 @@ opt-level = 2
 
 [profile.test.package.slopgb-core]
 opt-level = 2
+
+# The S-DSP oracle differential runs 100 000 streams of 4096 samples.
+[profile.dev.package.slopgb-snes-apu]
+opt-level = 2
+
+[profile.test.package.slopgb-snes-apu]
+opt-level = 2
