@@ -587,11 +587,11 @@ fn recent_roms_submenu_lists_entries_or_a_greyed_placeholder() {
 
 #[test]
 fn link_submenu_greys_rows_by_state() {
-    // `SubMenu::link(active, listening, printer)`. Order matches
+    // `SubMenu::link(active, listening, printer, bgb)`. Order matches
     // main-sub-link.png: Listen / Connect / Disconnect / Cancel listen, then
-    // slopgb's printer rows after a separator.
+    // slopgb's BGB-protocol toggle and, after a separator, its printer rows.
     let labels = |s: &SubMenu| -> Vec<String> { s.items.iter().map(|i| i.label.clone()).collect() };
-    let idle = SubMenu::link(PARENT, false, false, false);
+    let idle = SubMenu::link(PARENT, false, false, false, false);
     assert_eq!(idle.kind, SubKind::Link);
     assert_eq!(
         labels(&idle),
@@ -600,11 +600,15 @@ fn link_submenu_greys_rows_by_state() {
             "Connect",
             "Disconnect",
             "Cancel listen",
+            "BGB protocol",
             "",
             "Attach printer...",
             "Detach printer"
         ]
     );
+    assert_eq!(idle.choices[4], Some(SubChoice::LinkToggleBgb));
+    assert!(!idle.items[4].checked, "unchecked on the slopgb protocol");
+    assert!(SubMenu::link(PARENT, false, false, false, true).items[4].checked);
     // Idle (no socket): Listen + Connect enabled; Disconnect + Cancel greyed.
     assert_eq!(idle.choices[0], Some(SubChoice::LinkListen));
     assert_eq!(idle.choices[1], Some(SubChoice::LinkConnect));
@@ -613,34 +617,44 @@ fn link_submenu_greys_rows_by_state() {
 
     // Active + not listening (dialing or connected): only Disconnect is live —
     // it both aborts a pending dial and tears down a live connection.
-    let conn = SubMenu::link(PARENT, true, false, false);
+    let conn = SubMenu::link(PARENT, true, false, false, true);
     assert_eq!(conn.choices[0], None, "Listen greyed while active");
     assert_eq!(conn.choices[1], None, "Connect greyed while active");
     assert_eq!(conn.choices[2], Some(SubChoice::LinkDisconnect));
     assert_eq!(conn.choices[3], None);
+    assert_eq!(
+        conn.choices[4], None,
+        "the protocol is fixed while a link is up"
+    );
+    assert!(conn.items[4].checked, "greyed, it still shows the protocol");
 
     // Listening (active, waiting for a peer): only Cancel listen is live.
-    let listen = SubMenu::link(PARENT, true, true, false);
+    let listen = SubMenu::link(PARENT, true, true, false, false);
     assert_eq!(listen.choices[0], None, "Listen greyed while listening");
     assert_eq!(listen.choices[1], None, "Connect greyed while listening");
     assert_eq!(listen.choices[2], None, "Disconnect greyed while listening");
     assert_eq!(listen.choices[3], Some(SubChoice::LinkCancelListen));
-    assert_eq!(listen.choices[5], None, "no printer while a socket is up");
+    assert_eq!(listen.choices[6], None, "no printer while a socket is up");
 }
 
 #[test]
 fn link_submenu_printer_rows_exclude_the_socket() {
     // Idle: the printer can be attached; nothing to detach.
-    let idle = SubMenu::link(PARENT, false, false, false);
-    assert!(idle.items[4].separator);
-    assert_eq!(idle.choices[5], Some(SubChoice::PrinterAttach));
-    assert_eq!(idle.choices[6], None, "Detach greyed with no printer");
-    // Printer attached: it holds the port, so Listen/Connect/Attach grey out.
-    let printing = SubMenu::link(PARENT, false, false, true);
+    let idle = SubMenu::link(PARENT, false, false, false, false);
+    assert!(idle.items[5].separator);
+    assert_eq!(idle.choices[6], Some(SubChoice::PrinterAttach));
+    assert_eq!(idle.choices[7], None, "Detach greyed with no printer");
+    // Printer attached: it holds the port, so Listen/Connect/Attach and the
+    // protocol toggle grey out.
+    let printing = SubMenu::link(PARENT, false, false, true, false);
     assert_eq!(printing.choices[0], None, "Listen greyed while printing");
     assert_eq!(printing.choices[1], None, "Connect greyed while printing");
-    assert_eq!(printing.choices[5], None, "Attach greyed while attached");
-    assert_eq!(printing.choices[6], Some(SubChoice::PrinterDetach));
+    assert_eq!(printing.choices[4], None, "protocol greyed while printing");
+    assert_eq!(printing.choices[6], None, "Attach greyed while attached");
+    assert_eq!(printing.choices[7], Some(SubChoice::PrinterDetach));
+    // A BGB socket up: the printer cannot be attached.
+    let bgb_link = SubMenu::link(PARENT, true, false, false, true);
+    assert_eq!(bgb_link.choices[6], None, "Attach greyed while BGB-linked");
 }
 
 #[test]

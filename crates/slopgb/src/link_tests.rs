@@ -43,7 +43,7 @@ fn packet_roundtrips() {
 // ---- Task 9: real localhost TCP ----
 
 /// Spin-wait (bounded) for `f` to hold; fail the test on timeout.
-fn wait_until(label: &str, mut f: impl FnMut() -> bool) {
+pub(super) fn wait_until(label: &str, mut f: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while Instant::now() < deadline {
         if f() {
@@ -177,7 +177,7 @@ fn poll_blocking_returns_packet_or_times_out() {
 
 /// A ROM that arms an external-clock (slave) transfer: SB <- `byte`, SC <- 0x80,
 /// then self-loops. Run a few steps to execute the four setup instructions.
-fn slave_arm_rom(byte: u8) -> Vec<u8> {
+pub(super) fn slave_arm_rom(byte: u8) -> Vec<u8> {
     let mut rom = vec![0u8; 0x8000];
     rom[0x0100..0x010A].copy_from_slice(&[
         0x3E, byte, // ld a, byte
@@ -189,7 +189,7 @@ fn slave_arm_rom(byte: u8) -> Vec<u8> {
     rom
 }
 
-fn armed_slave_gb(byte: u8) -> GameBoy {
+pub(super) fn armed_slave_gb(byte: u8) -> GameBoy {
     let mut gb = GameBoy::new(Model::Dmg, slave_arm_rom(byte)).unwrap();
     for _ in 0..6 {
         gb.step();
@@ -216,7 +216,7 @@ fn apply_sync1_completes_armed_slave_and_replies() {
 
 /// A ROM that runs a master (internal-clock) transfer: SB <- 0, SC <- 0x81,
 /// then self-loops. The transfer shifts in whatever the link feeds it.
-fn master_xfer_rom() -> Vec<u8> {
+pub(super) fn master_xfer_rom() -> Vec<u8> {
     let mut rom = vec![0u8; 0x8000];
     rom[0x0100..0x010A].copy_from_slice(&[
         0x3E, 0x00, // ld a, 0
@@ -288,7 +288,7 @@ fn buffered_master_byte_completes_when_slave_arms() {
 /// A serial-exchange ROM: run `count` transfers sending `start`, `start+1`, …,
 /// storing each received byte at WRAM 0xC000.. , then self-loop. `sc` selects
 /// internal-clock master (0x81) or external-clock slave (0x80).
-fn multi_xfer_rom(count: u8, start: u8, sc: u8) -> Vec<u8> {
+pub(super) fn multi_xfer_rom(count: u8, start: u8, sc: u8) -> Vec<u8> {
     let mut rom = vec![0u8; 0x8000];
     rom[0x0100..0x011D].copy_from_slice(&[
         0x06, count, // ld b,count
@@ -563,6 +563,10 @@ fn pump_tears_down_on_peer_disconnect() {
     });
     assert!(!link.is_active(), "dead socket dropped");
     assert!(!link.is_connected() && !link.is_listening());
+    assert_eq!(
+        link.status_label().as_deref(),
+        Some("link dropped: peer closed the link")
+    );
 }
 
 #[test]
@@ -579,9 +583,14 @@ fn pump_reaps_a_listener_whose_worker_died_without_attaching() {
     let mut gb = GameBoy::new(Model::Dmg, slave_arm_rom(0x00)).unwrap();
     wait_until("dead worker reaped", || {
         link.pump(&mut gb);
-        link.status_label().is_none()
+        !link.is_active()
     });
-    assert!(!link.is_active() && !link.is_listening() && !link.is_connected());
+    assert!(!link.is_listening() && !link.is_connected());
+    assert_eq!(
+        link.status_label().as_deref(),
+        Some("link dropped: link socket closed"),
+        "the title says why the link went away"
+    );
 }
 
 #[test]

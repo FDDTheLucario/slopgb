@@ -182,9 +182,11 @@ impl App {
     }
 
     /// Apply any deferred joypad ops at their captured sub-frame offset, just
-    /// before the frame pacers run. A no-op when nothing is queued.
+    /// before the frame pacers run. A no-op when nothing is queued. A BGB
+    /// link caps the offset at its window, since these steps run unpumped.
     pub(crate) fn apply_pending_input(&mut self) {
-        input::apply_input(&mut self.session.gb, &mut self.input_ops, self.input_offset);
+        let offset = self.link.window_cap(self.input_offset);
+        input::apply_input(&mut self.session.gb, &mut self.input_ops, offset);
     }
 
     /// While frozen (paused / no ROM / debugger-broken) no frame runs, so a

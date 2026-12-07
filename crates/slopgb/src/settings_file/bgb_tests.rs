@@ -33,6 +33,7 @@ fn settings_round_trip_through_bgb_ini() {
         break_sgb_transfer: true,
         ff_speed: 5,
         framerate_limit: 30,
+        link_protocol: crate::link::Protocol::Bgb,
         bootrom_dmg: "dmg.bin".to_string(),
         esc_shows_debugger: false,
         allow_opposing: true,

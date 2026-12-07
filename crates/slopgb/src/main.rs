@@ -538,6 +538,21 @@ impl App {
         let gamepad_bindings = gamepad::GamepadBindings::from_config(&settings.gamepad_map);
         let bindings = keymap::KeyBindings::from_config(&settings.key_map);
         let current_rom = opts.rom.clone();
+        // The link protocol: `--link-protocol` / SLOPGB_LINK_PROTOCOL for this
+        // run, else the Link menu's saved choice.
+        let mut link = link::Link::new();
+        link.set_protocol(
+            opts.link_protocol
+                .or_else(|| {
+                    let v = std::env::var("SLOPGB_LINK_PROTOCOL").ok()?;
+                    let p = link::Protocol::from_key(&v);
+                    if p.is_none() {
+                        eprintln!("slopgb: ignoring SLOPGB_LINK_PROTOCOL={v} (slopgb or bgb)");
+                    }
+                    p
+                })
+                .unwrap_or(settings.link_protocol),
+        );
         let mut app = Self {
             opts,
             boot_rom,
@@ -607,7 +622,7 @@ impl App {
             path_purpose: PathPurpose::LoadRom,
             file_picker: None,
             picker_last_click: None,
-            link: link::Link::new(),
+            link,
             mcp,
             plugins,
             recent,

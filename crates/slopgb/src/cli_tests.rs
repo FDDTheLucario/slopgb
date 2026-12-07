@@ -223,6 +223,26 @@ fn parse_mcp_port() {
 }
 
 #[test]
+fn parse_link_protocol() {
+    use crate::link::Protocol;
+    assert_eq!(
+        parse_run(&["--link-protocol", "bgb", "g.gb"])
+            .unwrap()
+            .link_protocol,
+        Some(Protocol::Bgb)
+    );
+    assert_eq!(
+        parse_run(&["--link-protocol", "SLOPGB"])
+            .unwrap()
+            .link_protocol,
+        Some(Protocol::Slopgb)
+    );
+    assert_eq!(parse_run(&["g.gb"]).unwrap().link_protocol, None);
+    assert!(parse(&["--link-protocol"]).is_err()); // value missing
+    assert!(parse(&["--link-protocol", "vba"]).is_err());
+}
+
+#[test]
 fn parse_plugins_dir() {
     use std::path::PathBuf;
     assert_eq!(

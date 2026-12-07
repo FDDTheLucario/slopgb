@@ -207,6 +207,17 @@ impl App {
         self.request_game_redraw();
     }
 
+    /// Adopt a bgb.ini's settings and recent ROMs (Other -> Import), applying
+    /// them live, the link protocol included, and saving them natively.
+    fn import_bgb_settings(&mut self, path: &Path) {
+        let loaded = crate::settings_file::import_bgb(path);
+        self.settings = loaded.settings;
+        self.recent = loaded.recent;
+        self.link.set_protocol(self.settings.link_protocol);
+        self.apply_settings();
+        println!("slopgb: imported settings from {}", path.display());
+    }
+
     /// Carry out an accepted path entry per its purpose. `pub(crate)`: both the
     /// typed modal (this file) and the file-picker guards in `main.rs`/
     /// `app_menu.rs` route their accepted path through this one sink.
@@ -308,14 +319,7 @@ impl App {
                     Err(e) => self.show_error("Export bgb.ini failed", e.to_string()),
                 }
             }
-            PathPurpose::SettingsImportBgb => {
-                let loaded = crate::settings_file::import_bgb(path);
-                self.settings = loaded.settings;
-                self.recent = loaded.recent;
-                // Apply the imported settings live + persist them to the native store.
-                self.apply_settings();
-                println!("slopgb: imported settings from {}", path.display());
-            }
+            PathPurpose::SettingsImportBgb => self.import_bgb_settings(path),
             PathPurpose::CheatSave => match std::fs::write(path, self.cheats.to_file_text()) {
                 Ok(()) => println!("slopgb: saved cheats to {}", path.display()),
                 Err(e) => self.show_error("Save cheats failed", e.to_string()),

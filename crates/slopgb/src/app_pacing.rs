@@ -105,10 +105,11 @@ impl App {
                 // audio is mixed in by the SGB coprocessor inside `drain_audio`.
                 pipe.pump(&mut self.session.gb);
                 frames += 1;
-                // A silent link peer left the master stalled (run_one_frame
-                // timed out): stop the wake instead of blocking again per frame
-                // (audio underrun) — the next wake retries.
-                if self.session.gb.link_stalled() {
+                // A silent link peer left the master stalled, or a BGB link
+                // waits for its peer's clock (run_one_frame timed out): stop
+                // the wake instead of blocking again per frame (audio
+                // underrun) — the next wake retries.
+                if self.link.is_held(&self.session.gb) {
                     break;
                 }
             }
@@ -140,7 +141,7 @@ impl App {
             hit = run_one_frame(&mut self.session.gb, &bps, &mut self.link, &freeze, &cheats);
             self.discard_audio();
             frames += 1;
-            if self.session.gb.link_stalled() {
+            if self.link.is_held(&self.session.gb) {
                 break; // silent peer: stop the wake (see run_audio_paced)
             }
         }
@@ -174,7 +175,7 @@ impl App {
                 _ => self.discard_audio(),
             }
             frames += 1;
-            if self.session.gb.link_stalled() {
+            if self.link.is_held(&self.session.gb) {
                 break; // silent peer: stop the wake (see run_audio_paced)
             }
         }
@@ -266,6 +267,12 @@ impl App {
 /// transfer is 4096 cycles).
 const LINK_CHUNK_CYCLES: u32 = 4096;
 
+/// Wall time one linked frame may take before it yields to the event loop,
+/// about four frames: a slow peer (every wait up to `STALL_POLL`) then lowers
+/// the frame rate instead of holding the window unresponsive for the whole
+/// frame, while a frame that is merely slow to emulate still finishes.
+const LINK_FRAME_WALL: Duration = Duration::from_millis(64);
+
 /// Run one frame, halting early at a breakpoint when armed, then pump the serial
 /// link (swap any completed-transfer byte with the peer). A free function (not a
 /// method) so the pacers can call it while the audio pipe holds `&mut
@@ -308,6 +315,10 @@ fn advance_frame(
     // Debugger armed: a single breakpoint-aware frame (breakpoints take priority
     // over link cadence). A stalled master still pumps for its reply.
     if let Some(list) = breakpoints {
+        // A BGB link ahead of its peer's clock holds the frame.
+        if link.next_slice(gb, CYCLES_PER_FRAME).is_none() {
+            return false;
+        }
         let hit = gb.run_frame_until_breakpoint(list).is_some();
         link.pump(gb);
         if gb.link_stalled() {
@@ -332,16 +343,24 @@ fn advance_frame(
 /// Run one frame in [`LINK_CHUNK_CYCLES`] slices, pumping the link between each,
 /// and return the number of slices run. A connected slave exchanges a byte per
 /// slice; a stalled master whose peer stays silent (`pump_blocking` yields no
-/// reply) breaks the frame early, resuming next tick. Extracted from
+/// reply), a BGB link at the end of its window, or a frame past
+/// [`LINK_FRAME_WALL`] breaks the frame early, resuming next tick. Extracted from
 /// [`advance_frame`] so the chunk cadence is unit-testable without a live socket:
 /// a disconnected frontend [`Link`](crate::link::Link) makes `pump`/`pump_blocking`
 /// inert, so the loop is driven purely by the core's frame boundary and stall.
-fn run_chunked_linked_frame(gb: &mut GameBoy, link: &mut crate::link::Link) -> usize {
+pub(crate) fn run_chunked_linked_frame(gb: &mut GameBoy, link: &mut crate::link::Link) -> usize {
     let target = gb.frame_count().wrapping_add(1);
     let deadline = gb.cycles().wrapping_add(u64::from(CYCLES_PER_FRAME));
+    let started = Instant::now();
     let mut chunks = 0;
     while gb.frame_count() != target && gb.cycles() < deadline {
-        gb.run_slice(LINK_CHUNK_CYCLES);
+        if started.elapsed() >= LINK_FRAME_WALL {
+            break;
+        }
+        let Some(slice) = link.next_slice(gb, LINK_CHUNK_CYCLES) else {
+            break; // a BGB link is at the end of its window: resume next frame
+        };
+        gb.run_slice(slice);
         chunks += 1;
         link.pump(gb);
         if gb.link_stalled() && !link.pump_blocking(gb) {
@@ -375,6 +394,7 @@ mod tests {
             cgb_palette: Vec::new(),
             plugin_flags: Vec::new(),
             printer: None,
+            link_protocol: None,
             headless: None,
             argv: Vec::new(),
         };

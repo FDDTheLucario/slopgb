@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Serial **Link cable** over TCP — bgb-compatible 8-byte packet framing,
-//! driven by a background socket thread so the paced UI never blocks. Uses
-//! `std::net` + `std::thread` + `std::sync::mpsc` only (respects the frontend's
-//! winit/softbuffer/cpal-only, no-Cargo-dep rule).
+//! Serial **Link cable** over TCP, in one of two wire protocols that share
+//! bgb's 8-byte packet framing, driven by a background socket thread so the
+//! paced UI never blocks. Uses `std::net` + `std::thread` + `std::sync::mpsc`
+//! only (respects the frontend's winit/softbuffer/cpal-only, no-Cargo-dep rule).
 //!
 //! The core serial port exposes a golden-safe byte-exchange hook
 //! (`GameBoy::link_connect`/`link_take_send`/`link_push_recv`/
 //! `link_slave_transfer`, all inert when disconnected). This module is the
-//! transport + protocol glue: it ships the byte a completed master transfer
-//! produced to the peer (a `SYNC1` packet) and feeds a peer's byte back into
-//! the core. The model is a per-byte swap with one transfer of latency — what
-//! bgb/SameBoy/gambatte do over TCP; games handshake around it.
+//! transport + protocol glue:
 //!
-//! Scope (this milestone "starts" Link): slopgb↔slopgb linking with the bgb
-//! packet *format* so a future session can complete bgb-wire interop
-//! (timestamp-precise lockstep) without reshaping the transport.
+//! - [`Protocol::Slopgb`]: slopgb's own byte-level lockstep, slopgb↔slopgb
+//!   only. A completed master transfer ships its byte (`SYNC1`) and holds until
+//!   the peer's byte comes back; a peer byte waits for our slave to arm.
+//! - [`Protocol::Bgb`]: the BGB link protocol 1.4 (`bgb.rs`), timestamped so
+//!   the two machines run within a window of each other — links with BGB and
+//!   the emulators that implement its protocol.
 
 use std::collections::VecDeque;
 use std::io::{Read, Write};
@@ -32,6 +32,8 @@ use slopgb_core::GameBoy;
 
 use crate::net_worker::ReapedWorker;
 use crate::printer::Printer;
+
+mod bgb;
 
 /// bgb's default link port.
 pub const DEFAULT_PORT: u16 = 8765;
@@ -97,10 +99,47 @@ pub mod cmd {
     pub const SYNC1: u8 = 104;
     /// Slave replies with its data byte (`b2`=data).
     pub const SYNC2: u8 = 105;
-    /// Peer is closing the link.
+    /// BGB: `b2`=1 answers a `SYNC1` with no passive transfer armed; `b2`=0
+    /// carries the sender's timestamp.
+    pub const SYNC3: u8 = 106;
+    /// BGB: emulator status flags (`b2`: running, paused, supports reconnect).
+    pub const STATUS: u8 = 108;
+    /// Peer is closing the link (BGB: "wantdisconnect").
     pub const DISCONNECT: u8 = 109;
-    // bgb also defines SYNC3 (106, idle keep-alive) and STATUS (108, run/pause)
-    // — added when timestamp-precise bgb-wire interop lands.
+}
+
+/// The slopgb protocol's `VERSION` body: bgb's 1.4 with `b4` = 'S', so a BGB
+/// peer (which checks all three bytes) refuses it instead of linking with a
+/// protocol it cannot pace, and a BGB-mode slopgb can name the mismatch.
+const SLOPGB_VERSION: (u8, u8, u8) = (1, 4, b'S');
+
+/// Which wire protocol a link speaks, chosen before Listen / Connect.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Protocol {
+    /// slopgb's own lockstep: links only with another slopgb.
+    #[default]
+    Slopgb,
+    /// The BGB link protocol 1.4: links with BGB and its compatibles.
+    Bgb,
+}
+
+impl Protocol {
+    /// The settings-file / CLI spelling.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Slopgb => "slopgb",
+            Self::Bgb => "bgb",
+        }
+    }
+
+    /// Parse [`Self::key`]'s spelling (case-insensitive).
+    #[must_use]
+    pub fn from_key(s: &str) -> Option<Self> {
+        [Self::Slopgb, Self::Bgb]
+            .into_iter()
+            .find(|p| p.key().eq_ignore_ascii_case(s))
+    }
 }
 
 /// An 8-byte bgb link packet: a command, three data bytes, and a little-endian
@@ -418,12 +457,32 @@ pub struct Link {
     /// The virtual Game Boy Printer, plugged in instead of a cable peer (the
     /// two are exclusive: attaching it tears any socket down).
     printer: Option<Printer>,
+    /// The protocol the next Listen / Connect speaks.
+    protocol: Protocol,
+    /// The protocol of the current socket, fixed at its Listen / Connect.
+    live: Protocol,
+    /// The live BGB session while the socket speaks [`Protocol::Bgb`].
+    bgb: Option<bgb::Bgb>,
+    /// Why the last link dropped, shown until the next Listen / Connect.
+    error: Option<String>,
 }
 
 impl Link {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The protocol the next Listen / Connect speaks.
+    #[must_use]
+    pub fn protocol(&self) -> Protocol {
+        self.protocol
+    }
+
+    /// Choose the protocol for the next Listen / Connect (a live link keeps
+    /// the one it started with).
+    pub fn set_protocol(&mut self, protocol: Protocol) {
+        self.protocol = protocol;
     }
 
     /// Listen for an incoming peer on the default port (bgb "Listen").
@@ -438,6 +497,7 @@ impl Link {
         let sock = LinkSocket::listen(port)?;
         self.reset_to(Some(sock));
         self.listening = true;
+        self.live = self.protocol;
         Ok(())
     }
 
@@ -446,6 +506,7 @@ impl Link {
         self.port_free()?;
         let sock = LinkSocket::connect(host, port)?;
         self.reset_to(Some(sock));
+        self.live = self.protocol;
         Ok(())
     }
 
@@ -476,14 +537,25 @@ impl Link {
     /// standalone (golden) behavior.
     pub fn disconnect(&mut self, gb: &mut GameBoy) {
         self.printer = None;
-        if self.attached {
-            // Best-effort notify the peer before dropping the socket.
-            if let Some(s) = &self.socket {
-                s.send(Packet::new(cmd::DISCONNECT, 0, 0, 0));
-            }
+        // Best-effort notify the peer before dropping the socket. A BGB peer
+        // takes `wantdisconnect` only once it advertised reconnect support.
+        let notify = self.attached
+            && self
+                .bgb
+                .as_ref()
+                .is_none_or(bgb::Bgb::peer_supports_reconnect);
+        if let (true, Some(s)) = (notify, &self.socket) {
+            s.send(Packet::new(cmd::DISCONNECT, 0, 0, 0));
         }
         self.reset_to(None);
         gb.link_connect(false);
+    }
+
+    /// Drop the link because of `why`, keeping the reason for the title bar.
+    fn fail(&mut self, gb: &mut GameBoy, why: String) {
+        eprintln!("slopgb: link dropped: {why}");
+        self.disconnect(gb);
+        self.error = Some(why);
     }
 
     fn reset_to(&mut self, sock: Option<LinkSocket>) {
@@ -492,6 +564,8 @@ impl Link {
         self.attached = false;
         self.seq = 0;
         self.pending_master.clear();
+        self.bgb = None;
+        self.error = None;
     }
 
     /// Whether a listener is waiting for its peer (and not yet connected).
@@ -520,23 +594,31 @@ impl Link {
         self.socket.as_ref().map(LinkSocket::port)
     }
 
-    /// A short status label for the window title (bgb shows the link state),
-    /// or `None` when no link is up: `"linked"` once connected, else
-    /// `"listening :<port>"` (we bound the port) or `"connecting :<port>"`
-    /// (we are dialing a peer) while the link is coming up.
+    /// A short status label for the window title (bgb shows the link state):
+    /// the printer's own label while it is plugged in, else `"linked"` once
+    /// connected, else `"listening :<port>"` (we bound the
+    /// port) or `"connecting :<port>"` (we are dialing a peer) while the link
+    /// is coming up, tagged `(BGB)` on the BGB protocol; `"link dropped: …"`
+    /// after a fault; `None` otherwise.
     #[must_use]
     pub fn status_label(&self) -> Option<String> {
         if let Some(p) = &self.printer {
             return Some(p.status_label());
         }
-        let socket = self.socket.as_ref()?;
-        if socket.is_connected() {
-            Some("linked".to_owned())
+        let Some(socket) = self.socket.as_ref() else {
+            return self.error.as_ref().map(|e| format!("link dropped: {e}"));
+        };
+        let state = if socket.is_connected() {
+            "linked".to_owned()
         } else if self.listening {
-            Some(format!("listening :{}", socket.port()))
+            format!("listening :{}", socket.port())
         } else {
-            Some(format!("connecting :{}", socket.port()))
-        }
+            format!("connecting :{}", socket.port())
+        };
+        Some(match self.live {
+            Protocol::Slopgb => state,
+            Protocol::Bgb => format!("{state} (BGB)"),
+        })
     }
 
     /// Per-frame pump: complete the handshake, ship the core's outgoing serial
@@ -558,7 +640,12 @@ impl Link {
             .as_ref()
             .is_some_and(|s| s.is_finished() && !s.is_connected());
         if (self.attached && !self.is_connected()) || worker_died {
-            self.disconnect(gb);
+            let why = if self.attached {
+                "peer closed the link"
+            } else {
+                "link socket closed"
+            };
+            self.fail(gb, why.to_owned());
             return;
         }
         if !self.is_connected() {
@@ -567,7 +654,21 @@ impl Link {
         if !self.attached {
             self.attached = true;
             gb.link_connect(true);
-            self.emit(Packet::new(cmd::VERSION, 1, 4, 0));
+            match self.live {
+                Protocol::Slopgb => {
+                    let (major, minor, tag) = SLOPGB_VERSION;
+                    self.emit(Packet::new(cmd::VERSION, major, minor, tag));
+                }
+                Protocol::Bgb => self.bgb = Some(bgb::Bgb::new(gb)),
+            }
+        }
+        // A reset or ROM change builds a fresh machine with no peer attached.
+        if !gb.link_connected() {
+            gb.link_connect(true);
+        }
+        if self.bgb.is_some() {
+            self.pump_bgb(gb);
+            return;
         }
         // Ship our master transfer's outgoing byte(s) as SYNC1.
         while let Some(byte) = gb.link_take_send() {
@@ -601,6 +702,10 @@ impl Link {
         }
         if !self.is_connected() {
             return false;
+        }
+        if self.bgb.is_some() {
+            self.wait_bgb(gb);
+            return !gb.link_stalled();
         }
         if let Some(p) = self
             .socket

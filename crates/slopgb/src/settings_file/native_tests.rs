@@ -65,6 +65,7 @@ fn settings_and_recent_round_trip() {
         start_in_debugger: true,
         mem_live_update: false,
         cpu_usage_meter: true,
+        link_protocol: crate::link::Protocol::Bgb,
         bootrom_dmg: "x.bin".to_string(),
         ..Settings::default()
     };

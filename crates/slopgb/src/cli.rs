@@ -66,8 +66,12 @@ OPTIONS:
 // No `"\` opening continuation here (unlike `USAGE_HEAD`): that continuation
 // trims ALL leading whitespace off the line right after it, and this tail's
 // very first line legitimately needs its 4-space `OPTIONS` indent kept.
-const USAGE_TAIL: &str =
-    "    --ram-init <SPEC> Power-on RAM: poweron[:seed] the patterns measured on
+const USAGE_TAIL: &str = "    --link-protocol <P>
+                      Serial link wire protocol: slopgb (default, links with
+                      slopgb) or bgb (BGB link protocol 1.4, links with BGB).
+                      Overrides the Link menu's saved choice for this run.
+                      Also via SLOPGB_LINK_PROTOCOL
+    --ram-init <SPEC> Power-on RAM: poweron[:seed] the patterns measured on
                       real hardware (default, fixed seed); fill:HH one byte
                       everywhere (fill:00 zeroes); random[:seed] unstructured
                       noise. A .sav still overrides cart SRAM.
@@ -92,8 +96,9 @@ for its context menu.
 
 A ROM file dropped onto the window is loaded in place of the current one.
 Set SLOPGB_OPEN_TOOLS=debugger,vram,iomap to open debug windows at startup.
-Serial link cable: open the game-window right-click Link menu (Listen / Connect),
-or set SLOPGB_LINK_LISTEN=1 / SLOPGB_LINK_CONNECT=host:port to link at startup.
+Serial link cable: open the game-window right-click Link menu (Listen / Connect,
+BGB protocol), or set SLOPGB_LINK_LISTEN=1 / SLOPGB_LINK_CONNECT=host:port to
+link at startup.
 ";
 
 /// The full `--help` text: the built-in `OPTIONS` block plus whatever the
@@ -208,6 +213,9 @@ pub(crate) struct Options {
     /// value (`Session::set_plugin_flags`); the frontend keeps no typed field.
     /// A flag with `arg == "none"` is recorded with an empty value.
     pub(crate) plugin_flags: Vec<(String, String)>,
+    /// `--link-protocol slopgb|bgb`: the serial link's wire protocol for this
+    /// run (`None` = the saved Link menu choice).
+    pub(crate) link_protocol: Option<crate::link::Protocol>,
     /// The slopscript case to run non-interactively (`--headless <path>`).
     /// `PathBuf::from("-")` means "read the script from stdin" — the runner
     /// interprets that literal, `parse` just stores it. `None` = the normal
@@ -257,6 +265,7 @@ impl Options {
         let mut plugin_flags = Vec::new();
         let mut headless = None;
         let mut printer = None;
+        let mut link_protocol = None;
         // Every bare argument, in order; what it means (a ROM path, or the
         // headless script's argv) is decided once at the end, since
         // `--headless` may appear before or after them.
@@ -286,6 +295,10 @@ impl Options {
                 }
                 s if s.starts_with("--printer") => printer = Some(printer_dir(s)?),
                 "--model" => model = Some(parse_model(&value(&mut args, "--model")?)?),
+                "--link-protocol" => {
+                    link_protocol =
+                        Some(parse_link_protocol(&value(&mut args, "--link-protocol")?)?)
+                }
                 "--ram-init" => ram_init = Some(parse_ram_init(&value(&mut args, "--ram-init")?)?),
                 "--cgb-palette" => {
                     cgb_palette = parse_cgb_palette(&value(&mut args, "--cgb-palette")?)?
@@ -318,20 +331,7 @@ impl Options {
                 _ => positional.push(arg),
             }
         }
-        // A headless run: the script names its own ROM (via gb:load_rom), so
-        // every bare argument is the script's argv and there is no separate
-        // rom slot. Otherwise: unchanged from before --headless existed — the
-        // first bare argument is the ROM, a second is an error naming
-        // `positional[1]`, the second bare argument, exactly as the
-        // pre-`--headless` code named the second one it encountered.
-        let (rom, argv) = if headless.is_some() {
-            (None, positional)
-        } else {
-            if positional.len() > 1 {
-                return Err(format!("unexpected extra argument '{}'", positional[1]));
-            }
-            (positional.into_iter().next().map(PathBuf::from), Vec::new())
-        };
+        let (rom, argv) = rom_and_argv(headless.is_some(), positional)?;
         // A missing ROM is no longer an error: slopgb boots to a blank LCD and
         // loads one later (bgb behaviour — the CLI execution dependency is gone).
         Ok(ParseOutcome::Run(Self {
@@ -349,10 +349,30 @@ impl Options {
             cgb_palette,
             plugin_flags,
             printer,
+            link_protocol,
             headless,
             argv,
         }))
     }
+}
+
+/// What the bare arguments mean. A headless run: the script names its own ROM
+/// (via gb:load_rom), so every bare argument is the script's argv and there is
+/// no separate rom slot. Otherwise: unchanged from before --headless existed —
+/// the first bare argument is the ROM, a second is an error naming
+/// `positional[1]`, the second bare argument, exactly as the pre-`--headless`
+/// code named the second one it encountered.
+fn rom_and_argv(
+    headless: bool,
+    positional: Vec<String>,
+) -> Result<(Option<PathBuf>, Vec<String>), String> {
+    if headless {
+        return Ok((None, positional));
+    }
+    if positional.len() > 1 {
+        return Err(format!("unexpected extra argument '{}'", positional[1]));
+    }
+    Ok((positional.into_iter().next().map(PathBuf::from), Vec::new()))
 }
 
 /// The path argument after `flag`, or the "`flag` requires a path" error.
@@ -384,6 +404,12 @@ fn printer_dir(arg: &str) -> Result<Option<PathBuf>, String> {
 fn value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
     args.next()
         .ok_or_else(|| format!("{flag} requires a value"))
+}
+
+/// Parse a `--link-protocol` value.
+fn parse_link_protocol(v: &str) -> Result<crate::link::Protocol, String> {
+    crate::link::Protocol::from_key(v)
+        .ok_or_else(|| format!("invalid --link-protocol '{v}' (expected slopgb or bgb)"))
 }
 
 /// Default xorshift seed for a bare `--ram-init random` — a fixed value so
