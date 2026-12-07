@@ -7978,8 +7978,8 @@ gbmicrotest/ppu_sprite_testbench.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/ppu_sprite_testbench.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/ppu_spritex_vs_scx.gb [Cgb] | 45d1d6d03e58c925 | b6b0632d997517d6
 gbmicrotest/ppu_spritex_vs_scx.gb [Dmg] | a95f46fb19bda525 | b6b0632d997517d6
-gbmicrotest/ppu_win_vs_wx.gb [Cgb] | 357392b1d78e56e5 | b6b0632d997517d6
-gbmicrotest/ppu_win_vs_wx.gb [Dmg] | 50fcd440d9f8f065 | b6b0632d997517d6
+gbmicrotest/ppu_win_vs_wx.gb [Cgb] | 87fa046c911f4925 | b6b0632d997517d6
+gbmicrotest/ppu_win_vs_wx.gb [Dmg] | 6d97882fe8e84165 | b6b0632d997517d6
 gbmicrotest/ppu_wx_early.gb [Cgb] | a204a5461775b0e5 | b6b0632d997517d6
 gbmicrotest/ppu_wx_early.gb [Dmg] | 8c98519f9f747165 | b6b0632d997517d6
 gbmicrotest/sprite4_0_a.gb [Cgb] | c41d57f08f4b9325 | b6b0632d997517d6

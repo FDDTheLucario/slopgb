@@ -21,7 +21,7 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 59 baselined floor cases (per-suite below), all 226 suite tests green.
+- 21 baselined floor cases (per-suite below), all 226 suite tests green.
 - Every harness machine and the golden power up with
   `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); gbmicrotest and
   the DMG-family age machines pin zeroed RAM. `SLOPGB_RAM_SEED` re-runs at
@@ -29,22 +29,23 @@
   rows that move.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
-  runs the harness on the legacy clock for A/B scoring: its census fails 245
-  cases, the 55 below plus 190 the derived clock recovered, so that run trips
-  the stale-entry ratchet by design.
+  runs the harness on the legacy clock for A/B scoring: its census fails 248
+  cases, the 21 below plus 227 the derived rules recovered (the APU's derived
+  rules ride the same switch), so that run trips the stale-entry ratchet by
+  design.
 
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7216 cases, 55 baselined. Re-count after any lift
+row is one rom×model case; 7216 cases, 21 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
 |---|---|---|
 | acid | 4 | 0 |
-| age | 84 | 1 |
+| age | 84 | 0 |
 | blargg | 82 | 1 |
-| gambatte | 5272 | 41 |
+| gambatte | 5272 | 16 |
 | gbmicrotest | 483 | 3 |
 | mealybug | 55 | 1 |
 | mooneye2022 | 559 | 0 |

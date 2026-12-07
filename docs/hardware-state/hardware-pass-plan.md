@@ -23,6 +23,20 @@ instrument (`examples/probe_iotrace.rs`), and passing siblings as constraints.
 No row-fitted laws; every instant cites the rows that bracket it; the default
 census loses nothing; deleting a legacy compensation counts as progress.
 
+## Status (2026-12-06)
+
+| workstream | rows | outcome |
+|---|---|---|
+| A. APU event timing | 21 | all lifted |
+| B. DMG BGP writes during mode 3 | 12 | none lifted; the `2 + (dot & 1)` parity commit is replaced by a derived blend lag, the rows classified (see below) |
+| C. Render-register writes | 17 | 12 lifted, 5 classified |
+| D. Line 0's dot before mode 2 on CPU CGB C | 4 | all lifted (DMG-cart boot hand-off 4 dots on) |
+| E. The speed switch's TIMA edge on CPU CGB E | 1 | lifted (one reset instant, the divider carry cut) |
+| F. DMG STAT / LYC writes | 4 | all lifted |
+
+The floor census holds 21 rows: 17 hardware-pass rows SameBoy also fails,
+and 4 asset defects. No failing row is one SameBoy passes.
+
 ## Test ROM sources
 
 Read a failing row's source before deriving from it: it says what the kernel

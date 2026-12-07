@@ -43,6 +43,6 @@ asm → SameBoy/mooneye/gambatte source.
 ```sh
 cargo test -p slopgb-core --lib <module>
 cargo test -p slopgb-core --test mooneye     # 559/559
-cargo test -p slopgb-core --test gbtr        # 226/226 green (59 baselined), ~4 min
+cargo test -p slopgb-core --test gbtr        # 226/226 green (21 baselined), ~4 min
 cargo run  -p slopgb-core --example run_mooneye -- <rom> [model]
 ```

@@ -171,7 +171,7 @@ emulated s.
 ## State
 
 Baseline (all green, on `main`): mooneye **559/559** (rom×model), gbtr v7.0
-**226/226** suite tests green with **59** baselined floor cases (every entry in
+**226/226** suite tests green with **21** baselined floor cases (every entry in
 `tests/gbtr/baselines/*.txt` plus the in-source `BASELINE` arrays), core lib +
 frontend green, clippy clean. The hardware-derived line clock
 (`LineClock::Derived`, [`docs/hardware-state/line-start-timeline.md`](docs/hardware-state/line-start-timeline.md))
