@@ -87,7 +87,7 @@ top + 8 half-dots against our IF at 5:4). On that clock SameBoy raises
 
 | event | SameBoy dot | ours |
 |---|---|---|
-| OAM rise, lines 1-143 | 3 | 0 (the engine re-evaluates the interrupt mode = 2 every dot from the line top) |
+| OAM rise, lines 1-143 | 3 | 0 (the OAM source is up from the line top) |
 | OAM rise, line 0 | 4 | 4 |
 | LYC rise, lines 0-152 | 4 | 4 |
 

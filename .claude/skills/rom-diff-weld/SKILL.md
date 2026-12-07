@@ -47,10 +47,10 @@ The failing frame's shifted write/dispatch sets — or the read lands against �
 
 **(a) a write-dot latch** (grep the field + where it's assigned `= self.dot`):
 - the window machine's write-dot latches (being re-derived, `ppu/render/window.rs`)
-- the `eng_stat` / `eng_stat_pending` commit dot (FF41 STAT engine, `ppu/regs.rs` / `stat_irq/`)
+- the staged FF41 enable commit dot (`ppu/stat_engine.rs`, `ppu/stat_write.rs`)
 - the SCX fine-scroll match dot (`hunt_match_dot`)
 - the mode-0 emission dot / `m0_flip_events` `flip_dot` (`ppu/render/mode0.rs`)
-- the FF0F glitch mode-0 mask / ack-squash window (`stat_irq/ff0f.rs`, `interconnect/speed.rs`)
+- the FF0F glitch mode-0 mask / ack-squash window (`interconnect/speed.rs`)
 
 **(b) a render-FSM / read-context state term** — when two ROMs read at the SAME dot/rphd but want opposite outcomes, the discriminator is NOT the read position; it's the state the read carries:
 - `read_carried` — polled read (`false`) vs a carried mode-2-ISR read (`true`); the exit's `- carry` term already owns carried reads, so a `!read_carried`-gated arm separates a polled read from a carried one at the same rphd (**this cracked sprite0, #11eh — the sole discriminator where #11eg's uniform `ARM8BIAS` sweep saw a false "rphd-512 weld"**).

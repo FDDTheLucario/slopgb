@@ -66,12 +66,7 @@ impl Ppu {
 
         w.u8(self.lcdc);
         w.u8(self.stat_en);
-        w.u8(self.eng_stat);
-        w.write_opt(&self.eng_stat_pending, |w, p| {
-            w.u8(p.phase1);
-            w.u8(p.k);
-        });
-        w.u8(self.eng_mfi_prev);
+        self.write_stat_enables_state(w);
         w.u8(self.scy);
         w.u8(self.scx);
         w.u8(self.ly);
@@ -108,9 +103,7 @@ impl Ppu {
         w.bool(self.irq_done);
         w.u16(self.flip_dot);
         w.bool(self.m0_src);
-        w.u8(self.mode_for_interrupt);
-        self.stat_update.write_state(w);
-        w.bool(self.lyc_interrupt_line);
+        self.write_stat_line_state(w);
         w.write_opt(&self.lyc_ev_m_staged, |w, &(a, b)| {
             w.u8(a);
             w.u8(b);
@@ -163,13 +156,7 @@ impl Ppu {
 
         self.lcdc = r.u8()?;
         self.stat_en = r.u8()?;
-        if r.version() >= 2 {
-            self.read_stat_engine(r)?;
-        } else {
-            // v1's STAT line read the register itself; the engine's view of
-            // it starts there (it only moves on a write).
-            self.eng_stat = self.stat_en;
-        }
+        self.read_stat_enables_state(r)?;
         self.scy = r.u8()?;
         self.scx = r.u8()?;
         self.ly = r.u8()?;
@@ -243,19 +230,9 @@ impl Ppu {
         if r.version() < 36 {
             r.skip(1)?; // retired: `m0_rise_dot`
         }
-        if r.version() >= 2 {
-            self.mode_for_interrupt = r.u8()?;
-            if r.version() < 36 {
-                r.skip(1)?; // retired: `mfi_m0_prev`
-            }
-            self.stat_update.read_state(r)?;
-            self.lyc_interrupt_line = r.bool()?;
-        }
+        self.read_stat_line_state(r)?;
         if r.version() < 40 {
             r.skip(1)?; // retired: the mode-0 rise flag (v1 has it too)
-        }
-        if (2..=5).contains(&r.version()) {
-            r.skip(2)?; // two retired clock-mode flags
         }
         if (11..36).contains(&r.version()) {
             r.skip(1)?; // retired: `lyc_rise`
@@ -346,36 +323,6 @@ impl Ppu {
         // the loaded `front` so `sgb_border()` is valid immediately after a
         // load, before the next frame renders. No-op off SGB / no border.
         self.sgb_composite_border();
-        Ok(())
-    }
-
-    /// The FF41 write engine and the fields after it (v2 on).
-    fn read_stat_engine(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
-        self.eng_stat = r.u8()?;
-        self.eng_stat_pending = r.read_opt(|r| {
-            let phase1 = r.u8()?;
-            if r.version() < 36 {
-                // retired: the final value, the pre-write line level, the mode
-                // at the write's instant
-                r.skip(3)?;
-            }
-            Ok(EngStatPending { phase1, k: r.u8()? })
-        })?;
-        if (5..36).contains(&r.version()) {
-            r.read_opt(|r| r.skip(2))?; // retired: `eng_stat_half`
-        }
-        self.eng_mfi_prev = r.u8()?;
-        if r.version() < 36 {
-            r.read_opt(|r| r.skip(3))?; // retired: `ff41_ds_drop`
-            r.skip(1)?; // retired: `stat_if_squash`
-        }
-        if r.version() < 36 {
-            // retired: the PPU's acknowledge-window masks and `ly0_pulse_age`
-            r.skip(3)?;
-        }
-        if r.version() < 36 {
-            r.skip(3)?; // retired: `m0sh_age`, `m0sh_dot`
-        }
         Ok(())
     }
 

@@ -417,13 +417,17 @@ impl Ppu {
     ///   through the mode-1 start gets no STAT flag, the earlier one does.
     /// - `m1/m1irq_m2enable_lyc_{1,2,3}` (STAT `50` to `70`): the mirror
     ///   image, and with STAT=`50` throughout the mode-1 start is an edge.
+    #[expect(
+        dead_code,
+        reason = "rederive: stat-irq, called by the engine once implemented"
+    )]
     pub(in crate::ppu) fn line_144_oam_bridge(&self, mfi: u8) -> bool {
         const BOTH: u8 = STAT_SRC_OAM | STAT_SRC_VBLANK;
         self.line == 144
             && self.dot == LINE_IRQ_DOT
             && mfi == 1
-            && self.eng_stat & BOTH == BOTH
-            && !(self.eng_stat & STAT_SRC_LYC != 0 && self.lyc_interrupt_line)
+            && self.stat_enables() & BOTH == BOTH
+            && !(self.stat_enables() & STAT_SRC_LYC != 0 && self.lyc_latch())
     }
 
     /// Single-speed CGB, mid-line: the comparator takes a new LYC on its
@@ -445,6 +449,10 @@ impl Ppu {
     /// `dmg08` (modes 0, 2, 2 against 0, 0, 2). Seen from `p = 81`, the
     /// match starts at 84, past the dispatch sample at 82; the DMG compare,
     /// a dot after the write, is ahead of it.
+    #[expect(
+        dead_code,
+        reason = "rederive: stat-irq, called by the engine once implemented"
+    )]
     pub(in crate::ppu) fn lyc_compare_waits(&self) -> bool {
         self.model.is_cgb() && !self.ds && self.dot > LINE_IRQ_DOT && self.dot % 4 != LINE_IRQ_DOT
     }
@@ -510,7 +518,7 @@ impl Ppu {
     /// m0stat_{1,2}`.
     fn derived_lcd_on_stat(&self) -> u8 {
         if !self.enabled {
-            return 0x80 | self.stat_en | (u8::from(self.lyc_interrupt_line) << 2);
+            return 0x80 | self.stat_en | (u8::from(self.lyc_latch()) << 2);
         }
         let mode = if self.dot < LCD_ON_MODE3_DOT || self.m3_over(0) {
             0

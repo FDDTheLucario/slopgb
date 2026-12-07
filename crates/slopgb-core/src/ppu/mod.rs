@@ -22,21 +22,15 @@
 //!
 //! | dot          | event |
 //! |--------------|-------|
-//! | 0            | LY := line; OAM reads blocked; LYC compare invalid (flag 0); STAT mode reads 0; **OAM (mode-2) IRQ pulse** on lines 1-143 — readable in the same M-cycle but a second-half commit: the halt-exit sampler *and* the running CPU's same-cycle interrupt sample miss it for one M-cycle (the OAM STAT interrupt rises 1 T-cycle before STAT changes; the mealybug per-line handlers and wilbertpol intr_2_timing pin the views). The OAM *blocking level* rises here and holds through mode 3, blocking mode-0/LYC edges under it (gambatte m2int_m0irq/lycm2int) |
-//! | 4            | STAT mode reads 2; OAM writes blocked; LYC compare valid (line 0's OAM pulse sits here, with its own dispatch-late/m1-blocked rules — see `stat_update_tick`) |
+//! | 0            | LY := line; OAM reads blocked; LYC compare invalid (flag 0); STAT mode reads 0; the STAT interrupt line's OAM source (`stat_engine.rs`, being rederived: `docs/rederivation/stat-irq.md`) |
+//! | 4            | STAT mode reads 2; OAM writes blocked; LYC compare valid |
 //! | 80           | VRAM reads blocked (the serial scan's last entry latch sits at dot 81 — see §Dot-serial OAM scan) |
 //! | 84           | STAT mode reads 3; VRAM writes blocked |
 //! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden lines, whose OBJ fetches cost 6 dots each: the flip stays on its mooneye dot while the pixels shift — see `OBJ_FETCH_DOTS`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchor (CGB palette-RAM blocking) stays at P |
 //!
-//! VBlank: line 144 dots 0-3 still read STAT mode 0 (the mode-0 IRQ source
-//! stays asserted, keeping the STAT line gapless for `stat_irq_blocking`);
-//! mode 1 and the VBlank IF bit assert at 144:4. The OAM IRQ source pulses
-//! at 144:0 on *both* families — one M-cycle before the vblank IF
-//! (wilbertpol intr_2_timing rounds 5-7 pin MGB and CGB alike; gbmicrotest
-//! line_144_oam_int_b/c/d pin DMG; `vblank_stat_intr-GS`/`-C` observe it).
-//! On DMG the OAM source pulses again at
-//! dot 12 of every later vblank line (`intr_1_2_timing-GS` measures
-//! mode1→mode2 IRQ distance = 464 dots, i.e. one line + 8 dots).
+//! VBlank: line 144 dots 0-3 still read STAT mode 0; mode 1 and the VBlank IF
+//! bit assert at 144:4. The STAT line's sources there belong to
+//! `stat_engine.rs` (`docs/rederivation/stat-irq.md`).
 //!
 //! Line 153: LY reads 153 during dots 0-3 only, then 0; the LYC compare sees
 //! 153 during dots 4-7, is invalid during 8-11, and sees 0 from dot 12
@@ -108,16 +102,13 @@ mod engine;
 mod line_clock;
 mod line_setup;
 mod oam_bug;
-#[path = "stat_irq/reclock.rs"]
-mod reclock;
 mod regs;
 #[path = "regs/stage.rs"]
 mod regs_stage;
 mod render;
 mod sgb;
+mod stat_engine;
 mod stat_irq;
-#[path = "stat_irq/ff0f.rs"]
-mod stat_irq_ff0f;
 mod stat_write;
 mod state;
 
@@ -126,6 +117,7 @@ use crate::model::Model;
 
 use render::{Render, Window};
 use sgb::SgbView;
+use stat_engine::{NO_MODE_SOURCE, StatEngine};
 
 // `OamBugKind` is referenced crate-wide as `crate::ppu::OamBugKind`; the
 // OAM-bug pattern fns are called bare from `blocking.rs` via its `use super::*`.
@@ -179,16 +171,6 @@ const STAT_SRC_ALL: u8 = STAT_SRC_LYC | STAT_SRC_OAM | STAT_SRC_VBLANK | STAT_SR
 const IF_VBLANK: u8 = 0x01;
 /// IF bit 1: STAT interrupt.
 const IF_STAT: u8 = 0x02;
-
-/// Pending [`Ppu::eng_stat`] transition staged by a CGB FF41 write with the
-/// LCD on (see the [`Ppu::eng_stat_pending`] field doc).
-#[derive(Clone, Copy)]
-pub(crate) struct EngStatPending {
-    /// The written STAT-source enables.
-    pub phase1: u8,
-    /// Engine ticks elapsed since the deferred commit dot (the stage counter).
-    pub k: u8,
-}
 
 /// The pixel pipeline's live view of the rendering registers.
 ///
@@ -247,21 +229,6 @@ pub struct Ppu {
     lcdc: u8,
     /// STAT bits 3-6 (interrupt source enables).
     stat_en: u8,
-    /// The engine's FF41 enable view. Mirrors `stat_en` everywhere except
-    /// while a CGB FF41 write with the LCD on is on its way
-    /// ([`Self::eng_stat_pending`]). Read every dot by `stat_update_tick`
-    /// (the production STAT-IRQ dispatch run from `Ppu::tick`, `engine.rs`),
-    /// which gates the mode-0/mode-2/LYC IRQ sources against it.
-    eng_stat: u8,
-    /// Pending [`Self::eng_stat`] transition from a CGB FF41 write with the
-    /// LCD on: every bit takes effect two dots after the write's sample (one
-    /// in double speed), landing between two dots' events
-    /// (`docs/hardware-state/line-start-timeline.md`, D3; resolved by
-    /// `Ppu::land_staged_stat_write`).
-    eng_stat_pending: Option<EngStatPending>,
-    /// Previous engine tick's `mode_for_interrupt` (m0-flip detection for
-    /// the fast-forward above).
-    eng_mfi_prev: u8,
     scy: u8,
     scx: u8,
     /// The line number as the render uses it (row on lines 0-143). FF44 is
@@ -341,8 +308,7 @@ pub struct Ppu {
     /// The dot `line_render_done` fired on this line (0 =
     /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths
     /// (projection + the `advance_lx` pipe-end fallback); reset at line start,
-    /// `m0_unflip`, and LCD transitions. Read by the FF0F peeks
-    /// (`stat_irq/ff0f.rs`).
+    /// `m0_unflip`, and LCD transitions.
     flip_dot: u16,
     /// The mode-0 STAT IRQ source level: rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
@@ -351,29 +317,12 @@ pub struct Ppu {
     /// blocking level gaplessly, and drops at dot 4 of the next line
     /// when the mode-2 window becomes visible.
     m0_src: bool,
-    /// The **interrupt-facing** mode, decoupled from the FF41 mode bits
-    /// On a visible line it diverges from the visible mode in two one-dot
-    /// windows: the OAM (mode-2) IRQ mode goes to 2
-    /// **one dot before** the visible byte does (lines 1-143), and the
-    /// mode-0 IRQ mode goes to 0 **one dot after** the
-    /// visible byte does. That 2-dot relative
-    /// swing is what separates the `m2int`/`m0int` kernel pair. Consumed every
-    /// dot by the production [`StatUpdate`](crate::stat_update) engine
-    /// (`stat_update_tick`). Mirrors the visible mode on VBlank / glitch lines
-    /// (anchor swing not modelled there yet).
-    mode_for_interrupt: u8,
-    /// The rising-edge STAT interrupt line
-    /// ([`StatUpdate`](crate::stat_update)), driven each dot from
-    /// `mode_for_interrupt` | the LYC latch. This is the production STAT IRQ
-    /// engine.
-    stat_update: crate::stat_update::StatUpdate,
-    /// The LYC==LY STAT source
-    /// as a *latch* — re-evaluated against `Ppu::derived_lyc_compare`
-    /// whenever that names a line, and HELD while the comparator holds (so a
-    /// match survives the line-boundary dots). LIVE: the LYC input
-    /// [`Self::stat_update`] consumes unconditionally every dot
-    /// (`stat_update_tick`).
-    lyc_interrupt_line: bool,
+    /// The STAT interrupt line's state (`stat_engine.rs`).
+    #[expect(
+        dead_code,
+        reason = "rederive: stat-irq, read once the entry points are implemented"
+    )]
+    stat_engine: StatEngine,
     /// A CGB FF45 write with the LCD on, on its way: `(value, dots)`, it
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).
     lyc_ev_m_staged: Option<(u8, u8)>,

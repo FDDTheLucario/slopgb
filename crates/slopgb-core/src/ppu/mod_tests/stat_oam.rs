@@ -12,7 +12,7 @@ fn line_start_oam_irq_commits_in_its_own_m_cycle() {
         p.write(0xFF41, 0x20); // OAM source only
         p.write(0xFF40, 0x81);
         // Normal line: the pulse commits at dot 0 (CGB: dot 1 — a
-        // line-start write still reaches it via `stat_update_tick`;
+        // line-start write still reaches it via the STAT line's dot tick;
         // both land within the same M-cycle).
         run_to(&mut p, 0, 451);
         let pulse = p.tick() | if model.is_cgb() { p.tick() } else { 0 };
@@ -51,8 +51,7 @@ fn oam_irq_pulses_at_line_start() {
     p.write(0xFF40, 0x81);
     // No mode-2 source on the glitched line. On lines 1-143 the OAM
     // IRQ is an *event* committing at state(line,0) — the LY-increment
-    // M-cycle, one M-cycle before the readable mode 2 (the interrupt leads
-    // the STAT mode change by one T-cycle except on line 0; the gbmicrotest
+    // M-cycle, one M-cycle before the readable mode 2 (the gbmicrotest
     // oam_int_*/int_oam_* grids pin the cycle).
     let ifs = run_to(&mut p, 0, 451);
     assert_eq!(ifs & 2, 0, "no OAM source on the glitch line");
@@ -81,12 +80,10 @@ fn oam_level_blocks_lyc_edge_and_next_pulse() {
 #[test]
 fn oam_enable_does_not_block_mode0_events() {
     // With both the OAM and hblank sources enabled, every visible
-    // line's mode-0 event still fires: it is blocked only by a matching
-    // delayed LYC, never by the m2 enable
-    // (lcdirq_precedence/m0irq_ly44_lcdstat28 expects the m0 IRQ with
-    // lcdstat $28), while the per-line m2 pulses vanish (they route to the
-    // line-0 slot while the HBlank source is enabled) — so exactly one IF per
-    // line, from the m0 event.
+    // line's mode-0 event still fires (gambatte
+    // lcdirq_precedence/m0irq_ly44_lcdstat28 expects the m0 IRQ with
+    // lcdstat $28), while the per-line m2 pulses are blocked under it —
+    // so exactly one IF per line, from the m0 event.
     let mut p = dmg();
     p.write(0xFF45, 200);
     p.write(0xFF41, 0x28); // hblank + OAM sources
@@ -136,7 +133,7 @@ fn vblank_oam_pulse_144_entry_cgb() {
 }
 
 /// The DMG 145-153 dot-12 vblank OAM pulses are DEFERRED (only the 144:0 entry
-/// pulse ships). Hardware raises them too; this pins that the
+/// pulse ships); this pins that the
 /// engine stays silent at dot 12, guarding against re-adding the pulse.
 #[test]
 fn vblank_line_oam_pulses_dot12_deferred_flag_on() {

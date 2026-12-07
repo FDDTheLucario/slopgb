@@ -17,7 +17,6 @@
 //!   write compares against LY 0.
 
 use super::*;
-use crate::stat_update::{MODE_FOR_INTERRUPT_NONE, StatUpdate};
 
 impl Ppu {
     /// The STAT line for the enables `en`, as a write finds it: the source
@@ -25,10 +24,10 @@ impl Ppu {
     /// mode that drives them ([`Self::m0_source_tail`],
     /// [`Self::line_144_oam_tail`]).
     pub(super) fn stat_line_for(&self, mfi: u8, en: u8) -> bool {
-        StatUpdate::level(mfi, en, self.lyc_interrupt_line) || self.stat_source_tails(en)
+        Self::stat_level(mfi, en, self.lyc_latch()) || self.stat_source_tails(en)
     }
 
-    /// The sources `mode_for_interrupt` no longer selects that are still
+    /// The sources the line's mode source no longer selects that are still
     /// up for the enables `en`. The dot-clocked line does not carry them
     /// (no rise can fall inside them), so a write adds them on both sides
     /// of its edge.
@@ -49,7 +48,7 @@ impl Ppu {
     ///
     /// CGB: the new enables alone.
     pub(super) fn stat_write_lands(&mut self, mfi: u8, data: u8) {
-        let was = self.stat_update.line() || self.stat_source_tails(self.eng_stat);
+        let was = self.stat_line_high() || self.stat_source_tails(self.stat_enables());
         let during = if self.model.is_cgb() {
             data
         } else {
@@ -58,22 +57,22 @@ impl Ppu {
         if !was && self.stat_line_for(mfi, during) {
             self.pending_if |= IF_STAT;
         }
-        self.eng_stat = data;
-        self.stat_update.force_level(self.stat_line_for(mfi, data));
+        self.set_stat_enables(data);
+        self.force_stat_line(self.stat_line_for(mfi, data));
     }
 
     /// FF41 written.
     pub(super) fn derived_stat_write(&mut self, data: u8) {
         self.stat_en = data;
         if !self.enabled {
-            self.eng_stat_pending = None;
-            self.stat_write_lands(MODE_FOR_INTERRUPT_NONE, data);
+            self.drop_staged_stat_write();
+            self.stat_write_lands(NO_MODE_SOURCE, data);
         } else if self.model.is_cgb() {
             // Lands in `stat_update_tick`, ahead of the events of the dot
             // after the one it takes effect on.
-            self.eng_stat_pending = Some(EngStatPending { phase1: data, k: 0 });
+            self.stage_stat_write(data);
         } else {
-            self.stat_write_lands(self.mode_for_interrupt, data);
+            self.stat_write_lands(self.stat_mode_source(), data);
         }
     }
 
@@ -133,13 +132,17 @@ impl Ppu {
     /// at 2 does not) put the double-speed one ahead of them.
     ///
     /// Whether this dot has a step-3 rise.
+    #[expect(
+        dead_code,
+        reason = "rederive: stat-irq, called by the engine once implemented"
+    )]
     pub(super) fn mode_rise_follows_write(&self) -> bool {
         self.dot == line_clock::LINE_IRQ_DOT && matches!(self.line, 0 | 144)
     }
 
     /// Line 144, `p (3, 4]`: the compare that ends line 143's match, taken
-    /// ahead of the dot's mode-1 rise. Called with `eng_mfi_prev` still the
-    /// dot before's source.
+    /// ahead of the dot's mode-1 rise. Called with the previous dot's mode
+    /// source still the one [`Self::prev_stat_mode_source`] reports.
     ///
     /// With only the LYC and mode-1 sources enabled, mode 1 is then an edge
     /// (`m1/m1irq_m2enable_lyc_3`: STAT=`50` with LYC=143 raises the flag),
@@ -150,12 +153,20 @@ impl Ppu {
     /// at `p = 1`, landing between the dots before this one: no flag). The
     /// line's OAM source is up until mode 1 starts
     /// ([`Self::line_144_oam_bridge`]).
+    #[expect(
+        dead_code,
+        reason = "rederive: stat-irq, called by the engine once implemented"
+    )]
     pub(super) fn line_144_compare(&mut self) {
-        self.lyc_interrupt_line = self.derived_lyc_compare() == Some(self.lyc);
-        if self.eng_stat & STAT_SRC_OAM == 0
-            && !StatUpdate::level(self.eng_mfi_prev, self.eng_stat, self.lyc_interrupt_line)
+        self.set_lyc_latch(self.derived_lyc_compare() == Some(self.lyc));
+        if self.stat_enables() & STAT_SRC_OAM == 0
+            && !Self::stat_level(
+                self.prev_stat_mode_source(),
+                self.stat_enables(),
+                self.lyc_latch(),
+            )
         {
-            self.stat_update.force_level(false);
+            self.force_stat_line(false);
         }
     }
 
@@ -180,14 +191,10 @@ impl Ppu {
     /// `enable_display/disable_display_regs_{1,2,3}`;
     /// `lycEnable/lcdoff_lycirqen_{1,3}`).
     pub(super) fn derived_lcd_off(&mut self, held: bool) {
-        self.lyc_interrupt_line = held;
-        self.eng_stat = self.stat_en;
-        self.eng_stat_pending = None;
-        self.stat_update.force_level(StatUpdate::level(
-            MODE_FOR_INTERRUPT_NONE,
-            self.stat_en,
-            held,
-        ));
+        self.set_lyc_latch(held);
+        self.set_stat_enables(self.stat_en);
+        self.drop_staged_stat_write();
+        self.force_stat_line(Self::stat_level(NO_MODE_SOURCE, self.stat_en, held));
     }
 
     /// The LCD came on: the comparator restarts against LY 0 in the
@@ -196,14 +203,10 @@ impl Ppu {
     /// a match held from before the LCD went off: `E0`; mooneye
     /// `stat_lyc_onoff` rounds 2-4).
     pub(super) fn derived_lcd_on(&mut self) {
-        self.lyc_interrupt_line = self.lyc == 0;
+        self.set_lyc_latch(self.lyc == 0);
         // No mode source until the line's mode 3.
-        self.mode_for_interrupt = MODE_FOR_INTERRUPT_NONE;
-        if self.stat_update.update(
-            MODE_FOR_INTERRUPT_NONE,
-            self.eng_stat,
-            self.lyc_interrupt_line,
-        ) {
+        self.clear_stat_mode_source();
+        if self.stat_edge(NO_MODE_SOURCE, self.stat_enables(), self.lyc_latch()) {
             self.pending_if |= IF_STAT;
         }
     }

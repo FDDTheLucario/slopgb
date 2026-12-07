@@ -11,9 +11,6 @@ impl Ppu {
             lcd_regs_written: false,
             lcdc: 0,
             stat_en: 0,
-            eng_stat: 0,
-            eng_stat_pending: None,
-            eng_mfi_prev: 0,
             scy: 0,
             scx: 0,
             ly: 0,
@@ -46,9 +43,7 @@ impl Ppu {
             frame_skip: false,
             pending_if: 0,
             m0_src: false,
-            mode_for_interrupt: 0,
-            stat_update: crate::stat_update::StatUpdate::new(),
-            lyc_interrupt_line: false,
+            stat_engine: StatEngine::default(),
             lyc_ev_m_staged: None,
             line_render_done: true,
             irq_done: true,
@@ -132,8 +127,8 @@ impl Ppu {
             // line still sees it (`Ppu::derived_lcd_off`).
             // A staged FF41 engine view must not survive an LCD-off
             // gap and apply at a stale tick after re-enable.
-            self.eng_stat = self.stat_en;
-            self.eng_stat_pending = None;
+            self.set_stat_enables(self.stat_en);
+            self.drop_staged_stat_write();
             return std::mem::take(&mut self.pending_if);
         }
         self.dot += 1;
@@ -152,12 +147,7 @@ impl Ppu {
         // Close this dot's LCDC.2 snapshot for the next dot's OAM scan step
         // (see `scan_obj_size`).
         self.scan_obj_size = self.eff.lcdc & LCDC_OBJ_SIZE != 0;
-        // Maintain the decoupled interrupt-facing mode (`mode_for_interrupt`),
-        // consulted by the STAT engine on the very next line. Runs after
-        // step_dot so it sees this dot's `line_render_done` flip.
-        self.update_mode_for_interrupt();
-        // The rising-edge STAT engine (production STAT dispatch), off the
-        // decoupled `mode_for_interrupt` + the LYC latch.
+        // Runs after step_dot so it sees this dot's render events.
         self.stat_update_tick();
         std::mem::take(&mut self.pending_if)
     }

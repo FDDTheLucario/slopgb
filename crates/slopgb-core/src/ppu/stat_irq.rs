@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! STAT-side views the IRQ engine (`stat_irq/reclock.rs`) and the
-//! interconnect consult: the projected mode-0 flip and HALT's mode-0 entry
-//! peek. FF41/FF45 writes are `stat_write.rs`; the FF41 read is
+//! STAT-side views the interconnect consults: the projected mode-0 flip and
+//! HALT's mode-0 entry peek. The line itself is `stat_engine.rs`;
+//! FF41/FF45 writes are `stat_write.rs`; the FF41 read is
 //! `Ppu::derived_stat`.
 
 use super::*;
 
 impl Ppu {
     /// The render's projected mode-3→0 flip dot: the flip projection applied
-    /// to the current dot. Used by the FF0F peeks (`stat_irq/ff0f.rs`).
+    /// to the current dot.
     pub(in crate::ppu) fn projected_flip_dot(&self) -> u16 {
         let (proj, lead) = self.flip_projection();
         self.dot + proj.saturating_sub(lead)
@@ -25,8 +25,8 @@ impl Ppu {
             || self.line > 143
             || self.irq_done
             || !self.render.active
-            || self.eng_stat & STAT_SRC_HBLANK == 0
-            || self.stat_update.line()
+            || self.stat_enables() & STAT_SRC_HBLANK == 0
+            || self.stat_line_high()
         {
             return false;
         }

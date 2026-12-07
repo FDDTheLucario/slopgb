@@ -12,17 +12,23 @@ Paths are under `crates/slopgb-core/src/`.
 
 | Mechanism | Where | From | Class |
 |---|---|---|---|
-| One STAT line: the selected mode source OR the LYC latch; IF on its 0→1 edge; a "no mode source" sentinel | `stat_update.rs:4-93` | `GB_STAT_update`, `stat_interrupt_line`, `mode_for_interrupt == -1` | port |
+| One STAT line: the selected mode source OR the LYC latch; IF on its 0→1 edge; a "no mode source" sentinel | stat_update.rs:4-93 | `GB_STAT_update`, stat_interrupt_line, `mode_for_interrupt == -1` | port |
 | Per-dot driver: refresh the LYC latch, evaluate the line, raise IF | `ppu/stat_irq/reclock.rs:13-34, 56-65, 79`; `ppu/engine.rs:192-194` | `display.c:523` | port |
-| The IRQ-facing mode by dot: OAM source on dots 0-3 of lines 1-143, none through the scan, line 0's carry, 3→0 at render end, none on the LCD-on line | `ppu/stat_irq/reclock.rs:233-353`; `ppu/mod.rs:434-445` | where `display.c` assigns `mode_for_interrupt` (fourteen line numbers cited) | port (reconstruction) |
-| LYC source as a held latch | `ppu/mod.rs:456-462` | `lyc_interrupt_line` (name and latch shape; the instants are the line clock's) | port (shape) |
-| Line 144's OAM pulse | `ppu/stat_irq/reclock.rs:137-179` | `display.c:2160` | derived |
-| FF0F read sees a window line's mode-0 rise two dots early | `ppu/stat_irq/ff0f.rs:13-71`; `interconnect/bus.rs:31-41` | "SameBoy-measured" | derived |
-| Tests asserting against upstream | `stat_update_tests.rs` (8), `tests/gbtr` `kernel_pair_matches_sameboy_target` | `display.c` line numbers; a SameBoy target | to re-anchor |
+| The IRQ-facing mode by dot: OAM source on dots 0-3 of lines 1-143, none through the scan, line 0's carry, 3→0 at render end, none on the LCD-on line | ppu/stat_irq/reclock.rs:233-353; `ppu/mod.rs:434-445` | where `display.c` assigns `mode_for_interrupt` (fourteen line numbers cited) | port (reconstruction) |
+| LYC source as a held latch | `ppu/mod.rs:456-462` | lyc_interrupt_line (name and latch shape; the instants are the line clock's) | port (shape) |
+| Line 144's OAM pulse | ppu/stat_irq/reclock.rs:137-179 | `display.c:2160` | derived |
+| FF0F read sees a window line's mode-0 rise two dots early | ppu/stat_irq/ff0f.rs:13-71; `interconnect/bus.rs:31-41` | "SameBoy-measured" | derived |
+| Tests asserting against upstream | stat_update_tests.rs (8), `tests/gbtr` `kernel_pair_matches_sameboy_target` | `display.c` line numbers; a SameBoy target | to re-anchor |
 
 Clean already: `ppu/stat_write.rs` (FF41/FF45/LCD on-off placed on the line,
-row-cited), the staged CGB FF41 write (`reclock.rs:94-135`), and every
+row-cited), the staged CGB FF41 write (in the engine file of the table above), and every
 instant that comes from `ppu/line_clock.rs`.
+
+In the preparation base the staged CGB FF41 write went with the engine file
+(it shared that file's state); `stat_write.rs` and `line_clock.rs` reach the
+engine's enables, LYC latch, mode source and line level only through the
+entry points of `ppu/stat_engine.rs`, which must be implemented so those two
+files keep working unchanged.
 
 Live: all of it. The FF0F read arm is live for exactly one ROM: with a raw
 read only `gambatte/window/m2int_wxA5_m0irq_2` fails (executed by the code
@@ -53,8 +59,8 @@ Allowed: Pan Docs `STAT.md` (the single line, its rising edge, blocking),
 `Interrupt_Sources.md`; the hwtests assembly of the directories above;
 mooneye, wilbertpol and gbmicrotest sources;
 `docs/hardware-state/line-start-timeline.md`; oracle runs. Forbidden:
-SameBoy `Core/display.c`, `gb.h`; the text of `stat_update.rs`,
-`ppu/stat_irq/reclock.rs`, `ppu/stat_irq/ff0f.rs` and their tests.
+SameBoy `Core/display.c`, `gb.h`; the text of the port files
+named in the table's Where column and their tests.
 
 ## Evidence map
 
@@ -97,11 +103,13 @@ is.
 2. Specification of the four intervals per model and speed.
 3. Implementation as pure functions in `ppu/line_clock.rs` plus a small
    driver, behind `SLOPGB_STATIRQ=port`; differential clean; default
-   flipped; `stat_update.rs`, the ported parts of `reclock.rs`, and (if
-   justified) `ff0f.rs` deleted.
-4. Save states: the line's level bit maps exactly; the stored
-   mode-for-interrupt value is recomputable from `(line, dot)` and is
-   skipped. One `STATE_VERSION` bump.
+   flipped; the switch deleted. The port itself is already removed in the
+   preparation commit: `ppu/stat_engine.rs` holds only the entry points,
+   with their contracts, and the two save-state holes.
+4. Save states: the engine's portions of the PPU stream (the two
+   `todo!("rederive: stat-irq state")` holes in `ppu/state.rs`) keep
+   loading; the line's level bit maps exactly and anything recomputable
+   from `(line, dot)` is skipped. One `STATE_VERSION` bump.
 
 ## Tasks
 
@@ -133,7 +141,7 @@ is.
     <done>census identical</done>
   </task>
   <task id="6" model="sonnet" deps="5">
-    <do>state translation and STATE_VERSION bump; flip the default; delete stat_update.rs, the ported reclock code, the switch; re-anchor stat_update_tests and kernel_pair_matches_sameboy_target on rows; update docs/hardware-state/ppu-timing.md</do>
+    <do>state translation and STATE_VERSION bump; flip the default; delete the switch; re-anchor the removed port tests (see the preparation commit message) and kernel_pair_matches_sameboy_target on rows; update docs/hardware-state/ppu-timing.md</do>
     <test>the full gate; savestate_migration with the new fixture; the provenance check finds no upstream identifier under ppu/stat_irq</test>
     <done>gate green</done>
   </task>
@@ -149,5 +157,5 @@ is.
   [interrupts-halt-stop.md](interrupts-halt-stop.md) lands first (it gates
   the relicense) and defines the set-instant interface; this plan then
   changes only who computes the PPU's instants.
-- Size: **M**. About 450 lines (`stat_update.rs` 111, `reclock.rs` 354,
-  `ff0f.rs` 101), most of it comment.
+- Size: **M**. About 450 lines of port, most of it comment (removed in the
+  preparation commit).

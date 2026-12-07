@@ -254,14 +254,13 @@ fn eager_halt_wake_passes() {
     }
 }
 
-/// WINDOW mode-0 STAT-IF read-frame deliver. With a window active the mode-0
-/// STAT source rises 2 dots (half an M-cycle) before the window-elevated
-/// mode-0 flip R; a single-speed FF0F read landing in the `[R-2, R)` gap must
-/// fold the bit ([`Ppu::ff0f_stat_peek`], gated on a window-extended flip) so
-/// `m2int_wxA5/A6_m0irq_2` (read R-1) deliver 2/E2. That gate is
-/// the discriminator: non-window `m0irq` rows keep R at the rise, so their
-/// `_1` polls (`m2int_m0irq_1`, `m2int_wxA6_m0irq_1`, want 0) must NOT deliver.
-/// DS takes the same peek arm.
+/// WINDOW mode-0 STAT-IF read. With a window active the mode-0 STAT source
+/// rises 2 dots (half an M-cycle) before the window-elevated mode-0 flip R; a
+/// single-speed FF0F read landing in the `[R-2, R)` gap sees the bit
+/// (`Ppu::ff0f_stat_peek`, re-derived in `docs/rederivation/stat-irq.md`), so
+/// `m2int_wxA5/A6_m0irq_2` (read R-1) deliver 2/E2. Non-window `m0irq` rows
+/// keep R at the rise, so their `_1` polls (`m2int_m0irq_1`,
+/// `m2int_wxA6_m0irq_1`, want 0) must NOT see it. Double speed is the same.
 #[test]
 fn eager_window_m0irq_deliver_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -474,7 +473,7 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_late_retrigger_2_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // The DMG ly0 dot-4 OAM co-instant mask disable (ff0f.rs): `_2` reads
+        // The DMG ly0 dot-4 OAM co-instant mask disable (FF0F read): `_2` reads
         // the pulse (out2), `_1` stays clear.
         (
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_2_dmg08_cgb04c_out2.gbc",

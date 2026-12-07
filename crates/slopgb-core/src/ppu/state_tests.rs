@@ -4,7 +4,6 @@
 //! The PPU field v29 re-meant, and the current layout.
 
 use super::*;
-use crate::stat_update::StatUpdate;
 
 /// Up to v28 an LCD switched off on a LY = LYC match with the LYC source
 /// enabled kept the match in `cmp` alone; the reader applies it through
@@ -15,11 +14,11 @@ fn an_lcd_off_match_lands_on_the_latch_and_the_stat_line() {
         let mut p = Ppu::new(model);
         p.enabled = false;
         p.stat_en = STAT_SRC_LYC;
-        p.lyc_interrupt_line = false;
-        p.stat_update = StatUpdate::new();
+        p.set_lyc_latch(false);
+        p.force_stat_line(false);
         p.derived_lcd_off(true);
-        assert!(p.lyc_interrupt_line, "{model:?}: the held match");
-        assert!(p.stat_update.line(), "{model:?}: the STAT line sees it");
+        assert!(p.lyc_latch(), "{model:?}: the held match");
+        assert!(p.stat_line_high(), "{model:?}: the STAT line sees it");
         assert_ne!(p.read(0xFF41) & 0x04, 0, "{model:?}: FF41 still shows it");
     }
 }

@@ -26,7 +26,6 @@ pub(crate) mod ppu;
 pub(crate) mod ram_init;
 pub(crate) mod serial;
 pub mod sgb;
-pub(crate) mod stat_update;
 pub(crate) mod timer;
 
 // The save-state serializer lives in the shared SNES-APU crate (so the SPC700 +

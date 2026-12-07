@@ -76,7 +76,7 @@ source.
 
 | Ported | From | Where |
 |---|---|---|
-| STAT IRQ engine: one level line, IF on its rising edge | SameBoy `GB_STAT_update` | `stat_update.rs`, `ppu/stat_irq/reclock.rs` |
+| STAT IRQ engine: one level line, IF on its rising edge | SameBoy `GB_STAT_update` | `ppu/stat_engine.rs` (boundary only) |
 | APU: noise LFSR, channel-1 sweep, envelope write glitch, power-on DIV-event skip | SameBoy `apu.c` | `apu/noise.rs`, `apu/pulse.rs`, `apu/envelope.rs`, `apu/mod.rs` |
 | Window-Y latch (its compare instants are derived: `line_clock::wy_compare_dot`) | SameBoy | `ppu/render/window.rs` |
 | SGB command packets and screen composite (HLE) | SameBoy `Core/sgb.c` | `ppu/sgb.rs` |
@@ -146,24 +146,10 @@ are in [`rederivation/README.md`](rederivation/README.md).
   anchor keeps its dot). LCDC.1 also gates sprite pixels at the mix, not
   just the fetch trigger. Calibrated against the mealybug m3_lcdc_*/
   m3_scy/m3_scx/m3_bgp/m3_obp0 reference photographs.
-- The running CPU's interrupt dispatch samples plain `IF & IE`. Line 0's
-  OAM STAT rise raises no interrupt while the VBlank source is enabled: line
-  0 carries the VBlank source up to its OAM rise, so the STAT line is
-  already high (`Ppu::stat_update_tick`; `m1/m2m1irq_ifw_2`).
-- **The STAT IRQ side is a single level line with rising-edge detection**
-  (`Ppu::stat_update_tick`, a SameBoy port; the rising-edge core itself
-  is the unit-tested
-  `crate::stat_update::StatUpdate`). The line is the OR of the **one**
-  mode source selected by `Ppu::mode_for_interrupt` and the LYC source,
-  and `IF |= STAT` fires only on its 0→1 rise — the classic STAT-blocking
-  model, so a second source joining an already-high line raises nothing.
-  `mode_for_interrupt` carries a deliberate no-mode-source state
-  (`MODE_FOR_INTERRUPT_NONE`) that holds the mode side low between
-  transitions; the LYC input is the `Ppu::lyc_interrupt_line` latch,
-  re-derived from the comparator (`Ppu::derived_lyc_compare`) whenever that
-  names a line and held while it holds. The mode-1/mode-2 pulses are
-  direct pokes on top of that level (`stat_update_vblank_oam_pulses`).
-  The line-start events sit where
+- The running CPU's interrupt dispatch samples plain `IF & IE`.
+- The STAT interrupt line (the enabled sources, IF on its rising edge) is
+  being re-derived (`docs/rederivation/stat-irq.md`); its entry points are
+  `ppu/stat_engine.rs`. The line-start events sit where
   `docs/hardware-state/line-start-timeline.md` places them
   (`ppu/line_clock.rs`). The *readable* FF41 mode/LYC bits are a separate
   path (`Ppu::derived_stat`), not the IRQ source. What a halted CPU's wake
@@ -413,7 +399,7 @@ evidence, in that suite's module. The history of the former failure floor
 | CPU | `src/cpu/execute.rs`, `src/cpu/registers.rs`, `src/cpu/mod.rs` (the `Bus` trait) |
 | Timer/serial/joypad | `src/timer.rs`, `src/serial.rs`, `src/joypad.rs` |
 | Cartridge | `src/cartridge.rs` + `src/cartridge/` (`banking`/`header`/`mbc6`/`rtc`/`save`/`state`) |
-| PPU | `src/ppu/mod.rs` (struct + driver) + submodules below, `src/stat_update.rs` |
+| PPU | `src/ppu/mod.rs` (struct + driver) + submodules below |
 | APU | `src/apu/mod.rs` + `envelope`/`length`/`noise`/`output`/`pulse`/`wave` |
 | Interconnect | `src/interconnect.rs` (struct + sub-dot machinery) + submodules below, `src/model.rs`, `src/lib.rs` + `src/lib/`, `tests/` |
 | SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`hle`/`transfer`/`fade`/`defaults`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
@@ -436,11 +422,10 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `interconnect/accessors.rs`, `debug.rs`, `link.rs` | the golden-safe debug surface (see the golden-safe law above) |
 | `ppu/mod.rs` | `ppu/engine.rs` | the half-dot tick driver (`tick_half`) |
 | | `ppu/line_clock.rs` | the derived line timeline: FF41 (`derived_stat`), FF44, the LYC flag, the STAT write rules |
-| | `ppu/stat_irq.rs` | leading-edge mode view, mode-0 flip projection and the halt-wake peek |
+| | `ppu/stat_irq.rs` | mode-0 flip projection and the halt-wake peek |
 | | `ppu/stat_write.rs` | FF41, FF45 and LCD on/off writes |
 | | `ppu/access_lock.rs` | the derived VRAM / OAM / palette access locks |
-| | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, a SameBoy port) |
-| | `ppu/stat_irq/ff0f.rs` | the FF0F read-view / squash family |
+| | `ppu/stat_engine.rs` | the STAT interrupt line (entry points only; being re-derived) |
 | | `ppu/blocking.rs` | mode/DMA access-block predicates |
 | | `ppu/access.rs` | accessibility queries |
 | | `ppu/oam_bug.rs` | the DMG OAM-corruption patterns (free fns, not an `impl` block) |

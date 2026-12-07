@@ -19,9 +19,9 @@
 
 ## STAT IRQs — one line, rising edge
 
-There is one STAT line with rising-edge detection (`Ppu::stat_update_tick` in
-`ppu/stat_irq/reclock.rs`, a port of SameBoy's STAT-line logic). Where its
-sources rise and how a register write meets it are in
+There is one STAT line with rising-edge detection (`ppu/stat_engine.rs`,
+being re-derived: [`docs/rederivation/stat-irq.md`](../rederivation/stat-irq.md)).
+Where its sources rise and how a register write meets it are in
 [`line-start-timeline.md`](line-start-timeline.md) ("The timeline", "The CPU
 side" D3-D5).
 

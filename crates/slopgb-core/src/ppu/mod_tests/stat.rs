@@ -5,80 +5,6 @@
 
 use super::*;
 
-/// The interrupt-facing mode (`MODE_FOR_INTERRUPT_*`) on a steady visible line:
-/// the OAM (mode-2) source is up at dot 3, a one-dot lead over the visible
-/// mode-2 byte, is NONE through the OAM-search body so a later LYC can
-/// re-fire, reads 3 in mode 3 and settles on 0 after the render ends. The
-/// FF41 byte itself is `Ppu::derived_stat`, covered by the gambatte `m*stat`
-/// rows.
-#[test]
-fn mode_for_interrupt_follows_the_irq_side_of_a_visible_line() {
-    let mut p = dmg();
-    p.write(0xFF40, 0x91); // LCD + BG on, no sprites
-    run_to(&mut p, 1, 0); // start of a steady visible line
-
-    let (mut lead_seen, mut zero_seen) = (false, false);
-    let mut prev = p.mode_for_interrupt();
-    for _ in 0..300 {
-        p.tick();
-        if p.line != 1 {
-            break;
-        }
-        let mfi = p.mode_for_interrupt();
-        match p.dot {
-            3 => {
-                assert_eq!(mfi, 2, "dot 3: the mode-2 IRQ source is up");
-                lead_seen = true;
-            }
-            40 => assert_eq!(
-                mfi,
-                crate::stat_update::MODE_FOR_INTERRUPT_NONE,
-                "mode-2 body: IRQ source is NONE, not a sustained level"
-            ),
-            100 => assert_eq!(mfi, 3, "steady mode 3"),
-            _ => {}
-        }
-        if prev == 3 && mfi == 0 {
-            zero_seen = true;
-            break;
-        }
-        prev = mfi;
-    }
-    assert!(lead_seen, "mode-2 lead window observed");
-    assert!(zero_seen, "mode-0 IRQ side observed");
-}
-
-/// On lines 1-143 the OAM (mode-2) IRQ source is carried across the
-/// *whole* line-start window (dots 0-3), not just pulsed at dot 3. The source
-/// is set at the prior line's end (skipped only after the last visible line)
-/// and again at the line top, so it is high continuously from the prior line's
-/// HBlank exit through this line's OAM-search start — the OAM interrupt's
-/// one-T-cycle lead over STAT seen as a sustained carryover rather
-/// than only the one-dot lead the first test pins at dot 3. (Line 0 is the
-/// exception — no prior-line carryover, see the line-0 test.)
-#[test]
-fn mode_for_interrupt_holds_oam_source_across_line_start() {
-    let mut p = dmg();
-    p.write(0xFF40, 0x91); // LCD + BG on, no sprites
-    for dot in 0..4u16 {
-        run_to(&mut p, 5, dot); // a steady mid-frame visible line
-        assert!(!p.glitch_line, "line 5 is a normal visible line");
-        assert_eq!(
-            p.mode_for_interrupt(),
-            2,
-            "line 5 dot {dot}: the OAM IRQ source is carried"
-        );
-    }
-    // Dot 4 (the visible mode→2 edge) drops the source to the OAM-search NONE
-    // body so a later LYC rise can re-fire.
-    run_to(&mut p, 5, 4);
-    assert_eq!(
-        p.mode_for_interrupt(),
-        crate::stat_update::MODE_FOR_INTERRUPT_NONE,
-        "line 5 dot 4: the OAM source has fallen to NONE"
-    );
-}
-
 #[test]
 fn stat_mode_during_vblank() {
     let mut p = dmg();
@@ -115,23 +41,16 @@ fn mode0_irq_at_254_plus_scx_fine() {
 
 /// The LCD-enable glitch line raises NO mode-0 (HBlank) STAT IRQ in its
 /// line-start prefix (single speed). The glitch prefix shows visible mode 0
-/// but it is the LCD-enable glitch, not a real hblank, so the HBlank source
-/// is suppressed there: the prefix selects NONE, and only the real post-render glitch m0 fires
-/// (`enable_display/ly0_m0irq_trigger` wants out0, not E2). (`dmg()` is single
-/// speed, so the `!ds` gate is active here.)
+/// but it is the LCD-enable glitch, not a real hblank, so only the real
+/// post-render glitch mode 0 fires (`enable_display/ly0_m0irq_trigger` wants
+/// out0, not E2).
 #[test]
 fn glitch_line_prefix_suppresses_m0_irq() {
-    // Interrupt-facing mode across the glitch line with HBlank enabled (single speed).
     let mut p = dmg();
     p.write(0xFF41, 0x08); // HBlank (mode-0) source only
     p.write(0xFF40, 0x81); // LCD off→on: line 0 is the glitch line
     assert!(p.glitch_line, "FF40 enable must arm the glitch line");
-    let none = crate::stat_update::MODE_FOR_INTERRUPT_NONE;
-    // Count the STAT IF emissions across the whole glitch line and record the
-    // prefix interrupt-facing mode.
     let mut fires = 0u32;
-    let mut prefix_mfi_seen_none = false;
-    let mut prefix_mfi_seen_zero = false;
     for _ in 0..456 {
         let ifs = p.tick();
         if !p.glitch_line {
@@ -140,22 +59,7 @@ fn glitch_line_prefix_suppresses_m0_irq() {
         if ifs & 2 != 0 {
             fires += 1;
         }
-        if p.dot < GLITCH_MODE3_START {
-            match p.mode_for_interrupt() {
-                m if m == none => prefix_mfi_seen_none = true,
-                0 => prefix_mfi_seen_zero = true,
-                _ => {}
-            }
-        }
     }
-    assert!(
-        prefix_mfi_seen_none,
-        "the glitch prefix must select NONE (no mode source)"
-    );
-    assert!(
-        !prefix_mfi_seen_zero,
-        "the glitch prefix must NOT select mode 0 (would fire a spurious m0 IRQ)"
-    );
     assert_eq!(
         fires, 1,
         "exactly one glitch-line m0 IRQ (the real post-render flip), not a prefix double-fire"

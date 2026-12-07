@@ -17,10 +17,8 @@ impl Bus for Interconnect {
         self.maybe_oam_bug(addr, OamBugKind::Read);
         self.check_access(addr, false);
         let value = self.read_no_tick(addr);
-        // FF0F read-frame peek: the CGB LYC/STAT engine rise lands beyond the
-        // read's instant, so the raw `intf` misses the deterministically-imminent
-        // bit. Fold it in as a verdict-only value peek (`Ppu::ff0f_stat_peek`);
-        // `intf` is untouched and the rise still folds at its own dot.
+        // The PPU may add a STAT rise the raw FF0F read has to see
+        // (`Ppu::ff0f_stat_peek`); `intf` itself is untouched.
         let value = if addr == 0xFF0F {
             value | self.ppu.ff0f_stat_peek()
         } else {
