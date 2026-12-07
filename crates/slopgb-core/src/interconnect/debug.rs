@@ -56,7 +56,7 @@ impl Interconnect {
             && addr == 0xFF40
             && value & 0x80 == 0
             && self.ppu.lcd_enabled()
-            && self.ppu.mode_bits() != 1
+            && self.ppu.derived_stat() & 3 != 1
         {
             self.exc_hit = Some(addr);
         }

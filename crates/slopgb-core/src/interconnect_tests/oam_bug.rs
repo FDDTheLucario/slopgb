@@ -180,7 +180,7 @@ fn oam_bug_inert_outside_the_scan_window() {
     };
     // VBlank.
     let mut b = ic_lcd_on(Model::Dmg);
-    while b.ppu.mode_bits() != 1 {
+    while (b.ppu.derived_stat() & 3) != 1 {
         b.tick();
     }
     fill_oam_distinct(&mut b);
@@ -189,10 +189,10 @@ fn oam_bug_inert_outside_the_scan_window() {
     assert_eq!(oam_snapshot(&b), before, "vblank");
     // Mode 3 (entered fresh, lasts >= 43 M-cycles).
     let mut b = ic_lcd_on(Model::Dmg);
-    while b.ppu.mode_bits() != 2 {
+    while (b.ppu.derived_stat() & 3) != 2 {
         b.tick();
     }
-    while b.ppu.mode_bits() != 3 {
+    while (b.ppu.derived_stat() & 3) != 3 {
         b.tick();
     }
     fill_oam_distinct(&mut b);
@@ -200,7 +200,7 @@ fn oam_bug_inert_outside_the_scan_window() {
     access_all(&mut b);
     assert_eq!(oam_snapshot(&b), before, "mode 3");
     // HBlank right after that mode 3.
-    while b.ppu.mode_bits() != 0 {
+    while (b.ppu.derived_stat() & 3) != 0 {
         b.tick();
     }
     fill_oam_distinct(&mut b);

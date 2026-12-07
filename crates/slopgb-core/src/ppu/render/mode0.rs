@@ -155,22 +155,6 @@ impl Ppu {
             return;
         }
         let (proj, lead) = self.flip_projection();
-        let r = &self.render;
-        // A steady-state bare line: no object fetched, no window, not the
-        // LCD-enable line.
-        let bare_flip = r.fetched == 0 && !r.win_active && !self.glitch_line;
-        // Back-date the cc+0 view's mode→0 boundary (`vis_mode`, read only by
-        // the debugger's LCD-off exception) ahead of the dispatch flip on
-        // single-speed lines: `vis_early` rises here while
-        // `m0_src`/`line_render_done` (the IRQ dispatch) stay at
-        // `proj <= lead` below. Bare lines lead by 3, sprite/window and
-        // LCD-enable lines by 4. The IRQ side (`mode_for_interrupt`,
-        // reclock.rs) keys on `line_render_done`, never `vis_early`, and the
-        // FF41 read on the render's pipe (`Ppu::derived_stat`).
-        let early_lead = if bare_flip { 3 } else { 4 };
-        if !self.ds && !self.vis_early && proj <= lead + early_lead {
-            self.vis_early = true;
-        }
         // A WX = 0xA6 window renders nothing, so the IRQ-side latch flips where
         // the line would have ended without it — the bare-line end, 254 + SCX&7
         // — while the CPU-visible mode bits (`Ppu::derived_stat`) follow the
@@ -217,12 +201,6 @@ impl Ppu {
             self.line_render_done = true;
             self.irq_done = true;
             self.flip_dot = self.dot;
-            // The cc+0 view (`vis_mode`) holds mode 3 on a triggering window
-            // line until `263 + SCX&7`, without moving the dispatch. See the
-            // `vis_hold_until` field docs.
-            if !self.ds && self.render.win_active {
-                self.vis_hold_until = 263 + u16::from(self.scx & 7);
-            }
         }
     }
 
@@ -327,10 +305,6 @@ impl Ppu {
             self.line_render_done = false;
             self.irq_done = false;
             self.flip_dot = 0;
-            // The visible back-date drops with the dispatch. See the
-            // `vis_early` field docs.
-            self.vis_early = false;
-            self.vis_hold_until = 0;
         }
     }
 

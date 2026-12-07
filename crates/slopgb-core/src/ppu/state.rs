@@ -108,8 +108,6 @@ impl Ppu {
         w.bool(self.line_render_done);
         w.bool(self.irq_done);
         w.u16(self.flip_dot);
-        w.bool(self.vis_early);
-        w.u16(self.vis_hold_until);
         w.bool(self.m0_src);
         w.u8(self.mode_for_interrupt);
         self.stat_update.write_state(w);
@@ -242,8 +240,9 @@ impl Ppu {
         }
         if r.version() >= 2 {
             self.flip_dot = r.u16()?;
-            self.vis_early = r.bool()?;
-            self.vis_hold_until = r.u16()?;
+            if r.version() < 36 {
+                r.skip(3)?; // retired: `vis_early`, `vis_hold_until`
+            }
         }
         self.m0_src = r.bool()?;
         if r.version() < 36 {

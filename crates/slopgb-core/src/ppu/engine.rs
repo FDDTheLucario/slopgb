@@ -55,8 +55,6 @@ impl Ppu {
             line_render_done: true,
             irq_done: true,
             flip_dot: 0,
-            vis_early: false,
-            vis_hold_until: 0,
             render_finished: true,
             hdma_lead: false,
             pal_open_dot: 0,

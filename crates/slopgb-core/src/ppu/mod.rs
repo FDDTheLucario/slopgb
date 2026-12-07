@@ -385,20 +385,6 @@ pub struct Ppu {
     /// (`stat_irq/ff0f.rs`) and the halt-wake flip peek
     /// ([`Self::m0_stat_flip_reached`]).
     flip_dot: u16,
-    /// The cc+0 view's mode→0 boundary ([`Self::vis_mode`]), back-dated
-    /// ahead of the IRQ-dispatch flip (`line_render_done`/`m0_src`) on
-    /// single-speed lines: 3 dots early on a bare line (`r.fetched == 0 &&
-    /// !win_active && !glitch`), 4 on a sprite/window/glitch line. Double
-    /// speed stays on `line_render_done`. Only the debugger's LCD-off
-    /// exception reads it (through `vis_mode`); the FF41 read is
-    /// [`Self::derived_stat`]. Reset at line start + on `m0_unflip`.
-    vis_early: bool,
-    /// The dot until which [`Self::vis_mode`] stays 3 on a `win_active`
-    /// single-speed line, even after `line_render_done`/`vis_early`: a
-    /// triggering window's mode 3 runs to `263 + SCX&7`. Set in
-    /// `m0_flip_events` (0 = no hold); the IRQ dispatch (`line_render_done`)
-    /// is not moved. Reset at line start + on `m0_unflip`, like `vis_early`.
-    vis_hold_until: u16,
     /// The mode-0 STAT IRQ source level: rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
     /// speed and on window-stalled lines, 0 on DMG window-aborted lines
@@ -406,8 +392,8 @@ pub struct Ppu {
     /// blocking level gaplessly, and drops at dot 4 of the next line
     /// when the mode-2 window becomes visible.
     m0_src: bool,
-    /// The **interrupt-facing** mode, decoupled from the
-    /// whole-dot `vis_mode` (SameBoy `mode_for_interrupt`, `gb.h:612`).
+    /// The **interrupt-facing** mode, decoupled from the FF41 mode bits
+    /// (SameBoy `mode_for_interrupt`, `gb.h:612`).
     /// On a visible line it diverges from the visible mode in two one-dot
     /// windows: the OAM (mode-2) IRQ mode goes to 2
     /// **one dot before** the visible byte does (lines 1-143, `display.c:1787`
@@ -415,7 +401,7 @@ pub struct Ppu {
     /// visible byte does (`display.c:2108` vs `:2091`). That 2-dot relative
     /// swing is what separates the `m2int`/`m0int` kernel pair. Consumed every
     /// dot by the production [`StatUpdate`](crate::stat_update) engine
-    /// (`stat_update_tick`). Mirrors `vis_mode` on VBlank / glitch lines
+    /// (`stat_update_tick`). Mirrors the visible mode on VBlank / glitch lines
     /// (anchor swing not modelled there yet).
     mode_for_interrupt: u8,
     /// SameBoy's `GB_STAT_update` rising-edge STAT interrupt line

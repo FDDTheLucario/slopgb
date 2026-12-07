@@ -302,3 +302,25 @@ fn read_inc_samples_ff41_like_read() {
     assert_eq!(read_inc_from(248), 3, "read_inc from dot 248: mode 3");
     assert_eq!(read_inc_from(252), 0, "read_inc from dot 252: mode 0");
 }
+
+/// The debugger's LCD-off exception asks `Ppu::derived_stat` for the mode: it
+/// fires on a mid-frame LCD disable (mode 0 to 3) and not in mode 1.
+#[test]
+fn exc_lcd_off_outside_vblank_uses_the_derived_mode() {
+    let mut b = ic_lcd_on(Model::Dmg);
+    b.exc_mask = crate::EXC_LCD_OFF_VBLANK;
+    for want in [2u8, 3, 0] {
+        while b.ppu.derived_stat() & 3 != want {
+            b.tick();
+        }
+        b.exc_hit = None;
+        b.check_exc_lcd(0xFF40, 0);
+        assert_eq!(b.exc_hit, Some(0xFF40), "mode {want} fires");
+    }
+    while b.ppu.derived_stat() & 3 != 1 {
+        b.tick();
+    }
+    b.exc_hit = None;
+    b.check_exc_lcd(0xFF40, 0);
+    assert_eq!(b.exc_hit, None, "mode 1 does not fire");
+}

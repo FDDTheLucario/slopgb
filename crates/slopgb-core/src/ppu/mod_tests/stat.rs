@@ -5,67 +5,47 @@
 
 use super::*;
 
-/// The interrupt-facing mode (`mode_for_interrupt`) diverges from the
-/// CPU-visible mode in two one-dot windows on a visible line — the OAM
-/// (mode-2) IRQ leads the visible byte by one dot (dot 3), and the mode-0
-/// IRQ lags it by one dot (the dot after the visible 3→0 flip). This pins
-/// that decoupling directly against the visible mode.
+/// The interrupt-facing mode (`mode_for_interrupt`) on a steady visible line:
+/// the OAM (mode-2) source is up at dot 3, a one-dot lead over the visible
+/// mode-2 byte, is NONE through the OAM-search body so a later LYC can
+/// re-fire, reads 3 in mode 3 and settles on 0 after the render ends. The
+/// FF41 byte itself is `Ppu::derived_stat`, covered by the gambatte `m*stat`
+/// rows.
 #[test]
-fn mode_for_interrupt_swings_two_dots_against_the_visible_mode() {
+fn mode_for_interrupt_follows_the_irq_side_of_a_visible_line() {
     let mut p = dmg();
     p.write(0xFF40, 0x91); // LCD + BG on, no sprites
     run_to(&mut p, 1, 0); // start of a steady visible line
 
-    let mut lead_seen = false; // mode-2 IRQ at dot 3 while visible reads 0
-    let mut lag_seen = false; // mode-0 IRQ holds 3 one dot past visible 0
-    let mut prev_vis = p.vis_mode();
+    let (mut lead_seen, mut zero_seen) = (false, false);
+    let mut prev = p.mode_for_interrupt();
     for _ in 0..300 {
         p.tick();
         if p.line != 1 {
             break;
         }
-        let vis = p.vis_mode();
         let mfi = p.mode_for_interrupt();
         match p.dot {
             3 => {
-                assert_eq!((vis, mfi), (0, 2), "dot 3: mode-2 lead (IRQ 2, visible 0)");
+                assert_eq!(mfi, 2, "dot 3: the mode-2 IRQ source is up");
                 lead_seen = true;
             }
-            40 => {
-                // The OAM source is a line-start pulse, not a sustained level:
-                // the visible byte reads 2 but the IRQ mode is NONE through the
-                // OAM-search body (display.c:1799) so a later LYC can re-fire.
-                assert_eq!(vis, 2, "visible mode 2 in the OAM search");
-                assert_eq!(
-                    mfi,
-                    crate::stat_update::MODE_FOR_INTERRUPT_NONE,
-                    "mode-2 body: IRQ source is NONE, not a sustained level"
-                );
-            }
-            100 => assert_eq!((vis, mfi), (3, 3), "steady mode 3 agrees"),
+            40 => assert_eq!(
+                mfi,
+                crate::stat_update::MODE_FOR_INTERRUPT_NONE,
+                "mode-2 body: IRQ source is NONE, not a sustained level"
+            ),
+            100 => assert_eq!(mfi, 3, "steady mode 3"),
             _ => {}
         }
-        // The visible 3→0 flip dot: the IRQ mode must still read 3 (the lag).
-        if prev_vis == 3 && vis == 0 {
-            assert_eq!(
-                mfi, 3,
-                "mode-0 lag: IRQ still mode 3 on the visible flip dot"
-            );
-            // One dot later it catches up to 0.
-            p.tick();
-            assert_eq!(p.vis_mode(), 0);
-            assert_eq!(
-                p.mode_for_interrupt(),
-                3,
-                "eager: IRQ mode still lags at 3 one dot past the visible flip"
-            );
-            lag_seen = true;
+        if prev == 3 && mfi == 0 {
+            zero_seen = true;
             break;
         }
-        prev_vis = vis;
+        prev = mfi;
     }
     assert!(lead_seen, "mode-2 lead window observed");
-    assert!(lag_seen, "mode-0 lag window observed");
+    assert!(zero_seen, "mode-0 IRQ side observed");
 }
 
 /// On lines 1-143 the OAM (mode-2) IRQ source is carried across the
@@ -75,9 +55,8 @@ fn mode_for_interrupt_swings_two_dots_against_the_visible_mode() {
 /// (`display.c:1781`), so the source is high continuously from the prior line's
 /// HBlank exit through this line's OAM-search start — the "OAM int 1 T-cycle
 /// before STAT" lead (`display.c:1778`) seen as a sustained carryover rather
-/// than only the one-dot lead the swing test pins at dot 3. The visible byte
-/// still reads the mode-0 gap (0) across those dots (line 0 is the exception —
-/// no prior-line carryover, see the line-0 test).
+/// than only the one-dot lead the first test pins at dot 3. (Line 0 is the
+/// exception — no prior-line carryover, see the line-0 test.)
 #[test]
 fn mode_for_interrupt_holds_oam_source_across_line_start() {
     let mut p = dmg();
@@ -86,101 +65,18 @@ fn mode_for_interrupt_holds_oam_source_across_line_start() {
         run_to(&mut p, 5, dot); // a steady mid-frame visible line
         assert!(!p.glitch_line, "line 5 is a normal visible line");
         assert_eq!(
-            (p.vis_mode(), p.mode_for_interrupt()),
-            (0, 2),
-            "line 5 dot {dot}: visible mode-0 gap but the OAM IRQ source is carried (2)"
+            p.mode_for_interrupt(),
+            2,
+            "line 5 dot {dot}: the OAM IRQ source is carried"
         );
     }
     // Dot 4 (the visible mode→2 edge) drops the source to the OAM-search NONE
     // body so a later LYC rise can re-fire (`display.c:1799`).
     run_to(&mut p, 5, 4);
     assert_eq!(
-        (p.vis_mode(), p.mode_for_interrupt()),
-        (2, crate::stat_update::MODE_FOR_INTERRUPT_NONE),
-        "line 5 dot 4: visible byte reads 2 but the OAM source has fallen to NONE"
-    );
-}
-
-/// Cycle-exact mode-3 length, validated as a parallel function.
-///
-/// SameBoy's bare-line (no sprites, no active window) mode-3 length is
-/// `167 + (SCX & 7)` (`display.c:1493`), so the visible STAT mode flips 3→0
-/// at dot `MODE2_LENGTH + 167 + (SCX & 7)` = `247 + (SCX & 7)`
-/// (`display.c:2091`). A BG-only line, so this closed form is exact for it.
-/// [`crate::mode_timeline::ModeTimeline`] is that function; this test pins it
-/// to the live PPU's SCX sweep: slopgb's live `m0_flip_events` dispatch flip
-/// lands a *constant* 7 dots later than the SameBoy boundary (a +4 line-start
-/// mode-0-window offset plus a +3 longer mode 3), across every SCX.
-#[test]
-fn sameboy_mode3_length_is_four_dots_short_of_the_live_flip() {
-    for scx in 0u8..8 {
-        // SameBoy cycle-exact boundary (the parallel function).
-        let sameboy = crate::mode_timeline::ModeTimeline::bare(1, scx).visible_mode0_dot();
-        assert_eq!(
-            sameboy,
-            247 + u16::from(scx & 7),
-            "scx {scx}: SameBoy bare mode-0 dot = 247 + SCX&7"
-        );
-
-        // Live slopgb flip dot for the same bare line.
-        let mut p = dmg();
-        p.write(0xFF43, scx);
-        p.write(0xFF40, 0x91); // LCD + BG on, no sprites/window
-        run_to(&mut p, 1, 0);
-        let mut prev = p.vis_mode();
-        let mut live_flip = None;
-        for _ in 0..400 {
-            p.tick();
-            if p.line != 1 {
-                break;
-            }
-            let v = p.vis_mode();
-            if prev == 3 && v == 0 {
-                live_flip = Some(p.dot);
-                break;
-            }
-            prev = v;
-        }
-        let live = live_flip.expect("bare line flips 3→0 within the line");
-        assert_eq!(
-            i32::from(live) - i32::from(sameboy),
-            4,
-            "scx {scx}: live flip {live} is a constant 4 dots past SameBoy {sameboy}"
-        );
-    }
-}
-
-/// The cc+0 view's mode→0 back-date (`vis_early`). A bare single-speed line's
-/// `vis_mode` flips 3→0 at SameBoy's `visible_mode0_dot` (`+4` past the live
-/// dispatch's `+7`, i.e. **3 dots earlier**), while the IRQ-dispatch flip
-/// (`line_render_done`/`m0_src`) stays at `+7`.
-#[test]
-fn visible_mode0_backdates_three_dots_bare_line() {
-    let live_visible_flip = || -> u16 {
-        let mut p = dmg();
-        p.write(0xFF43, 0); // SCX 0
-        p.write(0xFF40, 0x91); // LCD + BG on, no sprites/window (bare line)
-        run_to(&mut p, 1, 0);
-        let mut prev = p.vis_mode();
-        for _ in 0..400 {
-            p.tick();
-            if p.line != 1 {
-                break;
-            }
-            let v = p.vis_mode();
-            if prev == 3 && v == 0 {
-                return p.dot;
-            }
-            prev = v;
-        }
-        panic!("bare line flips 3→0 within the line");
-    };
-    let sameboy = crate::mode_timeline::ModeTimeline::bare(1, 0).visible_mode0_dot();
-    assert_eq!(sameboy, 247);
-    assert_eq!(
-        live_visible_flip(),
-        sameboy + 4,
-        "visible flip back-dated 3 dots to SameBoy's frame (+4)"
+        p.mode_for_interrupt(),
+        crate::stat_update::MODE_FOR_INTERRUPT_NONE,
+        "line 5 dot 4: the OAM source has fallen to NONE"
     );
 }
 
@@ -216,114 +112,6 @@ fn mode0_irq_at_254_plus_scx_fine() {
         assert_eq!(ifs & 2, 0, "scx {scx}: no hblank IRQ before {v0}");
         assert_eq!(p.tick(), 0x02, "scx {scx}: hblank IRQ at {v0}");
     }
-}
-
-/// The mode-0 IRQ side fires at `line_render_done`, with no one-dot lag: a
-/// lag would put the `StatUpdate` mode-0 STAT IF one dot late
-/// (`hblank_ly_scx_timing`).
-/// Pinned by comparing the `mode_for_interrupt` 3→0 dot to the visible mode→0
-/// flip (= `line_render_done`).
-#[test]
-fn mode0_irq_fires_at_render_done_not_lagged() {
-    // The line_render_done dot = the visible mode 3→0 flip (bare SCX 0).
-    let render_done_dot = {
-        let mut p = dmg();
-        p.write(0xFF40, 0x91);
-        run_to(&mut p, 1, 0);
-        let mut prev = p.vis_mode();
-        let mut d = None;
-        for _ in 0..400 {
-            p.tick();
-            if p.line != 1 {
-                break;
-            }
-            let v = p.vis_mode();
-            if prev == 3 && v == 0 {
-                d = Some(p.dot);
-                break;
-            }
-            prev = v;
-        }
-        d.expect("bare line flips 3→0")
-    };
-    let mfi_zero_dot = || -> u16 {
-        let mut p = dmg();
-        p.write(0xFF40, 0x91);
-        run_to(&mut p, 1, 0);
-        let mut prev = p.mode_for_interrupt();
-        for _ in 0..400 {
-            p.tick();
-            if p.line != 1 {
-                break;
-            }
-            let v = p.mode_for_interrupt();
-            if prev == 3 && v == 0 {
-                return p.dot;
-            }
-            prev = v;
-        }
-        panic!("mode_for_interrupt never flips 3→0");
-    };
-    assert_eq!(
-        mfi_zero_dot(),
-        render_done_dot + 3,
-        "eager: mode-0 IRQ side flips 3 dots past the back-dated visible flip"
-    );
-}
-
-/// The cc+0 view's mode-2→3 entry back-date. A bare single-speed line's
-/// `vis_mode` flips 2→3 at dot 80, 4 dots earlier than the dispatch's dot 84.
-#[test]
-fn mode3_entry_backdates_four_dots() {
-    let entry = || -> u16 {
-        let mut p = dmg();
-        p.write(0xFF40, 0x91); // LCD + BG on, bare line
-        run_to(&mut p, 1, 0);
-        let mut prev = p.vis_mode();
-        for _ in 0..200 {
-            p.tick();
-            if p.line != 1 {
-                break;
-            }
-            let v = p.vis_mode();
-            if prev == 2 && v == 3 {
-                return p.dot;
-            }
-            prev = v;
-        }
-        panic!("bare line never flips 2→3");
-    };
-    assert_eq!(entry(), 80, "back-dated 4 dots to dot 80");
-}
-
-/// The LCD-enable glitch-line mode-3 boundary back-dates. The glitch first
-/// line's `vis_mode` mode-3 window is back-dated the full single-speed
-/// M-cycle (4 dots): the mode-0→3 ENTRY moves 78→74 and the 3→0 EXIT (the
-/// `line_render_done` flip at dot 252) is anticipated by `vis_early` rising
-/// at dot 248.
-#[test]
-fn glitch_line_mode3_backdates_four_dots() {
-    // (entry, exit) dots of the glitch line's visible 0→3→0 STAT-mode window.
-    let window = || -> (u16, u16) {
-        let mut p = dmg();
-        p.write(0xFF40, 0x81); // LCD off→on: line 0 is the glitch line
-        assert!(p.glitch_line, "FF40 enable must arm the glitch line");
-        let mut prev = p.vis_mode();
-        let mut entry = None;
-        for _ in 0..456 {
-            p.tick();
-            assert!(p.glitch_line, "exit must land before the glitch line ends");
-            let v = p.vis_mode();
-            if prev == 0 && v == 3 {
-                entry = Some(p.dot);
-            } else if prev == 3 && v == 0 {
-                return (entry.expect("entry before exit"), p.dot);
-            }
-            prev = v;
-        }
-        panic!("glitch line never completed a 0→3→0 mode window");
-    };
-    assert_eq!(window(), (74, 248), "both back-dated 4 dots");
 }
 
 /// The LCD-enable glitch line raises NO mode-0 (HBlank) STAT IRQ in its
@@ -372,37 +160,6 @@ fn glitch_line_prefix_suppresses_m0_irq() {
     assert_eq!(
         fires, 1,
         "exactly one glitch-line m0 IRQ (the real post-render flip), not a prefix double-fire"
-    );
-}
-
-/// The window hold (`vis_hold_until`) keeps `vis_mode` at 3 PAST the
-/// dispatch flip (`line_render_done`/`vis_early`) until `263 + SCX&7`,
-/// WITHOUT moving the dispatch. Default 0 (no hold), so `vis_mode` reads the
-/// plain `line_render_done` flip; see the `vis_hold_until` docs.
-#[test]
-fn vis_hold_extends_visible_mode3_past_the_dispatch() {
-    let mut p = dmg();
-    p.write(0xFF40, 0x91); // LCD + BG on
-    run_to(&mut p, 1, 0); // steady-state line 1 (glitch cleared)
-    p.line_render_done = true; // the dispatch flip already fired
-    p.vis_early = true;
-    // SCX 5 window: SameBoy holds mode 3 until dot 268 (= 263 + 5).
-    p.vis_hold_until = 268;
-    p.dot = 264;
-    assert_eq!(p.vis_mode(), 3, "held: dot < vis_hold_until reads mode 3");
-    p.dot = 268;
-    assert_eq!(
-        p.vis_mode(),
-        0,
-        "released: dot >= vis_hold_until reads mode 0"
-    );
-    // No hold (production / non-win-active): the dispatch read is mode 0.
-    p.vis_hold_until = 0;
-    p.dot = 264;
-    assert_eq!(
-        p.vis_mode(),
-        0,
-        "no hold: dispatch flip reads mode 0 (byte-identical)"
     );
 }
 

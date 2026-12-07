@@ -113,7 +113,7 @@ impl Ppu {
     /// The vblank-entry OAM (mode-2) STAT pulse the
     /// rising-edge [`Self::stat_update_tick`] engine does not emit.
     ///
-    /// In vblank [`Self::update_mode_for_interrupt`] mirrors [`Self::vis_mode`]
+    /// In vblank [`Self::update_mode_for_interrupt`] mirrors the visible mode
     /// (mode 0 across 144:0-3, mode 1 from 144:4), so `mode_for_interrupt` never
     /// selects the OAM (mode-2) source there and the `GB_STAT_update` line never
     /// rises for it. SameBoy raises the 144-entry pulse as a **direct `IF |= 2`
@@ -208,7 +208,7 @@ impl Ppu {
 
     /// Recompute the interrupt-facing mode ([`Ppu::mode_for_interrupt`])
     /// for the current dot, applying the mode-2 lead / mode-0 lag anchor swing
-    /// against the whole-dot [`Self::vis_mode`]. Consumed every dot by the
+    /// against the visible mode. Consumed every dot by the
     /// STAT engine ([`Self::stat_update_tick`]).
     pub(super) fn update_mode_for_interrupt(&mut self) {
         // The mode-0 IRQ fires at `irq_done` (dot 254, the dot the mode-0 halt

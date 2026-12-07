@@ -2,83 +2,14 @@
 // Copyright (C) 2026 Richard Moch
 
 //! STAT-side views the IRQ engine (`stat_irq/reclock.rs`) and the
-//! interconnect consult: the leading-edge (cc+0) mode view for the debugger,
-//! the projected mode-0 flip and the halt-wake peeks built on it, and the
-//! per-tick drains (`take_stat_halt_late`, `take_m0_rise`). FF41/FF45 writes are `stat_write.rs`; the FF41
-//! read is `Ppu::derived_stat`.
+//! interconnect consult: the projected mode-0 flip and the halt-wake peeks
+//! built on it, and the per-tick drains (`take_stat_halt_late`,
+//! `take_m0_rise`). FF41/FF45 writes are `stat_write.rs`; the FF41 read is
+//! `Ppu::derived_stat`.
 
 use super::*;
 
 impl Ppu {
-    /// The whole-dot STAT mode on the leading-edge (cc+0) frame, one M-cycle
-    /// ahead of the FF41 read ([`Self::derived_stat`]). Only the debugger's
-    /// LCD-off-outside-VBlank exception reads it ([`Self::mode_bits`]).
-    pub(super) fn vis_mode(&self) -> u8 {
-        if !self.enabled {
-            return 0;
-        }
-        if self.line >= 144 {
-            if self.line == 144 && self.dot < 4 {
-                0
-            } else {
-                1
-            }
-        } else if self.glitch_line {
-            // The cc+0 view sits 4 dots before the trailing cc+4 one, so at
-            // single speed the glitch line's mode-3 window is back-dated the
-            // same 4 dots: the ENTRY
-            // boundary (mode 0→3) moves 78→74 and the EXIT (the visible 3→0
-            // flip) is anticipated by `vis_early` rising 4 dots early (the +4
-            // `early_lead` in `m0_flip_events`). Restricted to `vis_mode`: the
-            // OAM/VRAM/palette accessibility reads keep the raw
-            // `GLITCH_MODE3_START` (`lcdon_timing-GS` OAM/VRAM legs).
-            let start = if !self.ds {
-                GLITCH_MODE3_START - 4
-            } else {
-                GLITCH_MODE3_START
-            };
-            if self.dot < start || self.line_render_done || self.vis_early {
-                0
-            } else {
-                3
-            }
-        } else if self.dot < 4 {
-            // CGB line 0: the vblank's mode 1 persists through dots 0-3
-            // — there is no mode-0 gap before the OAM scan (wilbertpol
-            // ly00_mode1_2-C vs ly00_mode1_0-GS; SameBoy display.c only
-            // clears the mode bits at the line-0 LY-write dot on DMG;
-            // gambatte getStat's mode-1 window runs to 3 cycles before
-            // line 0's mode 2).
-            u8::from(self.model.is_cgb() && self.line == 0)
-        } else if self.dot < self.mode3_entry_dot() {
-            2
-        } else if !(self.line_render_done || self.vis_early) {
-            // `vis_early` back-dates the mode→0 boundary 3-4 dots ahead of the
-            // dispatch flip on single-speed lines (set in `m0_flip_events`).
-            3
-        } else if self.dot < self.vis_hold_until {
-            // A triggering window holds mode 3 past the dispatch flip to
-            // `263 + SCX&7` (`vis_hold_until`, set in `m0_flip_events` for
-            // win-active single-speed lines; 0 = no hold).
-            3
-        } else {
-            0
-        }
-    }
-
-    /// The dot [`Self::vis_mode`] flips 2→3 (the mode-2 OAM scan end),
-    /// back-dated to dot 80 at both speeds: the cc+0 view sits one M-cycle
-    /// before the cc+4 one, so it reads mode 3 where the cc+4 view does.
-    pub(super) fn mode3_entry_dot(&self) -> u16 {
-        80
-    }
-
-    /// The whole-dot STAT mode ([`Self::vis_mode`]), for the debugger's
-    /// LCD-off-outside-VBlank exception (`Interconnect::check_exc_lcd`).
-    pub(crate) fn mode_bits(&self) -> u8 {
-        self.vis_mode()
-    }
-
     /// Whether the STAT IF bit handed out by the last [`Self::tick`] was a
     /// second-half commit that the halt-exit sampler must miss for one
     /// M-cycle (see the `stat_halt_late` field docs). Drained by the

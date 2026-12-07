@@ -216,8 +216,6 @@ impl Ppu {
             self.line_render_done = true;
             self.irq_done = true;
             self.flip_dot = 0;
-            self.vis_early = false;
-            self.vis_hold_until = 0;
             self.render_finished = true;
             self.m0_src = false;
             self.hdma_lead = false;
@@ -246,8 +244,6 @@ impl Ppu {
             self.line_render_done = false;
             self.irq_done = false;
             self.flip_dot = 0;
-            self.vis_early = false;
-            self.vis_hold_until = 0;
             self.render_finished = false;
             self.m0_src = false;
             self.hdma_lead = false;
