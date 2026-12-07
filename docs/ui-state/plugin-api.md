@@ -23,7 +23,7 @@ time and run it in a sandboxed interpreter with a safe host API. Native dynamic
 loading (`dlopen`/`libloading`) is `unsafe` at the boundary and has no stable
 ABI; a wasm interpreter is neither.
 
-No hand-written `unsafe` appears in slopgb or in your plugin. The guest SDK
+No hand-written `unsafe` appears in the plugin host or in your plugin. The guest SDK
 carries only two linkage *markers* (an `unsafe extern` import block and the
 `#[unsafe(no_mangle)]` on the generated exports) — no `unsafe` blocks, no raw
 pointers. Host→guest data crosses as one scalar per call; guest→host strings

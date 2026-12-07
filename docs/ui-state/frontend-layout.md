@@ -30,7 +30,8 @@ under 2000). The frontend splits:
   `windows/options/tabs/builders.rs` (the per-tab `Ctrl` builders).
 - `toolwin.rs` → `toolwin/debugger_ctl.rs`.
 - `camera.rs` (Game Boy Camera sensor input + its `impl App` block) →
-  `camera/image.rs` (PGM/PPM/BMP decoders) + `camera/webcam.rs` (the
-  `linuxvideo` capture worker, `webcam` feature); see [camera.md](camera.md).
+  `camera/image.rs` (PGM/PPM/BMP decoders) + `camera/webcam.rs` (the capture
+  worker: `linuxvideo` on Linux, `slopcam` on Windows and macOS; `webcam`
+  feature); see [camera.md](camera.md).
 - Each module externalizes its tests to a `#[path]` `*_tests.rs` sibling (e.g.
   `debugger_misc_tests.rs`).

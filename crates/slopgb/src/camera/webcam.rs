@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Live USB camera capture (V4L2 via `linuxvideo`), on a worker thread so the
-//! run loop never blocks on the device. The worker negotiates an
-//! uncompressed format it can read luma from (GREY, else YUYV; an MJPEG-only
-//! camera is refused), converts every frame to the sensor image, and leaves
-//! only the newest in a shared slot for [`Webcam::poll`].
+//! Live USB camera capture, on a worker thread so the run loop never blocks
+//! on the device: V4L2 via `linuxvideo` on Linux, `slopcam` (Media
+//! Foundation / AVFoundation) on Windows and macOS. On Linux the worker
+//! negotiates an uncompressed format it can read luma from (GREY, else YUYV;
+//! an MJPEG-only camera is refused); `slopcam` hands over luma directly. The
+//! worker converts every frame to the sensor image and leaves only the newest
+//! in a shared slot for [`Webcam::poll`].
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "linux")]
 use linuxvideo::format::{PixFormat, PixelFormat};
+#[cfg(target_os = "linux")]
 use linuxvideo::{BufType, CapabilityFlags, Device};
 
 use super::{Gray, SensorImage, to_sensor};
@@ -21,6 +25,7 @@ type Slot = Option<Result<SensorImage, String>>;
 
 /// The capture size asked for; the driver picks its nearest. Small enough
 /// that converting a frame is cheap, comfortably above the 128×128 sensor.
+#[cfg(target_os = "linux")]
 const REQUEST: (u32, u32) = (320, 240);
 
 pub(crate) struct Webcam {
@@ -68,6 +73,7 @@ fn lock(slot: &Mutex<Slot>) -> std::sync::MutexGuard<'_, Slot> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+#[cfg(target_os = "linux")]
 fn capture(path: &Path, slot: &Mutex<Slot>, stop: &AtomicBool) -> Result<(), String> {
     let dev = Device::open(path).map_err(|e| e.to_string())?;
     let offered: Vec<PixelFormat> = dev
@@ -110,6 +116,7 @@ fn capture(path: &Path, slot: &Mutex<Slot>, stop: &AtomicBool) -> Result<(), Str
 /// The Y (luma) plane of a packed frame: one sample every `step` bytes
 /// (YUYV = 2, GREY = 1), rows `stride` bytes apart. `None` when `buf` is too
 /// short for the stated size.
+#[cfg(target_os = "linux")]
 pub(crate) fn y_plane(buf: &[u8], w: usize, h: usize, stride: usize, step: usize) -> Option<Gray> {
     if h > 0 && buf.len() < (h - 1) * stride + w * step {
         return None;
@@ -120,6 +127,7 @@ pub(crate) fn y_plane(buf: &[u8], w: usize, h: usize, stride: usize, step: usize
     Some(Gray { w, h, px })
 }
 
+#[cfg(target_os = "linux")]
 fn fourccs(formats: &[PixelFormat]) -> String {
     let names: Vec<String> = formats
         .iter()
@@ -132,7 +140,9 @@ fn fourccs(formats: &[PixelFormat]) -> String {
     }
 }
 
-/// `/dev/video*` nodes that can capture video, sorted, with their card names.
+/// `/dev/video*` nodes that can capture video, sorted, each with its menu
+/// label `card (node)`.
+#[cfg(target_os = "linux")]
 pub(crate) fn list() -> Vec<(PathBuf, String)> {
     let Ok(devices) = linuxvideo::list() else {
         return Vec::new();
@@ -147,9 +157,41 @@ pub(crate) fn list() -> Vec<(PathBuf, String)> {
                 && caps
                     .device_capabilities()
                     .contains(CapabilityFlags::VIDEO_CAPTURE))
-            .then(|| (path, caps.card().to_string()))
+            .then(|| {
+                let label = format!("{} ({})", caps.card(), path.display());
+                (path, label)
+            })
         })
         .collect();
     found.sort();
     found
+}
+
+/// `id` is a `slopcam` device id (or name), carried in the path type the
+/// Linux node uses.
+#[cfg(not(target_os = "linux"))]
+fn capture(id: &Path, slot: &Mutex<Slot>, stop: &AtomicBool) -> Result<(), String> {
+    let mut cam = slopcam::Camera::open(&id.to_string_lossy())?;
+    while !stop.load(Ordering::Relaxed) {
+        let f = cam.frame()?;
+        let g = Gray {
+            w: f.width,
+            h: f.height,
+            px: f.luma,
+        };
+        *lock(slot) = Some(Ok(to_sensor(&g)));
+    }
+    Ok(())
+}
+
+/// The OS's cameras in its order, labelled by name alone: the id (a Media
+/// Foundation symbolic link, an AVFoundation unique ID) means nothing to
+/// people. A failed query lists none.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn list() -> Vec<(PathBuf, String)> {
+    slopcam::list()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|d| (PathBuf::from(d.id), d.name))
+        .collect()
 }

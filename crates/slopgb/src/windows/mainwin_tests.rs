@@ -708,7 +708,10 @@ fn plugins_submenu_empty_shows_note_and_reload() {
 fn camera_submenu_lists_sources_and_checks_the_active_one() {
     use crate::camera::Source;
     let labels = |s: &SubMenu| -> Vec<String> { s.items.iter().map(|i| i.label.clone()).collect() };
-    let devices = [(PathBuf::from("/dev/video0"), "1080P Pro Stream".to_string())];
+    let devices = [(
+        PathBuf::from("/dev/video0"),
+        "1080P Pro Stream (/dev/video0)".to_string(),
+    )];
     let active = Source::Device(PathBuf::from("/dev/video0"));
     let s = SubMenu::camera(PARENT, &active, &devices, true);
     assert_eq!(s.kind, SubKind::Camera);
@@ -729,7 +732,7 @@ fn camera_submenu_lists_sources_and_checks_the_active_one() {
         [
             "Test pattern",
             "Still image...",
-            "(USB cameras: Linux build only)"
+            "(USB cameras: not in this build)"
         ]
     );
     assert!(s.items[0].checked);

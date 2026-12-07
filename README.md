@@ -18,7 +18,9 @@ the running Game Boy.
   emulates no SNES chip of its own: the SGB border, palettes and command-packet
   handling are core-side, every SNES chip is a plugin.
 - `crates/slopgb` — cross-platform desktop frontend (winit + softbuffer +
-  cpal + gilrs) with a bgb-style debugger UI.
+  cpal + gilrs) with a bgb-style debugger UI. A USB camera can feed the Game
+  Boy Camera on Linux (`linuxvideo`), Windows and macOS (`crates/slopcam`, a
+  small Media Foundation / AVFoundation capture crate).
 - A Rust→wasm plugin system (`slopgb-plugin-api` guest SDK +
   `slopgb-plugin-host` wasmi runtime) with three capability tiers:
   per-frame introspection, MCP tools, and coprocessor subsystems. Super

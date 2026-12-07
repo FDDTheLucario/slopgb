@@ -19,7 +19,7 @@ Read the relevant file before touching that UI area.
 | [headless.md](headless.md) | `--headless <script.slp>`: non-interactive scripted runs (exit codes, `argv`, no `EventLoop`), the `slopscript` crate's public API + language as shipped, the `gb:`/global builtin table, `within` budget semantics, the `Session::load_rom`/`restore_battery` split, `gb:set_rtc`'s save-trailer patch, golden-safe position, test inventory, known limitations |
 | [pacing-and-audio.md](pacing-and-audio.md) | The three pacers (turbo/audio/timer), the audio-queue rate servo + bands, the slewed `next_frame` grid, the stall watchdog, FPS-counter semantics |
 | [frontend-layout.md](frontend-layout.md) | Module split satisfying the <1000-line cap; key types/entry points |
-| [camera.md](camera.md) | Game Boy Camera sensor input: test pattern / still image (PGM/PPM/BMP) / live USB camera (`linuxvideo`, Linux, `webcam` feature), the right-click Camera submenu, `--camera-image` / `--camera-device`, the `[camera] source` setting, the dep licence audit |
+| [camera.md](camera.md) | Game Boy Camera sensor input: test pattern / still image (PGM/PPM/BMP) / live USB camera (`webcam` feature: `linuxvideo` on Linux, `slopcam` on Windows/macOS), the right-click Camera submenu, `--camera-image` / `--camera-device`, the `[camera] source` setting, the dep licence audit |
 | [theming.md](theming.md) | Light/Dark/Classic themes, the 14-role `Theme` palette (+ its `rounded` border-style flag), the Light↔Dark hotkey, persistence, and the custom-theme (`[theme.NAME]`) config API |
 
 ## Golden-safe

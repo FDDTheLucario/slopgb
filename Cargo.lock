@@ -1598,6 +1598,7 @@ dependencies = [
  "cpal",
  "gilrs",
  "linuxvideo",
+ "slopcam",
  "slopfp",
  "slopgb-core",
  "slopgb-plugin-host",

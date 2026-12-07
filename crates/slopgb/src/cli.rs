@@ -52,7 +52,8 @@ OPTIONS:
                       still (also the fallback for --camera-device)
     --camera-device <PATH>
                       Game Boy Camera: a live USB camera, e.g. /dev/video0
-                      (Linux). Both override the right-click Camera menu choice
+                      (Linux) or the camera's name (Windows, macOS). Both
+                      override the right-click Camera menu choice
     --printer[=DIR]   Attach the virtual Game Boy Printer to the link port;
                       each printout is saved as a PNG in DIR (default: the
                       folder last chosen in Link -> Attach printer..., else
@@ -201,7 +202,8 @@ pub(crate) struct Options {
     /// the fallback when a `--camera-device` fails. `None` = the persisted
     /// choice (default: the test pattern).
     pub(crate) camera_image: Option<PathBuf>,
-    /// Game Boy Camera live USB camera node (`--camera-device`).
+    /// Game Boy Camera live USB camera (`--camera-device`): a node on Linux,
+    /// a `slopcam` id or name on Windows and macOS.
     pub(crate) camera_device: Option<PathBuf>,
     /// Buttons held through the CGB boot logo (`--cgb-palette`), picking a
     /// manual compatibility palette for a DMG cart. Empty = the boot ROM's

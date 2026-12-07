@@ -19,14 +19,19 @@ softbuffer = "0.4"
 cpal = "0.16"
 gilrs = "0.11"
 
-# Live USB camera input for the Game Boy Camera (V4L2, Linux only). 0BSD, with
+# Live USB camera input for the Game Boy Camera (V4L2, Linux). 0BSD, with
 # uoctl (0BSD), bitflags/libc/log (MIT OR Apache-2.0): GPL-2.0-compatible.
 [target.'cfg(target_os = "linux")'.dependencies]
 linuxvideo = { version = "0.3", optional = true }
 
+# The same on Windows (Media Foundation) and macOS (AVFoundation), through the
+# in-tree slopcam crate; its dependencies are audited in docs/ui-state/camera.md.
+[target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
+slopcam = { path = "../slopcam", optional = true }
+
 [features]
 default = ["webcam"]
-webcam = ["dep:linuxvideo"]
+webcam = ["dep:linuxvideo", "dep:slopcam"]
 
 [lints]
 workspace = true

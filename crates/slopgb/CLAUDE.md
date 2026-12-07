@@ -5,12 +5,14 @@ The BGB-style player and debugger. Per-area state lives in
 
 ## Rules
 
-- External deps stay `winit`, `softbuffer`, `cpal`, `gilrs` and `linuxvideo`
-  (user-approved for live USB-camera input to the Game Boy Camera: Linux only,
-  behind the default-on `webcam` feature; `docs/ui-state/camera.md`). A new
-  dep needs the user's approval, and its whole subtree must be GPL-2.0
-  compatible: MIT, BSD, ISC, zlib, 0BSD, or dual-licensed with one of those;
-  no Apache-2.0-only crates.
+- External deps stay `winit`, `softbuffer`, `cpal`, `gilrs` and `linuxvideo`.
+  Live USB-camera input to the Game Boy Camera (user-approved, behind the
+  default-on `webcam` feature; `docs/ui-state/camera.md`) is `linuxvideo` on
+  Linux and the in-tree `slopcam` on Windows and macOS, whose OS bindings and
+  FFI `unsafe` stay inside that crate (`crates/slopcam/CLAUDE.md`); this crate
+  keeps `forbid(unsafe_code)`. A new dep needs the user's approval, and its
+  whole subtree must be GPL-2.0 compatible: MIT, BSD, ISC, zlib, 0BSD, or
+  dual-licensed with one of those; no Apache-2.0-only crates.
 - Opt-in only: with `--mcp-port` and `--plugins` off, the run loop is
   byte-identical to the golden.
 - Plugin CLI flags (`--msu1`, `--sf2`) come from plugin manifests, not `cli.rs`:

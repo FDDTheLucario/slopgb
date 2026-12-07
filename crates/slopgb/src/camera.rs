@@ -3,8 +3,8 @@
 
 //! Game Boy Camera input: what the cart's sensor sees, chosen from a built-in
 //! test pattern, a still image (PGM/PPM/BMP, decoded in [`image`]) or a live
-//! USB camera ([`webcam`], Linux, `webcam` feature). Every source ends as a
-//! 128×128 8-bit luminance frame handed to the core through
+//! USB camera ([`webcam`], `webcam` feature: Linux, Windows, macOS). Every
+//! source ends as a 128×128 8-bit luminance frame handed to the core through
 //! [`GameBoy::set_camera_image`], at most once per emulated frame and only
 //! while a camera cart is loaded. docs/ui-state/camera.md.
 
@@ -17,13 +17,19 @@ use crate::App;
 mod image;
 pub(crate) use image::decode;
 
-#[cfg(all(feature = "webcam", target_os = "linux"))]
+#[cfg(all(
+    feature = "webcam",
+    any(target_os = "linux", target_os = "windows", target_os = "macos")
+))]
 #[path = "camera/webcam.rs"]
 mod webcam;
 
-/// Stand-in when live capture is not built (non-Linux, or the `webcam`
-/// feature off): no devices, and selecting one falls back at once.
-#[cfg(not(all(feature = "webcam", target_os = "linux")))]
+/// Stand-in when live capture is not built (the `webcam` feature off, or an
+/// OS without a backend): no devices, and selecting one falls back at once.
+#[cfg(not(all(
+    feature = "webcam",
+    any(target_os = "linux", target_os = "windows", target_os = "macos")
+)))]
 mod webcam {
     use std::path::{Path, PathBuf};
 
@@ -38,7 +44,7 @@ mod webcam {
 
         pub(crate) fn poll(&self) -> Option<Result<SensorImage, String>> {
             Some(Err(
-                "live camera input is not built in (Linux `webcam` feature)".into(),
+                "live camera input is not built in (`webcam` feature)".into()
             ))
         }
     }
@@ -48,8 +54,16 @@ mod webcam {
     }
 }
 
-/// Whether live USB capture is built in (Linux with the `webcam` feature).
-pub(crate) const LIVE: bool = cfg!(all(feature = "webcam", target_os = "linux"));
+/// Whether live USB capture is built in (the `webcam` feature, on Linux,
+/// Windows or macOS).
+pub(crate) const LIVE: bool = cfg!(all(
+    feature = "webcam",
+    any(
+        target_os = "linux",
+        target_os = "windows",
+        target_os = "macos"
+    )
+));
 
 pub(crate) const SENSOR_PIXELS: usize = CAMERA_SENSOR_W * CAMERA_SENSOR_H;
 /// One sensor frame: row-major 8-bit luminance, 0 = black.
@@ -171,7 +185,7 @@ pub(crate) struct CameraInput {
     /// the count, so the new machine gets the image again).
     last_fed: Option<u64>,
     status: Option<String>,
-    /// USB cameras found when the menu last opened: `(node, card name)`.
+    /// USB cameras found when the menu last opened: `(id, menu label)`.
     pub(crate) devices: Vec<(PathBuf, String)>,
 }
 

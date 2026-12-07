@@ -370,7 +370,7 @@ impl SubMenu {
     /// Open the [`SubKind::Camera`] submenu (a slopgb addition; bgb's
     /// "Camera control..." dialog is not captured): the Game Boy Camera's
     /// sensor source — test pattern, still image, or one row per USB camera
-    /// (`(node, card name)`), the `active` one check-marked. `live` is false
+    /// (`(id, label)`), the `active` one check-marked. `live` is false
     /// when live capture is not built in.
     #[must_use]
     pub fn camera(
@@ -509,15 +509,14 @@ fn camera_items(
         let note = if live {
             "(no USB cameras)"
         } else {
-            "(USB cameras: Linux build only)"
+            "(USB cameras: not in this build)"
         };
         v.push((MenuItem::new(note).disabled(), None));
     }
-    for (i, (node, card)) in devices.iter().enumerate() {
+    for (i, (node, label)) in devices.iter().enumerate() {
         let on = matches!(active, Source::Device(p) if p == node);
-        let label = format!("{card} ({})", node.display());
         v.push((
-            MenuItem::new(label).checked(on),
+            MenuItem::new(label.as_str()).checked(on),
             Some(SubChoice::CameraDevice(i)),
         ));
     }
