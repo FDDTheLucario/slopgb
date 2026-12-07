@@ -21,7 +21,7 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 3 baselined floor cases (per-suite below), all 228 suite tests green.
+- 3 baselined floor cases (per-suite below), all 229 suite tests green.
 - Four shipped ROMs cannot pass on hardware as built and are exempt, with the
   evidence at each list: gbmicrotest `dma_basic` (`TESTBENCHES`: it stores no
   verdict), `halt_op_dupe_delay` and `stat_write_glitch_l154_d`
