@@ -1,0 +1,26 @@
+# BRR loop and end codes 3 and 1, ENDX set by each end and cleared by a write, V1 re-keyed after its mute end.
+stream brr-loop-end 300
+reg 0 6c 20    # FLG: unmuted, echo writes off, noise rate 0
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 10    # V0 PITCHH: pitch $1000
+reg 0 04 00    # V0 SRCN
+reg 0 05 00    # V0 ADSR1
+reg 0 07 7f    # V0 GAIN
+reg 0 10 40    # V1 VOLL
+reg 0 11 40    # V1 VOLR
+reg 0 12 00    # V1 PITCHL
+reg 0 13 10    # V1 PITCHH: pitch $1000
+reg 0 14 01    # V1 SRCN
+reg 0 15 00    # V1 ADSR1
+reg 0 17 7f    # V1 GAIN
+ram 0 0200 0003090320032003    # entry 0: start $0300, loop $0309; entry 1: start/loop $0320
+ram 0 0300 802222222222222222804444444444444444836666666666666666    # source 0: three blocks, the last End+Loop (code 3) back to block 1
+ram 0 0320 803333333333333333815555555555555555    # source 1: two blocks, the last End+Mute (code 1)
+reg 0 4c 03    # KON V0 V1
+reg 150 7c 00    # write ENDX
+reg 200 4c 02    # KON V1 again

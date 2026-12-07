@@ -79,6 +79,14 @@ bsnes/higan/ares, snes9x and Mesen sources; the text of the ported ranges
 above; the DSP unit tests whose expected values were "computed by hand from
 the Blargg decode rules" (they are regenerated from the documents).
 
+The Game Boy oracle (`obs_trace`) does not see the S-DSP. Its oracle is
+`~/.cache/slopgb-oracle/dsp_trace` (task 2, done), which runs register and
+RAM write streams through the current `SDsp` and prints every sample's
+stereo output, ENVX, OUTX and ENDX; reference traces per stage are in
+[snes-audio/oracle-traces](snes-audio/oracle-traces/README.md), and
+`SLOPGB_DSP_ORACLE=$HOME/.cache/slopgb-oracle/dsp_trace cargo test -p
+slopgb-snes-apu --test dsp_oracle -- --ignored` is the differential.
+
 ## Evidence map
 
 | Behaviour | Evidence | Status |

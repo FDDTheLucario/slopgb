@@ -1,0 +1,25 @@
+# Pitch modulation of V1 by V0's output, off at 384.
+stream pmon 768
+reg 0 6c 20    # FLG: unmuted, echo writes off, noise rate 0
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003
+ram 0 0300 a3024676420eca9ace    # looping triangle, shift 10
+reg 0 00 00    # V0 VOLL: silent in the mix, the modulator
+reg 0 01 00    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 02    # V0 PITCHH: pitch $0200
+reg 0 04 00    # V0 SRCN
+reg 0 05 00    # V0 ADSR1
+reg 0 07 7f    # V0 GAIN
+reg 0 10 7f    # V1 VOLL
+reg 0 11 7f    # V1 VOLR
+reg 0 12 00    # V1 PITCHL
+reg 0 13 10    # V1 PITCHH: pitch $1000
+reg 0 14 00    # V1 SRCN
+reg 0 15 00    # V1 ADSR1
+reg 0 17 7f    # V1 GAIN
+reg 0 2d 02    # PMON V1 (by V0)
+reg 0 4c 03    # KON V0 V1
+reg 384 2d 00    # PMON off

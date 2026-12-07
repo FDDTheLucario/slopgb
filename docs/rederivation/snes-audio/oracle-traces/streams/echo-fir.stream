@@ -1,0 +1,42 @@
+# Echo FIR: decaying taps on a 1-entry buffer, then every tap and EFB at $7F, then echo writes disabled.
+stream echo-fir 512
+reg 0 6c 00    # FLG: unmuted, echo writes on
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003
+ram 0 0300 a3024676420eca9ace    # looping triangle
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 10    # V0 PITCHH: pitch $1000
+reg 0 04 00    # V0 SRCN
+reg 0 05 00    # V0 ADSR1
+reg 0 07 7f    # V0 GAIN
+reg 0 4d 01    # EON V0
+reg 0 6d 90    # ESA $9000
+reg 0 7d 00    # EDL 0: one 4-byte entry
+reg 0 0f 40    # FIR0
+reg 0 1f 20    # FIR1
+reg 0 2f 10    # FIR2
+reg 0 3f 08    # FIR3
+reg 0 4f 04    # FIR4
+reg 0 5f 02    # FIR5
+reg 0 6f 01    # FIR6
+reg 0 7f 00    # FIR7
+reg 0 0d 00    # EFB 0
+reg 0 2c 7f    # EVOLL
+reg 0 3c 7f    # EVOLR
+reg 0 0c 40    # MVOLL $40
+reg 0 1c 40    # MVOLR $40
+reg 0 4c 01    # KON V0
+reg 256 0f 7f
+reg 256 1f 7f
+reg 256 2f 7f
+reg 256 3f 7f
+reg 256 4f 7f
+reg 256 5f 7f
+reg 256 6f 7f
+reg 256 7f 7f
+reg 256 0d 7f    # every tap and EFB $7F: the sums overflow
+reg 384 6c 20    # FLG: echo writes off

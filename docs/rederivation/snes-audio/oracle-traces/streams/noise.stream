@@ -1,0 +1,22 @@
+# Noise on V0 at FLG noise rates 31, 16, 8 and 0, then NON off.
+stream noise 1024
+reg 0 6c 20    # FLG: unmuted, echo writes off, noise rate 0
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444    # constant +4 at shift 11, End+Loop to itself
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 10    # V0 PITCHH: pitch $1000
+reg 0 04 00    # V0 SRCN
+reg 0 05 00    # V0 ADSR1
+reg 0 07 7f    # V0 GAIN
+reg 0 6c 3f    # FLG: noise rate 31 (every sample)
+reg 0 3d 01    # NON V0
+reg 0 4c 01    # KON V0
+reg 256 6c 30    # noise rate 16 (64 samples)
+reg 512 6c 28    # noise rate 8 (384 samples)
+reg 768 6c 20    # noise rate 0 (stopped)
+reg 900 3d 00    # NON off: the BRR source again

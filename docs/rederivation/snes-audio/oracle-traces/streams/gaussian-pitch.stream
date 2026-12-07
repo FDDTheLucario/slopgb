@@ -1,0 +1,26 @@
+# Gaussian interpolation of a looping triangle at pitch $1000, $0800, $0155, $1555, $2000, $3FFF (100 samples each).
+stream gaussian-pitch 600
+reg 0 6c 20    # FLG: unmuted, echo writes off, noise rate 0
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 10    # V0 PITCHH: pitch $1000
+reg 0 04 00    # V0 SRCN
+reg 0 05 00    # V0 ADSR1
+reg 0 07 7f    # V0 GAIN
+ram 0 0200 00030003
+ram 0 0300 a3024676420eca9ace    # one triangle period, shift 10, End+Loop to itself
+reg 0 4c 01    # KON V0
+reg 100 02 00
+reg 100 03 08    # pitch $0800
+reg 200 02 55
+reg 200 03 01    # pitch $0155
+reg 300 02 55
+reg 300 03 15    # pitch $1555
+reg 400 02 00
+reg 400 03 20    # pitch $2000
+reg 500 02 ff
+reg 500 03 3f    # pitch $3FFF

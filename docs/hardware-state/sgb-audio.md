@@ -512,6 +512,10 @@ SGB-view flag, and a v4-v9 SNES-APU tail dropped —
   pitch-zero hold, end-without-loop → ENDX + mute, noise override.
 - **DSP** (`dsp_tests.rs`): register R/W + mirror, live ENVX/OUTX/ENDX, key-on →
   audio end-to-end, FLG mute, save-state round-trip.
+- **Oracle differential** (`tests/dsp_oracle.rs`, ignored): seeded write
+  streams through `SDsp` and a frozen `dsp_trace` build, every sample's
+  stereo output, ENVX, OUTX, ENDX and the final RAM compared
+  (`docs/rederivation/snes-audio/oracle-traces/README.md`).
 - **The empty slot** (`lib_tests/sgb.rs`): SOUND/SOU_TRN/DATA_SND/JUMP are
   consumed cleanly with no coprocessor (bounded queues, colorization and the
   latched JUMP still live), and Game Boy audio with SGB SOUND commands is
