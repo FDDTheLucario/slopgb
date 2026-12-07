@@ -1,33 +1,5 @@
 # wilbertpol known-failure baseline (consumed by tests/gbtr/wilbertpol.rs
 # via harness::assert_against_baseline; one case key per line).
 #
-# Discovered 2026-06-11 by running the full 561-case matrix; every protocol
-# failure below still exits via the 0xED protocol with non-Fibonacci
-# registers (no timeouts). This fork carries ~40 LY/STAT-edge tests beyond
-# the modern mooneye suite with 2016-era expectations, so many of these are
-# expected to be legitimately hard; shrinking this list is the tracked
-# progress, growing it is a regression.
-#
-# Floor classes (letters per the index in baselines/gambatte.txt): the
-# whole file is class E (2016-era expectation chains rejected in favor of
-# the modern corpus — lift condition: a sub-dot IF-flop model, class H's
-# precondition, may reconcile both grids; re-probe every row then). Do
-# not chase any -C or _nops
-# row one-sidedly: each cluster below names the modern rows that pin the
-# opposite side of its trade.
-#
-# Failure clusters (re-baselined 2026-06: the STAT mode-2 pulse wave
-# flipped intr_2_timing ×6 and stat_write_if-GS ×4 to pass):
-#  - acceptance/gpu, CGB-only -C variants: run on CgbE and Agb, not Cgb
-#    (CPU CGB C). Their LY/LYC expectations are the later revisions':
-#    SameBoy fails ly_lyc-C, ly_lyc_144-C, ly_lyc_153-C, ly_lyc_0-C,
-#    ly_new_frame-C and ly_lyc_153_write-C at CGB C and passes all six at
-#    CGB E and on the AGB, and the CPU-CGB-C captures (gambatte cgb04c,
-#    age ly-dmgC-cgbBC) pin the opposite values at the same M-aligned dots
-#    (the previous line's LYC flag already clear, one M-aligned 153-read).
-#    All -C rows pass on CgbE and Agb, hblank_ly_scx_timing-C included: its
-#    per-SCX ladder is the halted CGB waking one whole M-cycle after the
-#    mode-0 rise (docs/hardware-state/line-start-timeline.md, D2).
-
-# --- acceptance/timer ---
-
+# Empty: every wilbertpol case passes. The history of the former floor is in
+# docs/hardware-state/floor-history.md.

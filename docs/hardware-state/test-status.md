@@ -46,9 +46,11 @@
 
 ### Per-suite breakdown (cases/baselined)
 
-Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7199 cases, 0 baselined. Re-count after any lift
-(`awk` over the dump) rather than editing by hand.
+Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-07, with
+`SLOPGB_REQUIRE_ROMS=1`): one row is one rom×model case; 7199 cases, 0
+baselined (the dump's five `demo` rows are the harness's own self-test, not
+ROMs). Re-count after any change (`awk` over the dump) rather than editing by
+hand.
 
 | Suite | Cases | Baselined |
 |---|---|---|
@@ -63,19 +65,19 @@ row is one rom×model case; 7199 cases, 0 baselined. Re-count after any lift
 | smallsuites | 24 | 0 |
 | wilbertpol | 561 | 0 |
 
-- Floor classes A–C and E–H with lift conditions are indexed in
-  `tests/gbtr/baselines/gambatte.txt`; class D (dot-serial OAM scan) was lifted.
+- No row is baselined. The former floor classes and the approaches each
+  refuted are archived in [`floor-history.md`](floor-history.md).
 
 ### Runtime
 
 - Full gbtr run ≈230 s debug / ≈350 s release. Heavily machine-dependent — a slow
   box runs several times longer; treat these as a fast-workstation figure, not a
   budget.
-- Dominated by gambatte_matrix's 5260 frame-rendered cases (dev/test profiles already build core at opt-level 2).
+- Dominated by gambatte_matrix's 5259 cases (dev/test profiles already build core at opt-level 2).
 
 ## Unit tests & ROM availability
 
-- All subsystems implemented; 1066 core unit tests (`cargo test -p slopgb-core --lib`).
+- All subsystems implemented; 1119 core unit tests (`cargo test -p slopgb-core --lib`, 2026-12-07).
 - Missing test ROMs skip silently unless `SLOPGB_REQUIRE_ROMS=1` (set in CI) — run `test-roms/download.sh` first.
 
 ## The age ladders — decoded

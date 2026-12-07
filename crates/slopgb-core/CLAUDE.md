@@ -11,10 +11,11 @@ save-state `Reader`/`Writer`/`StateError`, no chip code. Read
   wrong is a render-length or timeline fault: derive the mechanism, never a
   read-side arm. Compare censuses from default-profile builds: `--release`
   hides overflow panics.
-- Baselined rows are measured trades. Read the floor-class header in
-  `tests/gbtr/baselines/gambatte.txt` before touching baselined behavior: a
-  one-sided fix regresses green siblings. The ratchet fails a run that passes a
-  baselined row or fails an unlisted one.
+- No gbtr row is baselined, and the ratchet still applies: it fails a run
+  that fails an unlisted row or passes a listed one, so a new failure is a
+  regression to fix. The former floor's classes and refuted approaches are
+  archived in `docs/hardware-state/floor-history.md`; read the matching part
+  before re-trying an old lever.
 - No SNES chip lives here. SGB border, palettes and ATTR/PAL packets
   (`ppu/sgb/`) are core HLE; everything SNES-side comes through the
   `sgb::AudioCoprocessor` slot, which starts `None` and only
