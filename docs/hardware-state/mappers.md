@@ -1,7 +1,7 @@
 # Special-hardware mappers
 
 MBC7, HuC1 and HuC3. MBC1-6 live in [io-misc.md](io-misc.md) and the
-cartridge module docs. No golden or suite ROM uses these mappers; each is
+cartridge module docs, the Game Boy Camera in [camera.md](camera.md). No golden or suite ROM uses these mappers; each is
 pinned by its unit suite under `crates/slopgb-core/src/cartridge_tests/`.
 No hardware-verified test ROM exists for any of them (checked: the gbtr v7.0
 bundle, the mooneye/gambatte/age/mealybug/gbmicrotest/SameSuite sources).

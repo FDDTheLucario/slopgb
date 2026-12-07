@@ -461,17 +461,15 @@ impl Cartridge {
     /// read drives its low four lines, so the merged byte is what the bus
     /// then holds.
     pub fn read_ram(&self, addr: u16, open_bus: u8) -> (u8, bool) {
-        if let Mapper::Camera { .. } = self.mapper {
-            return self.camera_read_ram(addr, open_bus);
-        }
-        if let Mapper::Mbc7(m) = &self.mapper {
-            return m.read(addr).map_or((open_bus, false), |v| (v, true));
-        }
-        if let Some(io) = match &self.mapper {
+        // Register windows first; a HuC1/HuC3 in a RAM mode falls through.
+        let io = match &self.mapper {
+            Mapper::Camera { .. } => Some(self.camera_read_ram(addr, open_bus)),
+            Mapper::Mbc7(m) => Some(m.read(addr).map_or((open_bus, false), |v| (v, true))),
             Mapper::HuC1(h) => h.read_ir().map(|v| (v, true)),
             Mapper::HuC3(h) => h.read_io(open_bus),
             _ => None,
-        } {
+        };
+        if let Some(io) = io {
             return io;
         }
         let ram = |i: Option<usize>| i.map_or((open_bus, false), |i| (self.ram[i], true));
