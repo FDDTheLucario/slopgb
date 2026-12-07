@@ -232,7 +232,7 @@ impl Ppu {
 
     /// Recompute the interrupt-facing mode ([`Ppu::mode_for_interrupt`])
     /// for the current dot, applying the mode-2 lead / mode-0 lag anchor swing
-    /// against the CPU-visible [`Self::vis_mode`]. Consumed every dot by the
+    /// against the whole-dot [`Self::vis_mode`]. Consumed every dot by the
     /// STAT engine ([`Self::stat_update_tick`]).
     pub(super) fn update_mode_for_interrupt(&mut self) {
         // `mfi_m0_prev` lags `line_render_done` by one dot: read the previous

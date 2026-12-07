@@ -78,12 +78,14 @@ A gambatte-shaped request engine (`Interconnect::vram_dma_req`):
 
 #### What the `{g,h}dma_cycles*_2` rows actually constrain (2026-07-31)
 
+(Measured on the FF41 read-law frame, deleted 2026-12-07: the rows pass on
+the post-tick read, `Ppu::derived_stat`. Kept for the anchor-line finding.)
+
 Disassembled: the three variants are **not one ladder** — they anchor on three
 different LYC lines (`gdma_cycles_short` LYC=$99, `gdma_cycles_long` LYC=$90,
 `hdma_cycles` LYC=$01), and only `hdma_cycles` uses the HBlank path at all. Each
 ISR arms its transfer, runs a per-variant NOP sled and reads `STAT & 3` once
-(`n = 1` FF41 read per run; the second `vis_mode_read` evaluation per read is the
-leading-edge/trailing pair of the same access, and the leading one wins).
+(`n = 1` FF41 read per run).
 
 SameBoy lands **every** variant's read at the same place — `cfl` 256 (mode 3) for
 `_1` and 261 (mode 0) for `_2`. Ours splits by anchor line: `gdma_cycles_short`
@@ -277,7 +279,7 @@ and the block at 262, so the ROM asks only whether the post-`STOP` read precedes
 the block — its `scx1` sibling passes because its block lands at 256. A read
 whose own M-cycle flags the block therefore yields to it, gated on
 `hdma_trigger_edge` (the trigger's dot-END eighth plus the two-dot bus arrival)
-against the read's `ACCESS_PHASE` sample: `hdma_start_1` samples first and reads
+against the read's `MID_PHASE` sample: `hdma_start_1` samples first and reads
 `$00`, this one samples after and sees FF55 retired.
 
 `hdma_transition_oamdma_2` reads `(C000)` *while an OAM DMA is running from

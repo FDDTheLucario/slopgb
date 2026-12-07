@@ -6,10 +6,11 @@ save-state `Reader`/`Writer`/`StateError`, no chip code. Read
 
 ## Pitfalls
 
-- `ppu/stat_irq/read_laws{,_exit}.rs` is a compensating layer being retired arm
-  by arm. Don't add arms; derive the mechanism
-  (`docs/hardware-state/line-start-timeline.md`). Compare censuses from
-  default-profile builds: `--release` hides overflow panics.
+- Every FF41 read, CPU and debugger, is `Ppu::derived_stat` (the derived
+  timeline, `docs/hardware-state/line-start-timeline.md`). A row it gets
+  wrong is a render-length or timeline fault: derive the mechanism, never a
+  read-side arm. Compare censuses from default-profile builds: `--release`
+  hides overflow panics.
 - Baselined rows are measured trades. Read the floor-class header in
   `tests/gbtr/baselines/gambatte.txt` before touching baselined behavior: a
   one-sided fix regresses green siblings. The ratchet fails a run that passes a

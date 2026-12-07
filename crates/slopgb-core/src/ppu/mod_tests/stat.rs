@@ -150,12 +150,10 @@ fn sameboy_mode3_length_is_four_dots_short_of_the_live_flip() {
     }
 }
 
-/// The visible mode→0 back-date (`vis_early`). A bare single-speed line's
-/// CPU-visible STAT mode flips 3→0 at SameBoy's `visible_mode0_dot` (`+4` past
-/// the live dispatch's `+7`, i.e. **3 dots earlier**), while the IRQ-dispatch
-/// flip (`line_render_done`/`m0_src`) stays at `+7` — this decoupling
-/// separates `m2int_m3stat_1` (read at our dot 248, stays mode 3) from
-/// `m0int_m3stat_2` (read at our dot 252, now mode 0).
+/// The cc+0 view's mode→0 back-date (`vis_early`). A bare single-speed line's
+/// `vis_mode` flips 3→0 at SameBoy's `visible_mode0_dot` (`+4` past the live
+/// dispatch's `+7`, i.e. **3 dots earlier**), while the IRQ-dispatch flip
+/// (`line_render_done`/`m0_src`) stays at `+7`.
 #[test]
 fn visible_mode0_backdates_three_dots_bare_line() {
     let live_visible_flip = || -> u16 {
@@ -273,10 +271,8 @@ fn mode0_irq_fires_at_render_done_not_lagged() {
     );
 }
 
-/// The mode-2→3 entry back-date. A bare single-speed line's CPU-visible STAT
-/// mode flips 2→3 at dot 80 (4 dots earlier than the dispatch's dot 84),
-/// making the cc+0 FF41 read observationally match SameBoy's cc+4 view for
-/// the mode-2→3 entry (mooneye `intr_2_mode3_timing` passes).
+/// The cc+0 view's mode-2→3 entry back-date. A bare single-speed line's
+/// `vis_mode` flips 2→3 at dot 80, 4 dots earlier than the dispatch's dot 84.
 #[test]
 fn mode3_entry_backdates_four_dots() {
     let entry = || -> u16 {
@@ -301,11 +297,10 @@ fn mode3_entry_backdates_four_dots() {
 }
 
 /// The LCD-enable glitch-line mode-3 boundary back-dates. The glitch first
-/// line's CPU-visible STAT mode-3 window is back-dated the full
-/// single-speed read offset (4 dots): the mode-0→3 ENTRY moves 78→74
-/// and the 3→0 EXIT (the `line_render_done` flip at dot 252) is anticipated by
-/// `vis_early` rising at dot 248, so the cc+0 FF41 read reproduces SameBoy's
-/// cc+4 view (`lcdon_timing-GS` STAT tables; gambatte enable_display).
+/// line's `vis_mode` mode-3 window is back-dated the full single-speed
+/// M-cycle (4 dots): the mode-0→3 ENTRY moves 78→74 and the 3→0 EXIT (the
+/// `line_render_done` flip at dot 252) is anticipated by `vis_early` rising
+/// at dot 248.
 #[test]
 fn glitch_line_mode3_backdates_four_dots() {
     // (entry, exit) dots of the glitch line's visible 0→3→0 STAT-mode window.
@@ -380,11 +375,10 @@ fn glitch_line_prefix_suppresses_m0_irq() {
     );
 }
 
-/// The window vis-HOLD foundation (`vis_hold_until`) keeps the CPU-visible STAT
-/// mode at 3 PAST the dispatch flip (`line_render_done`/`vis_early`) until
-/// SameBoy's `263 + SCX&7` window-length exit, WITHOUT moving the dispatch.
-/// Default 0 (no hold), so `vis_mode` reads the plain `line_render_done` flip;
-/// see the `vis_hold_until` docs.
+/// The window hold (`vis_hold_until`) keeps `vis_mode` at 3 PAST the
+/// dispatch flip (`line_render_done`/`vis_early`) until `263 + SCX&7`,
+/// WITHOUT moving the dispatch. Default 0 (no hold), so `vis_mode` reads the
+/// plain `line_render_done` flip; see the `vis_hold_until` docs.
 #[test]
 fn vis_hold_extends_visible_mode3_past_the_dispatch() {
     let mut p = dmg();

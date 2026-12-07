@@ -330,6 +330,7 @@ fresh machine's value):
 | `obj_lo_at`, `obj_hi_at` | 21-30 | Converted (CGB, derived clock): one dot earlier, the address dot. |
 | `sel_glitch_data` | 24-30 | Dropped (derived clock): a high-plane byte cannot be told from a $8000-mode one. |
 | the earlier line clock's fields (`lcd_shift_dots`, `lcd_phase_hd`, `cmp`, `cmp_irq`, `stat_line`, the delayed enable copies, `lyc_event`, `eng_stat_half`, `ff41_ds_drop`, `stat_if_squash`, `lyc_if_delay`, `l153_lyc_write_dot`, `m0sh_*`, `halt_refetch`, `lyc_rise`, `m0_access_flip` / `m0_access_edge`, `vram_wr_*`, `obj_en_lag`, `lyc_ev_m`, the staged FF41 write's final value / level / mode) | 1-31 | Dropped: retired 2026-12-07 with that clock. They keep their slot (written as constants, read and ignored), so the layout is unchanged; v28's `cmp` still feeds the LCD-off conversion above. |
+| the FF41 read-law table's fields (`stat_rise_oam`, `stat_rise_m0`, `read_carried`, `m0_stat_flip`, the FF41 mode-bit stamp, `stop_anchor_set`, `stop_anchor_midframe`, `stop_leave_lcd_on`, `stop_leave_k`, `lcd_enable_in_ds`, `win_predraw_abort_dot`, `win_enable_dot`) | 2-31 (the stamp 1-31) | Dropped: retired 2026-12-07 with the read laws. They keep their slot (written as constants, read and ignored), so the layout is unchanged. |
 | APU `lag`, pending edge offset | 18-30 | Kept: equal at single speed; in double speed an offset of 0 or 1 lands an edge in the same granule in cycles or dots. |
 
 **Not loadable:** layouts that only lived beside a version's main one — the

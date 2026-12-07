@@ -123,15 +123,12 @@ coupled **pure value peeks** — no machine advance, timer-safe:
   commit — a flip projected at dot 256 wakes at 256, one at 257 wakes at 260, so
   the resumed stream and its FF41 read separate by the `SCX&7` delta. The `+4`
   upper bound stops it re-firing on the stale flip after the IME=1 halt rewind.
-- **`Ppu::halt_refetch_read_override`** (applied at `regs.rs` FF41): the armed
-  `halt_refetch` flag makes the IME=1 dispatch's first FF41 read return mode 2
-  once `read_pos_hd >= LINE_DOTS*2` (SameBoy's cc+4 re-fetch in the next line's
-  OAM); one-shot, cleared at the boundary read / next halt entry.
-
-The two are **coupled**: the wake peek separates the read position (want-0 `_a`
-wakes one M-cycle early → `read_pos_hd` 904 < 912 → stays mode 0), which is what
-leaves the override collateral-free — either peek on its own drops a
-SameBoy-pass row. `halt_wake_mid_impl` carries only this CGB single-speed arm
+- **`Ppu::halt_refetch_read_override`** made the IME=1 dispatch's first FF41
+  read return mode 2 at SameBoy's cc+4 re-fetch in the next line's OAM. It
+  went with the earlier line clock, and the FF41 read-law frame it adjusted
+  with the read-law table (2026-12-07): FF41 is read after the M-cycle's
+  ticks (`Ppu::derived_stat`) and the halted wake follows the derived D2
+  rule ([`line-start-timeline.md`](line-start-timeline.md)). `halt_wake_mid_impl` carries only this CGB single-speed arm
 (`is_cgb() && !double_speed`); the DMG half-M-cycle halt sampler SameBoy runs is
 **not modelled** — `Bus::pending_halt_wake_mid`'s default is the plain
 end-sampled view. Distinct from the parked CGB whole-cycle mask above.
@@ -259,6 +256,11 @@ Pending HBlank block across the switch (`hdma_transition_speedchange` matrix):
 
 ### The pause matches SameBoy; the post-STOP read frame does not (2026-12-05)
 
+(Measured on the earlier clock, whose FF41 read laws were deleted on
+2026-12-07; the derived clock's post-STOP grid is in
+[`line-start-timeline.md`](line-start-timeline.md), "Grid phases after a
+speed switch".)
+
 The reading "the CPU resumes 2 dots early after entering double speed"
 (STOP→next fetch 0x20010 half-dots for us, 0x20014 for SameBoy) compared our
 fetch sample, taken at the END of its M-cycle, with SameBoy's, taken at the
@@ -327,6 +329,10 @@ frame the next section parks; until it moves, a STOP cannot carry a stream
 between the two speeds' read laws without a compensating arm.
 
 ### Line-start event placement against SameBoy (measured 2026-12-05)
+
+(Measured on the earlier clock; the FF41 read laws it names were deleted on
+2026-12-07, and the derived clock places these events in
+[`line-start-timeline.md`](line-start-timeline.md).)
 
 Our dot numbering is SameBoy's line clock for the LYC compare: both fire the
 LYC rise at dot 4 (`ly_for_comparison` −1 at dot 3, the line at dot 4 —

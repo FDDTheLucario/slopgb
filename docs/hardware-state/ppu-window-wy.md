@@ -1,16 +1,19 @@
-# The window-Y trigger, and the FF41 read-law engine it feeds
+# The window-Y trigger, and the window machine that replaced the FF41 read laws
 
-The FF41 read-law engine (`ppu/stat_irq/read_laws.rs` + `read_laws_exit.rs`) is a
-compensating layer: it computes what a STAT read *should* observe because the
-render does not produce it. This file records what each part of it is actually
-compensating for, and the state of the work to delete it.
+The FF41 read-law engine (`ppu/stat_irq/read_laws.rs` + `read_laws_exit.rs`,
+deleted 2026-12-07) was a compensating layer: it computed what a STAT read
+*should* observe because the render did not produce it. This file records what
+each part of it was compensating for and the render mechanisms that replaced
+it. FF41 is now read from the render's pipe at the one sample instant
+(`Ppu::derived_stat`; [`line-start-timeline.md`](line-start-timeline.md),
+"Mode-3 exit on object and window lines").
 
-**Outcome: the compensating layer is gone.** Every configuration arm has been
-retired into the window machine and the renderer; what remains is not a config
-table at all. See [Where it landed](#where-it-landed) at the end — read that
-first, because several verdicts recorded mid-file ("the abort group does NOT
-collapse", "the pre-draw threshold is irreducible") were later overturned by
-measurement and are kept only for the method they teach.
+**Outcome: the compensating layer is gone.** Every configuration arm was
+retired into the window machine and the renderer, and the read frame that
+survived them went with the table. See [Where it landed](#where-it-landed) at
+the end — read that first, because several verdicts recorded mid-file ("the
+abort group does NOT collapse", "the pre-draw threshold is irreducible") were
+later overturned by measurement and are kept only for the method they teach.
 
 ## The two defects behind the arm table, separated
 
@@ -20,7 +23,7 @@ The arms did not all have the same cause. They split cleanly:
 |---|---|---|
 | ~~2, 6, 7, D6, D-wx0 + `win_extends_sb` / `win_extend_deadline`~~ **DELETED** | the window-Y trigger was sampled at fixed per-line dots instead of SameBoy's scheduled compare | **done** — it was a render fix, not a read fix |
 | ~~3, 4, 5, D3, D5, D-wx, 3b~~ **DELETED** | the mid-line window enable / disable / WX-rewrite fetcher slot is not modelled | **done** — every one was an ordinary render bug |
-| 8, 8-spr + `read_pos_hd` | where the READ sits relative to the render's flip | not a defect — this is the read frame, and it is one constant per scope |
+| ~~8, 8-spr + `read_pos_hd`~~ **DELETED** | where the READ sits relative to the render's flip | **done** — it was the leading-edge read frame; every register is now sampled after the M-cycle's ticks |
 
 Only the third row ever touched the "sub-dot re-clock" premise, and it turned out
 not to need it either: once every arm's exit was anchored to the render's own
@@ -1022,34 +1025,26 @@ configuration.
 
 ## Where it landed
 
-Every configuration arm is gone. `vis_exit_hd` no longer reads `SCX` or the speed
-bit as configuration — the two locals that carried them (`scx7`, `ds1`) have no
-readers left. What survives is one shape, `2 * flip + frame`: the render's own
-recorded or projected mode-0 flip, plus a constant saying where the READ sits
-relative to it.
+Every configuration arm is gone, and on 2026-12-07 so was the engine itself.
+What the arms left was one shape, `2 * flip + frame`: the render's own
+recorded or projected mode-0 flip, plus a per-scope constant saying where the
+leading-edge (cc+0) READ sat relative to it. With every register sampled after
+the M-cycle's ticks, FF41 reads the render's pipe directly
+(`Ppu::derived_stat`: mode 0 from three dots before the pipe ends, two in
+double speed), and the per-scope frames are gone with the read they
+re-aligned.
 
-| scope | read frame (half-dots) |
-|---|---|
-| CGB triggering window (on- or off-screen) | −4 carried / +4 polled |
-| DMG on-screen triggering window | −4 |
-| DMG off-screen window (WX == 0xA6) | −6 |
-| CGB DS window + sprites | +1 |
-| CGB DS pre-draw abort before the WX match | 0 |
-| bare line | +2 SS / −2 + 2*(SCX&1) DS |
-
-"Bare" includes a WY-triggered line whose WX is 167 or above: SameBoy
+A WY-triggered line whose WX is 167 or above reads as a bare line: SameBoy
 activates the window on `WX < 166 + GB_is_cgb` and only the DMG's WX 166
 carries into the next line, so from WX 167 the window never starts
-(`window_can_start`; age `stat-mode-window` WX 167 rows).
+(`window_trigger_step`; age `stat-mode-window` WX 167 rows,
+`wx167_window_lines_read_stat_as_bare_lines`).
 
-The off-screen window (WX >= 0xA0) used to take its own −2 SS / −4 DS frame.
-That constant was compensating the flip projection, which ran one dot short
-for every window start still ahead of the read: the WX comparator fires the
-dot after the pixel at `WX - 7` pops, and the projection charged only the
-6-dot fetch restart. With the projection charging that dot
-(`pending_window_projection_lands_on_the_flip`), the off-screen window takes
-the same frame as an on-screen one — age `stat-mode-window` WX 162-166, whose
-reads land before the late start, pin it.
+The flip projection charges the dot the WX comparator takes to see the pixel at
+`WX - 7` pop as well as the 6-dot fetch restart
+(`pending_window_projection_lands_on_the_flip`), so an off-screen window start
+still ahead of the read lands where the render does — age `stat-mode-window`
+WX 162-166, whose reads land before the late start, pin it.
 
 The flip carries the line's whole mode-3 cost — fine-scroll discard, window
 start, sprite penalty — because the behaviours that used to be read arms are now
@@ -1067,9 +1062,11 @@ in the window machine, where they move pixels as well as the STAT read:
 | WX-rewrite un-catch, DS — the write lands past the match and withdraws the start | `window.rs::window_wx_uncatch` | the DS half of the same |
 | late-ENABLE bare exit, DS | covered by the re-enable deadline | the DS late-enable arm |
 | off-screen window exits, both models | the render's flip already lands there | arm 1's and D1's closed forms |
+| DMG LCDC.5 clear under a WX 7 window: before the `SCX & 7` drops end, a bare line; after, the window's first tile ships (`late_disable_scx{2,3,5}_{0,1,2}` [dmg08]) | `window.rs::window_abort_render` (`unstarted`) | the read-law FF41 fallback `derived_stat` deferred to on that line (`late_disable_scx5_2`) |
 
-`read_laws_exit.rs` + `read_laws.rs` went from ~1050 lines to ~690, and the part
-that shrank is the part that was configuration.
+`read_laws_exit.rs` + `read_laws.rs` went from ~1050 lines to ~690 as the arms
+moved into the window machine; the rest, the read frames and the line-boundary
+back-dates of the leading-edge sample, was deleted on 2026-12-07.
 
 ### What this cost
 

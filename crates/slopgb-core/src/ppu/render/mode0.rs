@@ -168,32 +168,14 @@ impl Ppu {
         // A steady-state bare line: no object fetched, no window, not the
         // LCD-enable line.
         let bare_flip = r.fetched == 0 && !r.win_active && !self.glitch_line;
-        // Back-date the CPU-visible mode→0 boundary (`vis_mode`) AHEAD of the
-        // dispatch flip (single
-        // speed): `vis_early` rises here while `m0_src`/`line_render_done` (the
-        // IRQ dispatch) stay at `proj <= lead` below, so the visible mode reads 0
-        // at SameBoy's `visible_mode0_dot` without moving the dispatch — the
-        // instrumented kernel-pair separator (`m0int_m3stat_2` read reads mode 0,
-        // `m2int_m3stat_1` stays mode 3). Bare lines use `lead + 3` (our-line
-        // dot 251, the kernel −1 net shift); sprite/window lines use `lead + 4`:
-        // their sprite-extended mode-3 geometry shifts the boundary, and +4
-        // lands it at SameBoy's frame there — measured to lift the gambatte
-        // sprite `m3stat_2` reads (the sprite analogs of the kernel m0int) + mooneye
-        // `intr_2_mode0_timing_sprites`, window reads neutral. The LCD-enable
-        // glitch line also takes `lead + 4`: there +4 is the *full*
-        // single-speed read offset, so the visible mode→0 EXIT is observationally
-        // neutral — `vis_early` anticipates `line_render_done` by the same 4 dots
-        // the cc+0 read samples early, and `vis_mode`'s glitch branch (paired with
-        // its 78→74 entry back-date) reproduces the cc+4 view
-        // (`lcdon_timing-GS` STAT tables; gambatte enable_display / post-enable
-        // m3stat). `bare_flip` is false on the glitch line, so it lands in the +4
-        // arm. DS excluded (the DS read offset is 2, deferred). `vis_early`
-        // anticipates the visible mode→0 flip by the same dots the cc+0 read
-        // samples early, and IS set below on single-speed lines (`!self.ds`).
-        // The IRQ side (`mode_for_interrupt`/`prev_done`, reclock.rs) keys on
-        // `line_render_done`, never `vis_early`, so the counter-pinned dispatch
-        // dot is untouched. Bare-flip lines lead the dispatch by 3, others by 4;
-        // single-speed only (`!self.ds`).
+        // Back-date the cc+0 view's mode→0 boundary (`vis_mode`, read only by
+        // the debugger's LCD-off exception) ahead of the dispatch flip on
+        // single-speed lines: `vis_early` rises here while
+        // `m0_src`/`line_render_done` (the IRQ dispatch) stay at
+        // `proj <= lead` below. Bare lines lead by 3, sprite/window and
+        // LCD-enable lines by 4. The IRQ side (`mode_for_interrupt`,
+        // reclock.rs) keys on `line_render_done`, never `vis_early`, and the
+        // FF41 read on the render's pipe (`Ppu::derived_stat`).
         let early_lead = if bare_flip { 3 } else { 4 };
         if !self.ds && !self.vis_early && proj <= lead + early_lead {
             self.vis_early = true;
@@ -245,14 +227,9 @@ impl Ppu {
             self.line_render_done = true;
             self.irq_done = true;
             self.flip_dot = self.dot;
-            // The window vis-HOLD foundation. SameBoy
-            // extends a TRIGGERING window's CPU-visible mode-3 to ≈ `263 + SCX&7`
-            // (the measured window-length law), PAST this counter-pinned dispatch
-            // dot; slopgb's window flip is flat at ~261. Record the hold target so
-            // `vis_mode` keeps reading mode 3 until it, WITHOUT moving the dispatch
-            // (`line_render_done`). Set here for win-active single-speed lines
-            // (`!self.ds && self.render.win_active`); it is the visible-mode half
-            // of the window-length model. See the `vis_hold_until` field docs.
+            // The cc+0 view (`vis_mode`) holds mode 3 on a triggering window
+            // line until `263 + SCX&7`, without moving the dispatch. See the
+            // `vis_hold_until` field docs.
             if !self.ds && self.render.win_active {
                 self.vis_hold_until = 263 + u16::from(self.scx & 7);
             }

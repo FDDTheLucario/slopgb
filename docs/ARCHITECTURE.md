@@ -70,9 +70,9 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   The CPU-side clock underneath is SameBoy's deferred-commit `pending_cycles`
   clock (`crate::cycle_clock`, with SameBoy's per-IO-write `Conflict` classes),
   which puts a bus access's *sample instant* at the M-cycle's leading edge
-  (cc+0). One address is routed to that instant instead of the post-tick view:
-  FF41, sampled by `Interconnect::leading_edge_sample` before `tick_machine`.
-  Everything else reads the post-tick value.
+  (cc+0). No register is read at that instant: every one, FF41 included
+  (`Ppu::derived_stat`), returns the post-tick value, and the debugger's
+  views read the same functions.
 - `Bus::pending`/`pending_halt_wake`/`ack` are free (no time). The CPU samples
   `pending()` at the architecturally correct points (see CPU notes); the halt
   idle loop samples `pending_halt_wake()` instead, an earlier intra-cycle view
@@ -459,12 +459,11 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `interconnect/tick.rs` | per-M-cycle machine advance + HALT/STOP gate |
 | | `interconnect/state.rs` | save-state (de)serialization |
 | | `interconnect/accessors.rs`, `debug.rs`, `link.rs` | the golden-safe debug surface (see the golden-safe law above) |
-| `ppu/mod.rs` | `ppu/engine.rs` | the half-dot tick driver (`tick_half`) + read-position helpers |
+| `ppu/mod.rs` | `ppu/engine.rs` | the half-dot tick driver (`tick_half`) |
+| | `ppu/line_clock.rs` | the derived line timeline: FF41 (`derived_stat`), FF44, the LYC flag, the STAT write rules |
 | | `ppu/stat_irq.rs` | mode readout, FF41 write triggers, delayed event copies |
 | | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, the `GB_STAT_update` port) |
 | | `ppu/stat_irq/ff0f.rs` | the FF0F read-view / squash family |
-| | `ppu/stat_irq/read_laws.rs`, `read_laws_exit.rs` | the CPU-visible FF41 mode read + its mode-3-exit table |
-| | `ppu/lyc.rs` | LYC compare + FF45 write triggers |
 | | `ppu/blocking.rs` | mode/DMA access-block predicates |
 | | `ppu/access.rs` | accessibility queries + the HDMA trigger level |
 | | `ppu/oam_bug.rs` | the DMG OAM-corruption patterns (free fns, not an `impl` block) |

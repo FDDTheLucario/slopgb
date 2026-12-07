@@ -30,7 +30,7 @@
   scan from the START of its double-speed M-cycle, where our FF40 `eff` commit
   lands at the M-cycle END. No lag or OR of past views can reach it: the value
   the latch needs is in our future. Fixing it means moving the DS FF40 commit a
-  dot earlier, which is a global render/read-law change, not a scan-local one.
+  dot earlier, which is a global render change, not a scan-local one.
   All seven are bucketed EXCEED — SameBoy misses them too.
 - While OAM DMA owns OAM (running, or halt/stop-frozen) the scan latches `$FF` — a disabled sprite (`Ppu::oam_dma_active`, edges = gambatte startOamDma/endOamDma: the first byte's cycle still latches real OAM; the disconnect outlives the last copy by one M-cycle). In both speeds this is gambatte's window, two and 162 M-cycles after the FF46 write (memory.cpp: the FF46 handler sets `oamDmaStartPos_ = oamDmaPos_ + 2`, `updateOamDma` calls `startOamDma` at write cc + 8 and `endOamDma` at + 648).
 
@@ -144,10 +144,9 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   writes" below. Pinned by the gambatte `sprite_late_*` [Dmg] ladders.
 - **DMG with LCDC.1 clear: the line times bare.** The OAM scan still selects
   objects (SameBoy's scan has no OBJ_EN check), but none is fetched, so every
-  object-keyed law asks whether objects are *fetched*, not merely selected:
-  `Ppu::line_fetches_objects` (the late-WX un-catch in `window.rs`, the
-  access-release and FF41 exit arms in `blocking.rs` / `read_laws_exit.rs`)
-  and the DMG map-address SCX lead (`map_scx_formed`). CGB keeps the
+  object-keyed rule asks whether objects are *fetched*, not merely selected:
+  `Ppu::line_fetches_objects` (the late-WX un-catch in `window.rs`) and the
+  DMG map-address SCX lead (`map_scx_formed`). CGB keeps the
   selection, since it fetches regardless of LCDC.1. Invisible while OAM
   powered up zeroed; real DMG OAM powers up as noise
   ([power-on-ram.md](power-on-ram.md)), and the gambatte `scx_during_m3` and

@@ -14,8 +14,8 @@
 //!
 //! The counterpart on the reference side is SameBoy's `SB_TRACE` tracer
 //! (`docs/sameboy-port/tools/build_sameboy_tracers.sh`): comparing A here
-//! against its `SBREAD ff41` line is what pins a read-frame law
-//! (`docs/hardware-state/ppu-timing.md` § "The FF41 read frame").
+//! against its `SBREAD ff41` line is what places a read on the derived
+//! timeline (`docs/hardware-state/line-start-timeline.md`).
 //!
 //! ```sh
 //! cargo run -p slopgb-core --example probe_statread -- <rom> <read_pc_hex> [dmg] [frames]

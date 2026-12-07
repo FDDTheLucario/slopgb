@@ -550,8 +550,9 @@
 # 176 (`_2`, mode 0), which the slopgb read frame reaches at `flip - 5`. Lifted
 # 8 rows here (dma/{g,h}dma_cycles_*_scx{2,3}_2, display_startstate/
 # stat_scx{2,3}_2) + 2 in wilbertpol.txt, no row lost. DMG polled reads and
-# post-STOP shifted frames keep their old constants — see
-# docs/hardware-state/ppu-timing.md "The FF41 read frame".
+# post-STOP shifted frames keep their old constants. [All of it deleted
+# 2026-12-07 with the FF41 read-law table: FF41 is the post-tick
+# `Ppu::derived_stat`, docs/hardware-state/ppu-timing.md "FF41 reads".]
 # --- CGB line-start dispatch-ack widening (2026-08-06) ---
 # The 6-dot line-start `ack_squash_dots` widening now applies on CGB too,
 # except when the ack lands on line 0 — CGB decouples its line-0 emission to

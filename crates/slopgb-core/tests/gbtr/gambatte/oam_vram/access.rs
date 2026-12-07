@@ -8,9 +8,8 @@
 use super::super::*;
 
 /// The SPRITE-line analog of the kernel pair. A sprite-laden line extends
-/// mode 3, shifting the visible mode→0 boundary; the `vis_early` back-date for
-/// sprite/window lines (`lead + 4`, vs a bare line's `lead + 3`) matches
-/// SameBoy's frame, so the two equal-`ldh` reads straddle it:
+/// mode 3, shifting the visible mode→0 boundary (`Ppu::derived_stat`: three
+/// dots before the pipe ends), so the two equal-`ldh` reads straddle it:
 /// `10spritesPrLine_m3stat_1` reads mode 3 (out3) and `_m3stat_2` reads mode 0
 /// (out0) — the same out3/out0 split the kernel pair shows on a bare line.
 #[test]

@@ -567,7 +567,7 @@ Because the earlier model's LYC-class rises sat *on* an aligned M-cycle
 boundary instead of 2 dots before it, every observable the hardware resolves
 there had to be re-created by a compensating term (2026-12-07: the terms only
 that model read are deleted; the ones still reached are listed under
-[Read-law paths still reached](#read-law-paths-still-reached)):
+[Earlier-model paths still reached](#earlier-model-paths-still-reached)):
 
 | code | what it stands in for |
 |---|---|
@@ -1196,7 +1196,7 @@ re-captured. Met and flipped 2026-12-06 (census 235 failing rows flag off,
 87 flag on, +148 / -0). The "deletes when flipped" column was carried out on
 2026-12-07 for every term only the earlier clock read; the ones the derived
 clock still reaches are listed under
-[Read-law paths still reached](#read-law-paths-still-reached).
+[Earlier-model paths still reached](#earlier-model-paths-still-reached).
 
 ## Implementation status (2026-12-06)
 
@@ -1205,7 +1205,7 @@ Stage 0, the single-speed half of stages 1+2, stage 5 (the CPU grid across
 comparator are in, and the derived clock is the only one: the gbtr
 baselines and `golden_fingerprint` are its. What it still reaches of the
 earlier model's code is listed under
-[Read-law paths still reached](#read-law-paths-still-reached). The stage
+[Earlier-model paths still reached](#earlier-model-paths-still-reached). The stage
 records below predate the flip: "flag on" is the derived clock, "flag off"
 the earlier one.
 
@@ -1285,10 +1285,6 @@ does not.
 | line 0's handler starts two dots after the other lines', so SCX defers on line 0 like everywhere | in each `scx_during_m3/scx_0060c0/scx_during_m3_ds_{1..8}` capture the first row shows what the next rung's other rows show | `Ppu::stage_write_dots` |
 | double-speed terms of the earlier clock deleted because the instant they stood in for is now modelled: the FF0F mode-0 look-ahead, the IF-write squash window, the mode-0 acknowledge windows, the mode-0 handler's read carry, the write-instant triggers the staged write replaces, the mode-0 access stamp, the shifted law frame | — | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `stat_irq.rs`, `render/mode0.rs` |
 
-One bridge remains: the read-law post-switch exit table keeps the leave class
-the earlier clock would have had (`Ppu::derived_leave_class`); it is read
-only where the read-law FF41 exit still is.
-
 Line 0's handler runs one rung (two dots) later than the other lines', so
 line 0 of a double-speed image ROM shows what the next rung's other lines
 show (`window/on_screen/late_wx_ds_{1,2}`, `scy/scy_during_m3_ds_{2,3}`).
@@ -1328,15 +1324,15 @@ where the pipe itself was the wrong length:
 | DMG, WX 166 | `window/m2int_wxA6_scx{2,3}_m3stat_{1,2}` [dmg08] (mode 3 at 254, mode 0 at 258 with the bare exit at 257 and 258); `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (258 / 262: the object's six dots, no alignment); `m2int_wxA6_m0irq{,2}_{1,2}` | a bare line: the match holds nothing up (`window_trigger_step`); the earlier clock's two-dot freeze and FF0F look-ahead on that line are deleted |
 | an SCX write on an object line | `sprites/space/10spritesPrLine_late_scx4_ds_{1,2}` (SCX 4 sampled at `p` = 87: the SCX 4 line; at 89: the SCX 0 line, 36 dots longer) | objects align to the fine scroll the line's start latched, not the live SCX (`Ppu::penalty_pos`) |
 | CGB, LCDC.5 cleared ahead of the WX match | `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`, `late_disable_early_scx00_wx*_ds_{1,2}` | bare, fine scroll included, if the clear is in time; else one to three dots longer (see [Render-register writes](#render-register-writes)). The earlier "short exit" that dropped the fine scroll was the earlier read frame |
+| DMG, LCDC.5 cleared under a WX 7 window | `window/late_disable_scx{2,3,5}_{0,1,2}` [dmg08] (clear sampled at `p` = 98 / 102 / 106, read at 260: mode 0, mode 3, mode 3); `late_disable_{0,1,2}` (SCX 0: 94 / 98 / 102, read at 256) | the window starts once the `SCX & 7` fine-scroll pixels are dropped; a clear before that leaves a bare line, one after it the window line's length, the window's first tile shipping (`window_abort_render`, `unstarted`). SameBoy agrees as a cross-check: `position_in_line` reaches the WX 7 compare at cfl `97 + SCX&7` and the clear only stops the next tile-number read |
 
 Earlier terms this takes out of the CPU's path: every arm of
 `Ppu::vis_exit_hd` and the two-dot double-speed read bridge in
-`Ppu::read_pos_hd` (deleted), the CGB pre-draw abort's `lx` give-backs in
+`Ppu::read_pos_hd`, the CGB pre-draw abort's `lx` give-backs in
 `window_abort_render`, the DMG WX 166 freeze, and `window_trigger_step`'s
-live-SCX re-enable deadline (all three deleted). The read-law FF41 still
-answers one DMG case: `window/late_disable_scx5_2` [dmg08] reads mode 3 one
-dot past our pipe's exit after a clear under a drawing window, and no
-sibling brackets where the dot comes from.
+live-SCX re-enable deadline (all deleted). The FF41 read-law table that
+answered `late_disable_scx5_2` [dmg08] went on 2026-12-07 once the window
+row above put that line's pipe at the right length.
 
 **Two review points on the derived code, checked.**
 
@@ -1483,17 +1479,18 @@ The golden fingerprint moved on those four and on gbmicrotest
 `lyc1_write_timing_b` [Cgb], an unscored DMG capture whose LYC write the CGB
 comparator now takes a compare later.
 
-### Read-law paths still reached
+### Earlier-model paths still reached
 
 The earlier line clock and every path only it read were deleted on
-2026-12-07 (census and `golden_fingerprint` unchanged). What the derived
-clock still reaches of that model's code:
+2026-12-07, the FF41 read-law table (`ppu/stat_irq/read_laws{,_exit}.rs`,
+`ppu/lyc.rs`) and the leading-edge FF41 sample last (census and
+`golden_fingerprint` unchanged). Every FF41 read, the CPU's and the
+debugger's, is `Ppu::derived_stat`. What the derived clock still reaches of
+the earlier model's code:
 
 | code | reached from | what retires it |
 |---|---|---|
-| `Ppu::read(0xFF41)`: `vis_mode_read`, `vis_exit_hd`, `vis_mode`, `read_cmp`, `read_pos_hd`, `isr_read_carry_hd` (`ppu/stat_irq/read_laws{,_exit}.rs`) | `Interconnect::leading_edge_sample` computes it on every CPU FF41 read, and every debugger / I/O-viewer FF41 peek reads it. The CPU uses it in one case only, a DMG line whose drawing window LCDC.5 switched off (`derived_stat` returns `None`), and there no arm decides: every `vis_exit_hd` arm and line-boundary back-date excludes that line, so the value is `vis_mode` and `read_cmp` (checked over the gbtr and mooneye corpora, 2026-12-07). The arms are reached by the debugger's FF41 view alone | evidence: a rung that brackets `window/late_disable_scx5_2` [dmg08] (mode 3 a dot past our pipe's exit) from the other side, or a mealybug DMG photo that places the pipe's end after the clear. With the pipe's length right `derived_stat` answers every line; the debugger then reads `derived_stat` too and the read laws go |
-| `vis_mode` through `Ppu::mode_bits` | the debugger's LCD-off-outside-VBlank exception (`Interconnect::check_exc_lcd`, default off) | mechanism: read `derived_stat`'s mode there; no evidence needed |
-| `Ppu::derived_leave_class`, `stop_leave_k`, `stop_leave_lcd_on`, `stop_anchor_*`, `lcd_enable_in_ds`, `post_switch_exit_hd` | every `stop` | feeds `vis_exit_hd`'s post-switch table: goes with the read laws |
+| `vis_mode` (+ `vis_early`, `vis_hold_until`, `mode3_entry_dot`) through `Ppu::mode_bits` | the debugger's LCD-off-outside-VBlank exception (`Interconnect::check_exc_lcd`, default off) | mechanism: read `derived_stat`'s mode there; no evidence needed |
 | `Ppu::sb_dsa8` and the LCD-off leave advance (2 half-dots, 6 where the shadow reads 4) in `Interconnect::stop_impl` | a switching `stop` with the LCD off | mechanism: what a switch with the LCD off moves (the PPU's pending stages and the machine cycle count) |
 | the LCD-off arms of the write staging: `Ppu::stage_write_dots` (a double-speed SCX write defers nothing), the `stage_write` debts keyed on the LCD (CGB FF40, double-speed FF4B, CPU CGB E palettes), `Ppu::dmg_lcdc_write_conflict`'s early view, the single-speed-clear-only `tile_sel_glitch` | a render-register write with the LCD off | mechanism: whether a stage armed with the LCD off can reach a render at all |
 | `pal_access_flip` / `pal_access_edge` | set at the pipe's end on bare lines | never read: deletable with a `STATE_VERSION` bump (both are serialized) |

@@ -58,9 +58,9 @@
 //!   ([`Ppu::ly_late`]) are documented there.
 //! * **FF45 writes**: effective two dots after the write's sample, with no
 //!   write-time trigger (`Ppu::write`, `line_clock::cgb_lyc_lag_dots`).
-//! * **STAT mode** ([`Ppu::vis_mode`]): line 0 dots 0-3 read mode 1 (the
-//!   vblank persists; no mode-0 gap — wilbertpol ly00_mode1_2-C), and the
-//!   vblank STAT-source level extends with it.
+//! * **STAT mode** (`line_clock::line_start_mode`): line 0's mode 1 ends
+//!   inside `p (1, 2]`, a dot later where [`Ppu::ly_late`] holds, running
+//!   into mode 2 there (wilbertpol ly00_mode1_2-C).
 //! * **VRAM read blocking** starts at dot 83 (gambatte vramReadable
 //!   `76 + 3*cgb`; age vram-read).
 //! * **OAM writes** are blocked during dots 0-3 of lines whose predecessor
@@ -407,41 +407,19 @@ pub struct Ppu {
     /// (`stat_irq/ff0f.rs`) and the halt-wake flip peek
     /// ([`Self::m0_stat_flip_reached`]).
     flip_dot: u16,
-    /// The CPU-visible STAT mode→0 boundary back-dated to
-    /// SameBoy's cycle-exact frame, **decoupled from the IRQ-dispatch flip**
-    /// (`line_render_done`/`m0_src`). This rises before
-    /// `line_render_done` on single-speed lines only — 3 dots early on a bare
-    /// line (`r.fetched == 0 && !win_active && !glitch`), 4 on a sprite/
-    /// window/glitch line — so `vis_mode` reads 0 at SameBoy's
-    /// `ModeTimeline::visible_mode0_dot` (our-line dot 251 = 254 − 3 on the
-    /// bare regime) while the dispatch stays at our dot 254 — the
-    /// instrumented separator of the kernel pair (`m2int_m3stat_1` read at
-    /// our dot 248 stays mode 3, `m0int_m3stat_2` at dot 252 reads mode 0).
-    /// Double-speed lines are excluded (`!ds`) and stay on `line_render_done`
-    /// — no back-date there yet. The +4 sprite/window/glitch lead is
-    /// measured and live too: it lifts the gambatte sprite `m3stat_2` reads +
-    /// mooneye `intr_2_mode0_timing_sprites` (window reads neutral; the
-    /// LCD-enable glitch line's +4 is also observationally neutral there).
-    /// LIVE and load-bearing: `vis_mode`
-    /// (`stat_irq.rs`) reads this field unconditionally to move the visible
-    /// EXIT ahead of the counter-pinned dispatch dot — forcing the set off
-    /// changes `golden_fingerprint` (confirmed by probe: the gambatte sprite/
-    /// window rows). The OAM/VRAM accessibility unblock (`blocking.rs`) keeps the
-    /// `line_render_done` dot for now (the visible-vs-accessibility 3-dot window
-    /// is a later back-dating). Reset at line start + on `m0_unflip`.
+    /// The cc+0 view's mode→0 boundary ([`Self::vis_mode`]), back-dated
+    /// ahead of the IRQ-dispatch flip (`line_render_done`/`m0_src`) on
+    /// single-speed lines: 3 dots early on a bare line (`r.fetched == 0 &&
+    /// !win_active && !glitch`), 4 on a sprite/window/glitch line. Double
+    /// speed stays on `line_render_done`. Only the debugger's LCD-off
+    /// exception reads it (through `vis_mode`); the FF41 read is
+    /// [`Self::derived_stat`]. Reset at line start + on `m0_unflip`.
     vis_early: bool,
-    /// The window vis-HOLD: the dot until which the
-    /// CPU-visible STAT mode stays 3 on a `win_active` line, EVEN AFTER
-    /// `line_render_done`/`vis_early`. The symmetric inverse of `vis_early`
-    /// (which only ANTICIPATES the visible flip earlier): SameBoy extends a
-    /// TRIGGERING window's mode-3 to ≈ `263 + SCX&7` (the measured window-length
-    /// law), past the counter-pinned
-    /// dispatch dot, while slopgb's window flip is flat at ~261. Set
-    /// unconditionally in `m0_flip_events` when the flip fires on a
-    /// `win_active` single-speed line (0 = no hold); consumed by `vis_mode`
-    /// (`stat_irq.rs`: `dot < vis_hold_until` reads mode 3) — the IRQ dispatch
-    /// (`line_render_done`) is NOT moved. Reset at line start + on `m0_unflip`,
-    /// like `vis_early`.
+    /// The dot until which [`Self::vis_mode`] stays 3 on a `win_active`
+    /// single-speed line, even after `line_render_done`/`vis_early`: a
+    /// triggering window's mode 3 runs to `263 + SCX&7`. Set in
+    /// `m0_flip_events` (0 = no hold); the IRQ dispatch (`line_render_done`)
+    /// is not moved. Reset at line start + on `m0_unflip`, like `vis_early`.
     vis_hold_until: u16,
     /// The mode-0 STAT IRQ source level: rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
@@ -454,7 +432,7 @@ pub struct Ppu {
     /// half-cycle halt law (see [`Self::take_m0_rise`]).
     m0_rise_dot: bool,
     /// The **interrupt-facing** mode, decoupled from the
-    /// CPU-visible `vis_mode` (SameBoy `mode_for_interrupt`, `gb.h:612`).
+    /// whole-dot `vis_mode` (SameBoy `mode_for_interrupt`, `gb.h:612`).
     /// On a visible line it diverges from the visible mode in two one-dot
     /// windows: the OAM (mode-2) IRQ mode goes to 2
     /// **one dot before** the visible byte does (lines 1-143, `display.c:1787`

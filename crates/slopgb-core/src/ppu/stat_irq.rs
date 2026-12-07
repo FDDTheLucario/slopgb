@@ -6,6 +6,9 @@
 use super::*;
 
 impl Ppu {
+    /// The whole-dot STAT mode on the leading-edge (cc+0) frame, one M-cycle
+    /// ahead of the FF41 read ([`Self::derived_stat`]). Only the debugger's
+    /// LCD-off-outside-VBlank exception reads it ([`Self::mode_bits`]).
     pub(super) fn vis_mode(&self) -> u8 {
         if !self.enabled {
             return 0;
@@ -17,9 +20,9 @@ impl Ppu {
                 1
             }
         } else if self.glitch_line {
-            // cc+0 reads sample the PPU 4 dots before the trailing cc+4 view,
-            // so at single speed the glitch line's mode-3 window is back-dated
-            // the same 4 dots to stay observationally neutral: the ENTRY
+            // The cc+0 view sits 4 dots before the trailing cc+4 one, so at
+            // single speed the glitch line's mode-3 window is back-dated the
+            // same 4 dots: the ENTRY
             // boundary (mode 0→3) moves 78→74 and the EXIT (the visible 3→0
             // flip) is anticipated by `vis_early` rising 4 dots early (the +4
             // `early_lead` in `m0_flip_events`). Restricted to `vis_mode`: the
@@ -46,38 +49,23 @@ impl Ppu {
         } else if self.dot < self.mode3_entry_dot() {
             2
         } else if !(self.line_render_done || self.vis_early) {
-            // `vis_early` back-dates the CPU-visible mode→0 boundary to
-            // SameBoy's frame (3-4 dots before the dispatch flip on bare
-            // single-speed lines; set in `m0_flip_events`). Load-bearing: it is
-            // what moves the visible EXIT ahead of the counter-pinned dispatch
-            // dot, so do not fold this term away. See the field docs.
+            // `vis_early` back-dates the mode→0 boundary 3-4 dots ahead of the
+            // dispatch flip on single-speed lines (set in `m0_flip_events`).
             3
         } else if self.dot < self.vis_hold_until {
-            // Window vis-HOLD: a triggering window extends the CPU-visible
-            // mode-3 PAST the dispatch flip to SameBoy's `263 + SCX&7` exit
-            // (`vis_hold_until`, set in `m0_flip_events` for win-active
-            // single-speed lines; 0 = no hold). See the `vis_hold_until` docs.
+            // A triggering window holds mode 3 past the dispatch flip to
+            // `263 + SCX&7` (`vis_hold_until`, set in `m0_flip_events` for
+            // win-active single-speed lines; 0 = no hold).
             3
         } else {
             0
         }
     }
 
-    /// The dot the CPU-visible STAT mode flips 2→3 (the mode-2 OAM scan end).
-    ///
-    /// The boundary is back-dated by the read offset (4 dots, single speed) to
-    /// dot 80, so the cc+0 FF41 read reproduces the cc+4 mode-3 detection
-    /// timing: the read latches the PPU 4 dots before the trailing view, and
-    /// moving the boundary the same 4 dots makes it observationally neutral for
-    /// the mode-2→3 entry (mooneye `intr_2_mode3_timing`). The mode-0 *exit*
-    /// differs (`early_lead` in `m0_flip_events`): it keeps a back-date because
-    /// the kernel separation needs the −1 net shift.
+    /// The dot [`Self::vis_mode`] flips 2→3 (the mode-2 OAM scan end),
+    /// back-dated to dot 80 at both speeds: the cc+0 view sits one M-cycle
+    /// before the cc+4 one, so it reads mode 3 where the cc+4 view does.
     pub(super) fn mode3_entry_dot(&self) -> u16 {
-        // The cc+0 FF41 value peek samples the PPU pre-tick — one M-cycle
-        // (SS 4 dots / DS 2 dots) before the trailing cc+4 view — so the
-        // mode-2→3 entry back-dates to 80 at BOTH speeds to land that peek on
-        // mode 3 where SameBoy's cc+4 view reads mode 3 (`intr_2_mode3_timing`,
-        // `m2int_m2stat_ds_2`).
         80
     }
 
