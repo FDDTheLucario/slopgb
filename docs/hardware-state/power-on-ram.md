@@ -130,9 +130,10 @@ one single-speed M-cycle), else $FF.
 * gbmicrotest's protocol: each verdict is one `test_end2` store to $FF82
   (`macros.inc`) and an endless loop, with no "not done" value, so every ROM
   runs the howto's two frames (`is_if_set_during_ime0`: 0.6 s) and $FF82 is
-  read once. Six `poweron_oam_*` ROMs read unwritten $FE35 and need it
-  non-$FF, and two `poweron_obp*` ROMs read registers `RamInit` does not
-  cover: per-unit values the pinned seed happens to satisfy.
+  read once. All 13 `poweron_oam_*` ROMs read unwritten $FE35, and six of
+  them (`000`, `005`, `070`, `119`, `184`, `233`) pass only if it is not $FF;
+  two `poweron_obp*` ROMs read registers `RamInit` does not cover. These are
+  per-unit values the pinned seed happens to satisfy.
 * `roms/mbc6` exerciser test 4 checked "disabled RAM reads $FF" with
   `ld a,[$A000]`, which on hardware reads its $A0 operand; it now checks the
   read misses the stored byte.

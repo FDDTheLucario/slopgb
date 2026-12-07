@@ -258,7 +258,7 @@ fn png_stems(dir: &Path) -> Vec<String> {
 }
 
 /// DMG ROMs that depend on OAM they never write. The DMG boot ROM leaves OAM
-/// as it found it. oam-write's line-start row-0 write glitch copies FE0C-FE0F
+/// as it found it (docs/hardware-state/power-on-ram.md, the OAM row). oam-write's line-start row-0 write glitch copies FE0C-FE0F
 /// into FE04-FE07, which its expectations need at 0; stat-mode-sprites times
 /// mode 3, which any unwritten entry with a visible Y and X < 168 lengthens
 /// (Pan Docs "Object Attribute Memory (OAM)", "Rendering overview"). The
