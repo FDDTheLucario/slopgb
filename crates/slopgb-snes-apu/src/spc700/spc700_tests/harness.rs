@@ -23,7 +23,7 @@
 //!
 //!    ```text
 //!    SPC700_TESTS_DIR=/path/to/spc700/v1 \
-//!      cargo test -p slopgb-core --lib sgb::spc700 -- --ignored singlestep
+//!      cargo test -p slopgb-snes-apu --lib -- --ignored singlestep
 //!    ```
 
 use super::*;

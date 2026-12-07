@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
+// Cites bsnes `dsp` (GPL-3.0-or-later); see THIRD_PARTY_LICENSES.md.
 
 //! The S-DSP echo unit: an 8-tap FIR filter over a delay-line ring buffer that
 //! lives in APU RAM.

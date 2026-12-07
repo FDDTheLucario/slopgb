@@ -2,9 +2,11 @@
 ; Clean-room SPC700 (SNES S-SMP) music sequencer engine.
 ;
 ; Written from SPEC.md alone. No reference to any existing sound engine,
-; driver, ROM, SPC file, or disassembly. Every design choice below is my
-; own engineering decision from the documented data format + public S-DSP
-; hardware registers; assumptions are called out in comments and README.md.
+; driver, ROM, SPC file, or disassembly; SPEC.md's volume chain and the
+; veltab/quanttab values come from the SGB ROM's engine. Every design
+; choice below is my own engineering decision from the documented data
+; format + public S-DSP hardware registers; assumptions are called out in
+; comments and README.md.
 ;
 ; Loads at ARAM $0400, entered at PC=$0400 with the SPC700 already IPL-booted.
 ; Assembler: WLA-DX wla-spc700 (.spc700 syntax).

@@ -29,8 +29,8 @@ Classes: **port** (self-described, or structured on the upstream's internals), *
 **cross-check** (upstream named beside sufficient hardware evidence). Citing
 a test ROM is evidence; citing an emulator's source file is provenance.
 Licences: SameBoy Expat/MIT; gambatte GPL-2.0-only; mooneye-gb (the emulator)
-GPL-3.0-or-later; Blargg `snes_spc` LGPL-2.1-or-later and bsnes GPL-3.0-only,
-both to be confirmed ([snes-audio.md](snes-audio.md)).
+GPL-3.0-or-later; Blargg `snes_spc` LGPL-2.1-or-later and bsnes
+GPL-3.0-or-later, both verified ([snes-audio.md](snes-audio.md)).
 
 | Item | Main files (under `crates/slopgb-core/src/` unless noted) | From | Class | Live | Pinned by | gambatte | Plan |
 |---|---|---|---|---|---|---|---|
@@ -481,8 +481,9 @@ under the licence it was published with.
 1. **GPL-3.0-only or GPL-3.0-or-later.** Nothing in the tree forces either
    once the plans land. "-or-later" lets the code combine with future GPL
    versions and with AGPL-3.0 network services; "-only" keeps the terms
-   fixed. If any bsnes-derived routine is kept and bsnes is confirmed
-   GPL-3.0-only, those files could not be "-or-later".
+   fixed. bsnes is GPL-3.0-or-later (verified in
+   [snes-audio](snes-audio.md)), so a kept bsnes-derived routine allows
+   either; it does not fit today's GPL-2.0-only.
 2. **The second contributor's consent** (relicense gate, item 5).
 3. **Captures published in gambatte's tree** as measurement data:
    [boot-and-power-on-data](boot-and-power-on-data.md), options 1-3.

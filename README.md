@@ -10,7 +10,7 @@ Cycle-accurate Game Boy / Game Boy Color emulator in Rust.
 
 In the Super Game Boy shot the border, palettes and screen composite are the
 core's own SGB emulation; the SNES *chips* are separate — SGB music comes from
-clean-room SPC700 + 65C816 cores compiled to wasm coprocessor plugins, driven by
+SPC700 + S-DSP and 65C816 cores compiled to wasm coprocessor plugins, driven by
 the running Game Boy.
 
 - `crates/slopgb-core` — emulator core: no external dependencies (std only), no
@@ -24,8 +24,10 @@ the running Game Boy.
 - A Rust→wasm plugin system (`slopgb-plugin-api` guest SDK +
   `slopgb-plugin-host` wasmi runtime) with three capability tiers:
   per-frame introspection, MCP tools, and coprocessor subsystems. Super
-  Game Boy sound runs its SNES side as clean-room chip cores compiled to
-  wasm coprocessor plugins — SPC700 + S-DSP audio (`slopgb-snes-apu`),
+  Game Boy sound runs its SNES side as chip cores compiled to
+  wasm coprocessor plugins — SPC700 + S-DSP audio (`slopgb-snes-apu`, whose
+  S-DSP is a port of Shay Green's `snes_spc` and whose SPC700 cites bsnes for
+  a few corner cases; both are being re-derived),
   65C816 (`slopgb-w65c816`), and optionally the SNES PPU
   (`slopgb-snes-ppu`) for titles that take the SNES over entirely — plus MSU-1
   streaming audio (`--msu1`) and a SoundFont-2 importer that replaces an SGB
@@ -163,6 +165,9 @@ the per-subsystem split is in `docs/ARCHITECTURE.md`, Provenance):
 **GPL-2.0-only** — see [`LICENSE`](LICENSE). Parts of the core are derived from
 gambatte (GPL-2.0), which requires derivative works to carry the same licence;
 the parts ported from SameBoy are Expat/MIT and its notice is reproduced as
-that licence requires. Both, plus the reference-project attributions and the
-licences of the frontend's dependencies, are in
+that licence requires. The S-DSP is ported from Shay Green's `snes_spc`
+(LGPL-2.1-or-later, used under GPL-2.0); the SPC700's corner cases cite bsnes
+(GPL-3.0-or-later), and its 64-byte boot ROM is unlicensed Nintendo/Sony
+firmware. All of it, plus the reference-project attributions and the licences
+of the frontend's dependencies, is in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
