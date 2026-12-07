@@ -8,8 +8,7 @@ use super::*;
 impl Interconnect {
     /// Service any flagged VRAM-DMA request: the block stalls the CPU
     /// between two of its M-cycles. Called after every opcode fetch
-    /// (`Bus::run_dma`), at the halt wake, and — on the legacy line clock
-    /// only — after a data read's tick in `Bus::read`. The running CPU's
+    /// (`Bus::run_dma`) and at the halt wake. The running CPU's
     /// interrupt dispatch holds the steal off entirely
     /// (`dma_dispatch_hold`), so a request flagged while PC is being pushed
     /// waits for the handler's first opcode fetch.
@@ -17,15 +16,6 @@ impl Interconnect {
         while self.vram_dma_req.is_some() && !self.vram_dma_stall && !self.dma_dispatch_hold {
             self.run_vram_dma();
         }
-    }
-
-    /// Whether a block flagged in THIS M-cycle reaches the bus only after the
-    /// current read has sampled. Always, when one was flagged: the block
-    /// reaches the bus two dots after the pipe-end level crosses (SameBoy
-    /// enters mode 0 at `cfl` 257 and runs the block at 264), past the read's
-    /// [`ACCESS_PHASE`] sample wherever in the cycle the level crossed.
-    pub(super) fn read_precedes_hdma_trigger(&self) -> bool {
-        self.hdma_trigger_edge.is_some()
     }
 
     /// Service one flagged VRAM-DMA request, stalling the CPU while the
@@ -131,11 +121,11 @@ impl Interconnect {
         let in_window = if halt_wake {
             self.ppu.hdma_period_halt()
         } else {
-            self.ppu.hdma_period_law()
+            self.ppu.hdma_period()
         };
         match self.halt_hdma {
             HaltHdmaState::Requested => {
-                // Derived clock: the request met the M-cycle after the HALT
+                // The request met the M-cycle after the HALT
                 // or STOP opcode, and the byte read there runs once more
                 // than it would have (`Bus::halt_prefetch_held`,
                 // `Bus::stop_operand_kept`). The block and that extra

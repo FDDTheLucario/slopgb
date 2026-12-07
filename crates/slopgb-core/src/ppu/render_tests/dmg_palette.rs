@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! DMG palette writes during mode 3 under the derived line clock
+//! DMG palette writes during mode 3
 //! (docs/hardware-state/line-start-timeline.md, "Palette writes on the
 //! DMG"). A write is named by the sample instant `p` of its M-cycle, which
 //! starts on dot `p - 6`; pixel `x` of a bare line pops on dot

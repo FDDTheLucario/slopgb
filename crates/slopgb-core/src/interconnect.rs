@@ -235,12 +235,12 @@ pub struct Interconnect {
     /// see them immediately ([`Bus::pending_halt_wake`]; `Timer::tick`'s
     /// `late`).
     if_late: u8,
-    /// Derived clock, DMG family: bit 7 plus the IF bits standing when HALT's
+    /// DMG family: bit 7 plus the IF bits standing when HALT's
     /// prefetch M-cycle ended, held for the one M-cycle that follows it —
     /// that cycle's wake check takes no flag set inside it
     /// (`halt_wake_mid_impl`). 0 otherwise.
     halt_entry_if: u8,
-    /// Derived clock, CGB: M-cycles left of the window after a HALT that did
+    /// CGB: M-cycles left of the window after a HALT that did
     /// not hold (IME clear, an interrupt already pending). 2 while HALT's
     /// prefetch is ahead, 1 for the M-cycle after it, in which an HBlank
     /// starts no HBlank-DMA block (`fold_ppu_events`). Also 1 for the first
@@ -262,18 +262,9 @@ pub struct Interconnect {
     /// dispatch, so it is always false at an instruction boundary.
     dma_dispatch_hold: bool,
     stat_vis_from_t: u64,
-    /// The mode-3→mode-0 OAM accessibility unblock for the current M-cycle
-    /// (`Ppu::take_m0_access_flip`): a CPU OAM read samples at the cc+2 MID
-    /// phase, two dots before this M-cycle's end view, so it still reads mode 3
-    /// ($FF) when the unblock lands late (gambatte `oam_access/postread_*`).
-    /// Routes only the OAM read; every other access keeps the end view. Stamped
-    /// with the flip's dot-END commit eighth ([`edge_eighth`]; `None` = no flip
-    /// this M-cycle); a read blocks when its observer phase precedes the stamp
-    /// ([`stamp_blocks`]).
-    m0_access_edge: Option<u8>,
-    /// As `m0_access_edge` but for the CGB palette-RAM unblock (anchored at
-    /// the pipe end / `render_finished`, one dot after the m0 flip). Unlike
-    /// OAM/VRAM, the palette unblock commits at the M-cycle END
+    /// The CGB palette-RAM unblock for the current M-cycle (anchored at
+    /// the pipe end / `render_finished`, one dot after the m0 flip). It
+    /// commits at the M-cycle END
     /// ([`event_phase`] gives `PalAccess` phase 8 = the whole-M-cycle block):
     /// a cc+2 MID-phase FF69/FF6B read reads $FF for the
     /// ENTIRE straddle M-cycle, not just its second half (gambatte
@@ -490,7 +481,6 @@ impl Interconnect {
             stat_vis_from_t: 0,
             halt_exit_gate: 0,
             stop_div_reset_in: 0,
-            m0_access_edge: None,
             pal_access_edge: None,
             stat_mode_edge: None,
             ack_squash_mask: 0,

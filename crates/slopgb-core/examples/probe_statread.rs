@@ -40,10 +40,6 @@ fn main() {
     };
     let rom = std::fs::read(&rom_path).expect("read rom");
     let mut gb = GameBoy::new(model, rom).expect("load rom");
-    // `SLOPGB_LINE_CLOCK=legacy` probes the legacy line clock, not the default.
-    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "legacy") {
-        gb.set_line_clock(slopgb_core::debug::LineClock::Legacy);
-    }
 
     // Default to the gambatte suite's 16 frames; a fourth argument extends it
     // for the longer protocols (an age ladder needs ~85).

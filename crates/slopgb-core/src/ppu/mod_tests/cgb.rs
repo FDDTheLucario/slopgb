@@ -110,57 +110,11 @@ fn cgb_ly153_lyc_compare_windows() {
     assert_eq!(p.read(0xFF41) & 4, 0, "dot 4: 153 compare");
 }
 
-/// CGB-C: LY reads 153 from dot 454 of line 152 — two dots before
-/// the line starts — through dot 3, wrapping to 0 at dot 4 like DMG
-/// (wilbertpol ly_new_frame-C reads 153 on two consecutive
-/// frame-anchored M-cycles — the CGB boot grid sits 2 dots off the
-/// M lattice — while age ly-dmgC-cgbBC's enable-anchored ladder
-/// sees it exactly once, and three times at 2-dot spacing in double
-/// speed; only the early load satisfies all three).
-#[test]
-fn cgb_ly153_loads_two_dots_early() {
-    let mut p = legacy(Model::Cgb);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 152, 453);
-    assert_eq!(p.read(0xFF44), 152);
-    p.tick();
-    assert_eq!(p.read(0xFF44), 153, "LY=153 from (152,454)");
-    run_to(&mut p, 153, 3);
-    assert_eq!(p.read(0xFF44), 153);
-    p.tick();
-    assert_eq!(p.read(0xFF44), 0, "LY=0 from (153,4)");
-
-    let mut d = legacy(Model::Dmg);
-    d.write(0xFF40, 0x81);
-    run_to(&mut d, 152, 454);
-    assert_eq!(d.read(0xFF44), 152, "DMG keeps LY=152 to the line end");
-}
-
-/// CPU CGB E and the AGB hold LY=153 two dots longer in single speed:
-/// SameBoy display.c line 153 sleeps 2 then 4 dots before `LY = 0` on `model
-/// > CGB_C` (4 then the C-only early `LY = 0`, 2 dots in, on CGB-C) — the
-/// double-speed timing. `GB_MODEL_AGB` is above CGB C, so it takes E's.
-#[test]
-fn cgb_e_ly153_wraps_at_dot_6() {
-    for model in [Model::CgbE, Model::Agb] {
-        let mut p = legacy(model);
-        p.write(0xFF40, 0x81);
-        run_to(&mut p, 152, 454);
-        assert_eq!(p.read(0xFF44), 153, "{model:?}: LY=153 from (152,454)");
-        run_to(&mut p, 153, 5);
-        assert_eq!(p.read(0xFF44), 153, "{model:?}");
-        p.tick();
-        assert_eq!(p.read(0xFF44), 0, "{model:?}: LY=0 from (153,6)");
-    }
-}
-
-/// The emergent-flip accessibility release (`Ppu::eager_access_released`)
-/// unblocks OAM/VRAM reads + writes at the render's OWN projected flip — where
-/// the `vis_early` boolean (`early_lead = 3`, 2 dots early) over-releases
-/// the `_1` sibling. On an SCX=3 bare line the flip projects to dot 257,
-/// so the `_2` read (dot 256, `read_pos_hd` 520 ≥ 2·257+6 = 520) releases
-/// while the `_1` read (dot 252, `read_pos_hd` 512 < 520) stays blocked —
-/// the gambatte `postread_scx3_1`/`_2` + `postwrite_2_scx3` split.
+/// OAM/VRAM reads + writes unblock at the mode-0 reading (`Ppu::m3_over`),
+/// anchored to the render's OWN projected flip rather than the dispatch.
+/// On an SCX=3 bare line the flip projects to dot 257, so the `_2` access
+/// (dot 256) is open while the `_1` access (dot 252) stays blocked — the
+/// gambatte `postread_scx3_1`/`_2` + `postwrite_2_scx3` split.
 #[test]
 fn eager_emergent_flip_releases_accessibility_at_the_projected_exit() {
     let mut p = cgb();
@@ -281,25 +235,6 @@ fn ds_access_release_covers_line_0_and_the_lcd_enable_line() {
     assert!(!p.vram_read_blocked(), "next frame's line 0 dot 254 open");
 }
 
-/// Legacy clock. The LCD-enable line locks OAM reads at one PPU instant at both speeds; a
-/// double-speed cc+0 read samples it 2 dots later than a single-speed one, so
-/// the lock reaches the double-speed read at dot 80, not 78
-/// (`enable_display_ly0_oambusy_read_ds_1` reads open at 78, `_ds_2` blocked
-/// at 80; SameBoy raises `oam_read_blocked` after `GB_SLEEP(34, 2)`).
-#[test]
-fn lcd_enable_line_oam_lock_in_the_read_frame() {
-    for (ds, open, locked) in [(false, 76u16, 78u16), (true, 78, 80)] {
-        let mut p = cgb();
-        p.set_line_clock(LineClock::Legacy);
-        p.set_double_speed(ds);
-        p.write(0xFF40, 0x81);
-        run_to(&mut p, 0, open);
-        assert!(!p.oam_read_blocked(), "ds {ds}: dot {open} open");
-        run_to(&mut p, 0, locked);
-        assert!(p.oam_read_blocked(), "ds {ds}: dot {locked} locked");
-    }
-}
-
 /// Line 0 of a frame opens the CGB line-start OAM read window like every
 /// other visible line: SameBoy's line loop raises `oam_read_blocked` only
 /// after `GB_SLEEP(35, 2)` + `(6, 1)` on line 0 too (age oam-read-dmgC-cgbBC
@@ -392,12 +327,11 @@ fn cgb_lyc_write_irq_is_one_mcycle_late() {
     assert_eq!(d.tick() & IF_STAT, IF_STAT, "DMG: IF on the next dot");
 }
 
-/// CGB FF45 writes near a line boundary follow gambatte's
-/// lycRegChangeTriggersStatIrq: a write committing at the line-start
-/// M-cycle cannot stop that line's event (the delayed `lyc_event`
-/// copy), a now-matching value written there raises nothing, and a
-/// write in the previous line's last M-cycle compares against the
-/// upcoming line (wilbertpol ly_lyc_write-C rounds 1-4).
+/// CGB FF45 writes near a line boundary: a write committing at the
+/// line-start M-cycle cannot stop that line's event, a now-matching value
+/// written there raises nothing, and a write in the previous line's last
+/// M-cycle compares against the upcoming line (wilbertpol ly_lyc_write-C
+/// rounds 1-4).
 #[test]
 fn cgb_lyc_write_line_boundary_windows() {
     // Round-2 shape: killing the match at (N,0) is too late — the
@@ -429,93 +363,6 @@ fn cgb_lyc_write_line_boundary_windows() {
     run_to(&mut p, 1, 452);
     assert_eq!(p.write(0xFF45, 0xF0), 0);
     assert_eq!(tick_n(&mut p, 12) & IF_STAT, 0, "event disarmed");
-}
-
-/// The CGB vblank STAT-source level extends through line 0 dots 0-3
-/// together with the visible mode 1 (gambatte getStat + the
-/// lycEnable lyc0_m1disable cgb04c_outE0 rows: an LYC edge under it
-/// stays blocked).
-#[test]
-fn cgb_vblank_level_holds_through_line0_dots_0_3() {
-    let mut p = legacy(Model::Cgb);
-    p.write(0xFF41, 0x10);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 153, 400);
-    run_to(&mut p, 0, 3);
-    assert!(p.stat_line, "level still high at (0,3)");
-    p.tick();
-    assert!(!p.stat_line, "level drops at (0,4)");
-
-    let mut d = legacy(Model::Dmg);
-    d.write(0xFF41, 0x10);
-    d.write(0xFF40, 0x81);
-    run_to(&mut d, 153, 400);
-    run_to(&mut d, 0, 0);
-    assert!(!d.stat_line, "DMG level low from (0,0)");
-}
-
-/// Legacy clock. Off-screen-window (WX=166) exit-arm cluster: the WX=166
-/// window activates during HBlank, so slopgb sets `win_active` one M-cycle
-/// AFTER the cc+0 FF41 read — the window-length arm (arm 1 / D1) misses
-/// and the bare arm-8 over-holds mode 3 against the window-elevated projection.
-/// `Ppu::eager_offscreen_win_arming` fires the window-length exit for the
-/// pre-activation read; `Ppu::eager_offscreen_win_access` releases the
-/// stalled-window OAM/VRAM readback. On a CGB SCX=5 WX=166 line the render
-/// flips at dot 266, so the carried mode-2-ISR read's exit is `2*266 - 4` =
-/// rphd 528: the dot-260 read (rphd 528 = exit) reads mode 0 where the
-/// neutered bare arm-8 over-holds mode 3 (`m2int_wxA6_scx5_m3stat` [Cgb] want
-/// 0), while dot 259 (rphd 526 < 528) still holds 3 — a real exit, not a
-/// blanket force. The stalled-window OAM
-/// read releases at the emergent flip (dot 265, rphd 538 ≥ 2·266+6 = 538) —
-/// the `m2int_wxA6_{oam,vram}busyread` [Dmg] accessibility class.
-#[test]
-fn eager_offscreen_wx166_window_exit_and_stalled_access() {
-    let mut p = cgb();
-    p.set_line_clock(LineClock::Legacy);
-    p.write(0xFF43, 5); // SCX 5 (as the m2int_wxA6_scx5_m3stat ROM)
-    p.write(0xFF4A, 0); // WY 0 → window triggered
-    p.write(0xFF4B, 0xA6); // WX 166 (off-screen glitch value)
-    p.write(0xFF40, 0xA1); // LCD + BG + window enable
-
-    // Pre-activation (win_active not yet set): the window-length exit (dot 264,
-    // rphd 528) drives the read, not the window-elevated bare projection.
-    run_to(&mut p, 1, 259);
-    assert!(
-        !p.render.win_active,
-        "wx166 window not yet HBlank-activated at dot 259"
-    );
-    p.set_read_carried(true); // the m2int ROM reads from its mode-2 ISR
-    assert_eq!(
-        p.vis_mode_read(),
-        3,
-        "dot 259 (rphd 526 < exit 528) still holds mode 3"
-    );
-    run_to(&mut p, 1, 260);
-    assert!(!p.render.win_active, "still pre-activation at dot 260");
-    p.set_read_carried(true);
-    assert_eq!(
-        p.vis_mode_read(),
-        0,
-        "dot 260 (rphd 528 = window exit) reads mode 0 via the arming arm"
-    );
-
-    // Stalled-window (win_active + win_stalled, renders nothing): the OAM/VRAM
-    // readback releases past the emergent flip.
-    run_to(&mut p, 1, 264);
-    assert!(
-        p.render.win_active && p.render.win_stalled,
-        "wx166 window active + stalled"
-    );
-    assert!(
-        p.oam_read_blocked(),
-        "dot 264 (rphd 536 < 538) OAM still blocked"
-    );
-    run_to(&mut p, 1, 265);
-    assert!(
-        !p.oam_read_blocked(),
-        "dot 265 (rphd 538 ≥ 2·266+6) OAM readback releases"
-    );
-    assert!(!p.vram_read_blocked(), "dot 265 VRAM readback releases too");
 }
 
 /// The LCD-enable (glitch) line locks palette RAM later than its dot-78

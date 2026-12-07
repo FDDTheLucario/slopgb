@@ -9,8 +9,9 @@
 //! serialized in declaration order, so no field is silently dropped from a
 //! round-trip. A few fields are dead scratch (`lcd_regs_written`,
 //! `ack_squash_ppu*`) kept only for a stable serialized layout; they are
-//! serialized like the rest. An older stream's fields are read when its
-//! version has them (`lib/savestate.rs`).
+//! serialized like the rest. A retired field keeps its slot: written as a
+//! constant (`retired:`), read and dropped. An older stream's fields are read
+//! when its version has them (`lib/savestate.rs`).
 //! Live-debugger/UI only, so golden-safe.
 
 use super::*;
@@ -60,8 +61,7 @@ impl StagedWrite {
 
 impl Ppu {
     /// Serialize every field of the live struct, in declaration order, except
-    /// `model` (ROM-derived — a state loads into a same-model machine) and
-    /// `line_clock` (a state loads into whichever clock the machine runs).
+    /// `model` (ROM-derived — a state loads into a same-model machine).
     #[expect(
         clippy::too_many_lines,
         reason = "writes every PPU field in format order"
@@ -75,30 +75,20 @@ impl Ppu {
         w.u8(self.eng_stat);
         w.write_opt(&self.eng_stat_pending, |w, p| {
             w.u8(p.phase1);
-            w.u8(p.fin);
-            w.bool(p.pre_high);
-            w.u8(p.mfi_t0);
+            w.u8(p.phase1); // retired: the final value
+            w.bool(false); // retired: the pre-write line level
+            w.u8(0); // retired: the mode at the write's instant
             w.u8(p.k);
         });
-        match self.eng_stat_half {
-            Some((v, hd)) => {
-                w.bool(true);
-                w.u8(v);
-                w.u8(hd);
-            }
-            None => w.bool(false),
-        }
+        w.bool(false); // retired: `eng_stat_half`
         w.u8(self.eng_mfi_prev);
-        w.write_opt(&self.ff41_ds_drop, |w, &(a, b)| {
-            w.u8(a);
-            w.u16(b);
-        });
-        w.u8(self.stat_if_squash);
+        w.bool(false); // retired: `ff41_ds_drop`
+        w.u8(0); // retired: `stat_if_squash`
         w.u8(self.ack_squash_ppu_mask);
         w.u8(self.ack_squash_ppu);
         w.u8(self.ly0_pulse_age);
-        w.u8(self.m0sh_age);
-        w.u16(self.m0sh_dot);
+        w.u8(0); // retired: `m0sh_age`
+        w.u16(0); // retired: `m0sh_dot`
         w.u8(self.scy);
         w.u8(self.scx);
         w.u8(self.ly);
@@ -127,19 +117,19 @@ impl Ppu {
         w.u8(self.line);
         w.u16(self.dot);
         w.u8(self.dhalf);
-        w.u16(self.lcd_phase_hd as u16);
+        w.u16(0); // retired: `lcd_phase_hd`
         w.u8(self.sb_dsa8);
-        w.u16(self.lcd_shift_dots);
+        w.u16(0); // retired: `lcd_shift_dots`
         w.bool(self.glitch_line);
         w.bool(self.frame_skip);
-        w.bool(self.cmp);
-        w.bool(self.stat_line);
+        w.bool(false); // retired: `cmp`
+        w.bool(false); // retired: `stat_line`
         w.u8(self.pending_if);
         w.bool(self.stat_halt_late);
         w.bool(self.stat_rise_oam);
         w.bool(self.stat_rise_m0);
         w.bool(self.read_carried);
-        w.bool(self.halt_refetch);
+        w.bool(false); // retired: `halt_refetch`
         w.bool(self.line_render_done);
         w.bool(self.irq_done);
         w.u16(self.flip_dot);
@@ -152,29 +142,23 @@ impl Ppu {
         self.stat_update.write_state(w);
         w.bool(self.lyc_interrupt_line);
         w.bool(self.m0_rise);
-        w.bool(self.lyc_rise);
-        w.write_opt(&self.m0_access_flip, |w, &v| w.u8(v as u8));
+        w.bool(false); // retired: `lyc_rise`
+        w.bool(false); // retired: `m0_access_flip`
         w.write_opt(&self.pal_access_flip, |w, &v| w.u8(v as u8));
         w.write_opt(&self.m0_stat_flip, |w, &v| w.u8(v as u8));
-        w.u8(self.lyc_if_delay);
-        w.u16(self.l153_lyc_write_dot);
-        w.u8(self.lyc_event);
-        w.bool(self.cmp_irq);
-        w.u8(self.stat_ev);
-        w.write_opt(&self.stat_ev_staged, |w, &(a, b)| {
-            w.u8(a);
-            w.u8(b);
-        });
-        w.u8(self.lyc_ev_m);
+        w.u8(0); // retired: `lyc_if_delay`
+        w.u16(u16::MAX); // retired: `l153_lyc_write_dot`
+        w.u8(0); // retired: `lyc_event`
+        w.bool(false); // retired: `cmp_irq`
+        w.u8(0); // retired: `stat_ev`
+        w.bool(false); // retired: `stat_ev_staged`
+        w.u8(0); // retired: `lyc_ev_m`
         w.write_opt(&self.lyc_ev_m_staged, |w, &(a, b)| {
             w.u8(a);
             w.u8(b);
         });
-        w.u8(self.stat_lyc_ev);
-        w.write_opt(&self.stat_lyc_ev_staged, |w, &(a, b)| {
-            w.u8(a);
-            w.u8(b);
-        });
+        w.u8(0); // retired: `stat_lyc_ev`
+        w.bool(false); // retired: `stat_lyc_ev_staged`
         w.bool(self.render_finished);
         w.bool(self.hdma_lead);
         w.u16(self.pal_open_dot);
@@ -187,8 +171,8 @@ impl Ppu {
         w.bool(self.stop_leave_lcd_on);
         w.u8(self.stop_leave_k);
         w.bool(self.lcd_enable_in_ds);
-        w.u8(self.vram_wr_line);
-        w.u16(self.vram_wr_dot);
+        w.u8(0xFF); // retired: `vram_wr_line`
+        w.u16(0); // retired: `vram_wr_dot`
         w.bool(self.staged_ds);
         w.bool(self.ds);
         w.u8(self.win_line);
@@ -207,7 +191,7 @@ impl Ppu {
             w.u8(b);
         });
         w.u8(self.tile_sel_glitch);
-        w.u8(self.obj_en_lag);
+        w.u8(0); // retired: `obj_en_lag`
         w.bool(self.scan_obj_size);
         self.render.write_state(w);
 
@@ -273,14 +257,14 @@ impl Ppu {
         self.dot = r.u16()?;
         if r.version() >= 2 {
             self.dhalf = r.u8()?;
-            self.lcd_phase_hd = r.u16()? as i16;
+            r.skip(2)?; // retired: `lcd_phase_hd`
             self.sb_dsa8 = r.u8()?;
-            self.lcd_shift_dots = r.u16()?;
+            r.skip(2)?; // retired: `lcd_shift_dots`
         }
         self.glitch_line = r.bool()?;
         self.frame_skip = r.bool()?;
-        self.cmp = r.bool()?;
-        self.stat_line = r.bool()?;
+        let cmp = r.bool()?;
+        r.skip(1)?; // retired: `stat_line`
         self.pending_if = r.u8()?;
         if r.version() <= 18 {
             r.skip(1)?; // the retired late STAT flag
@@ -292,7 +276,7 @@ impl Ppu {
             self.read_carried = r.bool()?;
         }
         if r.version() >= 5 {
-            self.halt_refetch = r.bool()?;
+            r.skip(1)?; // retired: `halt_refetch`
         }
         self.line_render_done = r.bool()?;
         if r.version() >= 17 {
@@ -316,27 +300,25 @@ impl Ppu {
         }
         self.m0_rise = r.bool()?;
         if r.version() >= 11 {
-            self.lyc_rise = r.bool()?;
+            r.skip(1)?; // retired: `lyc_rise`
         }
         if r.version() >= 2 {
-            self.m0_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
+            r.read_opt(Reader::u8)?; // retired: `m0_access_flip`
             self.pal_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
             self.m0_stat_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
         } else {
             r.skip(3)?; // v1 kept the three as flags, not dot offsets
         }
-        self.lyc_if_delay = r.u8()?;
+        r.skip(1)?; // retired: `lyc_if_delay`
         if r.version() >= 5 {
-            self.l153_lyc_write_dot = r.u16()?;
+            r.skip(2)?; // retired: `l153_lyc_write_dot`
         }
-        self.lyc_event = r.u8()?;
-        self.cmp_irq = r.bool()?;
-        self.stat_ev = r.u8()?;
-        self.stat_ev_staged = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
-        self.lyc_ev_m = r.u8()?;
+        r.skip(3)?; // retired: `lyc_event`, `cmp_irq`, `stat_ev`
+        r.read_opt(|r| r.skip(2))?; // retired: `stat_ev_staged`
+        r.skip(1)?; // retired: `lyc_ev_m`
         self.lyc_ev_m_staged = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
-        self.stat_lyc_ev = r.u8()?;
-        self.stat_lyc_ev_staged = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
+        r.skip(1)?; // retired: `stat_lyc_ev`
+        r.read_opt(|r| r.skip(2))?; // retired: `stat_lyc_ev_staged`
         self.render_finished = r.bool()?;
         self.hdma_lead = r.bool()?;
         if r.version() >= 2 {
@@ -362,13 +344,12 @@ impl Ppu {
             self.tile_sel_glitch = r.u8()?;
         }
         if r.version() >= 12 {
-            self.obj_en_lag = r.u8()?;
+            r.skip(1)?; // retired: `obj_en_lag`
         }
         if r.version() >= 13 {
             self.scan_obj_size = r.bool()?;
         }
-        self.render
-            .read_state(r, self.derived_grid(), self.model.is_cgb())?;
+        self.render.read_state(r, self.model.is_cgb())?;
 
         r.u32_slice_into(&mut self.front[..])?;
         r.u32_slice_into(&mut self.back[..])?;
@@ -376,10 +357,10 @@ impl Ppu {
         if r.version() >= 4 {
             self.read_sgb_view(r)?;
         }
-        if r.version() <= 28 && !self.enabled && self.derived_grid() {
+        if r.version() <= 28 && !self.enabled {
             // Up to v28 the LCD-off comparator result lived in `cmp` alone,
             // the LYC latch and STAT line held low; they now hold it.
-            self.derived_lcd_off(self.cmp);
+            self.derived_lcd_off(cmp);
         }
         // The border surface is derived (not serialized); recomposite it from
         // the loaded `front` so `sgb_border()` is valid immediately after a
@@ -392,25 +373,22 @@ impl Ppu {
     fn read_stat_engine(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         self.eng_stat = r.u8()?;
         self.eng_stat_pending = r.read_opt(|r| {
-            Ok(EngStatPending {
-                phase1: r.u8()?,
-                fin: r.u8()?,
-                pre_high: r.bool()?,
-                mfi_t0: r.u8()?,
-                k: r.u8()?,
-            })
+            let phase1 = r.u8()?;
+            // retired: the final value, the pre-write line level, the mode
+            // at the write's instant
+            r.skip(3)?;
+            Ok(EngStatPending { phase1, k: r.u8()? })
         })?;
         if r.version() >= 5 {
-            self.eng_stat_half = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
+            r.read_opt(|r| r.skip(2))?; // retired: `eng_stat_half`
         }
         self.eng_mfi_prev = r.u8()?;
-        self.ff41_ds_drop = r.read_opt(|r| Ok((r.u8()?, r.u16()?)))?;
-        self.stat_if_squash = r.u8()?;
+        r.read_opt(|r| r.skip(3))?; // retired: `ff41_ds_drop`
+        r.skip(1)?; // retired: `stat_if_squash`
         self.ack_squash_ppu_mask = r.u8()?;
         self.ack_squash_ppu = r.u8()?;
         self.ly0_pulse_age = r.u8()?;
-        self.m0sh_age = r.u8()?;
-        self.m0sh_dot = r.u16()?;
+        r.skip(3)?; // retired: `m0sh_age`, `m0sh_dot`
         Ok(())
     }
 
@@ -441,8 +419,7 @@ impl Ppu {
             r.skip(2)?;
         }
         if v >= 2 {
-            self.vram_wr_line = r.u8()?;
-            self.vram_wr_dot = r.u16()?;
+            r.skip(3)?; // retired: `vram_wr_line`, `vram_wr_dot`
         }
         Ok(())
     }

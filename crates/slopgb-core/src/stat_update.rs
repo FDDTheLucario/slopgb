@@ -66,9 +66,9 @@ impl StatUpdate {
     ///   [`MODE_FOR_INTERRUPT_NONE`] for "no source"); any other value selects
     ///   no mode source, matching SameBoy's `default:` arm.
     /// * `stat` — the FF41 register byte (only the enable bits 3-6 are read).
-    /// * `lyc_match` — whether the *delayed* `ly_for_comparison` equals LYC
-    ///   (SameBoy keeps this as `lyc_interrupt_line`; the caller supplies it so
-    ///   this stays a pure function of the STAT-line inputs).
+    /// * `lyc_match` — the LYC latch (SameBoy's `lyc_interrupt_line`; the
+    ///   caller supplies it so this stays a pure function of the STAT-line
+    ///   inputs).
     pub(crate) fn level(mode_for_interrupt: u8, stat: u8, lyc_match: bool) -> bool {
         let mode_source = match mode_for_interrupt {
             0 => stat & STAT_EN_HBLANK != 0,

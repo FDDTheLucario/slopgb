@@ -122,46 +122,6 @@ fn sprites_disabled_no_penalty() {
     assert_eq!(render_line(&mut p, 3), 254);
 }
 
-/// CGB: LCDC.1 must have been set for the whole `OBJ_ENABLE_LAG`-dot run ending
-/// on a sprite's fetch trigger for the fetch to start; once started, the fetch
-/// always completes — only the DMG family aborts one on an LCDC.1 clear
-/// (SameBoy memory.c:1562, `!GB_is_cgb`; mealybug `m3_lcdc_obj_en_change_variant`
-/// [Cgb] line 128 clears OBJ_EN four dots into an X 16 fetch and keeps its full
-/// stall). The DMG family's trigger-dot read is in `render_tests/obj_enable.rs`.
-#[test]
-fn obj_enable_window_straddles_the_sprite_fetch_trigger() {
-    // One sprite at X=24: it triggers at line dot 113 and costs 6 + 5 dots,
-    // moving the mode-0 flip from the bare 254 to 264. `s` is the dot the
-    // write M-cycle starts after (`mcycle_write`); the CGB commit reaches the
-    // fetcher's view on dot `s + 5`.
-    fn flip(start: u8, write: Option<(u16, u8)>) -> u16 {
-        let mut p = cgb_on(start);
-        // The legacy clock; the derived one fetches with LCDC.1 clear
-        // (`cgb_fetches_objects_with_lcdc1_clear`).
-        p.set_line_clock(crate::debug::LineClock::Legacy);
-        sprite(&mut p, 0, 19, 24, 0, 0);
-        if let Some((s, value)) = write {
-            run_to(&mut p, 3, s);
-            mcycle_write(&mut p, 0xFF40, value);
-            finish_line(&mut p)
-        } else {
-            render_line(&mut p, 3)
-        }
-    }
-    assert_eq!(flip(0x93, None), 264, "OBJ on all line: full object stall");
-    assert_eq!(flip(0x91, None), 254, "OBJ off all line: bare line");
-
-    // Enabling must land 4 dots before the trigger to reach the sprite.
-    assert_eq!(flip(0x91, Some((104, 0x93))), 264);
-    assert_eq!(flip(0x91, Some((105, 0x93))), 254);
-
-    // A clear on the trigger dot itself closes the same window, so the fetch
-    // never starts; one landing after it leaves the fetch running to the end.
-    assert_eq!(flip(0x93, Some((108, 0x91))), 254);
-    assert_eq!(flip(0x93, Some((109, 0x91))), 264);
-    assert_eq!(flip(0x93, Some((112, 0x91))), 264);
-}
-
 /// The OAM scan's per-entry LCDC.2 sample sits one dot behind the `eff`
 /// commit on the DMG family and on it for CGB, because our FF40 commit lands
 /// two dots earlier there — so a write on an entry's own latch dot loses the
@@ -203,8 +163,8 @@ fn oam_scan_obj_size_sample_lags_the_commit_on_dmg() {
 /// a WX 0-7 window — which owns the fetcher from before the first pixel pops —
 /// sets the tile phase for the whole line: ten sprites one tile apart shed
 /// 10 dots of penalty per step of WX, until WX 2 clears it entirely. A window
-/// starting mid-line (WX 8 here) restarts the fetcher on its own grid under
-/// the derived clock. The gambatte space/10spritesPrLine_wx{0..7}_m3stat_ds
+/// starting mid-line (WX 8 here) restarts the fetcher on its own grid. The
+/// gambatte space/10spritesPrLine_wx{0..7}_m3stat_ds
 /// ladder pins the run; the mid-line side is pinned in
 /// `render_tests/derived_exit.rs`.
 #[test]

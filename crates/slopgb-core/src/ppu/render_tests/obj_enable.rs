@@ -117,8 +117,8 @@ fn dmg_obj_clear_gates_pixels_at_the_pop_and_reaches_pixel_0_a_dot_early() {
 ///
 /// Mealybug `m3_lcdc_bg_en_change_dmg_blob.png`: BG off sampled at `p` = 106
 /// and 126, on at 118 and 134, the object of each 8-line band moving the
-/// pixels one dot. Every band's BG comes back on the pixel after the one the
-/// legacy clock's early set gave (x 10 and 26 on lines 0-7, 11 and 27 on
+/// pixels one dot. Every band's BG comes back on the pixel after the one an
+/// LCDC.0 set a dot early would give (x 10 and 26 on lines 0-7, 11 and 27 on
 /// lines 8-15, ...), and goes off where a set-and-clear landing on one dot
 /// puts it.
 #[test]

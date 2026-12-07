@@ -33,7 +33,6 @@ impl Ppu {
     /// The exit is DECOUPLED from the counter-pinned IRQ dispatch
     /// (`line_render_done` / `mode_for_interrupt`), which never moves (SameBoy
     /// `GB_STAT_update` two-latch model, display.c:523-574).
-    #[expect(clippy::too_many_lines, reason = "the legacy clock's FF41 read table")]
     pub(super) fn vis_mode_read(&self) -> u8 {
         let m = self.vis_mode();
         // The read-law web is enabled at BOTH speeds: the DS read-debt is +4 hd
@@ -80,59 +79,6 @@ impl Ppu {
             && (80..84).contains(&self.dot)
         {
             return if self.dot + 2 >= 84 { 3 } else { 2 };
-        }
-        // The SHIFTED-frame hold-until-sample
-        // FF41 arm: a post-STOP (`lcd_shift_dots != 0`) poll landing on the
-        // recorded flip's own dot still reads mode 3 (the lcd_offset count
-        // law: the flip is a half-dot PAST the sample — F1 = L + 1.5, uniform
-        // ½-dot margins; slopgb's whole-dot flip lands ON the poll dot and
-        // read 0 — `offset1_lyc99int_m0stat_count_scx2_ds_1` DS poll 257 /
-        // `offset3_..._scx1_1` SS poll 255, both want 0x83; the `_2` siblings
-        // read 2 dots past the flip and keep 0x80 — the ONE-SIDED error).
-        // POLLED (`!read_carried`) + LYC-0x99-anchored (= 153, the line-153
-        // wake the lcd_offset dances all ride): the count loops run
-        // with the lyc99int anchor armed through every per-line poll (the
-        // `lyc == 153` anchor-discriminator shape). Needed because
-        // `speedchange3_nop_ly44_m3_m3stat_scx2_2` (LYC anchor 44) polls the
-        // IDENTICAL whole-dot shape — ly27 dot 257 == flip, dsa 6, uncarried
-        // — with the OPPOSITE want (C0, SameBoy-pass), and
-        // the m2int ISR reads (`speedchange2*_m3stat_scx3_2`, carried) sit
-        // one more collision over (all SameBoy-pass). The whole-dot frame
-        // carries NO other observable — the true split is the sub-dot poll
-        // phase, not resolvable in this frame.
-        // The shifted-frame twin (`offset1_lyc99int_m0stat_count_scx2_ds_1`):
-        // the cc+0 poll lands one DS M-cycle (+4 hd / +2 dots) BEFORE the flip's
-        // own dot, so the `dot == flip_dot` sample (the `_2` sibling, which has
-        // already flipped — `line_render_done`) has a `_1` twin that reads 2
-        // dots earlier, WHILE the render has not yet flipped (raw mode still 3),
-        // whose DEBT-adjusted position `read_pos_hd` lands EXACTLY on the
-        // projected flip (`2 * projected_flip_dot`: dot 255, rph 514 = 2·257 =
-        // the flip). Both want mode 3 (the shifted flip is a half-dot past the
-        // whole-dot sample). Without this the bare arm-8 exit (2·256 = 512) drops
-        // the raw mode 3 → 0. Exact (mirrors the `dot == flip_dot` arm above, and
-        // the DMG coincident mask); shifted + not-yet-flipped render scoped.
-        if self.law_shift() != 0
-            && self.model.is_cgb()
-            && self.line < 144
-            && !self.read_carried
-            && self.lyc == 0x99
-            && !self.line_render_done
-            && self.render.active
-            && self.read_pos_hd() == 2 * i32::from(self.projected_flip_dot())
-        {
-            return 3;
-        }
-        if self.law_shift() != 0
-            && self.model.is_cgb()
-            && self.line < 144
-            && m == 0
-            && !self.read_carried
-            && self.lyc == 0x99
-            && self.line_render_done
-            && self.flip_dot != 0
-            && self.dot == self.flip_dot
-        {
-            return 3;
         }
         // Line-start mode-2 back-date (CGB): the cc+0 read samples the PPU one
         // M-cycle ahead of SameBoy's cc+4 view by its speed's read-debt (SS +4

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! OAM / VRAM / palette access locks under [`LineClock::Derived`].
+//! OAM / VRAM / palette access locks.
 //!
 //! An access is judged where every register read is: on the PPU state after
 //! its M-cycle's ticks, `dot = p - 2` in single speed and `p - 1` in double
 //! speed (`p` = the sample instant of
 //! `docs/hardware-state/line-start-timeline.md`). Each lock is a first dot
-//! and the one release instant [`Ppu::m3_over`]; the legacy clock's
-//! predicates in `blocking.rs` are not consulted.
+//! and the one release instant [`Ppu::m3_over`].
 
 use super::*;
 
@@ -128,14 +127,9 @@ impl Ppu {
     }
 
     /// DMG family: FEA0-FEFF reads `$FF` while OAM is locked to reads, `$00`
-    /// otherwise (Pan Docs "FEA0-FEFF range"). The legacy clock keys it on
-    /// the mode bits FF41 would show.
+    /// otherwise (Pan Docs "FEA0-FEFF range").
     pub(crate) fn prohibited_area_locked(&self) -> bool {
-        if self.derived_cpu() {
-            self.oam_read_blocked()
-        } else {
-            self.mode_bits() >= 2
-        }
+        self.oam_read_blocked()
     }
 
     /// CGB palette RAM: locked from inside `p (85, 86]` in single speed and

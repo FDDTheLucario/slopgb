@@ -90,9 +90,9 @@ fn eager_write_conflict_commit_passes() {
 }
 
 /// Double-speed FF0F: a CGB DS bit1-clearing FF0F write must consume the mode-0
-/// STAT rise landing 1-2 dots later. The `stat_if_squash` arm (the DS mode-0
-/// squash window `w=2`, Δ1-2) consumes the rise for the `_ds_2` rows while the
-/// `_ds_1` siblings (Δ3-4) survive. CGB + DS scoped.
+/// STAT rise landing 1-2 dots later: the IF write is committed a dot after its
+/// sample (`Bus::write`), so it clears the rise for the `_ds_2` rows while the
+/// `_ds_1` siblings survive. CGB + DS scoped.
 #[test]
 fn eager_ds_write_conflict_commit_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -202,15 +202,11 @@ fn eager_dmg_ff0f_write_commit_passes() {
     }
 }
 
-/// CGB single-speed sub-M-cycle halt-wake. A CGB halt exiting on the mode-0
-/// STAT rise wakes at the flip's own M-cycle boundary
-/// (`Ppu::m0_stat_flip_reached`, a pure dot-space peek — no machine advance,
-/// timer-safe); the resumed IME=1 dispatch's first FF41 read then rides the
-/// re-fetch line boundary to mode 2 (`Ppu::halt_refetch_read_override`). The
-/// wake peek separates the wake instant (scx2_3a dot 256 → mode-0 read,
-/// scx3_3b dot 260 → mode-2 read) so the read override fires with zero
-/// collateral. Targets: `_3a` want 0, `dec_2` want 6, m0irq/m0int `_3b` want 2;
-/// the want-0 `_1a` sibling must stay 0 (the read override must not leak).
+/// CGB single-speed halt wake on the mode-0 STAT rise: no PPU rise inside an
+/// M-cycle wakes a halt in it (`Interconnect::fold_ppu_events`), and the
+/// woken handler's FF41 read is an ordinary one. Targets: `_3a` want 0,
+/// `dec_2` want 6, m0irq/m0int `_3b` want 2; the want-0 `_1a` sibling must
+/// stay 0.
 #[test]
 fn eager_halt_wake_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -374,14 +370,9 @@ fn dmg_ly0_oam_entry_passes() {
     }
 }
 
-/// DMG line-153 FF41 write-commit. On line 153 the DMG FF41 engine-view
-/// (`eng_stat`) write commits its disable ~2 dots later than the whole-dot cc+4
-/// landing (the line-153 write quirk): the VBLANK-disable lands coincident with
-/// the LYC=153 re-latch (dot 6), so the held LYC match keeps the STAT line high
-/// across the disable → no fresh edge (want E0). The defer applies to only the
-/// `eng_stat` view via the odd-half `Ppu::stat_update_half`, leaving the LYC
-/// re-latch schedule the window/DMA/`_2` neighbours consume untouched. The CGB
-/// siblings pass via the two-phase `eng_stat_pending` (pinned in
+/// DMG line-153 FF41 write: the held LYC=153 match keeps the STAT line high
+/// across the VBlank disable → no fresh edge (want E0). The CGB siblings land
+/// through the staged write (`eng_stat_pending`, pinned in
 /// `eager_write_conflict_commit_passes`); this is the DMG twin. Pins
 /// `lyc153_late_m1disable_3` / `lyc153_late_enable_m1disable_3` (out E0).
 #[test]
@@ -434,17 +425,11 @@ fn eager_cgb_m3_render_scx_ds_passes() {
     }
 }
 
-/// DMG line-153 LYC=153 IF-emission decouple + the LYC-153 window
-/// sibling-cluster. The DMG `ly_for_comparison` line-153 table sets 153 only at
-/// dot 6 (the READ frame, `GB_SLEEP(14,4)`), but the LYC STAT IF must emit at
-/// dot 4 (the DISPATCH frame): `stat_irq/reclock.rs` (the C015 two-latch split)
-/// emits `IF |= 2` at dot 4 while the register-read latch stays dot 6 — not a
-/// dispatch move (mooneye `intr_2_*` green), pinned by `m1statwirq_3` (want 2).
-/// The dot-4 emission moves every ISR-timed WY write in the shared LYC=153
-/// handler 4 dots earlier, retuning the DMG window compensations: the
-/// `win_extends_sb` deadline (`read_laws_exit.rs`) re-splits the mid-line `_2`
-/// extend / `_3` bare siblings, and the `wy_xline_trig` classify dot (`regs.rs`)
-/// re-splits the head/boundary family. DMG-scoped.
+/// DMG line-153 LYC=153 interrupt + the LYC-153 window sibling-cluster. The
+/// LYC=153 STAT IF rises where every other LYC interrupt does, `p (3, 4]`
+/// (`line_clock::LINE_IRQ_DOT`), pinned by `m1statwirq_3` (want 2); the
+/// ISR-timed WY writes of the shared LYC=153 handler then split the mid-line
+/// `_2` extend / `_3` bare siblings and the head/boundary family. DMG-scoped.
 #[test]
 fn eager_dmg_lyc153_cluster_passes() {
     let Some(root) = common::gbtr_root() else {

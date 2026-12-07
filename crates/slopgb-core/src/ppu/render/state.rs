@@ -130,8 +130,8 @@ impl Render {
         w.u16(self.win_pending_until);
     }
 
-    /// `derived` / `cgb`: the machine's line clock and model, for the two
-    /// fields v31 re-meant on the derived clock. Up to v30 the tile-data latch
+    /// `cgb`: the machine's model, for the two fields v31 re-meant. Up to v30
+    /// the tile-data latch
     /// held the last high-plane byte (it now holds the last byte read in the
     /// $8000 mode, which cannot be told apart, so an old one is dropped), and
     /// a CGB object plane's dot was its read (it is now the dot the address
@@ -139,11 +139,10 @@ impl Render {
     pub(in crate::ppu) fn read_state(
         &mut self,
         r: &mut Reader<'_>,
-        derived: bool,
         cgb: bool,
     ) -> Result<(), StateError> {
         let v = r.version();
-        let remeant = v <= 30 && derived;
+        let remeant = v <= 30;
         self.active = r.bool()?;
         self.lx = r.u8()?;
         self.discard = r.u8()?;

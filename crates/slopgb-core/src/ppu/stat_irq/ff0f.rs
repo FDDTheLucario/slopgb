@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Richard Moch
 
 //! FF0F (IF register) read-view + squash family: the cc+0 FF0F read's verdict
-//! laws — the group-A STAT engine-rise PEEK, the group-B/C/E write-race /
-//! dispatch-ack / OAM-pulse squash arms. A third `impl Ppu` block split out of
+//! laws — the STAT engine-rise PEEK and the line-0 OAM-pulse mask. A third `impl Ppu` block split out of
 //! `reclock.rs` for the <1000-line cap (`use super::*` == the `ppu` module,
 //! like `reclock.rs`/`read_laws.rs`). Consumed by the FF0F read/ack path in
 //! `interconnect/bus.rs`.
@@ -19,63 +18,15 @@ impl Ppu {
     /// `read_high_memory` samples IF after `GB_display_sync` runs the PPU to the
     /// exact read half-dot with PPU-events-first ordering; our machine advance
     /// stops a hair short of that frame, so a rise at the very next dot(s) that
-    /// SameBoy has already folded reads as clear. Dual-traced (SBIF/SBREAD
-    /// ff0f fp vs SLOPGB ff0f/dispatch):
-    ///
-    /// - mode-0 (HBlank) arm, window +1 dot: `m2int_m0irq_ds_2` reads dot 254
-    ///   with the rise at 255 (SameBoy reads 2 dots AFTER its rise, if=03);
-    ///   the `_ds_1`/`scx5_ds_1` guards read 3/2 dots shy (rise 255/260 vs
-    ///   252+1/258+1 — stay clear). On the SS 4-dot read grid the arm is
-    ///   provably inert (reads land ≡0 mod 4, the rise ≡2 mod 4, window 1).
-    /// - LYC arm, window = half an M-cycle (2 dots SS / 1 dot DS):
-    ///   `lycint152_lyc153irq_2` reads line-153 dot 4 with the LYC=153 latch
-    ///   at dot 6 (SameBoy reads 4 dots after its rise, if=02); the `_1`
-    ///   (dot 0 → lyfc −1 at 1..2) and `_ds_1` (dot 2 → lyfc −1 at 3) guards
-    ///   stay clear, `_ds_2` (read dot 4 = the DS latch dot) is already
-    ///   folded. Skips the lines-1-143 dots ≤ 2 carryover window (the engine's
-    ///   `line_start_carryover` does not re-latch there) and never crosses the
-    ///   line boundary.
-    ///
-    /// The mode-2 pulse is deliberately NOT peeked: the `m2int_m2irq_1/_2`
-    /// legs read 1 M apart around the next line's pulse and pass on the
-    /// current frame — a +window peek would flip the `_1` legs.
+    /// SameBoy has already folded reads as clear. One rise is peeked: the
+    /// single-speed window mode-0 rise (below); every other rise is raised on
+    /// its own dot.
     /// Caller: the `Bus::read` FF0F peek.
     pub(crate) fn ff0f_stat_peek(&self) -> u8 {
         if !self.enabled || self.glitch_line || self.stat_update.line() {
             return 0;
         }
-        // (a) the mode-0 flip rise, one dot ahead. DOUBLE-SPEED only: the DS
-        // read grid (≡0 mod 2) straddles the odd rise dot one dot shy where
-        // SameBoy's frame has folded it (`m2int_m0irq_ds_2`); on the SS 4-dot
-        // grid the scx3 rows (rise 257, `_1` read 256, want 0 — SameBoy reads
-        // clear there) sit at the same +1 geometry with the OPPOSITE verdict,
-        // so the SS window is 0 (measured: +1-dot SS peek flips
-        // `m2int_m0irq_scx3_{,ei_,reti_}1`).
-        // Anchored to the mode-2-rise-dispatched ISR read frame
-        // (`stat_rise_oam`, the per-ISR source tag — sticky since
-        // the dispatching edge): `lyc0int_m0irq_ds_1` reads the IDENTICAL
-        // dot-254/rise-255 geometry from an LYC-anchored ISR with the OPPOSITE
-        // want (SameBoy's per-ISR read position separates them; slopgb
-        // collapses both to one dot — measured).
-        // Unshifted frames only (the lcd_offset STOP dances re-phase the poll
-        // grid: `offset1_lyc99int_m0irq_count_scx1_ds_1` polls rise−1 and
-        // must stay clear).
-        // The derived clock raises it on that dot itself.
-        if self.ds
-            && !self.derived()
-            && self.stat_rise_oam
-            && self.law_shift() == 0
-            && self.eng_stat & STAT_SRC_HBLANK != 0
-            && self.line <= 143
-            && !self.line_render_done
-            && self.render.active
-        {
-            let rise = self.projected_flip_dot();
-            if rise <= self.dot + 1 {
-                return IF_STAT;
-            }
-        }
-        // (a-win) the single-speed WINDOW mode-0 STAT-IF DELIVER window
+        // The single-speed WINDOW mode-0 STAT-IF DELIVER window
         // (CGB + DMG). When a window is active the mode-0 flip R is
         // window-elevated (`flip_projection` adds the window start cost), but
         // SameBoy rises the mode-0 STAT source exactly 2 dots (half an M-cycle)
@@ -88,12 +39,12 @@ impl Ppu {
         // arm — the `win_active` gate is the discriminator. The `_1` window
         // siblings read one M-cycle earlier (below R-2) and also stay clear.
         // Verdict-only (`intf`/dispatch untouched; the rise still folds at R);
-        // SS-scoped (DS takes arm (a) above).
+        // SS-scoped.
         if !self.ds
             && self.render.win_active
-            // (Derived clock: a DMG WX 166 line is a bare line, with a
-            // bare line's rise — `window/m2int_wxA6_m0irq{,2}_{1,2}`.)
-            && !(self.derived() && !self.model.is_cgb() && self.eff.wx == 166)
+            // (A DMG WX 166 line is a bare line, with a bare line's rise —
+            // `window/m2int_wxA6_m0irq{,2}_{1,2}`.)
+            && !(!self.model.is_cgb() && self.eff.wx == 166)
             && self.eng_stat & STAT_SRC_HBLANK != 0
             && (1..=143).contains(&self.line)
             && let Some(r) = self.m0_flip_dot()
@@ -101,28 +52,13 @@ impl Ppu {
         {
             return IF_STAT;
         }
-        // (b) the LYC latch rise, half an M-cycle ahead.
-        // The derived clock raises the LYC flag at its own dot: no look-ahead.
-        if self.eng_stat & STAT_SRC_LYC != 0 && !self.lyc_interrupt_line && !self.derived() {
-            let kmax = if self.ds { 1 } else { 2 };
-            for k in 1..=kmax {
-                let d = self.dot + k;
-                if d >= LINE_DOTS || ((1..=143).contains(&self.line) && d <= 2) {
-                    continue;
-                }
-                let ly = self.ly_for_comparison_at(self.line, d);
-                if ly != -1 && ly == i16::from(self.lyc) {
-                    return IF_STAT;
-                }
-            }
-        }
         0
     }
 
     /// The current line's mode-0 flip (rise) dot R: the render's own recorded
     /// flip once the visible mode-3→0 flip has fired (`flip_dot`), else its
     /// projection while the render is still active ([`Self::projected_flip_dot`]),
-    /// else `None` (no visible mode-3 this line). Used by arm (a-win) in
+    /// else `None` (no visible mode-3 this line). Used by
     /// [`Self::ff0f_stat_peek`]'s mode-0 STAT-IF DELIVER window.
     pub(in crate::ppu) fn m0_flip_dot(&self) -> Option<u16> {
         if self.line_render_done && self.flip_dot != 0 {
@@ -132,49 +68,6 @@ impl Ppu {
         } else {
             None
         }
-    }
-
-    /// The CGB double-speed glitch-line mode-0 read-view mask. On the
-    /// first line after an LCD enable (`glitch_line`) an `enable_display` ROM
-    /// polls FF0F (DI, `IE=0`) with the mode-0 STAT source armed; the CGB DS
-    /// frame emits the glitch-line mode-0 STAT source EARLY (measured: the
-    /// spurious rise lands ~dot 19, so `intf` bit 1 is already set well before
-    /// the real mode-3→0 flip), so a poll landing BEFORE the true rise reads the
-    /// set bit where SameBoy — polling its cc+4 read frame short of the rise —
-    /// reads clear. The cc+0 read's TRUE position is `dot + 2` (the +2-dot DS
-    /// read-debt, the same debt `vis_mode_read` back-dates with); when that true
-    /// position has NOT crossed the rise R the read must read CLEAR:
-    /// `ly0_m0irq_scx0_ds_1` reads dot 250 (true 252) vs R=253 → clear (want
-    /// E0); its `_2` reads dot 252 (true 254 > 253) → set (want E2);
-    /// `ly0_m0irq_scx1_ds_1` reads dot 252 (true 254) vs R=254 → clear, `_2`
-    /// dot 254 (true 256 > 254) → set. R is the render's own recorded flip
-    /// ([`Self::m0_flip_dot`], `flip_dot` once flipped else its projection).
-    /// Returns `IF_STAT` to clear from the read verdict; verdict-only
-    /// (`intf`/dispatch untouched — the spurious rise still stands, this only
-    /// restores the pre-rise read value SameBoy's frame reports). Scoped to CGB,
-    /// double-speed and the glitch line.
-    pub(crate) fn ff0f_cgb_ds_glitch_m0_mask(&self) -> u8 {
-        if self.model.is_cgb()
-            && self.line_clock() == LineClock::Legacy
-            && self.ds
-            && self.enabled
-            && self.glitch_line
-            && self.line < 144
-            && self.eng_stat & STAT_SRC_HBLANK != 0
-            && let Some(rise) = self.m0_flip_dot()
-            && self.dot + 2 <= rise
-        {
-            return IF_STAT;
-        }
-        0
-    }
-
-    /// Arm the FF0F write-race squash window (see the `stat_if_squash` field
-    /// doc + the consumption site in [`Self::stat_update_tick`]). Called by the
-    /// interconnect at the FF0F write's commit instant, only when the written
-    /// value clears bit 1.
-    pub(crate) fn arm_ff0f_if_squash(&mut self) {
-        self.stat_if_squash = 2;
     }
 
     /// The co-instant line-0 dot-4 OAM-pulse read-view mask (see the
@@ -188,20 +81,17 @@ impl Ppu {
         // same slopgb dot-4 collapse — lands 4 dots AFTER the rise on
         // SameBoy (SBREAD fp = rise fp + 8) and must SEE it
         // (`lycint152_m2irq_2`/`_ds_2` want E2).
-        // Second arm: the shifted-frame co-instant mode-0 rise
-        // (see `m0sh_age`).
         // The DMG line-0 dot-4 OAM-pulse mask is DISABLED: the dot-4 LYC=153
         // IF-emission decouple moves the LYC-153 ISR's ly0 reads a full M-cycle
         // earlier, so `_1` (want 0) reads dot 0 (before the pulse — naturally
         // clear, no mask needed) while `_2` (want E2) reads dot 4 co-instant
         // with the pulse and must SEE it (`lyc153int_m2irq_2`). CGB keeps the
         // mask: its read frame is unmoved.
-        if (self.model.is_cgb()
+        if self.model.is_cgb()
             && self.ly0_pulse_age > 0
             && self.line == 0
             && self.dot == 4
-            && self.lyc == 153)
-            || (self.m0sh_age > 0 && self.dot == self.m0sh_dot && self.law_shift() != 0)
+            && self.lyc == 153
         {
             IF_STAT
         } else {

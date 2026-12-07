@@ -5,28 +5,6 @@
 
 use super::*;
 
-/// The STAT engine's interrupt line is held low while the LCD is off
-/// (SameBoy `GB_STAT_update` early-returns, `display.c:525`), so a re-enable
-/// edge-detects from a clean low. A held-high line at the off transition is
-/// cleared.
-#[test]
-fn stat_update_engine_lcd_off_holds_line_low() {
-    let mut p = legacy(Model::Dmg);
-    p.write(0xFF45, 3);
-    p.write(0xFF41, 0x40); // LYC enable
-    p.write(0xFF40, 0x91);
-    // Drive to the LYC=3 match so the engine line is high.
-    run_to(&mut p, 3, 4);
-    assert!(p.stat_update_line(), "engine line high on the LYC=3 match");
-    // Turn the LCD off: the next tick resets the engine line low.
-    p.write(0xFF40, 0x00);
-    p.tick();
-    assert!(
-        !p.stat_update_line(),
-        "engine line forced low with the LCD off"
-    );
-}
-
 #[test]
 fn lcdon_ly_table() {
     check_lcdon_table(
@@ -122,20 +100,6 @@ fn lcdon_vram_write_table() {
     }
 }
 
-#[test]
-fn steady_line_boundaries() {
-    let mut p = legacy(Model::Dmg);
-    p.write(0xFF40, 0x81);
-    tick_n(&mut p, 451);
-    assert_eq!(p.read(0xFF44), 0); // glitch line 0 is 452 dots
-    p.tick();
-    assert_eq!(p.read(0xFF44), 1);
-    tick_n(&mut p, 455);
-    assert_eq!(p.read(0xFF44), 1); // state(907)
-    p.tick();
-    assert_eq!(p.read(0xFF44), 2); // state(908)
-}
-
 /// The [`Ppu::stat_update_tick`] halt-commit mask. The mode-2 (OAM)
 /// line-start pulse takes only the **halt-exit** mask (`stat_halt_late`): it
 /// delays the canonical mooneye `intr_2_mode0_timing` halt-wake (which then
@@ -184,49 +148,6 @@ fn stat_update_mode0_rise_takes_m0_rise_flag_on() {
         saw_rise,
         "the mode-0 source rise carries the m0_rise halt mask"
     );
-}
-
-/// A pure-LYC coincidence rise carries `lyc_rise`, the third source-specific
-/// halt mask; the mode-2 and mode-0 rises carry their own and leave it clear.
-#[test]
-fn stat_update_lyc_rise_is_source_specific() {
-    let mut p = cgb();
-    p.write(0xFF45, 3);
-    p.write(0xFF41, 0x40); // LYC source only
-    p.write(0xFF40, 0x91);
-    run_to(&mut p, 2, 400);
-    p.take_lyc_rise();
-    let mut saw = false;
-    for _ in 0..456 {
-        if p.tick() & 2 != 0 {
-            saw = p.take_lyc_rise();
-            break;
-        }
-    }
-    assert!(saw, "the LYC coincidence rise carries lyc_rise");
-    assert!(!p.take_lyc_rise(), "drained one-shot");
-
-    // The mode-2 line-start pulse is not a LYC rise.
-    let mut m2 = cgb();
-    m2.write(0xFF41, 0x20);
-    m2.write(0xFF40, 0x91);
-    run_to(&mut m2, 2, 455);
-    m2.take_lyc_rise();
-    assert_eq!(m2.tick() & 2, 2, "mode-2 pulse fires");
-    assert!(!m2.take_lyc_rise(), "the mode-2 pulse is not a LYC rise");
-
-    // Neither is the mode-0 source rise.
-    let mut m0 = cgb();
-    m0.write(0xFF41, 0x08);
-    m0.write(0xFF40, 0x91);
-    run_to(&mut m0, 2, 0);
-    m0.take_lyc_rise();
-    for _ in 0..456 {
-        if m0.tick() & 2 != 0 {
-            break;
-        }
-    }
-    assert!(!m0.take_lyc_rise(), "the mode-0 rise is not a LYC rise");
 }
 
 #[test]

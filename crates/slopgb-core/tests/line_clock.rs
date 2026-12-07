@@ -4,12 +4,11 @@
 //! The evidence tables of `docs/hardware-state/line-start-timeline.md` as a
 //! test: each row is one rung of a hardware-captured gambatte ladder — the
 //! register read `k` dots after the interrupt vector's fetch, and the value
-//! the capture shows — run under `LineClock::Derived`.
+//! the capture shows.
 //!
 //! Skips when the ROM bundle is absent (`test-roms/download.sh`), unless
 //! `SLOPGB_REQUIRE_ROMS=1`.
 
-use slopgb_core::debug::LineClock;
 use slopgb_core::{CYCLES_PER_FRAME, GameBoy, Model};
 use std::path::PathBuf;
 
@@ -192,7 +191,6 @@ fn rom_root() -> Option<PathBuf> {
 /// service routine returned, or `None` if there is no such read.
 fn read_at(model: Model, rom: Vec<u8>, k: u64, reg: u16) -> Option<u8> {
     let mut gb = GameBoy::new(model, rom).expect("load rom");
-    gb.set_line_clock(LineClock::Derived);
     let limit = 12 * u64::from(CYCLES_PER_FRAME);
     let mut isr: Option<u64> = None;
     while gb.cycles() < limit {
@@ -324,7 +322,6 @@ const LCD_ON_RUNGS: &[LcdOnRung] = &[
 /// FF41 as read `k` dots after the `n`-th LCD-enabling write's M-cycle starts.
 fn lcd_on_read(model: Model, rom: Vec<u8>, n: usize, k: u64) -> Option<u8> {
     let mut gb = GameBoy::new(model, rom).expect("load rom");
-    gb.set_line_clock(LineClock::Derived);
     let limit = 700 * u64::from(CYCLES_PER_FRAME);
     let (mut seen, mut on) = (0, None);
     while gb.cycles() < limit {

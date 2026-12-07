@@ -30,10 +30,6 @@ fn main() {
     let out = args.next().expect("out path");
     let rom = std::fs::read(&rom_path).expect("read rom");
     let mut gb = GameBoy::new(model, rom).expect("load rom");
-    // `SLOPGB_LINE_CLOCK=legacy` runs the legacy line clock, not the default.
-    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "legacy") {
-        gb.set_line_clock(slopgb_core::debug::LineClock::Legacy);
-    }
     let target = 16 * u64::from(CYCLES_PER_FRAME);
     while gb.cycles() < target {
         gb.step();

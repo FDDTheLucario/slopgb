@@ -22,10 +22,9 @@ impl Interconnect {
         }
     }
 
-    /// FF41 under `LineClock::Derived`, sampled after the M-cycle's ticks
-    /// like every other register. `None` (the leading-edge sample stands)
-    /// under the legacy clock, or where the derived timeline does not cover
-    /// the line yet.
+    /// FF41 sampled after the M-cycle's ticks like every other register.
+    /// `None` (the leading-edge read-law sample stands) where the derived
+    /// timeline does not cover the line yet (`Ppu::derived_stat`).
     pub(super) fn derived_stat_read(&self, addr: u16) -> Option<u8> {
         if addr == 0xFF41 {
             self.ppu.derived_stat()

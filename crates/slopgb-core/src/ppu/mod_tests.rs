@@ -15,15 +15,6 @@ fn cgb() -> Ppu {
     Ppu::new(Model::Cgb)
 }
 
-/// A PPU on the legacy line clock (what CGB E and the AGB run, and the A/B
-/// opt-out selects). Tests built on it pin that clock's dot numbers; the
-/// derived clock's are pinned in `line_clock_tests.rs`.
-fn legacy(model: Model) -> Ppu {
-    let mut p = Ppu::new(model);
-    p.set_line_clock(LineClock::Legacy);
-    p
-}
-
 /// Tick `n` dots, OR-ing the returned IF bits.
 fn tick_n(p: &mut Ppu, n: u32) -> u8 {
     let mut ifs = 0;

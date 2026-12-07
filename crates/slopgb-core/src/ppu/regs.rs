@@ -28,16 +28,10 @@ impl Ppu {
                 }
             }
             0xFF40 => self.lcdc,
-            0xFF41 => {
-                // The halt-woken re-fetch boundary override rides on top
-                // of the read-law mode; the sole non-probe consumer.
-                let vm = self.vis_mode_read();
-                let vm = self.halt_refetch_read_override(vm).unwrap_or(vm);
-                0x80 | self.stat_en | (u8::from(self.read_cmp()) << 2) | vm
-            }
+            0xFF41 => 0x80 | self.stat_en | (u8::from(self.read_cmp()) << 2) | self.vis_mode_read(),
             0xFF42 => self.scy,
             0xFF43 => self.scx,
-            0xFF44 => self.derived_ly().unwrap_or(self.ly),
+            0xFF44 => self.derived_ly(),
             0xFF45 => self.lyc,
             0xFF47 => self.bgp,
             0xFF48 => self.obp0,
@@ -108,11 +102,6 @@ impl Ppu {
         }
         match addr {
             0x8000..=0x9FFF => {
-                // Record the attempt for the DS line-end VRAM read release
-                // (blocked attempts too — the M-cycle cost is what SameBoy
-                // spreads).
-                self.vram_wr_line = self.line;
-                self.vram_wr_dot = self.dot;
                 if !self.vram_write_blocked() {
                     self.vram[self.vram_index(addr)] = value;
                 }
@@ -127,41 +116,34 @@ impl Ppu {
                 }
             }
             0xFF40 => self.write_lcdc(value),
-            0xFF41 if self.derived_grid() => self.derived_stat_write(value & STAT_SRC_ALL),
-            0xFF41 => self.legacy_stat_write(value),
+            0xFF41 => self.derived_stat_write(value & STAT_SRC_ALL),
             0xFF42 => self.scy = value,
             0xFF43 => self.scx = value,
             0xFF44 => {} // LY is read-only.
             0xFF4A => {
-                // SameBoy `memory.c:1459`: the write lands architecturally and
-                // schedules the window-Y compare (`Ppu::wy_check`) for the next
-                // 4-dot boundary, which is how a mid-line WY write can still
-                // trigger — or un-trigger — this line's window.
-                if !self.derived_grid() {
-                    self.wy = value;
-                    self.schedule_wy_check();
-                } else if self.model.is_cgb() && self.enabled {
-                    // Derived clock, CGB: effective two dots on (FF4A reads
-                    // the old value until then — no read can land inside).
+                // The window-Y compare (`line_clock::wy_compare_dot`) sees
+                // the new WY, so a mid-line write can still trigger — or
+                // un-trigger — this line's window.
+                if self.model.is_cgb() && self.enabled {
+                    // CGB: effective two dots on (FF4A reads the old value
+                    // until then — no read can land inside).
                     self.wy_check_in = engine::WY_LAG | line_clock::cgb_write_lag_hd(self.ds);
                 } else {
-                    // Derived clock, DMG: effective at once; the next
-                    // compare dot sees it.
+                    // DMG: effective at once; the next compare dot sees it.
                     self.wy = value;
                 }
             }
-            // Derived clock, CGB: LYC takes effect two dots after the write's
+            // CGB: LYC takes effect two dots after the write's
             // sample, with no write-time trigger — the dot-clocked compare
             // raises the interrupt if the new value matches once it is in
             // (`lycEnable/lycwirq_trigger_ly00_stat50_{1,2,3}`: a matching
             // write sampled on line 0's dot 0 fires on CGB because the VBlank
             // source has dropped by dot 2; on DMG it is effective on dot 0,
             // under that source, and does not).
-            0xFF45 if self.derived() && self.model.is_cgb() => {
+            0xFF45 if self.enabled && self.model.is_cgb() => {
                 self.lyc_ev_m_staged = Some((value, line_clock::cgb_lyc_lag_dots(self.ds)));
             }
-            0xFF45 if self.derived_grid() => self.derived_lyc_write(value),
-            0xFF45 => self.legacy_lyc_write(value),
+            0xFF45 => self.derived_lyc_write(value),
             0xFF47 => self.bgp = value,
             0xFF48 => self.obp0 = value,
             0xFF49 => self.obp1 = value,
@@ -209,26 +191,17 @@ impl Ppu {
         let was_on = self.lcdc & LCDC_ENABLE != 0;
         let win_on = self.lcdc & LCDC_WIN_ENABLE == 0 && value & LCDC_WIN_ENABLE != 0;
         self.lcdc = value;
-        // An LCDC write schedules the window-Y compare exactly like a WY one
-        // (SameBoy `memory.c:1570`): enabling the window mid-line re-runs the
-        // WY == comparison test, so the window can still catch this line.
-        // An LCDC write's compare lands one dot later than a WY write's:
-        // dual-traced on `window/late_enable_afterVblank_2`, where SameBoy
-        // takes the bit-5 enable at the line boundary (`ly0 cfl0`) and its
-        // compare falls on the NEXT line (miss, window never draws) while the
-        // same write reaches slopgb at `ly0 dot452`, whose compare would still
-        // see line 0 and latch.
-        if !self.derived_grid() {
-            self.schedule_wy_check_at(2);
-        } else if self.model.is_cgb() && win_on && was_on {
-            // Derived clock, CGB: the window-Y compare sees LCDC.5 two dots
+        // Enabling the window mid-line lets the window-Y compare catch this
+        // line, like a WY write.
+        if self.model.is_cgb() && win_on && was_on {
+            // CGB: the window-Y compare sees LCDC.5 two dots
             // on, like a WY write (`late_enable_afterVblank_{1,2,3}`: an
             // enable at the line's dot 448 arms it, at 452 only on DMG).
             self.wy_check_in = engine::WIN_EN_LAG | line_clock::cgb_write_lag_hd(self.ds);
         }
         let now_on = value & LCDC_ENABLE != 0;
         if was_on && !now_on {
-            let held = self.derived_grid().then(|| self.derived_lcd_off_match());
+            let held = self.derived_lcd_off_match();
             // LCD off: LY=0, mode 0, instantly; the comparison clock stops
             // with the flag frozen (`stat_lyc_onoff`); the displayed frame
             // goes white.
@@ -249,10 +222,7 @@ impl Ppu {
             self.m0_src = false;
             self.m0_rise_dot = false;
             self.hdma_lead = false;
-            // An in-flight CGB FF45-write IRQ dies with the LCD
-            // (gambatte: disabling cancels every scheduled memevent).
-            self.lyc_if_delay = 0;
-            self.flush_stat_copies();
+            self.lyc_ev_m_staged = None;
             self.render.active = false;
             self.render.win_active = false;
             self.win_start_pending = false;
@@ -265,10 +235,7 @@ impl Ppu {
             self.stop_leave_k = 2;
             let white = self.white();
             self.front.fill(white);
-            match held {
-                Some(held) => self.derived_lcd_off(held),
-                None => self.legacy_level_edge(),
-            }
+            self.derived_lcd_off(held);
         } else if !was_on && now_on {
             // LCD on: glitched first line (`lcdon_timing-GS`); the LYC
             // comparison restarts against LY=0 immediately and can raise
@@ -289,9 +256,6 @@ impl Ppu {
             self.stop_leave_lcd_on = false;
             self.stop_leave_k = 2;
             self.lcd_enable_in_ds = self.ds;
-            // The event comparator's delayed FF45 copy restarts in sync
-            // (gambatte lycIrq.lcdReset).
-            self.lyc_event = self.lyc;
             self.glitch_line = true;
             // Hardware keeps the panel blank for the whole first frame
             // after enabling (see `frame_skip`).
@@ -305,17 +269,13 @@ impl Ppu {
             self.m0_src = false;
             self.m0_rise_dot = false;
             self.hdma_lead = false;
-            self.flush_stat_copies();
+            self.lyc_ev_m_staged = None;
             self.render.active = false;
             self.wy_triggered = false;
             self.wy_check_in = 0;
             self.win_line = 0xFF;
             self.win_start_pending = false;
-            if self.derived_grid() {
-                self.derived_lcd_on();
-            } else {
-                self.legacy_level_edge();
-            }
+            self.derived_lcd_on();
         }
     }
 }

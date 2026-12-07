@@ -67,45 +67,24 @@ impl Ppu {
         let edge = win_match;
         // The DMG family's window logic takes LCDC.5 where the rest of the
         // pixel pipeline takes an LCDC write (`Ppu::dmg_window_enabled`).
-        let dmg = !self.model.is_cgb() && self.derived();
+        let dmg = !self.model.is_cgb();
         // A match that failed only on the window-Y latch stays live until
         // SameBoy's own activation instant (see `Render::win_pending_until`),
         // so a WY write landing in between still catches this line.
         let win_match = if win_match {
-            if dmg {
-                if wy_ok && !self.dmg_window_enabled() {
-                    // The start request lasts the dot it would have started
-                    // the window on and the next one: a set landing inside
-                    // it still starts the window, a dot (and a pixel) late.
-                    self.render.win_pending_until = self.dot + self.win_activation_lead() + 2;
-                }
-            } else if !self.model.is_cgb()
-                && wy_ok
-                && self.lcdc & LCDC_WIN_ENABLE == 0
-                && self.render.win_disabled_line
-            {
-                // DMG, legacy clock: a match that failed only because the window was switched
-                // OFF stays live to the activation instant, exactly as one that
-                // failed on the WY latch does — so a re-enable landing inside
-                // the fine-scroll lead still catches the line, where the
-                // edge-triggered comparator alone could never re-fire.
-                // Pins gambatte/window/late_reenable_scx5_2 [Dmg]: match dot 97,
-                // lead 5 (SCX&7), re-enable committing at dot 101 — inside the
-                // window. CGB wants the opposite verdict from the same ROM.
-                self.render.win_pending_until = self.dot + self.win_activation_lead();
+            if dmg && wy_ok && !self.dmg_window_enabled() {
+                // DMG: the start request lasts the dot it would have started
+                // the window on and the next one: a set landing inside it
+                // still starts the window, a dot (and a pixel) late.
+                self.render.win_pending_until = self.dot + self.win_activation_lead() + 2;
             }
             if !wy_ok {
                 self.render.win_pending_until = self.dot + self.win_activation_lead();
             }
-            if self.model.is_cgb()
-                && self.derived()
-                && wy_ok
-                && self.lcdc & LCDC_WIN_ENABLE == 0
-                && self.render.win_disabled_line
-            {
-                // Derived clock: a WX <= 7 window starts its fine scroll
-                // after this fixed match dot, so a re-enable landing past it
-                // can still be in time (the deadline below decides).
+            if !dmg && wy_ok && self.lcdc & LCDC_WIN_ENABLE == 0 && self.render.win_disabled_line {
+                // CGB: a WX <= 7 window starts its fine scroll after this
+                // fixed match dot, so a re-enable landing past it can still
+                // be in time (the deadline below decides).
                 self.render.win_pending_until =
                     (self.dot + self.win_activation_lead() + u16::from(self.ds)).saturating_sub(3);
             }
@@ -115,8 +94,7 @@ impl Ppu {
                 && self.dot < self.render.win_pending_until
                 && self.wy_triggered
         };
-        // A CGB's activation gate, and the legacy clock's, reads the
-        // ARCHITECTURAL LCDC, like SameBoy's `check_window` (`display.c:1315`
+        // A CGB's activation gate reads the ARCHITECTURAL LCDC, like SameBoy's `check_window` (`display.c:1315`
         // reads `io_registers[GB_IO_LCDC]`) and like `Ppu::wy_check`. The
         // staged view (`eff.lcdc`) sees a write ~2 dots early, which is not
         // right for the window's enable test.
@@ -198,7 +176,7 @@ impl Ppu {
                 self.render.win_pending_until = 0;
                 return false;
             }
-            // Derived clock, CGB: the same deadline in `p` at both speeds —
+            // CGB: the same deadline in `p` at both speeds —
             // a re-enable sampled by `p = 94 + s` starts a WX 7 window, `s`
             // the latched fine scroll (`late_reenable_ds_{1,2}`: 93 / 95;
             // `late_reenable_scx5_ds_{1,2}`: 99 / 101; single speed
@@ -206,7 +184,7 @@ impl Ppu {
             // 102, `_wx0f`: 102 / 106). The write's M-cycle ends on dot
             // `p - 2`, `p - 1` in double speed, and the match dot of a
             // WX <= 7 window is fixed, so the deadline is measured from it.
-            let late = if self.model.is_cgb() && self.derived() {
+            let late = || {
                 let m = if edge {
                     self.dot
                 } else {
@@ -214,11 +192,9 @@ impl Ppu {
                 };
                 self.render.win_reenable_dot + 5 - u16::from(self.ds)
                     > m + self.win_activation_lead()
-            } else {
-                i32::from(self.render.win_reenable_dot) + 5
-                    > i32::from(self.dot) + i32::from(self.eff.scx & 7)
             };
-            if !dmg && self.render.win_reenable_dot != 0 && self.render.win_disabled_line && late {
+            if !dmg && self.render.win_reenable_dot != 0 && self.render.win_disabled_line && late()
+            {
                 self.render.win_pending_until = 0;
                 return false;
             }
@@ -233,33 +209,21 @@ impl Ppu {
                     // DMG: the start request raised at a WX=166 match is
                     // never consumed in-line (gambatte
                     // handleWinDrawStartReq honors requests at
-                    // xpos >= 167 only on CGB): no window pixel ships —
-                    // the pipeline only freezes briefly for the aborted
-                    // start (m2int_wxA6_m3stat_1/_2 bracket the DMG
-                    // mode-3 end 1-4 dots past the unextended end) —
-                    // and the request survives to the next line's
-                    // mode-3 start (see `win_start_pending`). The line
-                    // still counts as started (gambatte keeps
-                    // win_draw_started set) — the comparator must not
-                    // re-fire while lx sits at 159 through the stall.
+                    // xpos >= 167 only on CGB): no window pixel ships and
+                    // the request survives to the next line's mode-3 start
+                    // (see `win_start_pending`). The line still counts as
+                    // started (gambatte keeps win_draw_started set) — the
+                    // comparator must not re-fire while lx sits at 159.
+                    // No freeze: the line is a bare line's length —
+                    // `window/m2int_wxA6_scx{2,3}_m3stat_{1,2}` [dmg08] read
+                    // mode 3 at `p = 254` and mode 0 at 258, either side of
+                    // the bare exit `(254, 255] + SCX` and of nothing later.
                     self.win_start_pending = true;
                     self.render.win_active = true;
-                    if self.derived() {
-                        // Derived clock: no freeze. The line is a bare
-                        // line's length — `window/m2int_wxA6_scx{2,3}_
-                        // m3stat_{1,2}` [dmg08] read mode 3 at `p = 254`
-                        // and mode 0 at 258, either side of the bare
-                        // exit `(254, 255] + SCX` and of nothing later.
-                        return false;
-                    }
-                    self.render.win_stalled = true;
-                    // Freeze from the match dot: 2 dots total.
-                    self.render.stall += 1;
-                    self.m0_unflip();
-                    return true;
+                    return false;
                 } else {
                     self.m0_unflip();
-                    let regrid = self.derived() && wx > 7;
+                    let regrid = wx > 7;
                     let r = &mut self.render;
                     if regrid {
                         // The fetcher restarts on the window's tile grid
@@ -305,17 +269,11 @@ impl Ppu {
                 // re-arms the carryover without counting a new activation
                 // (gambatte plotPixel else-branch: `xpos == lcd_hres + 6`
                 // sets win_draw_start; M3Start::f0 increments winYPos
-                // when it consumes the request), with the same short
-                // aborted-start freeze. `win_start_pending` doubles as
-                // the once-per-line guard while lx sits at 159.
+                // when it consumes the request), with no freeze.
+                // `win_start_pending` doubles as the once-per-line guard
+                // while lx sits at 159.
                 self.win_start_pending = true;
-                if self.derived() {
-                    return false;
-                }
-                self.render.win_stalled = true;
-                self.render.stall += 1;
-                self.m0_unflip();
-                return true;
+                return false;
             } else if self.render.win_mode && self.render.bg_count == 8 {
                 // Window *reactivation*: a WX match while the window is
                 // already drawing, landing exactly on the dot that ships
@@ -337,8 +295,8 @@ impl Ppu {
         false
     }
 
-    /// LCDC.5 as the DMG family's window logic sees it under the derived
-    /// clock: the pixel pipeline's view, which takes a write on the dot after
+    /// LCDC.5 as the DMG family's window logic sees it: the pixel pipeline's
+    /// view, which takes a write on the dot after
     /// its sample (`line_clock::lcdc_pipe_lag`). The write lands half a dot
     /// after the pixel of its sample dot pops, on the clock edge the window
     /// start and the tile-number latch run on, and they see it only on their
@@ -411,8 +369,8 @@ impl Ppu {
             // cfl257. `!win_mode` is the pre-draw discriminator. DMG too.
             self.render.win_predraw_abort = true;
             self.render.win_predraw_abort_dot = self.dot;
-            // Derived clock, CGB: the window start is decided ahead of our
-            // comparator's match dot, and a clear landing inside that lead
+            // CGB: the window start is decided ahead of our comparator's
+            // match dot, and a clear landing inside that lead
             // no longer stops it — the fetcher restarts and the line runs
             // longer than a bare one. With `m` the match dot, a clear
             // landing by `m - 4` (`m - 3` in double speed) leaves the bare
@@ -438,7 +396,7 @@ impl Ppu {
                 && r.wx_match_dot == 0
                 && wx - 7 >= r.lx
                 && wx - 7 - r.lx <= 2 - u8::from(self.ds);
-            if self.model.is_cgb() && self.derived() && r.active && decided {
+            if self.model.is_cgb() && r.active && decided {
                 self.render.add_stall(DECIDED_START_COST);
             }
         } else if !self.model.is_cgb() {
@@ -446,7 +404,7 @@ impl Ppu {
         }
     }
 
-    /// Derived clock, CGB: the comparator matched while an LCDC.5 clear is on
+    /// CGB: the comparator matched while an LCDC.5 clear is on
     /// the bus that still calls the start off. The start is decided ahead of
     /// the match dot `m` and the window fetch begins after it: a clear sampled
     /// by `p = m - 2` leaves a bare line, one sampled up to `m + 2` calls the
@@ -469,7 +427,7 @@ impl Ppu {
     /// half-dots left to the end of its M-cycle (`Ppu::stage_write`); its
     /// sample is two dots past that end, one in double speed.
     fn window_start_called_off(&mut self) -> bool {
-        if !(self.model.is_cgb() && self.derived() && (8..=166).contains(&self.eff.wx)) {
+        if !(self.model.is_cgb() && (8..=166).contains(&self.eff.wx)) {
             return false;
         }
         let Some(s) = &self.staged else { return false };
@@ -539,28 +497,10 @@ impl Ppu {
             // the match dot cannot separate them and the phase can. CGB only:
             // the DMG legs of the same ladder still need their own arm.
             let incomplete = !matches!(self.render.phase_of(), FetchPhase::Push | FetchPhase::Hi);
-            // A clear landing after the WX match while a SPRITE fetch holds the
-            // fetcher cannot take the window's start back: the object fetch
-            // occupies the slot the abort would have used, so the start stays
-            // committed and the line still pays the window's 6-dot restart
-            // instead of re-anchoring to a tile boundary.
-            // Pins gambatte/window/late_disable_spx10_wx0f_2 (object at the
-            // window's screen X, clear one dot past the match) against its `_1`
-            // sibling, which clears before the match and genuinely aborts.
             if self.model.is_cgb()
-                && !self.derived()
-                && self.render.obj_abort != 0
-                && self.render.wx_match_dot != 0
-                && self.dot > self.render.wx_match_dot
-            {
-                self.render.add_stall(6);
-                return;
-            }
-            if self.model.is_cgb()
-                && self.derived()
                 && (self.render.wx_match_dot == 0 || self.render.win_predraw_abort)
             {
-                // Derived clock: a clear with no window fetch running
+                // A clear with no window fetch running
                 // leaves the line as `window_abort_flags` and
                 // `window_start_called_off` decided it — bare, fine scroll
                 // included (`late_disable_early_scx03_wx*_1` read mode 0 on
@@ -614,7 +554,7 @@ impl Ppu {
         // (`Render::win_end_pending`). gambatte `on_screen/wx17_weoff_wxA5_weon`
         // [Cgb]: the clear lands on a tile-number read and that tile still
         // shows the window.
-        // DMG family, derived clock: the columns a WX < 7 window loses off
+        // DMG family: the columns a WX < 7 window loses off
         // the left edge are where the pixel counter stands, which the clear
         // does not move. A fetch past its tile-number read still ships its
         // tile from the same column: mealybug
@@ -622,10 +562,10 @@ impl Ppu {
         // LY and LCDC.5 cleared at `p` = 98, shows WX + 1 window pixels on
         // lines 2-7 and a second, whole window tile on lines 0 and 1, whose
         // number is read by then.
-        let cut = if !cgb && self.derived() {
-            7u8.saturating_sub(self.eff.wx)
-        } else {
+        let cut = if cgb {
             0
+        } else {
+            7u8.saturating_sub(self.eff.wx)
         };
         let abandons = {
             let r = &self.render;
@@ -635,7 +575,7 @@ impl Ppu {
         };
         // The DMG takes LCDC.5 on the tile-number read's own dot, as it does
         // the map selects (`Ppu::fetcher_step`); a CGB on the step's first.
-        let read_dot = !cgb && self.derived() && self.render.phase == FetchPhase::TileNo;
+        let read_dot = !cgb && self.render.phase == FetchPhase::TileNo;
         if self.render.phase != FetchPhase::TileNoWait && !read_dot && !abandons {
             self.render.win_end_pending = true;
             return;

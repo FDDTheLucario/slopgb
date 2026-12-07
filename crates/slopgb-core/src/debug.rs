@@ -14,9 +14,6 @@ pub mod palette;
 pub mod vram;
 
 pub use disasm::{Insn, Syntax, decode, decode_with};
-/// Which line-start / IRQ timeline the PPU runs
-/// (`docs/hardware-state/line-start-timeline.md`).
-pub use crate::ppu::LineClock;
 pub use palette::{cgb_palette_words, dmg_palette_shades, rgb555_to_rgb888};
 pub use vram::{
     MapCell, PaletteRef, Sprite, bg_map, bg_tile_index, oam_sprites, tile_palette_guess,

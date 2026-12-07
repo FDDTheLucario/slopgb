@@ -24,7 +24,6 @@ impl Interconnect {
     /// Clear the per-M-cycle accessibility/STAT edge stamps at the
     /// M-cycle head (called by `tick_machine`).
     fn reset_mcycle_edges(&mut self) {
-        self.m0_access_edge = None;
         self.pal_access_edge = None;
         self.stat_mode_edge = None;
         self.hdma_trigger_edge = None;
@@ -120,14 +119,13 @@ impl Interconnect {
                 0
             };
             self.intf |= ppu_if & IF_MASK & !dot_squash;
-            // The PPU's per-rise halt tags are one-shot: drain all three
+            // The PPU's per-rise halt tags are one-shot: drain both
             // whichever rule reads them.
             let oam_late = self.ppu.take_stat_halt_late();
-            let lyc_rise = self.ppu.take_lyc_rise();
             let m0_rise = self.ppu.take_m0_rise();
             let second_half = obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0));
-            if self.ppu.derived_cpu() && self.model.is_cgb() {
-                // Derived clock: a halted CGB wakes on a flag set a whole
+            if self.model.is_cgb() {
+                // A halted CGB wakes on a flag set a whole
                 // M-cycle before the dispatch sample, so no PPU rise inside
                 // this cycle wakes it, whatever its source and at either
                 // speed. Mode 0, single speed: `halt/m0int_m0stat_scx{2,3,4,
@@ -151,22 +149,11 @@ impl Interconnect {
                     // mask (gbmicrotest int_oam_* grids pin the law).
                     self.if_late |= IF_STAT_BIT;
                 }
-                if lyc_rise && self.model.is_cgb() && !self.double_speed && second_half {
-                    // Legacy clock: the pure-LYC coincidence rise takes the
-                    // same second-half halt law as the mode-0 rise below.
-                    // Without it the ordinary LYC anchors wake a cycle before
-                    // the line-153 one and their ISR reads FF41 four dots
-                    // early (gambatte dma/{g,h}dma_cycles_*). The DMG family
-                    // emits its line-153 LYC on the dispatch frame
-                    // (`stat_irq/reclock.rs`) and a double-speed M-cycle is
-                    // two dots, so neither carries the half classification.
-                    self.if_late |= IF_STAT_BIT;
-                }
                 if m0_rise && second_half {
                     // The mode-0 STAT rise's dot moves with SCX, sprites and
                     // the window, so its half is decided here against the
                     // CPU's M-cycle: a rise in the second half (PPU dots 3-4
-                    // within the cycle; the last dot in double speed) is
+                    // within the cycle) is
                     // readable at once and visible to the running CPU's
                     // interrupt sample, yet missed by the halt-exit sampler
                     // for one M-cycle. mooneye hblank_ly_scx_timing-GS and
@@ -174,14 +161,6 @@ impl Interconnect {
                     // eight SCX phases between them.
                     self.if_late |= IF_STAT_BIT;
                 }
-            }
-            if let Some(lead) = self.ppu.take_m0_access_flip() {
-                // The OAM/VRAM accessibility unblock trails the IRQ rise by one
-                // half-dot (gambatte m0Time = xpos lcd_hres+7 vs the IRQ at +6),
-                // so a second-half unblock is not yet visible to the cc+2 MID
-                // OAM read (gambatte oam_access/postread_*; see the field doc).
-                // Stamped with its dot-END commit eighth ([`event_phase`]).
-                self.m0_access_edge = Some(event_phase(EdgeKind::M0Access, cc, lead));
             }
             if let Some(lead) = self.ppu.take_pal_access_flip() {
                 // The CGB palette-RAM unblock commits at the M-cycle end
@@ -218,7 +197,7 @@ impl Interconnect {
                 && !self.hdma_prev_hblank
                 && self.hdma_mode == HdmaMode::ArmedLcdOn
                 && !self.cpu_halted
-                // Derived clock: a HALT that did not hold still gates the
+                // A HALT that did not hold still gates the
                 // trigger off for the M-cycle after its prefetch.
                 // `dma/hdma_late_if_and_ie_halt_{1,2}` execute HALT with
                 // IE & IF set and IME clear around the mode-0 start (SCX 1,
@@ -258,13 +237,9 @@ impl Interconnect {
             return;
         }
         if halted {
-            if !self.model.is_cgb() && self.ppu.derived_cpu() {
+            if !self.model.is_cgb() {
                 self.halt_entry_if = 0x80 | (self.intf & IF_MASK);
             }
-            // Backstop-clear an unconsumed halt-woken re-fetch override (the
-            // previous round's wake never reached the line-boundary read) so it
-            // cannot leak into this round.
-            self.ppu.set_halt_refetch(false);
             // gambatte Memory::halt: a flagged-but-unserviced block
             // request is deferred (hdma_requested) and re-flagged at
             // wake — HBlank DMA never proceeds while the core clock is

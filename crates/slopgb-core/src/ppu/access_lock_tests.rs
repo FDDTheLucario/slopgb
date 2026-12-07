@@ -10,7 +10,6 @@ use super::*;
 
 fn ppu(model: Model, ds: bool) -> Ppu {
     let mut ppu = Ppu::new(model);
-    ppu.set_line_clock(LineClock::Derived);
     ppu.enabled = true;
     ppu.glitch_line = false;
     ppu.ds = ds;
@@ -184,15 +183,4 @@ fn palettes_lock_a_dot_after_vram_and_open_past_the_pipe() {
         c.dot = 256 + after;
         assert!(!c.pal_ram_blocked());
     }
-}
-
-#[test]
-fn the_legacy_clock_keeps_its_own_locks() {
-    let mut c = ppu(Model::Cgb, false);
-    c.set_line_clock(LineClock::Legacy);
-    // The legacy single-speed write lock starts at dot 84.
-    (c.line, c.dot) = (2, 83);
-    assert!(!c.vram_write_blocked());
-    c.set_line_clock(LineClock::Derived);
-    assert!(c.vram_write_blocked());
 }

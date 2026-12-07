@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! FF41, FF45 and LCD on/off writes on the derived line clock.
+//! FF41, FF45 and LCD on/off writes.
 //!
 //! There is one STAT line: the OR of the enabled sources that are up, and
 //! IF bit 1 is set when it rises. A write is placed on that line at the
@@ -62,7 +62,7 @@ impl Ppu {
         self.stat_update.force_level(self.stat_line_for(mfi, data));
     }
 
-    /// FF41 written on the derived clock.
+    /// FF41 written.
     pub(super) fn derived_stat_write(&mut self, data: u8) {
         self.stat_en = data;
         if !self.enabled {
@@ -71,19 +71,13 @@ impl Ppu {
         } else if self.model.is_cgb() {
             // Lands in `stat_update_tick`, ahead of the events of the dot
             // after the one it takes effect on.
-            self.eng_stat_pending = Some(EngStatPending {
-                phase1: data,
-                fin: data,
-                pre_high: self.stat_update.line(),
-                mfi_t0: 0,
-                k: 0,
-            });
+            self.eng_stat_pending = Some(EngStatPending { phase1: data, k: 0 });
         } else {
             self.stat_write_lands(self.mode_for_interrupt, data);
         }
     }
 
-    /// FF45 written on the derived clock, LCD off or DMG. (A CGB write with
+    /// FF45 written with the LCD off or on a DMG. (A CGB write with
     /// the LCD on is staged by `Ppu::write` and lands in `Ppu::tick`.)
     ///
     /// LCD off: the comparator is stopped and keeps its result
@@ -167,8 +161,8 @@ impl Ppu {
 
     /// STAT reads mode 2 or 3 on this visible line.
     pub(super) fn scanning_or_drawing(&self) -> bool {
-        if !self.derived() {
-            return self.vis_mode() >= 2;
+        if !self.enabled {
+            return false;
         }
         let mode = if self.glitch_line {
             (self.dot < line_clock::LCD_ON_MODE3_DOT).then_some(0)

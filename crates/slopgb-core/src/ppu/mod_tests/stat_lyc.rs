@@ -5,127 +5,10 @@
 
 use super::*;
 
-/// SameBoy `ly_for_comparison` (`display.c`) — the *delayed* LY value the
-/// LYC==LY interrupt source compares against, distinct from the live FF44. It is
-/// `-1` ("no line") at line start, latches to the line number a few dots in, and
-/// holds the previous line's value across the first dots of the next line (the
-/// LYC-match tail). Pinned for single speed across DMG / CGB-C / AGB.
-#[test]
-fn ly_for_comparison_visible_line_schedule() {
-    let mut p = dmg();
-    p.write(0xFF40, 0x91);
-    // A steady mid-frame line: dots 0-2 hold the previous line's value
-    // (display.c held until the dot-3 reset), dot 3 is -1, dots 4+ are N.
-    for dot in 0..3u16 {
-        run_to(&mut p, 5, dot);
-        assert_eq!(
-            p.ly_for_comparison(),
-            4,
-            "line 5 dot {dot}: prev-line carryover"
-        );
-    }
-    run_to(&mut p, 5, 3);
-    assert_eq!(
-        p.ly_for_comparison(),
-        -1,
-        "line 5 dot 3: reset to -1 (display.c:1776)"
-    );
-    for dot in [4u16, 40, 200] {
-        run_to(&mut p, 5, dot);
-        assert_eq!(p.ly_for_comparison(), 5, "line 5 dot {dot}: latched to N");
-    }
-    // Line 1 dot 3 is -1; dots 0-2 carry line 0's value (0).
-    run_to(&mut p, 1, 0);
-    assert_eq!(p.ly_for_comparison(), 0, "line 1 dot 0: line-0 carryover");
-    run_to(&mut p, 1, 3);
-    assert_eq!(p.ly_for_comparison(), -1, "line 1 dot 3: -1");
-    run_to(&mut p, 1, 4);
-    assert_eq!(p.ly_for_comparison(), 1, "line 1 dot 4: latched to 1");
-}
-
-/// VBlank `ly_for_comparison` is `-1` for the first four dots of every
-/// line (144-152) then latches to the line number (`display.c` 144-152 loop:
-/// `ly_for_comparison = -1` at entry, `= current_line` after GB_SLEEP 26+12).
-#[test]
-fn ly_for_comparison_vblank_schedule() {
-    let mut p = dmg();
-    p.write(0xFF40, 0x91);
-    for line in [144u8, 150] {
-        for dot in 0..4u16 {
-            run_to(&mut p, line, dot);
-            assert_eq!(
-                p.ly_for_comparison(),
-                -1,
-                "vblank line {line} dot {dot}: -1"
-            );
-        }
-        run_to(&mut p, line, 4);
-        assert_eq!(
-            p.ly_for_comparison(),
-            i16::from(line),
-            "vblank line {line} dot 4: latched"
-        );
-    }
-}
-
-/// Line 153's `ly_for_comparison` runs a model-specific micro-sequence
-/// (`display.c` line-153 tail). DMG / CGB-C single speed: `-1` (dots 0-5) ->
-/// `153` (6-7) -> `-1` (8-11) -> `0` (12+) — the brief LYC=153 window and the
-/// early LYC=0 that fire the once-per-frame line-153 LYC sources. AGB
-/// (`model > CGB_C`) shifts the first set two dots earlier and skips the `-1`
-/// gap: `-1` (0-3) -> `153` (4-11) -> `0` (12+).
-#[test]
-fn ly_for_comparison_line_153_schedule() {
-    for (mk, label) in [
-        (Ppu::new(Model::Dmg), "dmg"),
-        (Ppu::new(Model::Cgb), "cgb-c"),
-    ] {
-        let mut p = mk;
-        let _ = label;
-        p.write(0xFF40, 0x91);
-        let expect = |dot: u16| -> i16 {
-            match dot {
-                0..=5 => -1,
-                6..=7 => 153,
-                8..=11 => -1,
-                _ => 0,
-            }
-        };
-        for dot in [0u16, 5, 6, 7, 8, 11, 12, 100] {
-            run_to(&mut p, 153, dot);
-            assert_eq!(
-                p.ly_for_comparison(),
-                expect(dot),
-                "{label} line 153 dot {dot}"
-            );
-        }
-    }
-    // CGB-D/E and AGB (`model > CGB_C`) shift earlier, no -1 gap.
-    let expect = |dot: u16| -> i16 {
-        match dot {
-            0..=3 => -1,
-            4..=11 => 153,
-            _ => 0,
-        }
-    };
-    for model in [Model::CgbE, Model::Agb] {
-        let mut p = Ppu::new(model);
-        p.write(0xFF40, 0x91);
-        for dot in [0u16, 3, 4, 8, 11, 12, 100] {
-            run_to(&mut p, 153, dot);
-            assert_eq!(
-                p.ly_for_comparison(),
-                expect(dot),
-                "{model:?} line 153 dot {dot}"
-            );
-        }
-    }
-}
-
 /// The STAT engine drives SameBoy's `GB_STAT_update` rising-edge
 /// model (`stat_update_tick`). With only the LYC
 /// source enabled (LYC=2), the engine raises exactly one STAT IF per frame — on
-/// the rising edge when `ly_for_comparison` reaches 2 — and the held match
+/// the rising edge when the comparator reaches line 2 — and the held match
 /// across the line-2→3 carryover does not re-fire (STAT blocking).
 #[test]
 fn stat_update_engine_fires_lyc_once_per_frame() {
@@ -231,20 +114,6 @@ fn ly153_lyc153_compare_window() {
 }
 
 #[test]
-fn ly153_lyc0_compare_from_dot_12() {
-    let mut p = legacy(Model::Dmg);
-    p.write(0xFF45, 0);
-    p.write(0xFF41, 0x40);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 153, 11);
-    assert_eq!(p.read(0xFF41) & 4, 4); // LYC=0 compare already set by dot 11
-    assert_eq!(p.tick(), 0x02, "LYC=0 IRQ fires at 153:12");
-    assert_eq!(p.read(0xFF41) & 4, 4);
-    // The compare stays set through line 0; no further edge.
-    assert_eq!(run_to(&mut p, 1, 0) & 2, 0);
-}
-
-#[test]
 fn lyc_compare_invalid_first_4_dots_of_line() {
     let mut p = dmg();
     p.write(0xFF45, 2);
@@ -260,10 +129,8 @@ fn lyc_compare_invalid_first_4_dots_of_line() {
 /// An FF41 write that enables a source whose condition is already met fires the
 /// STAT IF exactly ONCE. SameBoy computes the write-fire through
 /// `GB_STAT_update` (the rising-edge engine) after `write_stat` (`display.c`);
-/// this must do the same instead of *also* running the gambatte
-/// `stat_write_trigger`, which would double-fire (once on the write, again on
-/// the next dot-clocked `stat_update_tick` rising edge re-seeing the new
-/// enable).
+/// the write is placed on the one STAT line (`Ppu::stat_write_lands`), so the
+/// next dot-clocked `stat_update_tick` finds it already high.
 #[test]
 fn ff41_enable_lyc_fires_once() {
     let count = || -> u32 {
@@ -287,12 +154,9 @@ fn ff41_enable_lyc_fires_once() {
     );
 }
 
-/// An FF45 (LYC) write that creates a match fires the STAT IF exactly ONCE.
-/// `write_lyc_*` fires the gambatte LYC-write trigger; the dot-clocked
-/// `stat_update_tick` would then re-see `lyc_interrupt_line` rise next tick and
-/// double-fire, so the write re-derives `lyc_interrupt_line` for the new LYC
-/// and re-syncs the `StatUpdate` line when the write-trigger fired — the next
-/// tick sees no fresh rise.
+/// An FF45 (LYC) write that creates a match fires the STAT IF exactly ONCE:
+/// the DMG write is seen by the next dot's compare
+/// (`Ppu::derived_lyc_write`), whose rising edge is the one IF.
 #[test]
 fn ff45_match_fires_once() {
     let count = || -> u32 {
@@ -309,47 +173,38 @@ fn ff45_match_fires_once() {
         }
         fires
     };
-    assert_eq!(
-        count(),
-        1,
-        "one IF (write-trigger fires; A12 blocks the StatUpdate re-fire)"
-    );
+    assert_eq!(count(), 1, "one IF, from the compare's rising edge");
 }
 
-/// `stat_update_tick` HOLDS `lyc_interrupt_line` across the line-start LYC
-/// carryover (lines 1-143, dots 0-2, where [`Ppu::ly_for_comparison`] still
-/// names the PREVIOUS line). SameBoy re-evaluates `lyc_interrupt_line` only at
-/// the `GB_SLEEP` steps that *set* `ly_for_comparison` — state-6 (`= -1`,
-/// holds) and state-7 (`= current_line`, re-latch) — and does NOT call
-/// `GB_STAT_update` during the held carryover. So a late FF45 write whose new
-/// LYC equals that carryover number raises NO fresh LYC edge there
-/// (`lyc0_late_ff45_enable_3`, `lycwirq_trigger_ly00_stat50_2`). Re-latching
-/// the carryover match would fire a spurious `ly1 dot0` STAT edge (E2 vs want
-/// E0). This pins the hold: a freshly-set LYC matching the carryover with the
-/// latch low must stay low across dots 0-2 and raise no IF (a legitimate
-/// LYC=N-1 *tail* is already latched true at line N-1, so the hold preserves it
-/// — tested by the steady-state family rows).
+/// `stat_update_tick` HOLDS `lyc_interrupt_line` from the dot after the LY
+/// change to the line's own compare at `p (3, 4]`
+/// (`line_clock::lyc_compare_held`). So a late FF45 write whose new LYC equals
+/// the previous line's number raises NO fresh LYC edge there
+/// (`lyc0_late_ff45_enable_3`, `lycwirq_trigger_ly00_stat50_2`). This pins the
+/// hold: a freshly-set LYC matching the previous line with the latch low must
+/// stay low across the line start and raise no IF (a legitimate LYC=N-1
+/// *tail* is already latched true at line N-1, so the hold preserves it —
+/// tested by the steady-state family rows).
 #[test]
 fn lyc_latch_holds_across_line_start_carryover() {
     let mut p = dmg();
     p.write(0xFF40, 0x91); // LCD on
     p.write(0xFF41, 0x40); // LYC source enabled (OAM/mode sources off)
-    // Line 5 dot 0: the carryover `ly_for_comparison` reads 4 (line 4). LYC is
-    // still 0 (default), so the latch is low (line 4 never matched).
+    // Line 5 dot 0: the previous line is 4. LYC is still 0 (default), so the
+    // latch is low (line 4 never matched).
     run_to(&mut p, 5, 0);
     assert!(
         !p.lyc_interrupt_line,
         "latch low entering line 5 (LYC=0, no match)"
     );
     // Simulate the late write landing at the line-5 start: LYC := 4, the
-    // carryover number. With the hold the engine must NOT re-latch it across the
-    // carryover dots — no spurious edge. (Without the hold, dots 0-2 re-latch
-    // 4==4 → a 0→1 LYC rise → IF bit 1.)
+    // previous line's number. With the hold the engine must NOT re-latch it
+    // across the line start — no spurious edge.
     p.lyc = 4;
     let mut fires = 0u32;
     for _ in 0..6 {
-        // dots 1..6 — covers the carryover (0-2), the `-1` gap (3), and the
-        // dot-4 re-latch (ly_for_comparison = 5 ≠ LYC 4 → stays low).
+        // dots 1..6 — covers the hold and the line's compare (5 ≠ LYC 4 →
+        // stays low).
         if p.tick() & 2 != 0 {
             fires += 1;
         }
@@ -365,18 +220,12 @@ fn lyc_latch_holds_across_line_start_carryover() {
     );
 }
 
-/// Write-coherence guard — an
-/// FF40 LCD-enable that raises the STAT line (LYC source pre-enabled, LY=0=LYC
-/// matches on the glitch line) fires the STAT IF exactly ONCE on BOTH paths,
-/// with NO fix needed (unlike FF41/FF45). `write_lcdc`'s enable path runs
-/// `legacy_level_edge` (the gambatte STAT edge), but the dot-clocked
-/// `stat_update_tick` does NOT double-fire it: the rise lands on the glitch
-/// line, where the engine's LYC input is inert (`ly_for_comparison` returns
-/// -1, so the LYC latch never re-sees the match) — and the disable path is a
-/// non-issue (LCD off → `stat_update_tick`'s `!enabled` early-return holds the
-/// engine low). So FF40 needs no gated re-sync; this pins that (a future change
-/// that made the engine fire LYC on the glitch line would re-introduce the
-/// double-fire and trip here).
+/// Write-coherence guard — an FF40 LCD-enable that raises the STAT line (LYC
+/// source pre-enabled, LY=0=LYC matches on the glitch line) fires the STAT IF
+/// exactly ONCE: the enabling write raises it (`Ppu::derived_lcd_on`) and the
+/// dot-clocked `stat_update_tick` finds the line already high on the glitch
+/// line, where the comparator keeps comparing LY 0. A future change that made
+/// the engine re-edge the match there would double-fire and trip here.
 #[test]
 fn ff40_enable_lyc_match_fires_once() {
     let count = || -> u32 {

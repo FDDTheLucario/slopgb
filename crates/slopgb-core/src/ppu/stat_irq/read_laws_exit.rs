@@ -41,8 +41,8 @@ impl Ppu {
     }
     /// The per-config CPU-visible mode-3→0 exit for the current FF41
     /// read, in 8 MHz half-dots on slopgb's line frame, with the read's own
-    /// per-ISR carry ([`Ppu::isr_read_carry_hd`]) and the carried LCD phase
-    /// (`lcd_phase_hd`, SS) already FOLDED (subtracted) so the caller compares
+    /// per-ISR carry ([`Ppu::isr_read_carry_hd`]) already FOLDED (subtracted)
+    /// so the caller compares
     /// plain [`Ppu::read_pos_hd`] `< exit`. `None` = no half-dot exit model
     /// for this config (the read returns the native [`Self::vis_mode`]).
     ///
@@ -74,10 +74,7 @@ impl Ppu {
     /// deadline, the WX-rewrite un-catch — live in the window machine and the
     /// renderer now (`ppu/render/window.rs`), where they move pixels as well as
     /// this read.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the legacy clock's mode-3 exit table"
-    )]
+    #[expect(clippy::too_many_lines, reason = "the FF41 read-law mode-3 exit table")]
     pub(in crate::ppu) fn vis_exit_hd(&self, m: u8) -> Option<i32> {
         let mut exit: Option<i32> = None;
         // Fold a matching arm's exit: min for the m==3 (force-0) class, max
@@ -261,7 +258,7 @@ impl Ppu {
             fold(&mut exit, 2 * i32::from(flip) + 8);
         }
         // Arm 8 — the unified half-dot BARE-line mode-3 exit.
-        // The read position is `read_pos_hd + isr_read_carry_hd + lcd_phase`
+        // The read position is `read_pos_hd + isr_read_carry_hd`
         // (folded into the returned exit); the exit is a per-speed half-dot
         // line constant:
         //
@@ -280,9 +277,6 @@ impl Ppu {
         // speedchange4 scx2_1 reads AT the native flip dot and must still
         // read 3); DS keeps the `m == 3` gate. Bare non-sprite non-window
         // non-glitch lines, ARCH `self.scx` (the write-strobe rule).
-        // SS reads add the carried LCD phase (the per-leave m3stat read-frame
-        // surplus over the machine epoch; 0 for never-switched ROMs); DS
-        // keeps 0 — the DS post-leave segments are epoch-only.
         // Both speeds cover LINE 0: the gdma_cycles post-stall polls land at
         // ly0 and straddle the flip there exactly as they do on any other
         // visible line (DS `_1` dot252 want3 / `_2` dot254 want0; the SS pairs
@@ -404,7 +398,6 @@ impl Ppu {
                         2 * i32::from(flip) + self.post_switch_exit_hd() - carry,
                     );
                 } else {
-                    let phase = i32::from(self.lcd_phase_hd);
                     // `over`: where a POLLED read's mode-0 boundary sits
                     // relative to the render's whole-dot flip — `2*flip - 2`,
                     // i.e. five dots before the flip once `read_pos_hd`'s +8 hd
@@ -419,20 +412,10 @@ impl Ppu {
                     // `hblank_ly_scx_timing_variant_nops` legs and gbmicrotest
                     // `ppu_sprite0_scx{3,7}_b`, with `ppu_sprite0_scx{2,6}_b`
                     // (which read exactly at `2*flip`) passing either way —
-                    // they bound `over` from ABOVE, not to `0`.
-                    //
-                    // A post-STOP shifted frame (`lcd_shift_dots`) keeps `+2`:
-                    // its flip sits a half-dot past the whole-dot sample, which
-                    // the shifted-frame arms in `read_laws.rs` already
-                    // compensate (`lcd_offset/offset{1,2}_lyc99int_m0stat_count_
-                    // scx{1,2}_1`). Carried reads are untouched — `- carry`
-                    // owns their frame.
-                    let over = if self.read_carried || self.law_shift() != 0 {
-                        2
-                    } else {
-                        -2
-                    };
-                    fold(&mut exit, 2 * i32::from(flip) + over - carry - phase);
+                    // they bound `over` from ABOVE, not to `0`. Carried reads
+                    // keep `+2`; `- carry` owns their frame.
+                    let over = if self.read_carried { 2 } else { -2 };
+                    fold(&mut exit, 2 * i32::from(flip) + over - carry);
                 }
             }
         }

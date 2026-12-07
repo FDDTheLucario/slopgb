@@ -23,7 +23,7 @@
 
 use super::{
     LCDC_BG_ENABLE, LCDC_BG_MAP, LCDC_OBJ_ENABLE, LCDC_OBJ_SIZE, LCDC_TILE_DATA, LCDC_WIN_ENABLE,
-    LCDC_WIN_MAP, OBJ_ENABLE_LAG, Ppu,
+    LCDC_WIN_MAP, Ppu,
 };
 use crate::SCREEN_W;
 use crate::model::Model;
@@ -75,7 +75,7 @@ const EMPTY_SPRITE_PIXEL: SpritePixel = SpritePixel {
 const OBJ_FETCH_DOTS: u16 = 6;
 
 /// Bit of `Render::penalty_tiles` no tile key reaches (keys end at 52):
-/// set when a window started mid-line under the derived clock, from where
+/// set when a window started mid-line, from where
 /// the object alignment penalty is measured on the window's tile grid
 /// (`Ppu::penalty_pos`).
 pub(in crate::ppu) const WINDOW_GRID: u64 = 1 << 63;
@@ -190,8 +190,7 @@ pub(super) struct Render {
     /// The last tile-data byte read in the $8000 addressing mode: an object
     /// plane, or a BG/window plane read while LCDC.4 was set. It is what a
     /// read caught in an LCDC.4 set returns (`Ppu::tile_data_read`,
-    /// `Ppu::latch_tile_data`). The legacy clock keeps the last high-plane
-    /// byte instead.
+    /// `Ppu::latch_tile_data`).
     sel_glitch_data: u8,
 
     // Sprites (selected during OAM scan). `pub(super)` for the
@@ -548,7 +547,7 @@ impl Ppu {
         // address the dot before its read, and that dot is the one kept
         // (VRAM cannot change in between).
         let end = self.render.mode3_dot + self.render.stall + base + wait;
-        let lead = u16::from(self.derived() && self.model.is_cgb());
+        let lead = u16::from(self.model.is_cgb());
         self.render.obj_lo_at[i] = end - 3 - lead;
         self.render.obj_hi_at[i] = end - 1 - lead;
         if self.render.stall == 0 {
@@ -607,10 +606,7 @@ impl Ppu {
             // 12-dot startup anchor is held by the `pos_dot` push gate
             // in `push_allowed`, not by freezing the fetch.
             self.render.prefill_pos += 1;
-            if self.render.prefill_pos == 8
-                && !self.render.hunt_done
-                && (!self.ds || self.derived() || self.ly >= 1 || self.eff.scx & 7 != 0)
-            {
+            if self.render.prefill_pos == 8 && !self.render.hunt_done {
                 // The prefill ran out with no comparator match: an SCX write
                 // moved `SCX & 7` behind the counter, so the whole first tile
                 // shifts out while the hunt carries on through the real pops
@@ -625,32 +621,14 @@ impl Ppu {
                 // to the index the dropped tile would have taken, and
                 // `bg_map_col` masks to 5 bits either way.
                 //
-                // Double speed carves out ONE case: line 0 with the fine
-                // scroll back at 0. The hold is otherwise required there too —
-                // `scx_0360c0/_ds_3`'s reference demands an EVEN first column
-                // (12/14/../30) and an ODD last (1..11), which only the held
-                // indices 0 and 19 produce, and `scx_0761c0/_ds_3` needs it on
-                // line 0 itself.
-                //
-                // The carve-out is `old/offset_3/_ds_1`, and it is a CPU-phase
-                // artefact rather than a render law. That ROM drives its kernel
-                // purely from STAT (it takes no VBlank interrupt at all), so
-                // between the line-144 dispatch and the line-0 one the CPU runs
-                // off the end of the kernel's NOP sled. The line-0 dispatch
-                // therefore completes mid-instruction — dot 10, where every
-                // other line dispatches at dot 6 — which lands the line's `$c0`
-                // write 4 dots late (commit 247, read 250) and makes the held
-                // last tile column 11 where the reference wants 12..31. No map
-                // lead reaches it (swept 0..7, plain and with a pre-output
-                // exemption); the rows that break need writes landing closer
-                // still to stay visible. Constraint tables in
-                // docs/hardware-state/ppu-render.md.
-                //
-                // Derived clock: no carve-out. Line 0's handler runs two dots
-                // after the other lines' there, and with its writes on those
-                // dots line 0 holds the column like every line:
-                // `scx_0360c0/scx_during_m3_ds_2` (line 0 shows what `_ds_3`
-                // shows on the others), `old/offset_3/scx_during_m3_ds_{1,2}`.
+                // Line 0 holds it too, at both speeds: `scx_0360c0/_ds_3`'s
+                // reference demands an EVEN first column (12/14/../30) and an
+                // ODD last (1..11), which only the held indices 0 and 19
+                // produce, and `scx_0761c0/_ds_3` needs it on line 0 itself.
+                // Line 0's handler runs two dots after the other lines'
+                // there, and with its writes on those dots line 0 holds the
+                // column like every line (`scx_0360c0/scx_during_m3_ds_2`,
+                // `old/offset_3/scx_during_m3_ds_{1,2}`).
                 self.render.fetch_x = self.render.fetch_x.wrapping_sub(1);
             }
             if self.obj_fetch_enabled() {

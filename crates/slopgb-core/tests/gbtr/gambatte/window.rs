@@ -155,25 +155,12 @@ fn eager_dmg_window_latch_recalib_passes() {
     }
 }
 
-/// Five DMG STAT-source re-latch rows. Each `_1`/`_2` (or `_2`/`_3`) sibling
-/// pair differs by a whole-M-cycle NOP that shifts a WRITE, latched as a
-/// representable render dot; the consuming law resolves at the cc+4 read/write
-/// frame.
-///  (1) `m2enable/late_enable_2` (out0) + `late_enable_after_lycint_disable_2`
-///      (dmg08 out0): the FF41 m2-enable RETRO pulse-reach window `{0,4}` + the
-///      data-only dot-0 lycen add the +4 read-debt (`rd = dot + 4`) so the
-///      retro resolves at cc+4 (`regs.rs` 0xFF41 write).
-///  (2) `m2enable/late_enable_m0disable_2` (dmg08 out0): a fresh OAM enable in
-///      the lines-1-143 mode-2 carry window (dots 0-3) is seeded HIGH (STAT
-///      blocking) so the dot-engine raises no spurious mid-mode-2 IF (`regs.rs`).
-///  (3) `lycEnable/lycwirq_trigger_ly00_stat50_2` (dmg08 outE0): the line-0
-///      vblank-carry → LYC=0 seamless handoff — a matching LYC write the m1
-///      block suppresses seeds the engine line HIGH (`lyc.rs write_lyc_dmg`),
-///      firing `_3` in the visible branch.
-///  (4) `m2int_m3stat/scx/late_scx4_2` (out0): the spurious mid-mode-3 SCX
-///      fine-scroll extension is backed out of the BARE-line exit verdict
-///      (`read_laws_exit.rs` Arm 8).
-/// DMG-scoped.
+/// Five DMG STAT-source rows. Each `_1`/`_2` (or `_2`/`_3`) sibling pair
+/// differs by a whole-M-cycle NOP that shifts a write: the FF41 enables of
+/// `m2enable/late_enable_2`, `late_enable_after_lycint_disable_2` and
+/// `late_enable_m0disable_2` (`Ppu::stat_write_lands`), the LYC write of
+/// `lycEnable/lycwirq_trigger_ly00_stat50_2` (`Ppu::derived_lyc_write`) and
+/// the SCX write of `m2int_m3stat/scx/late_scx4_2`. DMG-scoped.
 #[test]
 fn eager_dmg_stat_relatch_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -211,19 +198,13 @@ fn eager_dmg_stat_relatch_passes() {
     }
 }
 
-/// Eight CGB double-speed STAT-bar rows, the DS twins of the SS/DMG re-latch
-/// families. Each resolves to a representable whole-M-cycle latch.
-/// (a) the glitch-line mode-0 read-view mask (`ff0f_cgb_ds_glitch_m0_mask`):
-/// the DS frame emits the glitch mode-0 STAT early, so a poll before the true
-/// rise reads the pre-rise value (`ly0_m0irq_scx0/1_ds_1`,
-/// `frame0_m0irq_count_scx2/3_ds_1`). (b) the DS carried mode-2 line-start read
-/// debt (`read_laws.rs` `read_pos_hd >= 4`, not raw `dot >= 2`):
-/// `m2int_m0stat_ds_2`. (c) the shifted-frame flip twin (`read_laws.rs`
-/// lcd_offset arm): `offset1_lyc99int_m0stat_count_scx2_ds_1`. (d) the DS
-/// window+sprite emergent exit (`read_laws_exit.rs` Arm 8-spr, `2*flip + 1`):
-/// `10spritesPrLine_wx7_m3stat_ds_2`. (e) the DS mode-0 ack-squash window 4 for
-/// the HBLANK retrigger family (`speed.rs` `stat_src_hblank`):
-/// `late_m0irq_retrigger_scx1_ds_2`. CGB + DS scoped.
+/// Eight CGB double-speed STAT rows, the DS twins of the single-speed and
+/// DMG families: the LCD-on line's mode-0 interrupt (`ly0_m0irq_scx0/1_ds_1`,
+/// `frame0_m0irq_count_scx2/3_ds_1`), the mode-2 handler's line-start read
+/// (`m2int_m0stat_ds_2`), an lcd-offset poll
+/// (`offset1_lyc99int_m0stat_count_scx2_ds_1`), a window + object line's
+/// mode-3 exit (`10spritesPrLine_wx7_m3stat_ds_2`) and a mode-0 retrigger
+/// (`late_m0irq_retrigger_scx1_ds_2`). CGB + DS scoped.
 #[test]
 fn eager_cgb_ds_relatch_passes() {
     let Some(root) = common::gbtr_root() else {

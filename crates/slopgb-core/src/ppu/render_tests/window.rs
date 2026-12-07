@@ -190,8 +190,7 @@ fn wx_166_advances_window_line_counter_every_line() {
 /// DMG WX=166 quirk: the start request raised at the match cannot be
 /// consumed before the pipeline ends (gambatte handleWinDrawStartReq
 /// honors requests at xpos >= 167 only on CGB), so the match line
-/// shows no window pixel and, on the derived clock, is a bare line's
-/// length (m2int_wxA6_scx{2,3}_m3stat_{1,2} [dmg08]). The request survives to
+/// shows no window pixel and is a bare line's length (m2int_wxA6_scx{2,3}_m3stat_{1,2} [dmg08]). The request survives to
 /// the next line, which starts with the window drawing from the
 /// left edge (gambatte M3Start::f0; on_screen/wxA6_wy00), re-arms
 /// itself at its own match, and the chain repeats — one window row
@@ -208,7 +207,7 @@ fn dmg_wx_166_no_window_pixels_counter_advances() {
         set_map(&mut p, 0x1C00, 0, col, 2);
     }
     let v0 = render_line(&mut p, 1);
-    assert_eq!(v0, 254, "DMG, derived clock: the match holds nothing up");
+    assert_eq!(v0, 254, "DMG: the match holds nothing up");
     assert_eq!(px(&p, 1, 159), WHITE, "no window pixel on the match line");
     assert_eq!(p.win_line, 0, "the activation still counted a row");
     let v0 = render_line(&mut p, 2);
@@ -223,12 +222,12 @@ fn dmg_wx_166_no_window_pixels_counter_advances() {
     assert_eq!(p.win_line, 2);
 }
 
-/// A WY write schedules its compare for the next 4-dot boundary (SameBoy
-/// `wy_check_scheduled`), so a mid-line write that matches LY arms the frame
-/// latch even though no fixed per-line sample point is anywhere near it — and
-/// a value that is gone again by that boundary does not.
+/// The window-Y compare runs every fourth dot (`line_clock::wy_compare_dot`),
+/// so a mid-line write that matches LY arms the frame latch even though no
+/// fixed per-line sample point is anywhere near it — and a value that is gone
+/// again by the next compare does not.
 #[test]
-fn mid_line_wy_write_arms_the_frame_latch_at_its_scheduled_check() {
+fn mid_line_wy_write_arms_the_frame_latch_at_the_next_compare() {
     // WY matches LY only between two boundaries and is gone by the next one:
     // no compare ever sees the match, so the window never arms.
     let mut p = dmg_on(0xB1);
@@ -236,29 +235,29 @@ fn mid_line_wy_write_arms_the_frame_latch_at_its_scheduled_check() {
     p.write(0xFF4A, 200); // WY: no match anywhere
     run_to(&mut p, 2, 100);
     p.write(0xFF4A, 2);
-    p.write(0xFF4A, 200); // moved away before the scheduled compare runs
+    p.write(0xFF4A, 200); // moved away before the next compare runs
     let v0 = render_line(&mut p, 3);
     assert_eq!(v0, 254, "no compare saw the match: the window stays bare");
-    // A WY write left standing arms the latch at its scheduled compare, and
-    // the latch is sticky for the rest of the frame.
+    // A WY write left standing arms the latch at the next compare, and the
+    // latch is sticky for the rest of the frame.
     run_to(&mut p, 4, 100);
     p.write(0xFF4A, 4);
     run_to(&mut p, 5, 0);
     p.write(0xFF4A, 200);
     let v0 = render_line(&mut p, 6);
-    assert_eq!(v0, 261, "the scheduled compare armed the frame latch");
+    assert_eq!(v0, 261, "the next compare armed the frame latch");
 }
 
-/// The scheduled compare has to land before the window's WX comparator match
-/// to catch that line: a WY write whose 4-dot boundary falls past the match
-/// leaves the line bare, and the window only draws from the next line on.
+/// The compare has to land before the window's WX comparator match to catch
+/// that line: a WY write whose next compare falls past the match leaves the
+/// line bare, and the window only draws from the next line on.
 #[test]
 fn wy_write_past_the_wx_match_misses_its_own_line() {
     // Window at pixel 80 → WX match at dot 177 on CGB.
     let mut p = cgb_on(0xB1);
     p.write(0xFF4B, 87);
     p.write(0xFF4A, 200);
-    // Commit WY=2 at dot 177: the next 4-dot boundary (180) is past the match.
+    // Commit WY=2 at dot 177: the next compare is past the match.
     run_to(&mut p, 2, 177);
     p.write(0xFF4A, 2);
     let v0 = finish_line(&mut p);

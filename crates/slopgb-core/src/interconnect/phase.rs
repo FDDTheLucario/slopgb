@@ -78,8 +78,6 @@ pub(super) fn stamp_blocks(stamp: Option<u8>, obs: u8) -> bool {
 pub(super) enum EdgeKind {
     /// The mode-0 STAT IRQ rise (consumed by the halt-exit sampler, not stamped).
     M0Rise,
-    /// The OAM/VRAM mode-3→mode-0 accessibility unblock (`m0_access_edge`).
-    M0Access,
     /// The CGB palette-RAM pipe-end unblock (`pal_access_edge`).
     PalAccess,
     /// The double-speed FF41 STAT mode-bit flip (`stat_mode_edge`); commits at

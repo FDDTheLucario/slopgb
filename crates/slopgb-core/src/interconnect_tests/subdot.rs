@@ -197,14 +197,14 @@ fn stat_mode_override_requires_double_speed() {
 /// stamped this M-cycle — only the double-speed StatMode override (pinned
 /// above) ever moves the mode bits. A single-speed analog of that override
 /// (forcing mode 3 when a bare-line mode-3→mode-0 flip lands in the read
-/// M-cycle's second half, via the `m0_access_edge` half-split) is a
+/// M-cycle's second half) is a
 /// cross-oracle trade the oracle policy rejects (CLAUDE.md: never drop a test
 /// SameBoy passes): on DMG it would lift wilbertpol `intr_2_mode0_*_nops` while
 /// regressing green gbmicrotest `ppu_sprite0_scx{1,2,5,6}_b` [Dmg]; on CGB the
 /// `m0_flip_events` flip-position projection is not accurate enough to separate
 /// the clean lifts from the regressors (see the floor-class index,
 /// gambatte.txt). Fails the moment any single-speed FF41 sub-dot override
-/// (e.g. via `m0_access_edge`) is introduced.
+/// is introduced.
 #[test]
 fn single_speed_ff41_keeps_end_view_under_every_edge() {
     for model in [Model::Dmg, Model::Cgb] {
@@ -216,15 +216,13 @@ fn single_speed_ff41_keeps_end_view_under_every_edge() {
         // The end view must NOT already be mode 3, or this would pass vacuously
         // while an override (which forces 3) was live.
         assert_ne!(end_view, 3, "{model:?}: end view differs from the forced 3");
-        // Stamp all three sub-dot edges live + blocking: a second-half
-        // `M0Access` (cc 3 → eighth 6 > MID 4) + the whole-M-cycle
+        // Stamp both sub-dot edges live + blocking: the whole-M-cycle
         // `PalAccess`/`StatMode` END-phase edges. Each WOULD block its own
-        // consumer (OAM/VRAM, palette RAM, the double-speed FF41 read).
-        b.m0_access_edge = Some(event_phase(EdgeKind::M0Access, 3, 0));
+        // consumer (palette RAM, the double-speed FF41 read).
         b.pal_access_edge = Some(event_phase(EdgeKind::PalAccess, 2, 0));
         b.stat_mode_edge = Some(event_phase(EdgeKind::StatMode, 2, 0));
         assert!(
-            stamp_blocks(b.m0_access_edge, ACCESS_PHASE),
+            stamp_blocks(b.stat_mode_edge, ACCESS_PHASE),
             "{model:?}: edge is live"
         );
         assert_eq!(
@@ -296,9 +294,9 @@ fn stamp_blocks_matches_half_split() {
 }
 
 /// `event_phase` generalizes `edge_eighth` over an [`EdgeKind`] so one
-/// boundary event can take its own sub-dot offset. The OAM/VRAM accessibility
-/// unblock (`M0Access`) and the halt-exit mode-0 rise (`M0Rise`) ride the
-/// dot-END commit eighth, for both speeds and every dot. The two calibrated
+/// boundary event can take its own sub-dot offset. The halt-exit mode-0 rise
+/// (`M0Rise`) and the HBlank-DMA trigger (`HdmaTrigger`) ride the dot-END
+/// commit eighth, for both speeds and every dot. The two calibrated
 /// kinds — `PalAccess` and `StatMode` — commit at the whole-M-cycle END phase
 /// instead (their own assertions below).
 #[test]
@@ -306,7 +304,7 @@ fn event_phase_net_zero_except_pal_and_stat() {
     // The dot-clocked kinds commit at their cc's `cc_eighth` for every cc on
     // the 1..=4 grid (the cc already carries the `dot_phase` sub-dot offset, so
     // there is no `i`/`dots` parameter).
-    for kind in [EdgeKind::M0Rise, EdgeKind::M0Access] {
+    for kind in [EdgeKind::M0Rise, EdgeKind::HdmaTrigger] {
         for cc in 1..=4u8 {
             assert_eq!(
                 event_phase(kind, cc, 0),
@@ -337,11 +335,11 @@ fn event_phase_net_zero_except_pal_and_stat() {
 #[test]
 fn event_phase_lead_shifts_and_clamps() {
     // cc_eighth(4) == 8: a negative lead pulls a dot-END kind earlier.
-    assert_eq!(event_phase(EdgeKind::M0Access, 4, 0), 8);
-    assert_eq!(event_phase(EdgeKind::M0Access, 4, -2), 6);
-    assert_eq!(event_phase(EdgeKind::M0Access, 4, -4), 4);
+    assert_eq!(event_phase(EdgeKind::M0Rise, 4, 0), 8);
+    assert_eq!(event_phase(EdgeKind::M0Rise, 4, -2), 6);
+    assert_eq!(event_phase(EdgeKind::M0Rise, 4, -4), 4);
     // Clamp below 0 (cc_eighth(1) == 2; 2 - 8 -> 0) and above END (8 + 4 -> 8).
-    assert_eq!(event_phase(EdgeKind::M0Access, 1, -8), 0);
+    assert_eq!(event_phase(EdgeKind::M0Rise, 1, -8), 0);
     assert_eq!(event_phase(EdgeKind::PalAccess, 1, 4), END_PHASE);
     // A negative lead pulls the whole-M-cycle PalAccess off END.
     assert_eq!(event_phase(EdgeKind::PalAccess, 1, -1), 7);

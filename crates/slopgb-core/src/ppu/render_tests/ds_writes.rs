@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Mid-line rendering-register writes under the derived line clock, double
-//! speed first (docs/hardware-state/line-start-timeline.md, "Render-register
+//! Mid-line rendering-register writes, double speed first (docs/hardware-state/line-start-timeline.md, "Render-register
 //! writes"). A write is named by the sample instant `p` of its M-cycle; the
 //! PPU is at dot `p - 1` when a double-speed M-cycle ends.
 
 use super::*;
-use crate::debug::LineClock;
 
-/// A CGB in double speed on the derived clock, LCD on with `lcdc`.
+/// A CGB in double speed, LCD on with `lcdc`.
 fn cgb_ds(lcdc: u8) -> Ppu {
     let mut p = cgb_on(lcdc);
-    p.set_line_clock(LineClock::Derived);
     p.ds = true;
     p
 }
@@ -85,7 +82,6 @@ fn ds_wx_write_stops_the_wx7_window_when_sampled_by_p_93() {
     let line = 5u8;
     for (p_w, want) in [(93, CGB_WHITE), (95, BLACK)] {
         let mut p = cgb_on(0x00);
-        p.set_line_clock(LineClock::Derived);
         p.ds = true;
         // Window map ($9C00) all tile 1, solid colour 3; BG blank.
         for row in 0..8 {
@@ -143,7 +139,6 @@ fn cgb_fetches_objects_with_lcdc1_clear() {
     for ds in [false, true] {
         let run = |lcdc: u8, with_obj: bool| {
             let mut p = cgb_on(lcdc);
-            p.set_line_clock(LineClock::Derived);
             p.ds = ds;
             set_tile_row(&mut p, 0, 0, 0, 0xFF, 0xFF);
             if with_obj {

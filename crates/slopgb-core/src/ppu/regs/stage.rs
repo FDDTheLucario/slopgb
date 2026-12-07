@@ -22,27 +22,13 @@ impl Ppu {
             // fine-scroll comparator straddle). SCY/palette keep dots=3 in DS
             // (no DS pixel legs).
             //
-            // LINE 0 defers nothing. These kernels write SCX from a STAT
-            // handler, and line 0's STAT source has no prior-line carryover
-            // (`update_mode_for_interrupt`: lines 1-143 hold OAM across dots
-            // 0-3, line 0 pulses at the visible mode-2 edge, dot 4), so the
-            // handler — and every write in it — starts one double-speed
-            // M-cycle later than on lines 1-143. The `scx_during_m3/*_ds_1`
-            // references place the rungs 2 dots ahead of that, which is the
-            // whole deferral. SameBoy's handler starts only 2 dots later there
-            // (traced: `bgtiledata_spx09_ds_1` [Cgb], its LCDC writes land at
-            // cfl 121/245 on line 0 against 119/243 on lines 1+, ours stage 4
-            // dots later), so this offsets our late line-0 dispatch; the other
-            // DS registers still carry it (docs/hardware-state/ppu-render.md).
-            //
-            // Derived clock: line 0's handler starts those 2 dots later and
-            // no more (the OAM rise at `p (2, 3]` against `(0, 1]`), so line
-            // 0 defers like the rest. In the `scx_during_m3/scx_0060c0/
-            // scx_during_m3_ds_{1..8}` captures line 0's row of each ROM
-            // matches the other rows of the ROM whose write is two dots
-            // later: the line-0 write lands two dots after the lines 1-143
-            // one.
-            if self.line == 0 && !self.derived() {
+            // Line 0's handler starts 2 dots after the other lines' (the OAM
+            // rise at `p (2, 3]` against `(0, 1]`), so line 0 defers like the
+            // rest: in the `scx_during_m3/scx_0060c0/scx_during_m3_ds_{1..8}`
+            // captures line 0's row of each ROM matches the other rows of the
+            // ROM whose write is two dots later. With the LCD off (line 0)
+            // the write defers nothing.
+            if self.line == 0 && !self.enabled {
                 0
             } else {
                 2
@@ -127,8 +113,8 @@ impl Ppu {
             // of CGB, so DMG carries a separate per-register debt below — a uniform
             // +8hd over-shifts 5 SameBoy-PASS rows (`late_enable_afterVblank`/
             // `late_disable`/`late_scx_late_disable`).
-            let debt = if addr == 0xFF40 && self.model.is_cgb() && self.derived() {
-                // Derived clock: a CGB LCDC write reaches every consumer
+            let debt = if addr == 0xFF40 && self.model.is_cgb() && self.enabled {
+                // A CGB LCDC write reaches every consumer
                 // from the architectural write at the M-cycle's end
                 // (`Ppu::write`); the stage only marks it as on the bus, its
                 // count the half-dots to that end
@@ -215,17 +201,13 @@ impl Ppu {
                 // comparator at the pop and by the map address on the fetch
                 // step's first dot (`Ppu::fetcher_step`).
                 //
-                // Derived clock: WX reaches the window comparator a dot
-                // later, as far past the write M-cycle as in single speed.
+                // LCD on: WX reaches the window comparator a dot later, as
+                // far past the write M-cycle as in single speed.
                 // gambatte `window/late_wx_ds_{1,2}` [cgb04c] (and the
                 // `window/on_screen/late_wx_ds_{1,2}` images): a WX 7 → FF
                 // rewrite sampled at `p = 93` stops the window, one at 95
                 // does not.
-                if addr == 0xFF4B && self.derived() {
-                    8
-                } else {
-                    4
-                }
+                if addr == 0xFF4B && self.enabled { 8 } else { 4 }
             } else if matches!(addr, 0xFF47..=0xFF49)
                 || (!self.glitch_line && matches!(addr, 0xFF42 | 0xFF43))
             {
@@ -239,15 +221,15 @@ impl Ppu {
                 // on dot `s + 7`, 14 on `s + 8`. The LCD-enable line keeps its
                 // own scroll commit (see `Ppu::glitch_active`).
                 //
-                // Derived clock: CPU CGB D and E show a palette write one
-                // pixel earlier still (10 half-dots, dot `s + 6`). Age
+                // LCD on: CPU CGB D and E show a palette write one pixel
+                // earlier still (10 half-dots, dot `s + 6`). Age
                 // `m3-bg-bgp-ncmE.png` has both edges of its BGP pulse one
                 // pixel left of `-ncmBC.png`'s on all 72 lines; mealybug
                 // `m3_bgp_change{,_sprites}_cgb_d.png` and
                 // `m3_obp0_change_cgb_d.png` differ from the `_cgb_c` photos
                 // by the one column before each transition.
                 let total = if matches!(addr, 0xFF47..=0xFF49) {
-                    12 - 2 * i32::from(self.later_revision() && self.derived())
+                    12 - 2 * i32::from(self.later_revision() && self.enabled)
                 } else {
                     14
                 };
@@ -259,7 +241,7 @@ impl Ppu {
                 // + m3_wx_4_change_sprites (comparator slack 10-16, no drops).
                 match addr {
                     0xFF4B => 12,
-                    // Derived clock, the LCD-on line: SCX reaches the
+                    // The LCD-on line: SCX reaches the
                     // fine-scroll compare one dot after a DMG write does.
                     // `enable_display/ly0_late_scx7_m3stat_scx{0,1,3}_*`
                     // write SCX=7 80 / 84 / 88 dots after the enable: from
@@ -268,7 +250,7 @@ impl Ppu {
                     // SCX 1 and 3 by the write at 84 and not at 88 on both.
                     // With the compare one dot per SCX step that is one dot
                     // between the models.
-                    0xFF43 if self.glitch_line && self.derived_cpu() => 2,
+                    0xFF43 if self.glitch_line => 2,
                     _ => 8,
                 }
             };
@@ -295,7 +277,7 @@ impl Ppu {
                 // The pixel pipeline takes the write on one dot
                 // (`line_clock::lcdc_pipe_lag`) and each consumer reads it at
                 // its own step: the fetcher's selects, the object size, the
-                // mixer's enables. The window enable test and the legacy FF41
+                // mixer's enables. The window enable test and the FF41
                 // read laws keep `eff.lcdc`, set above. Outside mode 3 and on
                 // the LCD-on line the view moves in lockstep.
                 if self.render.active && !self.glitch_line {

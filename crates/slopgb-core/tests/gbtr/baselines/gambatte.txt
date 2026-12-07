@@ -11,8 +11,8 @@
 # their *lift conditions*, the "never chase one-sidedly" rule, and the dated
 # do-not-retry results. Counts come from the census.
 #
-# 2026-12-06: the hardware-derived line clock (`LineClock::Derived`,
-# docs/hardware-state/line-start-timeline.md) became the default. 143 rows
+# 2026-12-06: the hardware-derived line clock
+# (docs/hardware-state/line-start-timeline.md) became the default. 143 rows
 # passed and were removed, none was added; 64 were left, 47 since the dma
 # rows went (see the note at the dma swap block), 43 since the derived
 # STAT / LYC write rules (two lycEnable rows, one each in m0enable and
@@ -25,11 +25,10 @@
 # scx_during_m3 4, and none since the superseded scx picture left the matrix
 # and the suite starts CGB carts on the reference unit's OBJ palette RAM
 # (the three scx_during_m3 spx2 rows). The dated blocks
-# below were written against the
-# legacy line clock (still selectable with SLOPGB_LINE_CLOCK=legacy): their
-# row counts and "rows below" lists describe
-# the file as it stood on their date, and their sweep verdicts are
-# legacy-clock measurements.
+# below were written against the line clock that preceded it (since
+# deleted): their row counts and "rows below" lists describe the file as it
+# stood on their date, and their sweep verdicts are that clock's
+# measurements.
 #
 # FLOOR-CLASS INDEX. The class letters are shared by every suite's baseline
 # header; the dated swap blocks at the end of this file carry the

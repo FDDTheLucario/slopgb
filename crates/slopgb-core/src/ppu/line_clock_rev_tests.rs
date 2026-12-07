@@ -12,7 +12,6 @@ const LATE: [Model; 2] = [Model::CgbE, Model::Agb];
 
 fn derived(model: Model) -> Ppu {
     let mut ppu = Ppu::new(model);
-    ppu.set_line_clock(LineClock::Derived);
     ppu.enabled = true;
     ppu.glitch_line = false;
     ppu
@@ -30,7 +29,7 @@ fn seek(ppu: &mut Ppu, line: u8, p: i16) {
 
 fn ly_at(ppu: &mut Ppu, line: u8, p: i16) -> u8 {
     seek(ppu, line, p);
-    ppu.derived_ly().expect("derived clock")
+    ppu.derived_ly()
 }
 
 /// The FF41 LYC flag a sample at `p` reads with LYC = `lyc`.
@@ -38,14 +37,6 @@ fn flag_at(ppu: &mut Ppu, lyc: u8, line: u8, p: i16) -> bool {
     seek(ppu, line, p);
     ppu.lyc = lyc;
     ppu.derived_stat().expect("line-start dot") & 4 != 0
-}
-
-#[test]
-fn cgb_e_and_agb_run_the_derived_clock() {
-    for model in LATE {
-        let ppu = derived(model);
-        assert!(ppu.derived() && ppu.derived_cpu(), "{model:?}");
-    }
 }
 
 #[test]

@@ -4,26 +4,19 @@
 use super::*;
 
 impl Ppu {
-    #[expect(clippy::too_many_lines, reason = "initialises every PPU field")]
     pub fn new(model: Model) -> Self {
         Self {
             model,
-            line_clock: LineClock::default(),
             frame_count: 0,
             lcd_regs_written: false,
             lcdc: 0,
             stat_en: 0,
             eng_stat: 0,
             eng_stat_pending: None,
-            eng_stat_half: None,
             eng_mfi_prev: 0,
-            ff41_ds_drop: None,
-            stat_if_squash: 0,
             ack_squash_ppu_mask: 0,
             ack_squash_ppu: 0,
             ly0_pulse_age: 0,
-            m0sh_age: 0,
-            m0sh_dot: 0,
             scy: 0,
             scx: 0,
             ly: 0,
@@ -51,13 +44,9 @@ impl Ppu {
             line: 0,
             dot: 0,
             dhalf: 0,
-            lcd_phase_hd: 0,
             sb_dsa8: 0,
-            lcd_shift_dots: 0,
             glitch_line: false,
             frame_skip: false,
-            cmp: false,
-            stat_line: false,
             pending_if: 0,
             m0_src: false,
             m0_rise_dot: false,
@@ -66,25 +55,13 @@ impl Ppu {
             stat_update: crate::stat_update::StatUpdate::new(),
             lyc_interrupt_line: false,
             m0_rise: false,
-            lyc_rise: false,
-            m0_access_flip: None,
             pal_access_flip: None,
             m0_stat_flip: None,
-            lyc_if_delay: 0,
-            l153_lyc_write_dot: u16::MAX,
-            lyc_event: 0,
-            cmp_irq: false,
-            stat_ev: 0,
-            stat_ev_staged: None,
-            lyc_ev_m: 0,
             lyc_ev_m_staged: None,
-            stat_lyc_ev: 0,
-            stat_lyc_ev_staged: None,
             stat_halt_late: false,
             stat_rise_oam: false,
             stat_rise_m0: false,
             read_carried: false,
-            halt_refetch: false,
             line_render_done: true,
             irq_done: true,
             flip_dot: 0,
@@ -101,8 +78,6 @@ impl Ppu {
             stop_leave_lcd_on: false,
             stop_leave_k: 2,
             lcd_enable_in_ds: false,
-            vram_wr_line: 0xFF,
-            vram_wr_dot: 0,
             staged_ds: false,
             ds: false,
             win_line: 0xFF,
@@ -121,7 +96,6 @@ impl Ppu {
             staged: None,
             render_lcdc_pending: None,
             tile_sel_glitch: 0,
-            obj_en_lag: 0,
             scan_obj_size: false,
             render: Render::new(),
             front: pixel_buffer(0xFF_FFFF),
@@ -136,8 +110,8 @@ impl Ppu {
     /// (bit 0 = vblank, bit 1 = STAT), 0 if none.
     pub fn tick(&mut self) -> u8 {
         self.strobe_tick();
-        // The deferred BG-fetcher LCDC render view catches up (like the
-        // `stat_ev` staged copies): applied before this dot's `render_step` so
+        // The deferred BG-fetcher LCDC render view catches up: applied
+        // before this dot's `render_step` so
         // a write staged K dots ago drives the fetch grid from dot W+K.
         self.tile_sel_glitch = self.tile_sel_glitch.saturating_sub(1);
         let stage = if let Some((_, dots)) = &mut self.render_lcdc_pending {
@@ -156,11 +130,11 @@ impl Ppu {
             let old = self.eff.render_lcdc;
             if self.model.is_cgb() {
                 // An LCDC.4 change glitches the tile-data read on the dot it
-                // lands (see `Ppu::tile_data_read`), in either direction. The
-                // legacy clock glitches a single-speed clear only.
+                // lands (see `Ppu::tile_data_read`), in either direction; with
+                // the LCD off only a single-speed clear arms it.
                 let falls = old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0;
                 let flips = (old ^ value) & LCDC_TILE_DATA != 0;
-                if flips && (falls || self.ds || self.derived()) {
+                if flips && (falls || self.ds || self.enabled) {
                     self.tile_sel_glitch = 1;
                 }
                 self.eff.render_lcdc = value;
@@ -176,66 +150,31 @@ impl Ppu {
                 self.window_abort_render();
             }
         }
-        // Delayed event-register copies catch up (see `stat_ev`); applied
-        // before this dot's events so a value staged K dots ago becomes
-        // visible to events from dot W+K on.
-        let lyc_landing = matches!(self.lyc_ev_m_staged, Some((_, 1)));
-        for (staged, cur) in [
-            (&mut self.stat_ev_staged, &mut self.stat_ev),
-            (&mut self.lyc_ev_m_staged, &mut self.lyc_ev_m),
-            (&mut self.stat_lyc_ev_staged, &mut self.stat_lyc_ev),
-        ] {
-            if let Some((value, dots)) = staged {
-                *dots -= 1;
-                if *dots == 0 {
-                    *cur = *value;
-                    *staged = None;
-                }
+        // A CGB LYC write takes effect when its stage counts out (see the
+        // FF45 arm of `Ppu::write`); applied before this dot's events.
+        if let Some((value, dots)) = &mut self.lyc_ev_m_staged {
+            *dots -= 1;
+            if *dots == 0 {
+                self.lyc = *value;
+                self.lyc_ev_m_staged = None;
             }
-        }
-        // Derived clock, CGB: the delayed copy landing IS the LYC write
-        // taking effect (see the FF45 arm of `Ppu::write`).
-        if lyc_landing && self.derived() && self.model.is_cgb() {
-            self.lyc = self.lyc_ev_m;
-            self.lyc_event = self.lyc_ev_m;
         }
         if !self.enabled {
-            // With the LCD off `GB_STAT_update` returns early
-            // (`display.c:525`) and the interrupt line is held low, so a
-            // re-enable edge-detects from a clean low.
-            // Derived clock: the comparator is stopped on its last result
-            // and the STAT line still sees it (`Ppu::derived_lcd_off`).
-            if !self.derived_grid() {
-                self.stat_update = crate::stat_update::StatUpdate::new();
-                self.lyc_interrupt_line = false;
-            }
+            // The comparator is stopped on its last result and the STAT
+            // line still sees it (`Ppu::derived_lcd_off`).
             // A staged FF41 engine view must not survive an LCD-off
             // gap and apply at a stale tick after re-enable.
             self.eng_stat = self.stat_en;
             self.eng_stat_pending = None;
-            self.eng_stat_half = None;
-            self.ff41_ds_drop = None;
-            self.stat_if_squash = 0;
             self.ack_squash_ppu = 0;
             self.ack_squash_ppu_mask = 0;
             return std::mem::take(&mut self.pending_if);
         }
-        if self.lyc_if_delay > 0 {
-            self.lyc_if_delay -= 1;
-            if self.lyc_if_delay == 0 {
-                // CGB-deferred FF45-write STAT IRQ (see `lyc_if_delay`).
-                self.pending_if |= IF_STAT;
-            }
-        }
         // The SameBoy `double_speed_alignment` shadow (see `sb_dsa8`).
         self.sb_dsa8 = (self.sb_dsa8 + 2) & 7;
         self.dot += 1;
-        // A pending write-scheduled compare runs BEFORE the line wrap, like
-        // SameBoy's (`display.c:1553-1579` sits at the top of
-        // `GB_display_run`, ahead of the line-length rollover): a WY write in
-        // a line's tail therefore compares against the OLD line and latches
-        // there (`late_wy_FFto0_ly2_1` — SameBoy hits at `ly0 cmp=0`, then
-        // line 1's own compares miss but the latch is already sticky).
+        // A CGB WY write or LCDC.5 enable on its way lands before the line
+        // wrap.
         self.wy_check_scheduled_tick();
         let len = self.line_len();
         if self.dot == len {
@@ -251,9 +190,6 @@ impl Ppu {
             self.render.win_disabled_line = false;
             self.start_line();
         }
-        // One dot of LCDC.1 history for the object fetcher's delayed view,
-        // pushed before this dot's render step so bit 0 is this dot's level.
-        self.obj_en_lag = (self.obj_en_lag << 1) | u8::from(self.eff.lcdc & LCDC_OBJ_ENABLE != 0);
         self.step_dot();
         // Close this dot's LCDC.2 snapshot for the next dot's OAM scan step
         // (see `scan_obj_size`).
@@ -268,7 +204,6 @@ impl Ppu {
         // Age the dispatch-ack squash window.
         self.ack_squash_ppu = self.ack_squash_ppu.saturating_sub(1);
         self.ly0_pulse_age = self.ly0_pulse_age.saturating_sub(1);
-        self.m0sh_age = self.m0sh_age.saturating_sub(1);
         std::mem::take(&mut self.pending_if)
     }
 
@@ -295,11 +230,6 @@ impl Ppu {
             // only at whole-dot boundaries (`stage_write` doubles `dots_left`
             // for the ×2 grid).
             self.strobe_tick();
-            // The odd-half STAT-engine level re-eval, so a coincident FF41
-            // write-commit / LYC re-latch / mode-0 rise resolves at its true
-            // sub-dot phase. Idempotent on the aligned grid (see
-            // `stat_update_half`).
-            self.stat_update_half();
             return 0;
         }
         self.dhalf = 0;
@@ -308,16 +238,13 @@ impl Ppu {
 
     /// SameBoy `wy_check` (`display.c:508`): latch the frame-sticky
     /// [`Self::wy_triggered`] when the window is enabled and WY equals the
-    /// PPU's comparison line. The comparison is the raw line on CGB single
-    /// speed and `ly_for_comparison` otherwise (DMG and double speed), which
-    /// is what makes a line-boundary WY write land on the OLD line there.
-    /// Both operands are architectural (SameBoy reads `io_registers`), so a
-    /// write is visible to the very next compare.
-    pub(in crate::ppu) fn wy_check(&mut self) {
-        if !self.enabled || self.lcdc & LCDC_WIN_ENABLE == 0 || self.wy_check_in & WIN_EN_LAG != 0 {
+    /// line. Both operands are architectural (SameBoy reads `io_registers`),
+    /// so a write is visible to the very next compare.
+    fn wy_check(&mut self) {
+        if self.lcdc & LCDC_WIN_ENABLE == 0 || self.wy_check_in & WIN_EN_LAG != 0 {
             return;
         }
-        if i16::from(self.wy) == self.wy_comparison() {
+        if self.wy == self.line {
             if !self.wy_triggered {
                 self.wy_trig_dot = self.dot;
             }
@@ -326,56 +253,13 @@ impl Ppu {
     }
 }
 
-/// Marks [`Ppu::wy_check_in`] as counting a derived-clock CGB WY write's lag
-/// (the low bits are half-dots left) rather than a legacy scheduled compare.
+/// Marks [`Ppu::wy_check_in`] as counting a CGB WY write's lag (the low bits
+/// are half-dots left).
 pub(in crate::ppu) const WY_LAG: u8 = 0x80;
-/// The same for a derived-clock CGB LCDC.5 enable the compare cannot see yet.
+/// The same for a CGB LCDC.5 enable the compare cannot see yet.
 pub(in crate::ppu) const WIN_EN_LAG: u8 = 0x40;
 
 impl Ppu {
-    /// The line [`Self::wy_check`] compares WY against: the raw line on CGB
-    /// single speed, `ly_for_comparison` otherwise (DMG and double speed),
-    /// which is what lets a line-boundary WY write land on the old line there.
-    fn wy_comparison(&self) -> i16 {
-        if self.derived() {
-            return i16::from(self.line);
-        }
-        if !self.model.is_cgb() || self.ds {
-            let lyfc = self.ly_for_comparison();
-            if lyfc != -1 {
-                return lyfc;
-            }
-        }
-        i16::from(self.line)
-    }
-
-    /// The half-dot phase a write-scheduled [`Self::wy_check`] lands on:
-    /// SameBoy's `K` in `8 - ((wy_check_modulo + K) & 7)`
-    /// (`display.c:1560-1569`) — 0 on CGB single speed, 2 on DMG, 6 in double
-    /// speed.
-    fn wy_check_phase_hd(&self) -> i32 {
-        match (self.model.is_cgb(), self.ds) {
-            (true, false) => 0,
-            (true, true) => 2,
-            (false, _) => 0,
-        }
-    }
-
-    /// Schedule a WY/LCDC write's deferred [`Self::wy_check`]: 1-8 half-dots
-    /// out, landing on the model's 4-dot phase. The write commits at the
-    /// M-cycle END while SameBoy's display coroutine has only run to the
-    /// write's own T, so the schedule counts from `write_debt_hd` half-dots
-    /// back.
-    pub(in crate::ppu) fn schedule_wy_check_at(&mut self, extra_hd: u8) {
-        self.schedule_wy_check();
-        self.wy_check_in = self.wy_check_in.saturating_add(extra_hd);
-    }
-
-    pub(in crate::ppu) fn schedule_wy_check(&mut self) {
-        let pos = 2 * i32::from(self.dot) + i32::from(self.dhalf);
-        self.wy_check_in = (8 - ((pos + self.wy_check_phase_hd()).rem_euclid(8))) as u8;
-    }
-
     /// Dots slopgb's WX comparator match leads SameBoy's window activation.
     /// A WX <= 7 window matches during the prefill, and SameBoy's
     /// `position_in_line` only reaches that position after the SCX fine-scroll
@@ -391,89 +275,40 @@ impl Ppu {
             // The discard the fine-scroll comparator actually locked in, not
             // the read-time SCX: a mid-line SCX rewrite that missed the hunt
             // does not move the window's fetch
-            // (`late_scx_late_wy_FFto4_ly4_wx00`).
-            let hf = u16::from(self.render.hunt_fine & 7);
-            // Derived clock: no cut — the CGB write lag alone separates
+            // (`late_scx_late_wy_FFto4_ly4_wx00`). No WX < 7 column cut: the
+            // CGB write lag alone separates
             // `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` (effective on dots 86
             // and 90, either side of the compare on 90).
-            if self.model.is_cgb() && !self.derived() {
-                // A WX < 7 window cuts its leading `7 - WX` columns, and those
-                // columns consume that much of the discard the activation is
-                // waiting out — so they come off the lead. The law above was
-                // measured at WX = 7, where the term is zero.
-                // Pins gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx00_2
-                // [Cgb] (hunt_fine 4, WX 0 → lead 0, not 4). CGB only: the same
-                // subtraction on DMG un-triggers that row's DMG sibling.
-                hf.saturating_sub(7 - u16::from(self.eff.wx))
-            } else {
-                hf
-            }
+            u16::from(self.render.hunt_fine & 7)
         } else {
             0
         }
     }
 
-    /// The window-Y latch as SameBoy's activation test sees it: already
-    /// latched, or a write-scheduled compare ([`Self::wy_check_in`]) that comes
-    /// due strictly before SameBoy's activation instant, which trails slopgb's
-    /// WX match by [`Self::win_activation_lead`] (a compare landing ON that
-    /// instant does not make it — `late_wy_FFto2_ly2_scx3_2`, write dot 96,
-    /// compare dot 100, SameBoy activation dot 100, renders bare). Both compare operands are settled at
-    /// the match, so resolving the pending compare here evaluates SameBoy's
-    /// predicate at SameBoy's instant without moving slopgb's — the fine-scroll
-    /// delay is spent as a pixel discard here, not as a later activation.
+    /// The window-Y latch as the window logic sees it: it arrives
+    /// `WY_LATCH_LAG` dots after the compare that set it (`wy_trig_dot` is 0
+    /// for a latch carried in from an earlier line).
     pub(super) fn wy_triggered_for_activation(&self) -> bool {
-        if self.derived() {
-            // The latch reaches the window logic `WY_LATCH_LAG` dots after
-            // the compare that set it (`wy_trig_dot` is 0 for a latch carried
-            // in from an earlier line).
-            return self.wy_triggered && self.wy_trig_dot + line_clock::WY_LATCH_LAG <= self.dot;
-        }
-        if self.wy_triggered {
-            return true;
-        }
-        if self.wy_check_in == 0
-            || self.wy_check_in & (WY_LAG | WIN_EN_LAG) != 0
-            || !self.enabled
-            || self.lcdc & LCDC_WIN_ENABLE == 0
-        {
-            return false;
-        }
-        u16::from(self.wy_check_in) < 2 * self.win_activation_lead()
-            && i16::from(self.wy) == self.wy_comparison()
+        self.wy_triggered && self.wy_trig_dot + line_clock::WY_LATCH_LAG <= self.dot
     }
 
-    /// Count a pending write-scheduled [`Self::wy_check`] down one half-dot
-    /// and run it when it comes due.
+    /// Count a CGB WY write or LCDC.5 enable still on its way
+    /// ([`Self::wy_check_in`]) down one half-dot. It lands once the dot it
+    /// takes effect on has run, so a compare on that dot still saw the old
+    /// value.
     pub(super) fn wy_check_scheduled_tick(&mut self) {
         if self.wy_check_in == 0 {
             return;
         }
-        // Derived clock: a CGB WY write or LCDC.5 enable still on its way. It
-        // lands once the dot it takes effect on has run, so a compare on
-        // that dot still saw the old value.
         let lag = self.wy_check_in & (WY_LAG | WIN_EN_LAG);
-        if lag != 0 {
-            let left = (self.wy_check_in & !lag) - 1;
-            if left == 0 {
-                self.wy_check_in = 0;
-                if lag == WY_LAG {
-                    self.wy = self.eff.wy;
-                }
-            } else {
-                self.wy_check_in = lag | left;
-            }
-            return;
-        }
-        if self.wy_triggered {
-            // Already latched: SameBoy drops the pending check outright
-            // (`display.c:1554`).
+        let left = (self.wy_check_in & !lag).saturating_sub(1);
+        if left == 0 {
             self.wy_check_in = 0;
-            return;
-        }
-        self.wy_check_in -= 1;
-        if self.wy_check_in == 0 {
-            self.wy_check();
+            if lag == WY_LAG {
+                self.wy = self.eff.wy;
+            }
+        } else {
+            self.wy_check_in = lag | left;
         }
     }
 
@@ -524,18 +359,11 @@ impl Ppu {
     /// ON TOP of [`Self::read_pos_hd`] by the laws that model a STAT-ISR
     /// handler's first FF41 read. Measured offsets: a carried (`read_carried`)
     /// mode-2 OAM-ISR read sits +4 hd late of the polled frame at single speed,
-    /// a mode-0 HBlank-ISR read +2 hd; in double speed only the mode-0-ISR read
-    /// differs (−4 hd). 0 for polled/uncarried reads.
+    /// a mode-0 HBlank-ISR read +2 hd; none in double speed. 0 for
+    /// polled/uncarried reads.
     pub(super) fn isr_read_carry_hd(&self) -> i32 {
-        if !self.read_carried {
-            return 0;
-        }
-        if self.ds {
-            if self.stat_rise_m0 && !self.derived() {
-                -4
-            } else {
-                0
-            }
+        if !self.read_carried || self.ds {
+            0
         } else if self.stat_rise_oam {
             4
         } else if self.stat_rise_m0 {
@@ -558,11 +386,6 @@ impl Ppu {
         self.sb_dsa8 = (self.sb_dsa8 + 4) & 7;
     }
 
-    /// Record a machine STOPADV advance (see [`Self::lcd_shift_dots`]).
-    pub(crate) fn add_lcd_shift(&mut self, dots: u16) {
-        self.lcd_shift_dots += dots;
-    }
-
     /// Latch the post-switch exit-table anchor at a switching STOP (see
     /// [`Self::stop_anchor_midframe`]). Called at the STOP decision point; the
     /// FIRST LCD-on switching STOP since the last LCD enable pins the dance's
@@ -583,35 +406,7 @@ impl Ppu {
         }
     }
 
-    /// The current access position mapped back onto the un-shifted calibrated
-    /// frame (see [`Self::lcd_shift_dots`]): subtract the machine advance,
-    /// wrapping across the line boundary. Identity when no advance was applied
-    /// (never-switched ROMs).
-    pub(super) fn law_pos(&self) -> (u8, u16) {
-        let s = self.law_shift();
-        if s == 0 {
-            return (self.line, self.dot);
-        }
-        if self.dot >= s {
-            (self.line, self.dot - s)
-        } else {
-            let prev = if self.line == 0 { 153 } else { self.line - 1 };
-            (prev, LINE_DOTS - (s - self.dot))
-        }
-    }
-
     fn step_dot(&mut self) {
-        // CGB: the line-start LYC event's delayed FF45 copy catches up
-        // outside the 4-dot lead-in of each event — dot 4, and 153:12
-        // for the LYC=0 event (see `lyc_event`; gambatte
-        // LycIrq::regChange's `time_ - cc` windows).
-        if self.model.is_cgb() {
-            let protected =
-                (1..=4).contains(&self.dot) || (self.line == 153 && (9..=12).contains(&self.dot));
-            if !protected {
-                self.lyc_event = self.lyc;
-            }
-        }
         if self.dot == 4 {
             // The mode-0 IRQ source level (raised by the previous line's
             // `m0_flip_events`) drops when the mode-2 window becomes
@@ -619,39 +414,9 @@ impl Ppu {
             self.m0_src = false;
         }
         // The frame-sticky window-Y latch clears at the frame top
-        // (`display.c:1686`, the VBlank exit) and is compared at the two
-        // per-line points SameBoy runs `wy_check` from: the line's start
-        // (`display.c:1755`, before mode 2, against `current_line`) and the
-        // mode-2 rise (`display.c:1815`, once `ly_for_comparison` holds the
-        // line). The dot-4 rise is `ly_for_comparison`'s own latch dot
-        // (`ly_for_comparison_at`).
-        // Line 0's compare sits later than the visible-line one. Hardware
-        // pins it through the `late_wy{,_ds}{,_lcdoffset1}` pairs, whose only
-        // difference is one M-cycle in a WY->FF write that must either beat the
-        // compare (no window that frame) or miss it: writes at dot 6 / 5 kill
-        // the trigger while writes at 8 / 7 do not (double speed), and at
-        // single speed a dot-7 write kills it where a dot-11 write does not.
-        // That brackets the compare to dot 7 in double speed and 8..11 in
-        // single, against dot 4 for lines 1-143. DMG keeps dot 4 on line 0 too:
-        // its own pair puts the kill/no-kill boundary between a dot-0 and a
-        // dot-4 write (`late_wy_{1,2}` [Dmg]).
-        // Double speed runs the compare one dot earlier on EVERY line, not just
-        // line 0: `late_wy_1toFF_ds_lcdoffset1_{1,2}` write WY->FF at line-1
-        // dots 1 and 3, and only the dot-1 write may beat the compare, which
-        // puts it at dot 3. Dots 1/2 drop five other rows, dot 4 drops this
-        // pair — the bracket is exact.
-        let base = if self.line == 0 && self.model.is_cgb() {
-            8
-        } else {
-            4
-        };
-        // Derived clock: the compare has its own cadence instead.
-        let compare_dot = base - u16::from(self.ds);
-        let compare = if self.derived() {
-            line_clock::wy_compare_dot(self.model.is_cgb(), self.line, self.dot)
-        } else {
-            self.dot == compare_dot
-        };
+        // (`display.c:1686`, the VBlank exit) and is compared on its own
+        // cadence (`line_clock::wy_compare_dot`).
+        let compare = line_clock::wy_compare_dot(self.model.is_cgb(), self.line, self.dot);
         if compare {
             self.wy_check();
         }
@@ -703,13 +468,8 @@ impl Ppu {
                 self.ly = 0;
             }
         }
-        // VBlank IF: dot 4, or the derived `p (3, 4]`.
-        let vblank_dot = if self.derived() {
-            line_clock::LINE_IRQ_DOT
-        } else {
-            4
-        };
-        if self.line == 144 && self.dot == vblank_dot {
+        // VBlank IF: `p (3, 4]`.
+        if self.line == 144 && self.dot == line_clock::LINE_IRQ_DOT {
             // VBlank interrupt: 4 dots after LY becomes 144, together with the
             // visible mode 1 (TCAGBD; `vblank_stat_intr-GS`). A vblank-vector
             // ack 1-2 dots earlier (SS) merges this raise into the dispatch it

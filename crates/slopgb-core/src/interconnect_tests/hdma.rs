@@ -733,13 +733,13 @@ fn halt_at_a_line_wrap_still_counts_the_hblank_it_left() {
         b.write(0xFF55, 0xFF); // arm the HBlank engine, 128 blocks
         assert_eq!(b.hdma_mode, HdmaMode::ArmedLcdOn);
         for _ in 0..600 {
-            if b.ppu.line_dot() == (2, dot) {
+            if b.ppu.scan_pos() == (2, dot) {
                 break;
             }
             b.tick();
             b.run_dma();
         }
-        assert_eq!(b.ppu.line_dot(), (2, dot), "reached ly 2 dot {dot}");
+        assert_eq!(b.ppu.scan_pos(), (2, dot), "reached ly 2 dot {dot}");
         b.set_cpu_halted(true);
         assert_eq!(b.halt_hdma, want, "halt snapshot at ly 2 dot {dot}");
     }
@@ -759,13 +759,13 @@ fn only_the_halt_wake_carries_the_line_wrap_lag() {
         setup_gdma_regs(&mut b, 0xC000, 0x0000);
         b.write(0xFF55, 0xFF); // arm the HBlank engine, 128 blocks
         for _ in 0..600 {
-            if b.ppu.line_dot() == (2, dot) {
+            if b.ppu.scan_pos() == (2, dot) {
                 break;
             }
             b.tick();
             b.run_dma();
         }
-        assert_eq!(b.ppu.line_dot(), (2, dot), "reached ly 2 dot {dot}");
+        assert_eq!(b.ppu.scan_pos(), (2, dot), "reached ly 2 dot {dot}");
         b.halt_hdma = HaltHdmaState::Low;
         b.vram_dma_req = None;
         b.vram_dma_unhalt(halt_wake);
@@ -777,17 +777,14 @@ fn only_the_halt_wake_carries_the_line_wrap_lag() {
     }
 }
 
-/// Derived clock: a switching STOP whose operand cycle meets an HBlank-DMA
-/// request hands the operand back to run as an opcode; one cycle earlier or
-/// later it is skipped as usual (gambatte
-/// `dma/hdma_late_m3speedchange_inc_scx1_{1,2,3}`, A = 1, 2, 1). The legacy
-/// clock always skips it.
+/// A switching STOP whose operand cycle meets an HBlank-DMA request hands
+/// the operand back to run as an opcode; one cycle earlier or later it is
+/// skipped as usual (gambatte `dma/hdma_late_m3speedchange_inc_scx1_{1,2,3}`,
+/// A = 1, 2, 1).
 #[test]
 fn switching_stop_keeps_the_operand_an_hblank_request_meets() {
-    use crate::debug::LineClock;
-    let setup = |clock| {
+    let setup = || {
         let mut b = ic_cgb_mode();
-        b.ppu.set_line_clock(clock);
         setup_gdma_regs(&mut b, 0xC000, 0x0000);
         b.write(0xFF40, 0x91);
         b.write(0xFF4D, 0x01);
@@ -795,7 +792,7 @@ fn switching_stop_keeps_the_operand_an_hblank_request_meets() {
         b
     };
     let lead = {
-        let mut b = setup(LineClock::Derived);
+        let mut b = setup();
         let mut n = 0u32;
         while !b.ppu.hdma_trigger_level() {
             b.tick();
@@ -804,25 +801,20 @@ fn switching_stop_keeps_the_operand_an_hblank_request_meets() {
         n
     };
     // `lead - 1` idle cycles put the request in the operand's own cycle.
-    for (clock, idle, kept) in [
-        (LineClock::Derived, lead - 1, true),
-        (LineClock::Derived, lead - 2, false),
-        (LineClock::Derived, lead, false),
-        (LineClock::Legacy, lead - 1, false),
-    ] {
-        let mut b = setup(clock);
+    for (idle, kept) in [(lead - 1, true), (lead - 2, false), (lead, false)] {
+        let mut b = setup();
         for _ in 0..idle {
             b.tick();
         }
         b.run_dma();
         assert!(b.stop(0x1000, false));
         let want = kept.then_some(0x5A); // `test_rom` byte at $1000
-        assert_eq!(b.stop_operand_kept(), want, "{clock:?}, {idle} idle");
+        assert_eq!(b.stop_operand_kept(), want, "{idle} idle");
         assert_eq!(b.stop_operand_kept(), None, "one-shot");
     }
 }
 
-/// Derived clock: a block whose request met HALT's prefetch waits for the
+/// A block whose request met HALT's prefetch waits for the
 /// wake, and a wake that resumes on the held prefetch runs it with no
 /// trailing M-cycle (gambatte `dma/hdma_late_m3halt_m2unhalt_ly_scx{1,2}_
 /// {3,4}`: the doubled byte and the block together cost what the block
@@ -854,41 +846,31 @@ fn held_prefetch_block_has_no_trailing_cycle() {
     }
 }
 
-/// Derived clock: an HBlank that starts in the first M-cycle after a speed
-/// switch's pause starts no block (gambatte
+/// An HBlank that starts in the first M-cycle after a speed switch's pause
+/// starts no block (gambatte
 /// `dma/hdma_m0speedchange_late_m3wakeup_scx{1,2}_{1,2}`).
 #[test]
 fn first_cycle_after_a_switch_pause_takes_no_hblank_request() {
-    use crate::debug::LineClock;
-    for (clock, gate) in [(LineClock::Derived, 1), (LineClock::Legacy, 0)] {
-        let mut b = ic_cgb_mode();
-        b.ppu.set_line_clock(clock);
-        b.write(0xFF4D, 0x01);
-        assert!(b.stop(0x0000, false));
-        assert_eq!(b.halt_exit_gate, gate, "{clock:?}");
-        b.tick();
-        assert_eq!(b.halt_exit_gate, 0, "{clock:?}: one cycle only");
-    }
+    let mut b = ic_cgb_mode();
+    b.write(0xFF4D, 0x01);
+    assert!(b.stop(0x0000, false));
+    assert_eq!(b.halt_exit_gate, 1);
+    b.tick();
+    assert_eq!(b.halt_exit_gate, 0, "one cycle only");
 }
 
-/// Derived clock: a flagged block waits for the next opcode fetch — a data
-/// or operand read in between does not let it in (mealybug
-/// `dma/hdma_timing-C`: an `ldh a,(FF55)` whose operand cycle takes the
-/// HBlank request still reads the block pending). The legacy clock lets it
-/// in ahead of the read.
+/// A flagged block waits for the next opcode fetch — a data or operand read
+/// in between does not let it in (mealybug `dma/hdma_timing-C`: an
+/// `ldh a,(FF55)` whose operand cycle takes the HBlank request still reads
+/// the block pending).
 #[test]
 fn a_block_waits_for_the_opcode_fetch() {
-    use crate::debug::LineClock;
-    for (clock, yields) in [(LineClock::Derived, false), (LineClock::Legacy, true)] {
-        let mut b = ic_cgb_mode();
-        b.ppu.set_line_clock(clock);
-        fill_wram(&mut b, 0xC000, 0x40, 0x10);
-        setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        b.write(0xFF55, 0x00); // one GDMA block, flagged
-        let v = b.read(0x8000);
-        assert_eq!(v == 0x40, yields, "{clock:?}: data read");
-        let _ = b.fetch(0x0000);
-        b.run_dma();
-        assert_eq!(b.peek_no_io(0x8000), 0x40, "{clock:?}: after the fetch");
-    }
+    let mut b = ic_cgb_mode();
+    fill_wram(&mut b, 0xC000, 0x40, 0x10);
+    setup_gdma_regs(&mut b, 0xC000, 0x0000);
+    b.write(0xFF55, 0x00); // one GDMA block, flagged
+    assert_ne!(b.read(0x8000), 0x40, "data read");
+    let _ = b.fetch(0x0000);
+    b.run_dma();
+    assert_eq!(b.peek_no_io(0x8000), 0x40, "after the fetch");
 }

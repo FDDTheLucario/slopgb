@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The hardware-derived line-start timeline behind [`LineClock::Derived`].
+//! The hardware-derived line-start timeline.
 //!
 //! Every instant here is a row of the table in
 //! `docs/hardware-state/line-start-timeline.md`, which cites the captured
@@ -17,27 +17,9 @@
 //!
 //! The LCD-on line runs this clock too, with its own mode-3 start
 //! ([`LCD_ON_MODE3_DOT`]) and no line-start events; the access locks are in
-//! `access_lock.rs`. Write rules not listed in that document's
-//! implementation status keep the legacy model.
+//! `access_lock.rs`.
 
 use super::*;
-
-/// Which line-start timeline the machine runs. Change it with
-/// `GameBoy::set_line_clock` before the first step; not part of a save
-/// state.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LineClock {
-    /// The calibrated model: line-start interrupt rises on M-cycle
-    /// boundaries, FF41 read at the M-cycle's leading edge through the
-    /// read-law tables. Selectable for A/B measurement.
-    Legacy,
-    /// The timeline derived from hardware captures: one sample instant for
-    /// every register read and the dispatch check, events at their derived
-    /// dots. The CPU-side and APU rules derived with it ride it too. The
-    /// default.
-    #[default]
-    Derived,
-}
 
 /// LY changes at `p = 0`: two dots before the line's dot 0.
 pub(crate) const LY_CHANGE_DOT: u16 = LINE_DOTS - 2;
@@ -255,9 +237,8 @@ pub(crate) fn dmg_palette_blend_lag() -> u8 {
 }
 
 /// Dots from a window-Y compare to the window logic seeing its latch: the
-/// legacy model runs the compare on dots `0 mod 4` against a window
-/// activation instant the mid-line ladders fit; the compare is really two
-/// dots earlier (`wy_compare_dot`), and `late_wy_FFto2_ly2_scx{2,3}` (a
+/// compare runs two dots before the activation instant the mid-line ladders
+/// fit (`wy_compare_dot`), and `late_wy_FFto2_ly2_scx{2,3}` (a
 /// compare on dot 98 is too late at SCX 2 and 3, the one on 94 in time) and
 /// `..._wx00` (86 in time, 90 too late) need the activation to follow by the
 /// same two dots.
@@ -300,14 +281,6 @@ pub(crate) fn line_start_mode(late: bool, line: u8, dot: u16) -> Option<u8> {
 }
 
 impl Ppu {
-    pub(crate) fn line_clock(&self) -> LineClock {
-        self.line_clock
-    }
-
-    pub(crate) fn set_line_clock(&mut self, clock: LineClock) {
-        self.line_clock = clock;
-    }
-
     /// FF44, the previous line's LYC flag, line 153's LY reset and the end
     /// of its LYC=153 flag sit on their later dots ([`ds_late`]): in double
     /// speed on every CGB, and at either speed on CPU CGB E and the AGB.
@@ -369,27 +342,9 @@ impl Ppu {
         self.ds && self.later_revision()
     }
 
-    /// The derived timeline governs this dot: LCD on.
-    pub(crate) fn derived(&self) -> bool {
-        self.derived_grid() && self.enabled
-    }
-
-    /// The CPU-side rules of the derived clock apply (HALT entry and wake,
-    /// the speed switch): they hold whatever the PPU is doing.
-    pub(crate) fn derived_cpu(&self) -> bool {
-        self.derived_grid()
-    }
-
-    /// The machine runs the derived clock at all: the CPU grid keeps its
-    /// real phase across a speed switch, whatever the PPU is doing.
-    pub(in crate::ppu) fn derived_grid(&self) -> bool {
-        self.line_clock == LineClock::Derived
-    }
-
     /// Half-dots the PPU is advanced by across a speed switch's pause, asked
     /// as the pause begins (the PPU already at the new speed when leaving);
-    /// `None` on the legacy clock (and with the LCD off, where an enable
-    /// re-anchors the frame).
+    /// `None` with the LCD off, where an enable re-anchors the frame.
     ///
     /// A register read sees the PPU half an M-cycle ahead of the dot the
     /// timeline counts it on: `dot = p - 2` in single speed, `p - 1` in
@@ -415,31 +370,17 @@ impl Ppu {
     ///   dots) read mode 3 at SCX 1 and, four dots on, mode 0 at SCX 4:
     ///   `p = 255, 259`.
     pub(crate) fn derived_switch_hd(&self, entering: bool) -> Option<i8> {
-        // Not `derived()`: the grid is the CPU's, so a pause an interrupt
-        // ends on the LCD-on line is the same length.
-        (self.derived_grid() && self.enabled).then_some(if entering { 4 } else { -2 })
+        self.enabled.then_some(if entering { 4 } else { -2 })
     }
 
-    /// The leave class the legacy post-switch exit table (`vis_exit_hd`,
-    /// still read on sprite and window lines) is keyed on: the advance the
-    /// legacy clock would have applied.
+    /// The leave class the read-law post-switch exit table (`vis_exit_hd`)
+    /// is keyed on: 6 while the LCD was enabled in double speed and no
+    /// LCD-on leave has followed, else 2.
     pub(crate) fn derived_leave_class(&self) -> u8 {
         if self.lcd_enable_in_ds && !self.stop_leave_lcd_on {
             6
         } else {
             2
-        }
-    }
-
-    /// The dots a post-switch access is mapped back by before the
-    /// frame-anchored laws classify it (see [`Self::law_pos`]). The derived
-    /// clock keeps the CPU grid's real phase across a switch, so there the
-    /// laws read the access where it is.
-    pub(in crate::ppu) fn law_shift(&self) -> u16 {
-        if self.derived_grid() {
-            0
-        } else {
-            self.lcd_shift_dots
         }
     }
 
@@ -489,8 +430,7 @@ impl Ppu {
     ///   image, and with STAT=`50` throughout the mode-1 start is an edge.
     pub(in crate::ppu) fn line_144_oam_bridge(&self, mfi: u8) -> bool {
         const BOTH: u8 = STAT_SRC_OAM | STAT_SRC_VBLANK;
-        self.derived()
-            && self.line == 144
+        self.line == 144
             && self.dot == LINE_IRQ_DOT
             && mfi == 1
             && self.eng_stat & BOTH == BOTH
@@ -517,36 +457,25 @@ impl Ppu {
     /// match starts at 84, past the dispatch sample at 82; the DMG compare,
     /// a dot after the write, is ahead of it.
     pub(in crate::ppu) fn lyc_compare_waits(&self) -> bool {
-        self.derived()
-            && self.model.is_cgb()
-            && !self.ds
-            && self.dot > LINE_IRQ_DOT
-            && self.dot % 4 != LINE_IRQ_DOT
+        self.model.is_cgb() && !self.ds && self.dot > LINE_IRQ_DOT && self.dot % 4 != LINE_IRQ_DOT
     }
 
-    /// FF44 under the derived clock. It reads 0 with the LCD off and for
-    /// the whole LCD-on line: line 1's LY change is 450 dots after the
-    /// enabling M-cycle starts and 451 in double speed
-    /// (`enable_display/frame0_ly_count{,_ds}_{1,2}`), which every grid an
-    /// enable leaves samples as the first dots of line 1.
-    pub(in crate::ppu) fn derived_ly(&self) -> Option<u8> {
-        if !self.derived_grid() {
-            return None;
-        }
-        Some(if !self.enabled || self.glitch_line {
+    /// FF44. It reads 0 with the LCD off and for the whole LCD-on line:
+    /// line 1's LY change is 450 dots after the enabling M-cycle starts and
+    /// 451 in double speed (`enable_display/frame0_ly_count{,_ds}_{1,2}`),
+    /// which every grid an enable leaves samples as the first dots of line 1.
+    pub(in crate::ppu) fn derived_ly(&self) -> u8 {
+        if !self.enabled || self.glitch_line {
             0
         } else {
             ly(self.model.is_cgb(), self.ly_late(), self.line, self.dot)
-        })
+        }
     }
 
-    /// FF41 under the derived clock, sampled where every other register is:
-    /// after the M-cycle's ticks. `None` where the legacy read still
-    /// answers: a DMG line whose drawing window LCDC.5 switched off.
+    /// FF41, sampled where every other register is: after the M-cycle's
+    /// ticks. `None` where the read-law FF41 (`Ppu::read`) still answers: a
+    /// DMG line whose drawing window LCDC.5 switched off.
     pub(crate) fn derived_stat(&self) -> Option<u8> {
-        if !self.derived_grid() {
-            return None;
-        }
         if !self.enabled || self.glitch_line {
             return Some(self.derived_lcd_on_stat());
         }

@@ -317,17 +317,10 @@ pub fn harness_ram_init() -> RamInit {
     RamInit::PowerOn(seed.unwrap_or(PINNED_RAM_SEED))
 }
 
-/// Build a machine for a suite ROM: power-on RAM per [`harness_ram_init`],
-/// on the line clock the run selects: `SLOPGB_LINE_CLOCK=legacy` puts the
-/// whole harness on `LineClock::Legacy` (to score it against the default
-/// with `SLOPGB_GBTR_CENSUS`); anything else, `derived` included, runs the
-/// default `Derived`.
+/// Build a machine for a suite ROM: power-on RAM per [`harness_ram_init`].
 pub fn new_machine(model: Model, rom: Vec<u8>) -> Result<GameBoy, slopgb_core::CartridgeError> {
     let mut gb = GameBoy::new(model, rom)?;
     gb.init_ram(harness_ram_init());
-    if std::env::var("SLOPGB_LINE_CLOCK").is_ok_and(|v| v == "legacy") {
-        gb.set_line_clock(slopgb_core::debug::LineClock::Legacy);
-    }
     Ok(gb)
 }
 

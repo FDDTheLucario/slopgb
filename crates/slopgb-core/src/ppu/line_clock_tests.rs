@@ -37,13 +37,6 @@ fn cmp_at(line: u8, p: i16) -> Option<u8> {
 }
 
 #[test]
-fn default_clock_is_derived() {
-    assert_eq!(LineClock::default(), LineClock::Derived);
-    assert_eq!(Ppu::new(Model::Cgb).line_clock(), LineClock::Derived);
-    assert_eq!(Ppu::new(Model::Dmg).line_clock(), LineClock::Derived);
-}
-
-#[test]
 fn ly_changes_at_p0_and_a_cgb_read_on_it_sees_old_and_new() {
     // offset3_lyc98int_ly_count_{1,2} (p = -1: old, 3: new).
     assert_eq!(ly_at(true, 6, -1), 5);
@@ -179,7 +172,6 @@ fn cgb_skips_line_0s_first_wy_compare() {
 
 fn derived_cgb() -> Ppu {
     let mut ppu = Ppu::new(Model::Cgb);
-    ppu.set_line_clock(LineClock::Derived);
     ppu.enabled = true;
     ppu.glitch_line = false;
     ppu
@@ -227,38 +219,16 @@ fn a_speed_switch_moves_the_ppu_between_the_two_frames() {
     ppu.glitch_line = true;
     assert_eq!(ppu.derived_switch_hd(false), Some(-2));
     ppu.glitch_line = false;
-    // LCD off and the legacy clock: legacy.
+    // LCD off: no frame to keep.
     ppu.enabled = false;
     assert_eq!(ppu.derived_switch_hd(false), None);
-    ppu.enabled = true;
-    ppu.set_line_clock(LineClock::Legacy);
-    assert_eq!(ppu.derived_switch_hd(true), None);
     // The later revisions switch alike: age spsw-mode0-cgbBCE and the
     // double-speed halves of stat-mode-ds-cgbBCE are one capture for CPU
     // CGB B, C and E.
     let mut agb = Ppu::new(Model::Agb);
-    agb.set_line_clock(LineClock::Derived);
     agb.enabled = true;
     assert_eq!(agb.derived_switch_hd(true), Some(4));
     assert_eq!(agb.derived_switch_hd(false), Some(-2));
-}
-
-#[test]
-fn the_post_switch_law_frame_is_the_real_one() {
-    let mut ppu = derived_cgb();
-    ppu.lcd_shift_dots = 3;
-    (ppu.line, ppu.dot) = (5, 1);
-    assert_eq!(ppu.law_shift(), 0);
-    assert_eq!(ppu.law_pos(), (5, 1));
-    // An LCD enable does not bring the mapping back for its first line.
-    ppu.glitch_line = true;
-    assert_eq!(ppu.law_shift(), 0);
-    ppu.glitch_line = false;
-    ppu.ds = true;
-    assert_eq!(ppu.law_shift(), 0);
-    ppu.ds = false;
-    ppu.set_line_clock(LineClock::Legacy);
-    assert_eq!(ppu.law_shift(), 3);
 }
 
 #[test]
@@ -369,7 +339,6 @@ fn double_speed_writes_land_half_a_cycle_on() {
     assert_eq!(cgb_lyc_lag_dots(true), 2);
     let mut ppu = derived_cgb();
     ppu.ds = true;
-    assert!(ppu.derived());
     // m0enable/late_enable_ds_{1,2}: a mode-0 enable sampled at p = -1
     // lands ahead of dot 0's events and fires, one at p = 1 (ahead of dot
     // 2's) does not; ..._ds_lcdoffset1_1 at p = 0 (dot 1's) fires.

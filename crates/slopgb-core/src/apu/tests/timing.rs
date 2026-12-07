@@ -274,10 +274,7 @@ fn an_envelope_clock_inside_the_trigger_restart_hold_is_lost() {
 /// with the APU powered off `off_to_on` cycles before the power-on write and
 /// triggered `on_to_trigger` cycles after it at frequency `$7E0`.
 fn ds_first_step(model: Model, off_to_on: u32, on_to_trigger: u32) -> u32 {
-    ds_first_step_of(Apu::new(model), off_to_on, on_to_trigger)
-}
-
-fn ds_first_step_of(mut apu: Apu, off_to_on: u32, on_to_trigger: u32) -> u32 {
+    let mut apu = Apu::new(model);
     apu.tick(0, true);
     apu.write(0xFF26, 0x00);
     for _ in 0..off_to_on {
@@ -338,18 +335,6 @@ fn the_power_off_write_anchors_the_pulse_step_grid() {
             first_step,
             "{model:?}: on {off_to_on} after off, trigger {on_to_trigger} after on"
         );
-    }
-}
-
-/// The legacy line clock keeps the APU rules it was measured with
-/// ([`Apu::set_line_clock`]): CPU CGB C's pulse grid restarts at the power-on
-/// write there and its trigger takes CPU CGB E's start delay.
-#[test]
-fn the_legacy_line_clock_keeps_the_measured_pulse_start() {
-    for (on_to_trigger, first_step) in [(30, 68), (31, 69)] {
-        let mut apu = Apu::new(Model::Cgb);
-        apu.set_line_clock(crate::debug::LineClock::Legacy);
-        assert_eq!(ds_first_step_of(apu, 5, on_to_trigger), first_step);
     }
 }
 

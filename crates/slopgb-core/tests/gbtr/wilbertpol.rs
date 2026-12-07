@@ -203,10 +203,10 @@ fn run_protocol_case(rom: &[u8], model: Model) -> Result<(), String> {
 /// interrupt-count read. A late DISABLE (`ly_lyc_153_write` C015) must still
 /// fire the held-153 coincidence, while a fresh ENABLE landing in the
 /// dots-6-7 window (C017) must NOT — opposite corrections keyed on the write.
-/// The retime lives in `ppu/stat_irq/reclock.rs` (early-deliver +
-/// fresh-in-window suppress) + `ppu/lyc.rs` (the DMG held-153 delayed-copy
-/// hold), gated on this line's `l153_lyc_write_dot`. Fails if any of those
-/// arms regress (the count under-/over-fires).
+/// The line-153 LYC compare (`line_clock::lyc_compare`, `LYC153_END_DOT`)
+/// and the FF45 write rules (`Ppu::derived_lyc_write`, the CGB stage in
+/// `Ppu::write`) place both. Fails if either regresses (the count
+/// under-/over-fires).
 #[test]
 fn eager_ly_lyc_153_write_delivery() {
     let Some(root) = common::gbtr_root() else {

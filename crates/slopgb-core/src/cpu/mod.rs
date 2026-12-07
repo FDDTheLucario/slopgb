@@ -189,8 +189,8 @@ pub trait Bus {
     /// first (gambatte `Memory::event` intevent_unhalt), so a block copying
     /// over the resume address changes the byte the CPU runs
     /// (`hdma_transition_halt_hdmadst_unhalt` halts at `$7FFF` and resumes at
-    /// `$8000`, inside the block's destination; under the derived line clock
-    /// that row's wake is a held prefetch, which does not re-sample — see
+    /// `$8000`, inside the block's destination; that row's wake is a held
+    /// prefetch, which does not re-sample — see
     /// [`halt_prefetch_held`](Bus::halt_prefetch_held)). Default keeps
     /// `current`.
     fn refetch(&mut self, _addr: u16, current: u8) -> u8 {
@@ -215,7 +215,7 @@ pub trait Bus {
     /// `interrupt_pending` true STOP stays a 1-byte opcode and an armed
     /// switch happens with no pause (SameBoy gates both on
     /// `!interrupt_pending`; age caution/spsw-interrupts), after one M-cycle
-    /// on CPU CGB E under the derived line clock.
+    /// on CPU CGB E.
     fn stop(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool;
     /// Whether the halt about to end took an HBlank-DMA request in the
     /// M-cycle after the HALT opcode (its prefetch): the prefetched byte

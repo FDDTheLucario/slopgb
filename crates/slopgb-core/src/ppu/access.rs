@@ -177,22 +177,6 @@ impl Ppu {
         self.hdma_trigger_level() && self.dot + 3 < len
     }
 
-    /// [`Self::hdma_period`] classified on the un-shifted frame for
-    /// CPU-instant consults (halt-entry snapshot, wake re-eval, STOP
-    /// window): a shifted entry near the line end mis-reads the 3-dot
-    /// margin (`hdma_late_m0halt_lcdoffset3_1` enters halt at dot 455 where
-    /// the un-shifted frame is dot 452 — still inside). Cross-line law
-    /// positions keep the conservative false. Identity when unshifted; the
-    /// per-dot machine edge detector keeps the real [`Self::hdma_period`].
-    pub(crate) fn hdma_period_law(&self) -> bool {
-        if self.law_shift() == 0 {
-            return self.hdma_period();
-        }
-        let len = self.line_len();
-        let (ll, ld) = self.law_pos();
-        self.hdma_trigger_level() && ll == self.line && ld + 3 < len
-    }
-
     /// Whether an HBlank arm (FF55 bit 7) fires its first block at once.
     /// SameBoy memory.c `GB_IO_HDMA5`: `(STAT & 3) == 0 && display_state !=
     /// 7` — the STAT register still reads mode 0 through the line wrap, and
@@ -203,20 +187,20 @@ impl Ppu {
     /// `_ds_2` arms at the wrap and `_ds_lcdoffset1_2` at raw dot 455, and
     /// neither does.
     pub(crate) fn hdma_arm_window(&self) -> bool {
-        // Derived clock: the arming write's sample has to fall before
+        // The arming write's sample has to fall before
         // `p (-2, -1]` — `dma/hdma_late_enable_{1,2}` arm at `p = -2` (block)
         // and 2 (none), `hdma_late_enable_lcdoffset3_{1,2}` at -5 (block)
         // and -1 (none).
         // In double speed the window runs to `p (-1, 0]`, which is the
         // expression below (`hdma_late_enable_ds_{1,2}`: `p = -1` block,
         // 1 none; `hdma_late_enable_ds_lcdoffset1_{1,2}`: -2 and 0).
-        if self.derived() && !self.ds {
+        if !self.ds {
             return self.hdma_period();
         }
         self.hdma_trigger_level() && self.dot + 1 < self.line_len()
     }
 
-    /// The halt view of [`Self::hdma_period_law`]: the same window with the
+    /// The halt view of [`Self::hdma_period`]: the same window with the
     /// line wrap lagged 2 dots, because the hblank a line just left stays open
     /// for two dots past the wrap. Read at the halt entry that means the block
     /// already went (no wake re-trigger); read at the halt wake it means one
@@ -228,8 +212,7 @@ impl Ppu {
     /// (`_lcdoffset3_1`, already inside the un-shifted window) and defers its
     /// second block a whole line, while `_2` halts at dot 2 (`_ds_2`), 3
     /// (`_ds_lcdoffset1_2`, `_lcdoffset3_2`) or 4 (`_2`) and takes it at the
-    /// wake. The lag is in raw dots, not the `law_pos` frame: `_lcdoffset3_2`
-    /// halts at raw dot 3 under a 3-dot shift and must still re-trigger.
+    /// wake.
     ///
     /// SameBoy latches the STAT *register*'s mode bits here instead
     /// (sm83_cpu.c halt(): `allow_hdma_on_wake = io_registers[GB_IO_STAT] & 3`),
@@ -238,17 +221,12 @@ impl Ppu {
     /// `hdma_late_m3halt_m0unhalt_scx2_2` — three rows SameBoy fails and the
     /// two-dot window gets right.
     pub(crate) fn hdma_period_halt(&self) -> bool {
-        // Derived clock: the halt sees the hblank for as long as STAT reads
-        // mode 0, to `p (2, 3]` of the next line. `hdma_late_m0halt_{1,2}`
-        // halt at `p` = 2 (deferred) and 6 (taken), `_lcdoffset3_{1,2}` at
-        // -1 and 3.
-        if self.derived() {
-            return self.hdma_trigger_level()
-                || (self.dot < line_clock::MODE2_DOT && (1..=144).contains(&self.line));
-        }
-        self.hdma_period_law()
-            // Line 0 follows the vblank, so there is no hblank to carry over.
-            || (self.enabled && self.dot < 2 && (1..=144).contains(&self.line))
+        // The halt sees the hblank for as long as STAT reads mode 0, to
+        // `p (2, 3]` of the next line. `hdma_late_m0halt_{1,2}` halt at `p` =
+        // 2 (deferred) and 6 (taken), `_lcdoffset3_{1,2}` at -1 and 3. Line
+        // 0 follows the vblank, so there is no hblank to carry over.
+        self.hdma_trigger_level()
+            || (self.enabled && self.dot < line_clock::MODE2_DOT && (1..=144).contains(&self.line))
     }
 
     /// LCDC bit 7 as committed (architectural view).
@@ -261,14 +239,6 @@ impl Ppu {
     /// against SameBoy's `cycles_for_line`.
     pub(crate) fn scan_pos(&self) -> (u8, u16) {
         (self.line, self.dot)
-    }
-
-    /// Whether the LCD-enable sub-dot offset is active (`law_shift() != 0`):
-    /// the CPU/PPU whole-dot grid is shifted, so a whole-dot write-commit
-    /// borrow does not map cleanly. Never under the derived clock, whose grid
-    /// is the real one. Pure accessor.
-    pub(crate) fn lcd_shift_active(&self) -> bool {
-        self.law_shift() != 0
     }
 
     /// Whether the PPU is on the LCD-enable glitch line (452 dots, dot-82

@@ -1,23 +1,21 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The mode-3 exit of object and window lines under the derived line clock
+//! The mode-3 exit of object and window lines
 //! (docs/hardware-state/line-start-timeline.md, "Mode-3 exit on object and
 //! window lines"): FF41 reads the pixel pipe at one instant on every line,
 //! and the line lengths that instant exposes.
 
 use super::*;
-use crate::debug::LineClock;
 
 const LINE: u8 = 3;
 
-fn on(model: Model, lcdc: u8, clock: LineClock, ds: bool) -> Ppu {
+fn on(model: Model, lcdc: u8, ds: bool) -> Ppu {
     let mut p = if model == Model::Cgb {
         cgb_on(lcdc)
     } else {
         dmg_on(lcdc)
     };
-    p.set_line_clock(clock);
     p.ds = ds;
     p
 }
@@ -83,23 +81,23 @@ fn ds_write(ppu: &mut Ppu, p: u16, addr: u16, value: u8) {
 fn mode3_exit_reads_at_one_instant_on_every_line() {
     for (model, ds) in [(Model::Dmg, false), (Model::Cgb, false), (Model::Cgb, true)] {
         let lead = 3 - u16::from(ds);
-        let mut bare = on(model, 0x91, LineClock::Derived, ds);
+        let mut bare = on(model, 0x91, ds);
         let (exit, end) = exit_and_pipe_end(&mut bare);
         assert_eq!(exit, end - lead, "{model:?} ds={ds}: bare line");
 
-        let mut objs = on(model, 0x93, LineClock::Derived, ds);
+        let mut objs = on(model, 0x93, ds);
         objects(&mut objs, &[20, 41, 90]);
         let (exit, obj_end) = exit_and_pipe_end(&mut objs);
         assert!(obj_end > end + 18, "three objects lengthen the line");
         assert_eq!(exit, obj_end - lead, "{model:?} ds={ds}: object line");
 
-        let mut win = on(model, 0xB1, LineClock::Derived, ds);
+        let mut win = on(model, 0xB1, ds);
         window(&mut win, 47);
         let (exit, win_end) = exit_and_pipe_end(&mut win);
         assert_eq!(win_end, end + 6, "a window start costs six dots");
         assert_eq!(exit, win_end - lead, "{model:?} ds={ds}: window line");
 
-        let mut both = on(model, 0xB3, LineClock::Derived, ds);
+        let mut both = on(model, 0xB3, ds);
         window(&mut both, 47);
         objects(&mut both, &[20, 90]);
         let (exit, both_end) = exit_and_pipe_end(&mut both);
@@ -113,22 +111,15 @@ fn mode3_exit_reads_at_one_instant_on_every_line() {
 /// restarted fetcher's whole tile.
 #[test]
 fn object_on_a_window_first_pixel_pays_the_window_grid_alignment() {
-    let end = |clock, xs: &[u8]| {
-        let mut p = on(Model::Cgb, 0xB3, clock, true);
+    let end = |xs: &[u8]| {
+        let mut p = on(Model::Cgb, 0xB3, true);
         window(&mut p, 8);
         objects(&mut p, xs);
         pipe_end(&mut p)
     };
     let nine_on_0 = [8u8; 9];
     let one_and_eight = [8u8, 9, 9, 9, 9, 9, 9, 9, 9];
-    assert_eq!(
-        end(LineClock::Derived, &one_and_eight),
-        end(LineClock::Derived, &nine_on_0) + 5
-    );
-    assert_eq!(
-        end(LineClock::Legacy, &one_and_eight),
-        end(LineClock::Legacy, &nine_on_0)
-    );
+    assert_eq!(end(&one_and_eight), end(&nine_on_0) + 5);
 }
 
 /// `window/m2int_wxA6_scx{2,3}_m3stat_{1,2}` [dmg08]: a DMG WX 166 line
@@ -137,15 +128,15 @@ fn object_on_a_window_first_pixel_pays_the_window_grid_alignment() {
 #[test]
 fn dmg_wx166_line_is_a_bare_line() {
     for scx in [0u8, 2, 3, 5] {
-        let mut bare = on(Model::Dmg, 0x91, LineClock::Derived, false);
+        let mut bare = on(Model::Dmg, 0x91, false);
         bare.write(0xFF43, scx);
-        let mut win = on(Model::Dmg, 0xB1, LineClock::Derived, false);
+        let mut win = on(Model::Dmg, 0xB1, false);
         win.write(0xFF43, scx);
         window(&mut win, 166);
         assert_eq!(pipe_end(&mut win), pipe_end(&mut bare), "SCX {scx}");
     }
-    let mut bare = on(Model::Dmg, 0x91, LineClock::Derived, false);
-    let mut obj = on(Model::Dmg, 0xB3, LineClock::Derived, false);
+    let mut bare = on(Model::Dmg, 0x91, false);
+    let mut obj = on(Model::Dmg, 0xB3, false);
     window(&mut obj, 166);
     objects(&mut obj, &[167]);
     assert_eq!(pipe_end(&mut obj), pipe_end(&mut bare) + 6);
@@ -158,7 +149,7 @@ fn dmg_wx166_line_is_a_bare_line() {
 fn object_alignment_follows_the_latched_fine_scroll() {
     let xs: Vec<u8> = (0..10).map(|i| 8 + 8 * i).collect();
     let line = |scx: u8, write: Option<u16>| {
-        let mut p = on(Model::Cgb, 0x93, LineClock::Derived, true);
+        let mut p = on(Model::Cgb, 0x93, true);
         p.write(0xFF43, scx);
         objects(&mut p, &xs);
         if let Some(at) = write {
@@ -190,10 +181,10 @@ fn ds_window_reenable_deadline_moves_with_the_fine_scroll() {
         (5, 99, true),
         (5, 101, false),
     ] {
-        let mut bare = on(Model::Cgb, 0x91, LineClock::Derived, true);
+        let mut bare = on(Model::Cgb, 0x91, true);
         bare.write(0xFF43, scx);
         let bare_end = pipe_end(&mut bare);
-        let mut p = on(Model::Cgb, 0xB1, LineClock::Derived, true);
+        let mut p = on(Model::Cgb, 0xB1, true);
         p.write(0xFF43, scx);
         window(&mut p, 7);
         ds_write(&mut p, 61, 0xFF40, 0x91);
@@ -209,12 +200,12 @@ fn ds_window_reenable_deadline_moves_with_the_fine_scroll() {
 /// line runs longer than a bare one; from the match on the window draws.
 #[test]
 fn cgb_window_disable_inside_the_decided_start_lengthens_the_line() {
-    let mut bare = on(Model::Cgb, 0x91, LineClock::Derived, false);
+    let mut bare = on(Model::Cgb, 0x91, false);
     bare.write(0xFF43, 3);
     let bare_end = pipe_end(&mut bare);
     let ends: Vec<u16> = (92..112)
         .map(|start| {
-            let mut p = on(Model::Cgb, 0xB1, LineClock::Derived, false);
+            let mut p = on(Model::Cgb, 0xB1, false);
             p.write(0xFF43, 3);
             window(&mut p, 16);
             run_to(&mut p, LINE, start);
@@ -248,7 +239,7 @@ fn cgb_window_disable_inside_the_decided_start_lengthens_the_line() {
 fn objects_on_the_last_pixel_position_do_not_hold_the_mode0_interrupt() {
     /// The dots the interrupt-side latch and the mode-0 reading rise on.
     fn rises(model: Model, xs: &[u8]) -> (u16, u16) {
-        let mut p = on(model, 0x93, LineClock::Derived, false);
+        let mut p = on(model, 0x93, false);
         objects(&mut p, xs);
         run_to(&mut p, LINE, 84);
         let mut irq = None;
@@ -298,7 +289,7 @@ fn ss_write(ppu: &mut Ppu, p: u16, addr: u16, value: u8) {
 #[test]
 fn cgb_window_start_is_called_off_for_four_dots_past_the_stop_cut_off() {
     let line = |ds: bool, scx: u8, wx: u8, clear: Option<u16>| {
-        let mut p = on(Model::Cgb, 0xB1, LineClock::Derived, ds);
+        let mut p = on(Model::Cgb, 0xB1, ds);
         p.write(0xFF43, scx);
         window(&mut p, wx);
         match clear {
@@ -309,7 +300,7 @@ fn cgb_window_start_is_called_off_for_four_dots_past_the_stop_cut_off() {
         pipe_end(&mut p)
     };
     for (ds, scx) in [(false, 3u8), (true, 0)] {
-        let mut bare = on(Model::Cgb, 0x91, LineClock::Derived, ds);
+        let mut bare = on(Model::Cgb, 0x91, ds);
         bare.write(0xFF43, scx);
         let bare = pipe_end(&mut bare);
         for wx in 15u8..=18 {

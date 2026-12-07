@@ -6,16 +6,6 @@
 use super::*;
 
 impl Interconnect {
-    /// Double-speed accessibility bypass. At double speed the whole-M-cycle
-    /// `m0_access_edge`/`pal_access_edge` stamp is mis-framed (the mode-0 flip
-    /// lands at the reclocked render dot), so a DS OAM/VRAM/palette read routes
-    /// through the `Ppu::{oam,vram,pal}_*_blocked` laws instead (they
-    /// carry the DS line-end / entry / palette-pipe boundaries). Single speed
-    /// keeps the stamp.
-    fn ev_ds_access(&self) -> bool {
-        self.double_speed
-    }
-
     pub(super) fn wram_index(&self, addr: u16) -> usize {
         let offset = usize::from(addr & 0x1FFF);
         if offset < 0x1000 {
@@ -127,11 +117,8 @@ impl Interconnect {
         match self.model {
             Model::Cgb => {
                 // The CGB FEA0-FEFF extra OAM RAM mirrors OAM read
-                // blocking, including the cc+2 MID-phase second-half
-                // unblock view (sub-dot event-phase model).
-                if self.ppu.oam_read_blocked()
-                    || (!self.ev_ds_access() && stamp_blocks(self.m0_access_edge, ACCESS_PHASE))
-                {
+                // blocking.
+                if self.ppu.oam_read_blocked() {
                     0xFF
                 } else {
                     self.extra_oam[Self::extra_oam_index(addr)]
@@ -193,37 +180,10 @@ impl Interconnect {
                     self.drive_ext_bus(byte)
                 }
             },
-            // cc+2 MID-phase VRAM read: a second-half mode-3→mode-0 unblock is
-            // not yet visible here (same edge as the OAM read below). At double
-            // speed the straddle stamp is mis-framed, so the release laws live
-            // in `Ppu::{oam,vram}_read_blocked` / `ds_lineend_open`
-            // (`postread_scx5_ds_2`) — EXCEPT a readback within 8 dots of a
-            // same-line VRAM write attempt (`vram_wr_recent`), whose M-cycle
-            // cost SameBoy spreads across the readback, so it keeps the straddle
-            // stamp (`vramw_m3end_scx5_ds_{2,4}`). Suppressed while an HDMA is
-            // armed: the HDMA service seam writes VRAM at the same mode-0 entry,
-            // and the read-back interaction (gambatte dma/hdma_start_*) is the
-            // HDMA-seam increment's job.
-            0x8000..=0x9FFF
-                if (!self.ev_ds_access() || self.ppu.vram_wr_recent())
-                    && stamp_blocks(self.m0_access_edge, ACCESS_PHASE)
-                    && self.hdma_mode == HdmaMode::Disabled =>
-            {
-                0xFF
-            }
             0x8000..=0x9FFF => self.ppu.read(addr),
             0xA000..=0xBFFF => self.read_cart_ram(addr),
             0xC000..=0xFDFF => self.read_wram_bus(addr),
-            0xFE00..=0xFE9F => {
-                // cc+2 MID-phase OAM read: a mode-3→mode-0 unblock landing
-                // in this M-cycle's second half is not yet visible here
-                // (sub-dot event-phase model).
-                if !self.ev_ds_access() && stamp_blocks(self.m0_access_edge, ACCESS_PHASE) {
-                    0xFF
-                } else {
-                    self.ppu.read(addr)
-                }
-            }
+            0xFE00..=0xFE9F => self.ppu.read(addr),
             0xFEA0..=0xFEFF => self.prohibited_read(addr),
             0xFF00..=0xFF7F => self.io_read(addr),
             0xFF80..=0xFFFE => self.hram[usize::from(addr - 0xFF80)],
@@ -268,13 +228,6 @@ impl Interconnect {
         }
         match addr {
             0x0000..=0x7FFF => self.cart.write_rom(addr, value),
-            // cc+2 MID-phase VRAM write: a second-half mode-3→mode-0 unblock is
-            // not yet visible here, so the write is still locked out (dropped) —
-            // same edge as the OAM/VRAM read. The straddle stamp stays even at
-            // double speed: bypassing it here drops the SameBoy-passing
-            // `vramw_m3end_scx5_ds_4` (the write side of the co-temporality;
-            // only the reads + the OAM write resolve through the laws).
-            0x8000..=0x9FFF if stamp_blocks(self.m0_access_edge, ACCESS_PHASE) => {}
             0x8000..=0x9FFF => self.intf |= self.ppu.write(addr, value) & IF_MASK,
             0xA000..=0xBFFF => self.cart.write_ram(addr, value),
             0xC000..=0xFDFF => {
@@ -282,11 +235,8 @@ impl Interconnect {
                 self.wram[i] = value;
             }
             0xFE00..=0xFE9F => {
-                // CPU OAM writes are dropped while DMA owns OAM, and while
-                // the cc+2 MID view still reads mode 3 (sub-dot phase).
-                if self.dma_conflict.is_none()
-                    && (self.ev_ds_access() || !stamp_blocks(self.m0_access_edge, ACCESS_PHASE))
-                {
+                // CPU OAM writes are dropped while DMA owns OAM.
+                if self.dma_conflict.is_none() {
                     self.intf |= self.ppu.write(addr, value) & IF_MASK;
                 }
             }

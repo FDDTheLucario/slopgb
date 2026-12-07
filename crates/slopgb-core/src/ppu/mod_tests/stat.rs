@@ -116,56 +116,6 @@ fn mode_for_interrupt_swings_two_dots_against_the_visible_mode() {
     assert!(lag_seen, "mode-0 lag window observed");
 }
 
-/// The mode-2 lead is suppressed on line 0 — the OAM STAT IRQ
-/// does not fire one dot early there (`display.c:1778` "except on line 0"), so
-/// at dot 3 the IRQ mode does NOT read `2` (no lead), unlike lines 1-143. Line 0
-/// instead pulses the OAM source *at* the visible mode→2 edge (dot 4,
-/// `display.c:1792`'s unconditional set), then falls to NONE.
-///
-/// Line 0's dots 0-3 carry the VBlank source (mode 1), NOT the
-/// visible mode (0). SameBoy never re-sets `mode_for_interrupt` between the
-/// line-144 entry (`= 1`) and line 0's OAM step (`= 2`), so the IRQ mode holds 1
-/// across vblank and into line 0's first dots — keeping the STAT line high when
-/// VBlank is enabled, so the line-0 OAM rise raises no spurious edge
-/// (`m1/m2m1irq_ifw_2`). It is decoupled from the visible FF41 mode (still 0).
-#[test]
-fn mode_for_interrupt_has_no_mode2_lead_on_line_0() {
-    let mut p = legacy(Model::Dmg);
-    p.write(0xFF40, 0x91); // LCD + BG on
-    run_to(&mut p, 1, 0); // past the LCD-on glitch line 0
-    run_to(&mut p, 0, 3); // a steady (frame 2) line 0, at the lead dot
-    assert!(!p.glitch_line, "steady line 0, not the enable glitch line");
-    assert_eq!(
-        (p.vis_mode(), p.mode_for_interrupt()),
-        (0, 1),
-        "line 0 dot 3: no mode-2 lead — the IRQ mode carries the VBlank source \
-         (mode 1) from line 144, decoupled from the visible mode-0 carryover; a \
-         lead would make it read 2 here, as it does on line 1"
-    );
-    // Line 0's OWN OAM pulse: at the visible edge (dot 4), not one dot early.
-    run_to(&mut p, 0, 4);
-    assert_eq!(
-        (p.vis_mode(), p.mode_for_interrupt()),
-        (2, 2),
-        "line 0 dot 4: OAM pulse at the visible edge (no lead)"
-    );
-    // Then the source falls to NONE for the OAM-search body (so a later LYC
-    // rise can re-fire — STAT blocking), like every other line.
-    run_to(&mut p, 0, 5);
-    assert_eq!(
-        p.mode_for_interrupt(),
-        crate::stat_update::MODE_FOR_INTERRUPT_NONE,
-        "line 0 dot 5: OAM source falls to NONE after its 1-dot pulse"
-    );
-    // Contrast: the same dot-3 lead on the next line DOES fire early.
-    run_to(&mut p, 1, 3);
-    assert_eq!(
-        (p.vis_mode(), p.mode_for_interrupt()),
-        (0, 2),
-        "line 1 dot 3 leads"
-    );
-}
-
 /// On lines 1-143 the OAM (mode-2) IRQ source is carried across the
 /// *whole* line-start window (dots 0-3), not just pulsed at dot 3. SameBoy sets
 /// `mode_for_interrupt = 2` at the prior line's end (`display.c:2138`, skipped
@@ -197,43 +147,6 @@ fn mode_for_interrupt_holds_oam_source_across_line_start() {
         (2, crate::stat_update::MODE_FOR_INTERRUPT_NONE),
         "line 5 dot 4: visible byte reads 2 but the OAM source has fallen to NONE"
     );
-}
-
-/// The VBlank interrupt-facing mode (`display.c` 144-152 loop +
-/// line-153 tail). Line 144 still reads line 143's HBlank carryover (mode 0)
-/// for its first dots, flips to the VBlank source (mode 1) at the vblank-entry
-/// step (`display.c:2178` `mode_for_interrupt = 1`, ~dot 4), and every later
-/// vblank line (145-153) holds mode 1: there is no mode-2 carryover into vblank
-/// (`display.c:2138` skips `LINES-1`) and no `-1` gap. The per-line DMG OAM
-/// vblank pulses and the line-144 OAM IF pokes are *direct* `IF |= 2` writes in
-/// the STAT engine (`display.c:2160`, `:2185`), not `mode_for_interrupt`
-/// transitions, so they are not modelled in this field.
-#[test]
-fn mode_for_interrupt_vblank_timeline() {
-    let mut p = legacy(Model::Dmg);
-    p.write(0xFF40, 0x91);
-    for dot in 0..4u16 {
-        run_to(&mut p, 144, dot);
-        assert_eq!(
-            p.mode_for_interrupt(),
-            0,
-            "line 144 dot {dot}: HBlank carryover"
-        );
-    }
-    run_to(&mut p, 144, 4);
-    assert_eq!(
-        p.mode_for_interrupt(),
-        1,
-        "line 144 dot 4: VBlank source raised"
-    );
-    for line in [145u8, 150, 153] {
-        run_to(&mut p, line, 80);
-        assert_eq!(
-            p.mode_for_interrupt(),
-            1,
-            "vblank line {line}: holds mode 1"
-        );
-    }
 }
 
 /// Cycle-exact mode-3 length, validated as a parallel function.
@@ -468,9 +381,8 @@ fn glitch_line_mode3_backdates_four_dots() {
 
 /// The LCD-enable glitch line raises NO mode-0 (HBlank) STAT IRQ in its
 /// line-start prefix (single speed). The glitch prefix shows visible mode 0
-/// but it is the LCD-enable glitch, not a real hblank, so `stat_line_level` /
-/// `stat_write_trigger_dmg` suppress the HBlank source there: the SS prefix
-/// selects NONE, and only the real post-render glitch m0 fires
+/// but it is the LCD-enable glitch, not a real hblank, so the HBlank source
+/// is suppressed there: the prefix selects NONE, and only the real post-render glitch m0 fires
 /// (`enable_display/ly0_m0irq_trigger` wants out0, not E2). (`dmg()` is single
 /// speed, so the `!ds` gate is active here.)
 #[test]
@@ -521,9 +433,8 @@ fn glitch_line_prefix_suppresses_m0_irq() {
 /// the cc+0 view of what its cc+4 trailing edge sees 4 dots later — the next
 /// line (line 1) at dots 0-3 (the −4 read offset). There the DMG readable
 /// coincidence flag is forced invalid (no-match), so the glitch compare drops
-/// Some(0)→None for those 4 dots. The IRQ side is untouched (the glitch line's
-/// `ly_for_comparison` is −1, so `cmp_irq`/the STAT engine never re-see
-/// the match).
+/// Some(0)→None for those 4 dots. The IRQ side is untouched (the STAT
+/// engine's comparator keeps comparing LY 0 on the glitch line).
 #[test]
 fn glitch_line_lyc_compare_backdates_four_dots() {
     let compare_at = |dot: u16| -> Option<u8> {
@@ -573,115 +484,6 @@ fn vis_hold_extends_visible_mode3_past_the_dispatch() {
         0,
         "no hold: dispatch flip reads mode 0 (byte-identical)"
     );
-}
-
-/// A WY write schedules its window-Y compare 1-8 half-dots out, on a fixed
-/// 4-dot phase per model (SameBoy `wy_check_scheduled`,
-/// `display.c:1557-1578`: `8 - ((wy_check_modulo + K) & 7)`; measured against
-/// slopgb's write frame as K = 0 CGB single speed / 0 DMG / 2 double speed). That deferred compare is what lets a
-/// mid-line write still trigger — or miss — this line's window, which a fixed
-/// per-line sample cannot express.
-#[test]
-fn scheduled_wy_check_lands_on_the_model_phase() {
-    fn check_dot(model: Model, ds: bool, write_dot: u16) -> u16 {
-        let mut p = Ppu::new(model);
-        p.enabled = true;
-        p.ds = ds;
-        p.lcdc = LCDC_ENABLE | LCDC_WIN_ENABLE;
-        p.line = 40;
-        p.ly = 40;
-        p.dot = write_dot;
-        p.wy = 40;
-        p.schedule_wy_check();
-        for _ in 0..64 {
-            p.dhalf ^= 1;
-            if p.dhalf == 0 {
-                p.dot += 1;
-            }
-            p.wy_check_scheduled_tick();
-            if p.wy_triggered {
-                return p.dot;
-            }
-        }
-        panic!("scheduled wy_check never fired");
-    }
-    // CGB single speed: the compare lands on dot = 0 (mod 4), never on the
-    // write's own dot.
-    assert_eq!(check_dot(Model::Cgb, false, 96), 100);
-    assert_eq!(check_dot(Model::Cgb, false, 97), 100);
-    // Double speed sits a dot earlier on the same 4-dot grid; DMG measures to
-    // the same phase as CGB single speed on slopgb's write frame.
-    assert_eq!(check_dot(Model::Dmg, false, 96), 100);
-    assert_eq!(check_dot(Model::Cgb, true, 96), 99);
-}
-
-/// The compare reads the ARCHITECTURAL WY (SameBoy `io_registers[GB_IO_WY]`),
-/// so a write that moves WY away before the scheduled compare runs leaves the
-/// window un-triggered for the whole frame — the `late_wy_*toFF` un-trigger.
-#[test]
-fn scheduled_wy_check_reads_the_settled_wy() {
-    let mut p = Ppu::new(Model::Cgb);
-    p.enabled = true;
-    p.lcdc = LCDC_ENABLE | LCDC_WIN_ENABLE;
-    p.line = 40;
-    p.ly = 40;
-    p.dot = 96;
-    p.wy = 40;
-    p.schedule_wy_check();
-    // A second write lands before the compare's 4-dot boundary.
-    p.wy = 0xFF;
-    for _ in 0..16 {
-        p.dhalf ^= 1;
-        if p.dhalf == 0 {
-            p.dot += 1;
-        }
-        p.wy_check_scheduled_tick();
-    }
-    assert!(
-        !p.wy_triggered,
-        "WY moved away before the compare: no trigger"
-    );
-}
-
-/// slopgb's WX comparator matches ahead of SameBoy's activation test by the
-/// SCX fine-scroll discard for a WX <= 7 window (the prefill match is fixed at
-/// `pos_dot == WX + 6` here while SameBoy's `position_in_line` waits the
-/// discard out), so the window-Y latch is sampled that far ahead. Dual-traced
-/// on `gambatte/window/arg/late_wy_FFto2_ly2{,_scx2,_scx3,_scx5}`.
-#[test]
-fn window_activation_samples_wy_at_the_fine_scroll_shifted_instant() {
-    fn acts(scx: u8, write_dot: u16) -> bool {
-        let mut p = legacy(Model::Cgb);
-        p.enabled = true;
-        p.lcdc = LCDC_ENABLE | LCDC_WIN_ENABLE;
-        p.line = 2;
-        p.ly = 2;
-        p.eff.wx = 7;
-        p.eff.scx = scx;
-        p.render.hunt_fine = scx;
-        p.dot = write_dot;
-        p.wy = 2;
-        p.schedule_wy_check();
-        // Advance to the WX comparator match at dot 97.
-        while p.dot < 97 {
-            p.dhalf ^= 1;
-            if p.dhalf == 0 {
-                p.dot += 1;
-            }
-            p.wy_check_scheduled_tick();
-        }
-        p.wy_triggered_for_activation()
-    }
-    // Write at dot 96 -> compare due at dot 100. SameBoy activates at
-    // 97 + SCX&7, so the compare makes it only above SCX&7 = 3.
-    assert!(!acts(0, 96), "SCX 0: activation at 97, compare at 100");
-    assert!(
-        !acts(3, 96),
-        "SCX 3: compare lands ON the activation dot 100"
-    );
-    assert!(acts(5, 96), "SCX 5: activation at 102, compare at 100");
-    // A write a boundary earlier is already latched at the match.
-    assert!(acts(0, 92), "compare at 96 latches before the match");
 }
 
 /// A polled FF41 read on a bare line reads mode 0 from five dots before

@@ -110,51 +110,10 @@ fn cgb_halt_wake_misses_a_mode0_rise_in_its_own_cycle() {
     }
 }
 
-/// The pure-LYC rise's half-cycle halt law (`Ppu::take_lyc_rise` →
-/// `if_late`), CGB single speed. The coincidence fires at the line's dot 4,
-/// the second half of that M-cycle, so the halt-exit sampler misses it for
-/// one cycle — except on line 153, whose `ly_for_comparison` table matches
-/// two dots later (dot 6, the first half) and wakes at once. SameBoy lands
-/// the LYC=1, 144 and 153 dispatches on ONE dot; without the mask the
-/// ordinary anchors wake a cycle early and their ISR reads FF41 four dots
-/// short (gambatte dma/{g,h}dma_cycles_*).
+/// A DMG LYC rise wakes a halt in its own M-cycle: no half-cycle mask holds
+/// it back.
 #[test]
-fn lyc_rise_second_half_commit_is_halt_late_cgb() {
-    for (lyc, late) in [(1u8, true), (144, true), (153, false)] {
-        let mut b = ic(Model::Cgb);
-        // Pins the legacy clock; the derived rules are in `line_clock_tests.rs`.
-        b.ppu.set_line_clock(crate::debug::LineClock::Legacy);
-        b.ie = 0x02;
-        b.write(0xFF45, lyc);
-        b.write(0xFF41, 0x40); // LYC STAT source
-        b.write(0xFF40, 0x91);
-        // Advance whole M-cycles to the coincidence, dropping every other
-        // rise so only the LYC edge is left standing.
-        let mut fired = false;
-        for _ in 0..20_000 {
-            b.intf = 0;
-            b.tick();
-            if b.pending() == 0x02 {
-                fired = true;
-                break;
-            }
-        }
-        assert!(fired, "lyc {lyc}: coincidence fired");
-        assert_eq!(
-            b.pending_halt_wake(),
-            if late { 0 } else { 0x02 },
-            "lyc {lyc}: halt-wake view"
-        );
-        b.tick();
-        assert_eq!(b.pending_halt_wake(), 0x02, "lyc {lyc}: visible next cycle");
-    }
-}
-
-/// The pure-LYC halt mask is CGB single-speed only: the DMG family emits its
-/// line-153 LYC on the dispatch frame already (`stat_irq/reclock.rs`) and a
-/// double-speed M-cycle is two dots, so neither carries the half split.
-#[test]
-fn lyc_rise_halt_mask_is_cgb_single_speed_only() {
+fn dmg_lyc_rise_is_never_halt_masked() {
     let mut b = ic(Model::Dmg);
     b.ie = 0x02;
     b.write(0xFF45, 1);
@@ -333,31 +292,4 @@ fn serial_transfer_requests_if_bit3() {
     ticks(&mut b, 8 * 128 + 2);
     assert_eq!(b.read(0xFF0F) & 0x08, 0x08);
     assert_eq!(b.read(0xFF01), 0xFF);
-}
-
-/// The line-start acknowledge widening skips CGB line 0. On CGB the line-0
-/// LYC/OAM emission is decoupled to dot 4, a whole M-cycle past a dot-0
-/// acknowledge, so the dispatch cannot fold that rise in and it is DELIVERED
-/// (`lyc153int_m2irq_late_retrigger_1` [Cgb], ack at 0:0, want 2); the same
-/// acknowledge on line 153 or 144 sits co-instant with its emission and the
-/// widened window consumes it (`ly0/lycint152_lyc{0,153}irq_late_retrigger_2`,
-/// `m1/lycint{143_m1irq,_vblankirq}_late_retrigger_2`). DMG keeps line 0 — its
-/// pulse is not decoupled.
-#[test]
-fn cgb_line0_acknowledge_takes_no_line_start_widening() {
-    let widen = |model: Model, line: u8| {
-        let mut b = ic(model);
-        // Pins the legacy clock; the derived rules are in `line_clock_tests.rs`.
-        b.ppu.set_line_clock(crate::debug::LineClock::Legacy);
-        b.write_no_tick(0xFF40, 0x91);
-        while b.ppu.line_dot() != (line, 0) {
-            b.tick();
-        }
-        b.ack(1);
-        b.ack_squash_dots
-    };
-    assert_eq!(widen(Model::Cgb, 0), 2, "CGB line 0: no widening");
-    assert_eq!(widen(Model::Cgb, 153), 6, "CGB line 153: widened");
-    assert_eq!(widen(Model::Cgb, 144), 6, "CGB line 144: widened");
-    assert_eq!(widen(Model::Dmg, 0), 6, "DMG line 0 keeps the widening");
 }

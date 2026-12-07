@@ -167,7 +167,7 @@ impl Interconnect {
         w.u64(self.stat_vis_from_t);
         w.u8(self.halt_exit_gate);
         w.u8(self.stop_div_reset_in);
-        w.write_opt(&self.m0_access_edge, |w, &v| w.u8(v));
+        w.bool(false); // retired: the OAM/VRAM unblock stamp
         w.write_opt(&self.pal_access_edge, |w, &v| w.u8(v));
         w.write_opt(&self.stat_mode_edge, |w, &v| w.u8(v));
         w.u8(self.ack_squash_mask);
@@ -270,7 +270,7 @@ impl Interconnect {
         if r.version() <= 18 {
             r.skip(1)?; // the retired late STAT IF copy
         }
-        self.m0_access_edge = r.read_opt(Reader::u8)?;
+        r.read_opt(Reader::u8)?; // retired: the OAM/VRAM unblock stamp
         self.pal_access_edge = r.read_opt(Reader::u8)?;
         self.stat_mode_edge = r.read_opt(Reader::u8)?;
         self.ack_squash_mask = r.u8()?;

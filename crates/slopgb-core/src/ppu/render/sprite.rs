@@ -15,10 +15,7 @@ impl Ppu {
     /// by the gambatte `sprite_late_{enable,disable}_spx*` and
     /// `sprite_late_late_disable_spx*` ladders.
     ///
-    /// CGB on the legacy clock: LCDC.1 must have been set for the whole window
-    /// of [`OBJ_ENABLE_LAG`] dots ending here, on the live `eff` view.
-    ///
-    /// CGB on the derived clock: always. LCDC.1 hides object pixels at the
+    /// CGB: always. LCDC.1 hides object pixels at the
     /// mixer (`output_pixel`) and leaves the fetch, and so mode 3's length,
     /// alone. gambatte [cgb04c], all with LCDC.1 clear:
     /// `sprites/late_disable_ds_1` (clear since VBlank, mode 3 still read at
@@ -28,14 +25,7 @@ impl Ppu {
     /// `oamdma/late_sp39x_4` rows, which never set it and read an
     /// object-length mode 3.
     pub(in crate::ppu) fn obj_fetch_enabled(&self) -> bool {
-        if !self.model.is_cgb() {
-            return self.eff.render_lcdc & LCDC_OBJ_ENABLE != 0;
-        }
-        if self.derived() {
-            return true;
-        }
-        let window = (1u8 << (OBJ_ENABLE_LAG + 1)) - 1;
-        self.obj_en_lag & window == window
+        self.model.is_cgb() || self.eff.render_lcdc & LCDC_OBJ_ENABLE != 0
     }
 
     /// Whether this line's selected objects cost mode-3 time: the scan chose
@@ -45,12 +35,11 @@ impl Ppu {
     /// and `window/late_wx_scx{3_2,5_1}` [dmg08]: OBJ off, references
     /// captured over a power-on OAM with objects on the measured lines —
     /// `power_on::dmg_obj_off_frame_ignores_power_on_oam`). CGB fetches
-    /// regardless of LCDC.1 on the derived clock, so it keeps the selection.
-    /// Both clocks apply it: with power-on OAM in place, a selection-only
-    /// count times every DMG OBJ-off line as if its garbage objects were
-    /// fetched.
+    /// regardless of LCDC.1, so it keeps the selection. With power-on OAM in
+    /// place, a selection-only count would time every DMG OBJ-off line as if
+    /// its garbage objects were fetched.
     pub(in crate::ppu) fn line_fetches_objects(&self) -> bool {
-        self.render.has_line_objects() && (self.model.is_cgb() || self.obj_fetch_enabled())
+        self.render.has_line_objects() && self.obj_fetch_enabled()
     }
 
     /// One dot of the serial OAM scan: latch + evaluate the entry whose
@@ -134,7 +123,7 @@ impl Ppu {
         // grow at the same write and latch dots (the ROMs differ only in their
         // two swapped LCDC constants) and all four select the sprite.
         //
-        // Derived clock, double speed: the live bit alone. Entry `n` takes a
+        // Double speed: the live bit alone. Entry `n` takes a
         // shrink sampled at `p = 3 + 2n` and misses one at `5 + 2n`
         // (late_sizechange{,_sp00,_sp01,_sp39}_ds_{1,2} [cgb04c]) — the
         // single-speed cut-off, `(3, 4] + 2n` — and that write's M-cycle ends
@@ -145,7 +134,7 @@ impl Ppu {
         // half-dot-early commit if such a row appears.
         let live = self.eff.lcdc & LCDC_OBJ_SIZE != 0;
         let tall = if self.model.is_cgb() {
-            live || (self.scan_obj_size && !(self.ds && self.derived()))
+            live || (self.scan_obj_size && !self.ds)
         } else {
             self.scan_obj_size
         };
@@ -216,8 +205,7 @@ impl Ppu {
     /// `+255` keeps that form non-negative without disturbing the low three bits
     /// or the tile key.
     ///
-    /// Legacy clock: a window starting mid-line keeps the BG phase. Derived
-    /// clock: a window start restarts the fetcher, so from there the phase is
+    /// A window start restarts the fetcher, so from there the phase is
     /// the window's ([`WINDOW_GRID`]) and an object on the window's first
     /// pixel waits out a whole tile fetch. `sprites/space/1pos8_8pos9_wx08_
     /// m3stat_ds_{1,2}` [cgb04c] (one object on pixel 0, eight on pixel 1 where
@@ -231,8 +219,8 @@ impl Ppu {
     /// its own line, and `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (mode 3 at
     /// 258, mode 0 at 262) leave room for the object's 6 dots only.
     ///
-    /// Derived clock: the BG phase is the fine scroll the line's start
-    /// latched, not the live SCX. `sprites/space/10spritesPrLine_late_scx4_
+    /// The BG phase is the fine scroll the line's start latched, not the
+    /// live SCX. `sprites/space/10spritesPrLine_late_scx4_
     /// ds_{1,2}` [cgb04c] write SCX 4 at `p` = 87 / 89 on a line of ten
     /// objects eight pixels apart: the first shortens the line to the SCX 4
     /// length (alignment 1 per object, as `10spritesPrLine_scx4_m3stat_ds`),
@@ -248,7 +236,7 @@ impl Ppu {
             u16::from(x) + 255 - u16::from(self.eff.wx)
         } else if x == 0 {
             u16::from(self.eff.scx & !7)
-        } else if self.derived() && self.render.hunt_done {
+        } else if self.render.hunt_done {
             u16::from(x) + u16::from(self.eff.scx & !7) + u16::from(self.render.hunt_fine & 7)
         } else {
             u16::from(x) + u16::from(self.eff.scx)
@@ -273,8 +261,8 @@ impl Ppu {
     /// plane 3 dots and the high plane 1 dot before the pipeline resumes, and
     /// the row joins the sprite FIFO with the high read (SameBoy display.c:
     /// 2019-2047 — the address, object size included, is formed afresh for
-    /// each plane). Derived clock, CGB: a dot earlier each, where the address
-    /// forms (`Ppu::fetch_picked_sprite`).
+    /// each plane). CGB: a dot earlier each, where the address forms
+    /// (`Ppu::fetch_picked_sprite`).
     ///
     /// LCDC.2 against those dots, with `e` the dot the pipeline resumes on
     /// and `p` the write's sample: a CGB low plane takes a write sampled by
@@ -288,9 +276,7 @@ impl Ppu {
             if self.render.obj_lo_at[i] == now {
                 self.render.obj_lo_at[i] = 0;
                 self.render.obj_lo[i] = self.vram[self.sprite_row_addr(i)];
-                if self.derived() {
-                    self.render.sel_glitch_data = self.render.obj_lo[i];
-                }
+                self.render.sel_glitch_data = self.render.obj_lo[i];
             }
             if self.render.obj_hi_at[i] == now {
                 self.render.obj_hi_at[i] = 0;
@@ -376,13 +362,12 @@ impl Ppu {
         }
     }
 
-    /// Derived clock, DMG family: the pixel popping now is the line's
-    /// first, which is latched after the write of its own dot has gone
+    /// DMG family: the pixel popping now is the line's first, which is latched after the write of its own dot has gone
     /// through. The mixer reads LCDC.0 and the palettes for it as that
     /// write leaves them (docs/hardware-state/line-start-timeline.md, "The
     /// first pixel is latched past the write").
     fn first_pixel_latch(&self) -> bool {
-        self.render.lx == 0 && self.derived() && !self.model.is_cgb()
+        self.render.lx == 0 && !self.model.is_cgb()
     }
 
     /// LCDC as the mixer sees it for the pixel popping now: the pipeline

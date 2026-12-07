@@ -13,7 +13,7 @@ use super::*;
 impl Interconnect {
     pub(super) fn halt_wake_mid_impl(&mut self) -> u8 {
         let mut w = self.pending_halt_wake();
-        // Derived clock, DMG: the M-cycle after HALT's prefetch wakes only
+        // DMG: the M-cycle after HALT's prefetch wakes only
         // on a flag that stood when the prefetch ended. The mode-0 rise at
         // `p (258, 259]` (SCX 3) wakes a HALT whose prefetch sampled at
         // `p = 254` on the M-cycle sampling at 262, and one whose prefetch
@@ -23,42 +23,6 @@ impl Interconnect {
         let entry = std::mem::take(&mut self.halt_entry_if);
         if entry != 0 {
             w &= entry;
-        }
-        // Sub-M-cycle WAKE peek (CGB single-speed, legacy clock; the derived
-        // clock's wake is `fold_ppu_events`' one rule and its handler reads
-        // FF41 like any other). The PPU commits the
-        // mode-0 STAT IF at the END of the whole M-cycle that contains the
-        // flip, up to one M-cycle later than the projected flip dot; two rows
-        // whose flips differ by <4 dots (an SCX&7 delta) therefore commit — and
-        // wake — at the SAME whole-M-cycle boundary. Peek the rise in DOT space
-        // (`projected_flip_dot() <= dot`, a pure value peek — no machine
-        // advance, timer-safe) so the wake lands at the flip's M-cycle boundary
-        // and the resumed stream + FF41 read separate by the SCX delta. The
-        // resumed IME=1 dispatch's first FF41 read then rides the re-fetch
-        // boundary override (`Ppu::halt_refetch`), armed below.
-        let eager_cgb_halt = self.model.is_cgb() && !self.double_speed && !self.ppu.derived_cpu();
-        if eager_cgb_halt
-            && self.cpu_halted
-            && w & IF_STAT_BIT == 0
-            && self.ie & IF_STAT_BIT != 0
-            && self.ppu.m0_stat_flip_reached()
-        {
-            w |= IF_STAT_BIT;
-        }
-        if w != 0 {
-            // CGB halt-woken m0-STAT wake: arm the re-fetch boundary
-            // override for the IME=1 dispatch's first FF41 read (consumed
-            // one-shot at the line-boundary crossing in `Bus::read`). The
-            // m0-origin test mirrors the wake above's two cases: a natural
-            // whole-M-cycle IF commit (`stat_rise_m0`) or the sub-M-cycle peek
-            // (`m0_stat_flip_reached` ⇒ the rise landed this M-cycle — the
-            // `stat_m0_rise_within(0)` term catches the render-still-live edge).
-            if eager_cgb_halt
-                && w & IF_STAT_BIT != 0
-                && (self.ppu.stat_rise_m0() || self.ppu.stat_m0_rise_within(0))
-            {
-                self.ppu.set_halt_refetch(true);
-            }
         }
         w
     }
@@ -108,45 +72,8 @@ impl Interconnect {
                 // the clear consumes it (their `_2` siblings, want E0). This
                 // acknowledge runs at the push's commit, so the window is the
                 // remaining two T-cycles — 2 dots single speed, 1 in double
-                // speed. The MODE-0 (HBLANK) retrigger family
-                // (`late_m0irq_retrigger*_ds`) takes one dot more; HBLANK is
-                // the enabled STAT source (`stat_src_hblank`) only there.
-                self.ack_squash_dots = if self.double_speed {
-                    // (The derived clock raises it on its own dot.)
-                    if self.ppu.stat_src_hblank() && !self.ppu.derived_cpu() {
-                        2
-                    } else {
-                        1
-                    }
-                } else if !self.ppu.derived_cpu()
-                    && (matches!(self.ppu.line_dot().0, 0 | 153) || self.ppu.line_dot().1 == 0)
-                    && (!self.model.is_cgb() || self.ppu.line_dot().0 != 0)
-                {
-                    // Line-start emissions: on lines 0 and 153, and on any
-                    // line's first dot, the LYC/OAM IF lands one M-cycle past
-                    // this acknowledge (the dot-4 LYC=153 emission decouple and
-                    // the line-start OAM pulse both sit there), so the window
-                    // widens by that same 4 dots to keep the retriggers
-                    // consumed (`ly0/lycint152_lyc{0,153}irq_late_retrigger_2`,
-                    // `lyc153int_m2irq_late_retrigger_2`,
-                    // `m1/lycint{143_m1irq,_vblankirq}_late_retrigger_2`, want
-                    // E0) while their `_1` siblings still DELIVER.
-                    //
-                    // CGB excludes LINE 0, where its own emissions are already
-                    // decoupled to dot 4 — a full M-cycle past a dot-0
-                    // acknowledge, so the dispatch cannot fold them in and the
-                    // rise is delivered. The line-0 ack is
-                    // `lyc153int_m2irq_late_retrigger_1` [Cgb] (ack 0:0, want
-                    // 2 = delivered); the four rows the CGB widening lifts all
-                    // ack on line 153 or 144 (`lycint152_lyc0irq_2` at 153:8,
-                    // `lycint152_lyc153irq_2` at 153:0, `lycint143_m1irq_2` and
-                    // `lycint_vblankirq_2` at 144:0), where the emission is
-                    // co-instant with the ack. DMG keeps line 0: its line-0
-                    // pulse is not decoupled.
-                    6
-                } else {
-                    2
-                };
+                // speed.
+                self.ack_squash_dots = if self.double_speed { 1 } else { 2 };
                 // Carried-read peek: arm `read_carried` for a STAT OAM/HBlank ISR
                 // so the handler's first FF41 mode read takes the source's
                 // read-position carry (`isr_read_carry_hd`). Cleared one-shot after
@@ -191,7 +118,7 @@ impl Interconnect {
             return None;
         }
         let own = self.vram_dma_req.take();
-        // Derived clock: with an HBlank-DMA request meeting the operand's
+        // With an HBlank-DMA request meeting the operand's
         // M-cycle, the operand is not skipped: it runs as an opcode after
         // the pause, as read here. `dma/hdma_late_m3speedchange_inc_scx1_
         // {1,2,3}` (`stop` with operand `inc a`, the STOP one M-cycle later
@@ -203,17 +130,16 @@ impl Interconnect {
         // OAM DMA one byte further on. The value is this cycle's:
         // `hdma_transition_speedchange_7fffstop_inc` runs the `inc a` at
         // $8000 although VRAM reads $FF (mode 3) when the pause ends.
-        if own.is_some() && self.ppu.derived_cpu() {
+        if own.is_some() {
             self.stop_operand_kept = Some(operand);
         }
         own
     }
 
     /// How far the carry has come when STOP's reset lands on the divider's
-    /// step (`Timer::stop_div_reset`). The legacy clock has CPU CGB B/C's
-    /// reach on every revision.
+    /// step (`Timer::stop_div_reset`).
     fn stop_carry_reach(&self) -> u16 {
-        if self.ppu.later_revision() && self.ppu.derived_cpu() {
+        if self.ppu.later_revision() {
             crate::timer::STOP_CARRY_REACH_CGB_E
         } else {
             crate::timer::STOP_CARRY_REACH
@@ -289,7 +215,7 @@ impl Interconnect {
         // with the count latched (dma()'s halted path; pinned by
         // hdma_transition_speedchange_hdmalen*_hdma5 → $80|len vs
         // hdma_late_m3speedchange_hdma5_*_ds_1 → still active).
-        let in_window = self.hdma_mode == HdmaMode::ArmedLcdOn && self.ppu.hdma_period_law();
+        let in_window = self.hdma_mode == HdmaMode::ArmedLcdOn && self.ppu.hdma_period();
         let mut pending_req = self.vram_dma_req.take();
         if switching && !entering_ds {
             // Leaving double speed: the PPU/APU re-pace from the cycle
@@ -314,9 +240,8 @@ impl Interconnect {
             let own = self.stop_operand_cycle(skipped_addr, switching, entering_ds);
             pending_req = pending_req.or(own);
         }
-        if switching && interrupt_pending && self.ppu.derived_cpu() {
-            // Derived clock: no operand read and no pause; the DIV reset
-            // keeps its instant, two M-cycles on (`stop_div_reset_step`).
+        if switching && interrupt_pending {
+            // No operand read and no pause; the DIV reset keeps its instant, two M-cycles on (`stop_div_reset_step`).
             self.stop_div_reset_in = 2;
         } else {
             self.stop_div_reset(switching && !entering_ds);
@@ -338,7 +263,7 @@ impl Interconnect {
                 self.ppu.set_double_speed(true);
             }
             self.vram_dma_req = pending_req.or(self.vram_dma_req);
-            if self.ppu.derived_cpu() && self.ppu.later_revision() {
+            if self.ppu.later_revision() {
                 // CPU CGB E goes on one M-cycle later (`stop_div_reset_step`).
                 self.tick_machine();
             }
@@ -394,10 +319,10 @@ impl Interconnect {
             self.vram_dma_req = pending_req;
             self.run_vram_dma();
         }
-        // Derived clock: a negative advance is the PPU standing still at
-        // the start of the pause. A pause that never ticks (IE & IF already
-        // raised at the STOP) drops that hold: the PPU grid of a switch with
-        // an interrupt pending is not modelled on the derived clock.
+        // A negative advance is the PPU standing still at the start of the
+        // pause. A pause that never ticks (IE & IF already raised at the
+        // STOP) drops that hold: the PPU grid of a switch with an interrupt
+        // pending is not modelled.
         let derived_k = self.ppu.derived_switch_hd(entering_ds);
         let mut hold = derived_k.map_or(0, |k| k.min(0).unsigned_abs());
         while self.cycles < target && self.intf & self.ie & IF_MASK == 0 {
@@ -407,41 +332,12 @@ impl Interconnect {
         // The APU's re-pace lag covers the pause's first cycle only; a pause
         // that never ticked (IE & IF already raised) leaves none behind.
         self.apu.set_double_speed_lag(false);
-        // Post-switch CPU↔PPU realignment. Derived clock: K is
-        // `derived_switch_hd` — +4 half-dots entering; leaving, 0 here, the
-        // -2 being the held dot at the pause's start above. The rest of this
-        // block is the legacy clock, K = 2 half-dots per switching STOP.
-        // SameBoy's STOP withholds 5 T from the PPU feed (`speed_switch_freeze`,
-        // sm83_cpu.c:435/timing.c:469) while slopgb's gambatte-modeled pause runs
-        // the PPU throughout; the net alignment on the gambatte cgb04c pause is
-        // +2 half-dots per switch (K=2/switch lands the post-switch polled reads
-        // at SameBoy's read cfl − 4, and the half-dot bare exit
-        // E(scx) = 510 + 2*scx pins the scx1/scx2 `_1`/`_2` pairs). The
-        // STOP-shift install lets the `speedchange`/`lcd_offset` reads classify
-        // on the same un-shifted frame the `law_pos` consumers
-        // (`access.rs`, `stat_irq`, `ff0f`, `regs`, `lyc`, `blocking`) and the
-        // `vis_exit_hd` exit-table arms already read.
+        // Post-switch CPU↔PPU realignment, in 8 MHz half-dots. LCD on: K is
+        // `derived_switch_hd` — +4 entering; leaving, 0 here, the -2 being
+        // the held dot at the pause's start above. LCD off: entering 0,
+        // leaving 2, or 6 where the `sb_dsa8` shadow of SameBoy's
+        // `double_speed_alignment` reads 4.
         {
-            // K in 8 MHz HALF-dots (the grain): odd K leaves the PPU on a
-            // half-dot skew relative to the CPU grid (`dhalf` persists), the
-            // odd-mode alignment SameBoy's whole-freeze cannot represent.
-            //
-            // Legacy clock, LEAVE-only (DS→SS): the DS suite's calibration already ABSORBS the
-            // entering switch's frame error, so advancing there double-counts it;
-            // only the post-switch single-speed frame carries the un-absorbed
-            // gambatte-pause error the speedchange m3stat reads expose. Enter
-            // stays 0 (the offset1 dual-traces put the DS rows at the same +2
-            // missing as the SS rows, refuting an enter −2 split).
-            //
-            // Legacy clock: the machine epoch is +2 hd per leave (pinned by the lcd_offset
-            // enable-phase + offset2 count rows; two leaves fold to +8 ≡ 0
-            // mod 8). The m3stat READ laws want +2 hd per leave on top — that
-            // law-side surplus is the carried `lcd_phase_hd` (= 4 − k per
-            // leave), consumed by the read comparison so the read frame matches
-            // while polls/counts/LY see the +2 epoch. The leave shift is
-            // ALIGNMENT-DEPENDENT (the `sb_dsa8` shadow of SameBoy's
-            // `double_speed_alignment`): dsa7==4 leaves need +6 (offset3 count
-            // rows), dsa7∈{0,6} need +2 (offset1/offset2-leave2/speedchange).
             let k = if let Some(k) = derived_k {
                 k.max(0) as u64
             } else if entering_ds {
@@ -451,12 +347,10 @@ impl Interconnect {
             } else {
                 2
             };
-            // Record the leave for the post-switch exit table (the leave k
-            // is the table's class variable; LCD checked at the pause-end
-            // instant, so the lcdoff2 off-leave stays excluded).
+            // Record the leave for the post-switch exit table (LCD checked
+            // at the pause-end instant, so an LCD-off leave stays excluded).
             if !entering_ds {
-                let class = derived_k.map_or(k as u8, |_| self.ppu.derived_leave_class());
-                self.ppu.note_switch_leave(class);
+                self.ppu.note_switch_leave(self.ppu.derived_leave_class());
             }
             for _ in 0..k {
                 let ppu_if = self.ppu.tick_half();
@@ -470,22 +364,18 @@ impl Interconnect {
             // withholding delta; pinned by the offset1/offset2/offset3 dsa
             // values). Applied AFTER the k-advance so the NEXT leave reads the
             // corrected alignment.
-            self.ppu.add_lcd_shift((k / 2) as u16);
             self.ppu.dsa_pause_correction();
         }
         self.engage_halt_gate(false);
         self.vram_dma_unhalt(false);
-        if self.ppu.derived_cpu() {
-            // An HBlank starting in the first M-cycle after the pause
-            // starts no block. `dma/hdma_m0speedchange_late_m3wakeup_
-            // scx{1,2}_{1,2}` end the pause around the mode-0 start with
-            // two blocks armed and read FF55 three M-cycles on: `_1` reads
-            // $FF at both SCX (the HBlank is at least one M-cycle after the
-            // pause, and its block ran), `_2`, four dots later, $00 at both
-            // — at SCX 1 the HBlank began under the pause, at SCX 2 one dot
-            // later, inside this M-cycle.
-            self.halt_exit_gate = 1;
-        }
+        // An HBlank starting in the first M-cycle after the pause starts no
+        // block. `dma/hdma_m0speedchange_late_m3wakeup_scx{1,2}_{1,2}` end
+        // the pause around the mode-0 start with two blocks armed and read
+        // FF55 three M-cycles on: `_1` reads $FF at both SCX (the HBlank is
+        // at least one M-cycle after the pause, and its block ran), `_2`,
+        // four dots later, $00 at both — at SCX 1 the HBlank began under the
+        // pause, at SCX 2 one dot later, inside this M-cycle.
+        self.halt_exit_gate = 1;
         true
     }
 

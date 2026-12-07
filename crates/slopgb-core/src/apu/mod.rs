@@ -76,10 +76,6 @@ pub struct Apu {
     /// docs/hardware-state/apu.md). Not serialized: a state loads into a
     /// same-model machine, like `Interconnect::model`.
     model: Model,
-    /// The machine runs the hardware-derived rules (the default line clock,
-    /// [`crate::debug::LineClock::Derived`]); the legacy clock keeps the ones
-    /// it was measured with. Not serialized, like `model`.
-    derived: bool,
     /// Bits a PCM12/PCM34 read drops this machine cycle (CGB 0-C, SameBoy
     /// `apu.pcm_mask`): reset every [`Self::tick`]; the noise channel stepping
     /// on the cycle's last 2 MHz edge from a 0 sample hides its new sample
@@ -253,7 +249,6 @@ impl Apu {
         let mut apu = Self {
             cgb,
             model,
-            derived: true,
             pcm_mask: [0xFF; 2],
             pulse_rise: 0,
             // The boot ROM leaves the APU powered on; the interconnect's
@@ -438,14 +433,9 @@ impl Apu {
     /// (`Ppu::derived_switch_hd`): the grid moves a dot against the CPU's,
     /// and with the two in step that dot comes out of a whole 2 MHz cycle.
     /// The gambatte `*ch1_duty0_pos6_to_pos7_timing*` pairs bracket the
-    /// switch to within a dot of that (docs/hardware-state/apu.md). The
-    /// legacy clock moves the grid a dot either way and gives up no cycle.
+    /// switch to within a dot of that (docs/hardware-state/apu.md).
     pub fn leave_double_speed(&mut self) {
-        self.lag = if self.derived {
-            self.lag - 1
-        } else {
-            self.lag ^ 1
-        };
+        self.lag -= 1;
     }
 
     /// The pause of a switching STOP that ENTERS double speed is two dots
@@ -478,20 +468,15 @@ impl Apu {
     /// 69 and 68 (same-suite `channel_1_align`: 19 and 20 after the
     /// power-on).
     fn trigger_ahead(&self) -> u16 {
-        u16::from(self.derived && self.model == Model::Cgb)
+        u16::from(self.model == Model::Cgb)
     }
 
     /// Whether the NRx4 frequency-high step-back fires on either countdown
     /// parity ([`Pulse::write_nrx4_freq`]): everywhere but the AGB, whose
     /// same-suite `channel_1_freq_change_timing-A` row has it in the first
-    /// cycle after a step only. The legacy clock, whose CPU CGB C steps a
-    /// cycle later, keeps both parities to CPU CGB E.
+    /// cycle after a step only.
     fn step_back_any_parity(&self) -> bool {
-        if self.derived {
-            self.model != Model::Agb
-        } else {
-            self.model == Model::CgbE
-        }
+        self.model != Model::Agb
     }
 
     /// One DIV-APU event (falling edge of the DIV-APU bit), structured like
@@ -519,9 +504,8 @@ impl Apu {
         if self.div_divider & 7 == 7 {
             // A clock inside a trigger's restart is lost
             // ([`Pulse::envelope_hold`]).
-            let holds = self.derived;
             for ch in [&mut self.ch1, &mut self.ch2] {
-                if !(holds && ch.envelope_hold != 0) {
+                if ch.envelope_hold == 0 {
                     ch.envelope.countdown_event();
                 }
             }
@@ -550,7 +534,7 @@ impl Apu {
         // trigger 4 cycles ahead of the clock loses it on dmg08 and 8 ahead
         // keeps it, 8 ahead loses it on cgb04c and 12 ahead keeps it
         // (gambatte `sound/ch1_init_reset_sweep_counter_timing_{1..12}`).
-        let held = self.derived && self.ch1.sweep_restart_hold != 0;
+        let held = self.ch1.sweep_restart_hold != 0;
         if self.div_divider & 3 == 3 && !held {
             let reload = if during_div_write && !self.last_double_speed {
                 1
@@ -799,7 +783,7 @@ impl Apu {
     /// distance from the power-on write 4 and 5 cycles after the power-off
     /// (same-suite `channel_1_align_cpu`).
     fn phase_runs_while_off(&self) -> bool {
-        self.derived && self.model == Model::Cgb
+        self.model == Model::Cgb
     }
 
     /// NR52 bit 7 set: the frame sequencer restarts (div_divider), the 2 MHz
@@ -827,9 +811,7 @@ impl Apu {
         // in single speed (gambatte sound.cpp `PSG::reset`).
         self.lag = i8::from(!self.last_double_speed);
         let bit = if self.last_double_speed { 13 } else { 12 };
-        if self.derived {
-            self.prev_div = self.prev_div.wrapping_add(4);
-        }
+        self.prev_div = self.prev_div.wrapping_add(4);
         if (self.prev_div >> bit) & 1 == 1 {
             self.skip_div_event = SkipDivEvent::Skip;
             self.div_divider = 1;
@@ -922,28 +904,21 @@ impl Apu {
     /// read's own machine cycle in single speed. Same-suite
     /// `channel_1_freq_change_timing-cgb0BC` reads 0 in the step's
     /// double-speed cycle and in the next one; at single speed 0 in the
-    /// step's machine cycle and the sample in the one after. The legacy
-    /// clock hides the latest cycle's step only.
+    /// step's machine cycle and the sample in the one after.
     fn read_mask(&self, i: usize) -> u8 {
         if self.model != Model::Cgb {
             return 0xFF;
         }
         let mut mask = self.pcm_mask[i];
         if i == 0 {
-            let rose = self.pulse_rise & if self.derived { 0b1111 } else { 0b0011 };
-            if rose & 0b0101 != 0 {
+            if self.pulse_rise & 0b0101 != 0 {
                 mask &= 0xF0;
             }
-            if rose & 0b1010 != 0 {
+            if self.pulse_rise & 0b1010 != 0 {
                 mask &= 0x0F;
             }
         }
         mask
-    }
-
-    /// Follow the machine's line clock ([`crate::GameBoy::set_line_clock`]).
-    pub(crate) fn set_line_clock(&mut self, clock: crate::debug::LineClock) {
-        self.derived = clock == crate::debug::LineClock::Derived;
     }
 
     /// CGB PCM34 (FF77): channel 3 low nibble, channel 4 high nibble.
