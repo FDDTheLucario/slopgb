@@ -68,6 +68,9 @@ an obstacle to route around.
   one only the oracle fixes is marked "oracle only", with what would
   settle it.
 - No network: build and test with `--offline` (dependencies are fetched).
+- Skip any task marked "fable recommended" in the plan's task list: leave
+  it open, say what it needs, do not attempt it.
+- If a session before you left work in this working tree, continue from it.
 - Do not commit. Leave your work in the working tree; the parent session
   reviews and commits it. End with a short report: what you did, what is
   open, and every command whose result you rely on.
@@ -110,6 +113,10 @@ every older state loading (crates/slopgb-core/CLAUDE.md, Save states); the
 old layout is not in this tree, so derive it from oracle `--save-at` files
 or follow the version-bump rules there.
 
+`provenance_allowlist_is_exact` fails in this clone only: it walks the
+untracked `.claude/settings.local.json`, which names quarantined paths.
+Ignore that one failure; do not edit `tests/provenance*` for it.
+
 Done when `cargo build --offline -p slopgb-core` and
 `SLOPGB_REQUIRE_ROMS=1 cargo test --offline -p slopgb-core` pass,
 `SLOPGB_REQUIRE_ROMS=1 SLOPGB_ORACLE=$HOME/.cache/slopgb-oracle/obs_trace
@@ -148,7 +155,9 @@ done
 cp -a --reflink=auto "$main/docs/reference/pandocs" "$dir/docs/reference/"
 
 mkdir -p "$HOME/.cache/slopgb-oracle"
-cp "$oracle" "$HOME/.cache/slopgb-oracle/obs_trace"
+# Copying over a running oracle fails (text file busy); skip when unchanged.
+cmp -s "$oracle" "$HOME/.cache/slopgb-oracle/obs_trace" ||
+    cp "$oracle" "$HOME/.cache/slopgb-oracle/obs_trace"
 
 (cd "$dir" && cargo fetch --locked --quiet)
 
