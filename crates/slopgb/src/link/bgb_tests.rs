@@ -80,10 +80,24 @@ fn version_mismatch_and_early_packets_drop_the_link() {
 }
 
 #[test]
+fn a_peer_flooding_master_bytes_drops_the_link() {
+    let mut gb = GameBoy::new(Model::Dmg, master_xfer_rom()).unwrap();
+    let mut s = handshaken(&mut gb);
+    // Far-future stamps: none lands, so the queue only grows.
+    let err = (0..=DUE_CAP as u8)
+        .find_map(|i| s.on_packet(&mut gb, stamped(cmd::SYNC1, i, 1 << 30)).err());
+    assert_eq!(
+        err.as_deref(),
+        Some("peer sent master bytes without waiting for replies")
+    );
+}
+
+#[test]
 fn unknown_commands_and_joypad_are_ignored() {
     let mut gb = GameBoy::new(Model::Dmg, master_xfer_rom()).unwrap();
     let mut s = handshaken(&mut gb);
-    // BGB 1.6 sends an undocumented 158 at link-up; 101 is remote joypad.
+    // 158 is undocumented (third-party captures show BGB 1.6 sending it at
+    // link-up); 101 is remote joypad.
     s.on_packet(&mut gb, stamped(158, 0, 19060)).unwrap();
     s.on_packet(&mut gb, Packet::new(101, 0x0C, 0, 0)).unwrap();
     assert!(s.take_out().is_empty());
@@ -314,9 +328,13 @@ fn a_silent_running_peer_times_out_but_a_paused_one_does_not() {
     }
     s.on_packet(&mut gb, Packet::new(cmd::STATUS, 0x01, 0, 0))
         .unwrap();
-    let err = (0..2000).find_map(|_| s.waited_in_silence().err());
-    assert_eq!(err.as_deref(), Some("peer stopped responding"));
+    let waits = (1..2000).find(|_| s.waited_in_silence().is_err());
+    assert_eq!(waits, Some(625), "10 s of 16 ms waits");
     let mut fresh = Bgb::new(&gb);
+    assert!(
+        (0..1000).all(|_| fresh.waited_in_silence().is_ok()),
+        "the handshake gets longer than a running peer"
+    );
     let err = (0..2000).find_map(|_| fresh.waited_in_silence().err());
     assert_eq!(
         err.as_deref(),

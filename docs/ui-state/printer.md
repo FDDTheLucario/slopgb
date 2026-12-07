@@ -11,8 +11,10 @@ TCG, ...) print to it, and every printout is saved as a PNG.
   opens at the last ROM's folder). **Detach printer** unplugs it. The printer
   and a TCP link share the one port: Listen/Connect grey out (and
   `Link::listen_on`/`connect` refuse) while the printer is attached, and
-  Attach printer greys out while a socket is up. The printer rows sit after a
-  separator below bgb's four Link rows (bgb has no printer).
+  Attach printer greys out while a socket is up, as does the BGB-protocol
+  row while the printer is attached. The printer rows sit after a separator
+  below bgb's four Link rows and slopgb's BGB-protocol row (bgb has no
+  printer).
 - **CLI:** `--printer` attaches it at startup using the saved folder (else
   the default); `--printer=DIR` prints into `DIR` for that run.
 - **Persistence:** attaching or detaching from the menu writes `[printer]`

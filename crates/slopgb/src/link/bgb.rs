@@ -55,6 +55,9 @@ const VERSION: (u8, u8, u8) = (1, 4, 0);
 /// How long a peer that says it is running may stay silent while we wait on
 /// it before the link drops (a hung process keeps its socket open).
 const PEER_TIMEOUT: Duration = Duration::from_secs(10);
+/// The same before its `version` arrives: longer, since the OS accepts the
+/// connection before a busy emulator gets round to answering it.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Dots one advance may cover before the clock treats it as a jump (a state
 /// load or a ROM change) and keeps the time instead: twice the longest run
 /// between two pumps, a whole frame on the debugger path.
@@ -181,8 +184,8 @@ impl Bgb {
             cmd::STATUS => self.peer_status = p.b2,
             // Joypad remote control is optional (spec 101), and we never
             // reconnect on our own, so wantdisconnect (109) needs no action;
-            // unknown commands are skipped for forward compatibility (BGB 1.6
-            // sends undocumented ones).
+            // unknown commands are skipped so a later protocol addition does
+            // not drop the link.
             _ => {}
         }
         Ok(())
@@ -280,14 +283,20 @@ impl Bgb {
     }
 
     /// Count one [`super::STALL_POLL`] wait that brought no packet. `Err` once
-    /// a peer that says it is running has been silent for [`PEER_TIMEOUT`].
+    /// a peer that says it is running has been silent for [`PEER_TIMEOUT`]
+    /// ([`HANDSHAKE_TIMEOUT`] before its `version`).
     pub(super) fn waited_in_silence(&mut self) -> Result<(), String> {
         if self.peer_idle() {
             self.silent_waits = 0;
             return Ok(());
         }
         self.silent_waits += 1;
-        if super::STALL_POLL * self.silent_waits < PEER_TIMEOUT {
+        let limit = if self.got_version {
+            PEER_TIMEOUT
+        } else {
+            HANDSHAKE_TIMEOUT
+        };
+        if super::STALL_POLL * self.silent_waits < limit {
             return Ok(());
         }
         Err(if self.got_version {

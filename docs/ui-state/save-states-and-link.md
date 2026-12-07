@@ -83,11 +83,31 @@ with rewind enabled or the debugger open, so fast-forward never pays it.
 
 ## Link submenu (`SubKind::Link`) — serial link cable over TCP
 
-Rows (`main-sub-link.png`) grey by state via `link_items(active, listening)`:
-Listen/Connect while idle, Disconnect while a socket is active, Cancel listen while
-listening. Title bar shows the link status (`linked`/`listening :port`/`connecting
-:port`). Connect opens a `host:port` modal (`PathPurpose::LinkConnect`,
-bracket-stripped IPv6).
+Rows (`main-sub-link.png`) grey by state via
+`link_items(active, listening, printer, bgb)`: Listen/Connect while idle (no socket,
+no printer), Disconnect while a socket is active, Cancel listen while listening,
+then rows bgb does not have: **BGB protocol** (it speaks one protocol), checked
+when selected, and after a separator Attach printer... / Detach printer. The
+protocol row and Attach printer are live only while idle, so each greys while the
+other's peer holds the port. Title bar shows the link
+status (`linked`/`listening :port`/`connecting :port`, tagged `(BGB)` on the BGB
+protocol), or `link dropped: <why>` after a peer close, protocol fault or timeout
+until the next Listen / Connect. Connect opens a `host:port` modal
+(`PathPurpose::LinkConnect`, bracket-stripped IPv6).
+
+### Protocol choice
+
+`link::Protocol` picks the wire protocol of the next Listen / Connect; a live link
+keeps the one it started with. The menu row toggles it and saves it (`[link]
+protocol = slopgb|bgb` in `slopgb.conf`, `SlopgbLinkProtocol` in an exported
+bgb.ini); `--link-protocol slopgb|bgb` (or `SLOPGB_LINK_PROTOCOL`) overrides it for
+one run without saving. Default `slopgb`.
+
+- **slopgb** — the byte-level lockstep below; links only with another slopgb. Its
+  `VERSION` packet carries `b4 = 'S'` (1.4 with a tag), so BGB refuses it instead of
+  linking with a protocol it cannot pace, and a BGB-mode slopgb names the mismatch.
+- **BGB** — the BGB link protocol 1.4 (<https://bgb.bircd.org/bgblink.html>), in
+  `link/bgb.rs`. Both use the same socket threads and 8-byte framing.
 
 ### Core: byte-level lockstep hook on `Serial` (golden-safe)
 
@@ -139,16 +159,95 @@ black-holed peer. Protocol:
   master stall breaks a slice early (`pump_blocking` waits ≤16 ms `poll_blocking`/
   `recv_timeout`), the slave runs full slices; no peer ⇒ a plain `run_frame`
   (golden-safe), debugger ⇒ a single breakpoint-aware frame; a dead peer times out →
-  pacers yield the partial frame (never garbage); tears down on a peer disconnect.
+  pacers yield the partial frame (never garbage); tears down on a peer disconnect. A
+  linked frame also yields after `LINK_FRAME_WALL` (64 ms of wall time), so a slow
+  peer whose every reply arrives just inside `STALL_POLL` lowers the frame rate
+  instead of holding the window unresponsive.
 
 **Printer:** `Link` can hold the virtual Game Boy Printer instead of a socket
 (exclusive; Link → Attach printer...): the pump answers each master byte
 through it. See [`printer.md`](printer.md).
 
-**Scope:** slopgb↔slopgb linking with the bgb packet *format* + byte-level lockstep
-(verified by 8- and 64-byte real-socket exchanges + a 16-byte no-socket loopback + a
-full live Crystal trade — 2281 byte exchanges). Next step: timestamp-precise bgb-wire
-lockstep (SYNC3 keep-alive + cycle-accurate completion) for real-bgb interop.
+Verified by 8- and 64-byte real-socket exchanges, a 16-byte no-socket loopback and a
+full live Crystal trade (2281 byte exchanges).
+
+### BGB link protocol (`link/bgb.rs`)
+
+`Bgb` is a socket-free session; `Link::pump_bgb` / `wait_bgb` feed it packets and
+send what it queues. The core API needed no change: `cycles()` is the clock,
+`run_slice` bounds a run, and the master/slave hooks above do the transfers.
+
+- **Handshake:** both send `version` 1.4.0 on connect; `version` is answered with
+  `status` (running) and our first stamp. Another version drops the link (`peer
+  speaks link protocol x.y.z, not BGB 1.4`, or `peer uses the slopgb link
+  protocol`), as does any packet before it.
+- **Clock:** stamps are 2 MiHz ticks, `GameBoy::cycles() / 2` (the dot clock, so
+  double speed keeps the rate), low 31 bits. The session's clock is monotonic: a
+  backward step or one over two frames (reset, ROM change, state load) keeps the
+  time. Peer stamps map onto it through the offset fixed at the first peer stamp
+  (wrap-aware 31-bit difference).
+- **Window:** we run at most `LEAD` = 4096 ticks (two 8192 Hz transfers) past the
+  peer's latest stamp. `Link::next_slice` bounds each frame-loop slice by it,
+  waiting ≤ `STALL_POLL` for a packet at the edge and else ending the frame early
+  (`Link::is_held` stops the pacer's wake, like a master stall); the debugger path
+  skips the frame at the edge; `apply_pending_input`'s sub-frame offset (steps run
+  unpumped) is capped by `Link::window_cap`.
+- **Stamps:** a `sync3` at every pump our clock moved (≈ every 2048 ticks), plus an
+  answer to each peer stamp behind ours, even while our clock stands still.
+- **Master:** the core releases the byte at completion, so `sync1` (SB, SC with the
+  CGB fast-clock and double-speed bits, stamp) carries the completion time; `sync2`
+  completes with the peer's byte, `sync3` b2=1 with the open-cable `$FF`. A `sync2`
+  with no `sync1` out is dropped.
+- **Slave:** a peer `sync1` lands when our clock reaches its stamp; the slice stops
+  there, past the window if need be, since the peer master holds for our answer. An
+  armed slave answers `sync2` (SB, `$80`, b4=1), an unarmed port `sync3` b2=1. A
+  byte that arrives overdue (we ran ahead) lands only once our CPU has run, since
+  the previous one landed, the gap between their stamps — two late bytes landing
+  back to back left the slave program no time to re-arm (the loopback test caught
+  the master reading `$FF`).
+- **Ignored:** joypad (101; remote control is optional), wantdisconnect (109; we
+  never reconnect on our own) and unknown commands. A peer `status` with paused or
+  not running set exempts its silence from the timeout.
+- **Ending:** a user disconnect sends `wantdisconnect` only if the peer's status set
+  `supportreconnect` (the spec forbids it otherwise); our status never sets it. A
+  peer close, protocol fault, or 10 s of silence while we wait on a running peer
+  (30 s before its `version`: the OS accepts the connection before a busy
+  emulator answers it) drops the link with the reason on stderr and in the title.
+
+**Read off real BGB 1.6.4** (packet captures through a logging TCP relay, BGB under
+wine; the spec is silent on these):
+
+- BGB paces by packets, not stamps: it sends `sync3` every 2048 ticks and takes no
+  further step until a peer `sync3` arrives. A stamp 100000 ticks ahead bought one
+  step, then BGB stalled until more packets came, each worth one step. Hence the
+  answer to every peer stamp behind ours: without it the frontend's unpumped input
+  offset left slopgb ahead and silent while BGB waited (Tetris dropped after 10 s).
+- BGB stamps its own `sync1` at the transfer start, keeps running about 2048 ticks
+  while waiting for the answer, and lands a peer `sync1` at its stamp. Our stamps
+  are completion times, so BGB's slave completes with our master; our slave lands
+  BGB's byte at BGB's start stamp, a transfer early, as BGB's own slave does.
+- BGB answers `sync1` with `sync2` b4=1 (the spec says 0), and sends one unprompted
+  `sync2` b4=0 at link-up when its passive transfer is armed. We send b4=1 and drop
+  the unprompted one (no `sync1` of ours is out).
+- BGB applies a peer's joypad packets (its `RemoteJoy` setting). Button numbers
+  follow its key settings' order (right, left, up, down, A, B, select, start);
+  right (0) and start (7) were confirmed by driving BGB's Tetris menus over the
+  link from a test relay.
+- Under wine a linked BGB runs at 3–8 % speed against slopgb (1.4 % against another
+  BGB under the same wine), and far slower on a loaded host: its per-step wait is
+  slow there, not slopgb's pacing (64 test-ROM transfers take about a second on a
+  quiet host, over a minute at load average 140).
+
+**Interop:**
+
+| Peer | Result |
+|---|---|
+| BGB 1.6.4 (wine) | Test ROM (master probes until it reads a byte other than `$FF`, then 64 bytes each way, both sides check): passes on both screens in all four combinations — slopgb listening or connecting, as master or slave. Tetris (World) (Rev 1) 2-player, both ways: slopgb connecting and pressing START as master (608 transfers answered, 0 `sync3` nacks), and slopgb listening with BGB as master (861 transfers answered, 0 nacks). Each reached the title handshake, music select, MARIO vs LUIGI height select and the game screen on both; with BGB as master the first piece falls with the same next piece on both. |
+| slopgb (BGB mode) | `two_machines_exchange_a_block_through_the_bgb_protocol` (32 bytes each way through the real frame loop over localhost). |
+| Others | Not tested. Source implementing the protocol: the Rust emulators vibeEmu, missingno and lameboy and the C3 emulator wer, plus printer and Pokémon trade servers (mwpenny/gbplay, PokemonGB_Online_Trades_and_Battles, pyBGBLink). Emulicious is closed source and its docs do not say; unverified. |
+
+**Ceilings:** our `status` always says running (a paused slopgb just stops stamping,
+which BGB waits out); joypad remote control is not sent or applied.
 
 ## Format versions
 
