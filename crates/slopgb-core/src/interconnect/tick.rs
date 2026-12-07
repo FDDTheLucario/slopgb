@@ -98,6 +98,9 @@ impl Interconnect {
         self.intf |= self.joypad.take_irq() & IF_MASK;
         // RTC wall time is dot time (2 dots per M-cycle in double speed).
         self.cart.tick_time(dots as u32);
+        // The cartridge PHI pin runs at the CPU clock: one pulse per M-cycle
+        // in either speed (Pan Docs "Game Boy Camera" timing).
+        self.cart.tick_phi();
         self.stop_div_reset_step();
     }
 

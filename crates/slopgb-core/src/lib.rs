@@ -42,7 +42,7 @@ pub(crate) mod timer;
 pub(crate) use slopgb_snes_apu::state;
 
 pub use apu::DEFAULT_SAMPLE_RATE;
-pub use cartridge::CartridgeError;
+pub use cartridge::{CAMERA_SENSOR_H, CAMERA_SENSOR_W, CartridgeError};
 pub use cpu::Registers;
 pub use joypad::Button;
 pub use model::Model;
@@ -155,7 +155,7 @@ pub const EXC_SGB_TRANSFER: u16 = 1 << 6;
 const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// Save-state format version, bumped on any layout change; an older state is
 /// rejected. History: docs/ui-state/save-states-and-link.md §Format versions.
-const STATE_VERSION: u16 = 31;
+const STATE_VERSION: u16 = 32;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/
@@ -960,6 +960,9 @@ mod sgb_api;
 // split out to keep this file under the 1000-line cap.
 #[path = "lib/debug.rs"]
 mod lib_debug;
+
+#[path = "lib/camera.rs"]
+mod lib_camera;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

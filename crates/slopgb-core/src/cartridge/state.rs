@@ -164,6 +164,17 @@ impl Mapper {
                 w.bool(*flash_we);
                 flash.write_state(w);
             }
+            Mapper::Camera {
+                ramg,
+                romb,
+                ramb,
+                cam,
+            } => {
+                w.bool(*ramg);
+                w.u8(*romb);
+                w.u8(*ramb);
+                cam.write_state(w);
+            }
         }
     }
     fn read_state(
@@ -251,6 +262,17 @@ impl Mapper {
                 *flash_enable = r.bool()?;
                 *flash_we = r.bool()?;
                 flash.read_state(r)?;
+            }
+            Mapper::Camera {
+                ramg,
+                romb,
+                ramb,
+                cam,
+            } => {
+                *ramg = r.bool()?;
+                *romb = r.u8()? & 0x3F;
+                *ramb = r.u8()? & 0x1F;
+                cam.read_state(r)?;
             }
         }
         Ok(())

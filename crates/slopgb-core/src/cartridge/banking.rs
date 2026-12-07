@@ -59,7 +59,7 @@ impl Cartridge {
                     usize::from(romb)
                 }
             }
-            Mapper::Mbc3 { romb, .. } => {
+            Mapper::Mbc3 { romb, .. } | Mapper::Camera { romb, .. } => {
                 if low_area {
                     0
                 } else {
@@ -343,6 +343,17 @@ impl Cartridge {
                 // No register at 0x6000-0x7FFF on MBC5.
                 _ => {}
             },
+            // AntonioND "Game Boy Camera Technical Information" §2.1: ROMB
+            // takes 00-3F with bank 0 mappable at 4000; RAMB 00-0F selects
+            // RAM, bit 4 the camera registers (bits 5-7 undocumented).
+            Mapper::Camera {
+                ramg, romb, ramb, ..
+            } => match addr {
+                0x0000..=0x1FFF => *ramg = value & 0x0F == 0x0A,
+                0x2000..=0x3FFF => *romb = value & 0x3F,
+                0x4000..=0x5FFF => *ramb = value & 0x1F,
+                _ => {}
+            },
             // Dispatched to mbc6_write_rom above.
             Mapper::Mbc6 { .. } => unreachable!("MBC6 writes handled by mbc6_write_rom"),
         }
@@ -350,7 +361,7 @@ impl Cartridge {
 
     /// RAM byte index for `bank`/`addr`, mirrored at the RAM chip size
     /// (always a power of two), or None if there is no RAM at all.
-    fn ram_index(&self, bank: usize, addr: u16) -> Option<usize> {
+    pub(super) fn ram_index(&self, bank: usize, addr: u16) -> Option<usize> {
         if self.ram.is_empty() {
             return None;
         }
@@ -406,6 +417,11 @@ impl Cartridge {
                 let bank = if addr & 0x1000 == 0 { *ramb_a } else { *ramb_b };
                 Some(RamTarget::Mbc6(usize::from(bank) * MBC6_RAM_BANK_SIZE))
             }
+            // Debug/CDL view only: bus accesses go through `camera_read_ram`
+            // / `camera_write_ram`. Registers mapped = no RAM byte.
+            Mapper::Camera { ramb, .. } => {
+                (*ramb & 0x10 == 0).then(|| RamTarget::Ram(usize::from(*ramb & 0x0F)))
+            }
         }
     }
 
@@ -417,6 +433,9 @@ impl Cartridge {
     /// read drives its low four lines, so the merged byte is what the bus
     /// then holds.
     pub fn read_ram(&self, addr: u16, open_bus: u8) -> (u8, bool) {
+        if let Mapper::Camera { .. } = self.mapper {
+            return self.camera_read_ram(addr, open_bus);
+        }
         let ram = |i: Option<usize>| i.map_or((open_bus, false), |i| (self.ram[i], true));
         match self.ram_target(addr) {
             None => (open_bus, false),
@@ -444,6 +463,9 @@ impl Cartridge {
 
     /// Write 0xA000-0xBFFF.
     pub fn write_ram(&mut self, addr: u16, value: u8) {
+        if let Mapper::Camera { .. } = self.mapper {
+            return self.camera_write_ram(addr, value);
+        }
         match self.ram_target(addr) {
             None => {}
             Some(RamTarget::Ram(bank)) => {

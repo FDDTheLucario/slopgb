@@ -4,7 +4,7 @@
 //! Cartridge: header parsing and MBC mappers. Cartridge work package.
 //!
 //! Supported mappers: none (32 KiB), MBC1 (incl. 8 Mbit multicart detection),
-//! MBC2, MBC3 (+RTC), MBC5, MBC6 (+flash). Mooneye `emulator-only/` is the
+//! MBC2, MBC3 (+RTC), MBC5, MBC6 (+flash), Game Boy Camera. Mooneye `emulator-only/` is the
 //! oracle for banking edge cases (register bit widths, RAMG gating, bank-0
 //! aliasing, mode 1 behavior, unused-bit masking); the committed `roms/mbc6`
 //! exerciser pins MBC6.
@@ -15,8 +15,10 @@ use std::fmt;
 // super::*`). The types, their fields, the consts and the free helpers stay
 // here; the impls move out by concern: `header` (from_bytes + CGB/SGB flags),
 // `banking` (ROM/RAM banking + mapper writes), `save` (battery images + RTC
-// tick), `rtc` (the RTC clock), `state` (manual save-state serialization).
+// tick), `rtc` (the RTC clock), `state` (manual save-state serialization),
+// `camera` (the Game Boy Camera controller + sensor).
 mod banking;
+mod camera;
 mod header;
 mod mbc6;
 mod rtc;
@@ -177,6 +179,31 @@ struct Mbc6Flash {
     busy: u32,
 }
 
+/// Game Boy Camera sensor array (M64282FP): the 128×128 pixels read out per
+/// capture (AntonioND, "Game Boy Camera Technical Information" §2.3.1). The
+/// controller keeps the middle 112 rows.
+pub const CAMERA_SENSOR_W: usize = 128;
+pub const CAMERA_SENSOR_H: usize = 128;
+
+/// The Game Boy Camera's capture unit: the register file mapped at
+/// A000-A035 by RAM bank select bit 4, and the capture in flight.
+#[derive(Clone)]
+struct Camera {
+    /// A000 (bits 0-2), A001-A005 (sensor registers), A006-A035 (the
+    /// 4×4×3 threshold matrix), as last written.
+    regs: [u8; camera::CAM_REGS],
+    /// PHI cycles left in the current capture: nonzero while one runs or
+    /// sits stopped by an A000 bit-0 clear (a later 1 resumes it).
+    remaining: u32,
+    /// The photo (2bpp tiles) the current capture writes to RAM when it
+    /// ends, processed from `image` at the trigger.
+    pending: Vec<u8>,
+    /// What the sensor sees: 8-bit luminance, row-major,
+    /// [`CAMERA_SENSOR_W`]×[`CAMERA_SENSOR_H`]. External input like the
+    /// joypad, so not serialized.
+    image: Vec<u8>,
+}
+
 #[derive(Clone)]
 enum Mapper {
     /// 0x00, 0x08, 0x09: ROM directly mapped, optional always-enabled RAM.
@@ -237,6 +264,18 @@ enum Mapper {
         /// Boxed to keep the Mapper enum near the size of its other
         /// variants (the chip state is ~300 bytes inline).
         flash: Box<Mbc6Flash>,
+    },
+    /// 0xFC: the Game Boy Camera's MAC-GBD controller (MBC3-like banking:
+    /// 6-bit ROMB with bank 0 allowed, 16 RAM banks; RAMB bit 4 maps the
+    /// camera registers instead of RAM). See `camera.rs`.
+    Camera {
+        /// Gates RAM writes only; RAM and register reads and register
+        /// writes are always enabled.
+        ramg: bool,
+        romb: u8,
+        /// Bits 0-3 RAM bank, bit 4 camera registers.
+        ramb: u8,
+        cam: Box<Camera>,
     },
 }
 

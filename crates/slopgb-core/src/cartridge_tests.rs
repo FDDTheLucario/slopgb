@@ -37,6 +37,9 @@ mod banks;
 #[path = "cartridge_tests/mbc6.rs"]
 mod mbc6;
 
+#[path = "cartridge_tests/camera.rs"]
+mod camera;
+
 // --- header parsing ---
 
 #[test]

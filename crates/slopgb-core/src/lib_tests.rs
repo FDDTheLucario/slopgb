@@ -333,6 +333,8 @@ fn send_sgb_packet(gb: &mut GameBoy, data: &[u8; 16]) {
 // via `use super::*`, reaching the shared fixtures above + the crate items.
 #[path = "lib_tests/boot.rs"]
 mod boot;
+#[path = "lib_tests/camera.rs"]
+mod camera;
 #[path = "lib_tests/cdl.rs"]
 mod cdl;
 #[path = "lib_tests/debug.rs"]
