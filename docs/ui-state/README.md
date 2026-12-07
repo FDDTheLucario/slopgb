@@ -1,8 +1,8 @@
 # Frontend / bgb-UI implementation state
 
 Per-area implementation state of the `crates/slopgb` frontend (the bgb functional
-clone). The parallel of [`docs/hardware-state/`](../hardware-state/README.md), but
-for the UI. **Read the relevant file before touching that UI area.**
+clone), the UI's counterpart to [`docs/hardware-state/`](../hardware-state/README.md).
+Read the relevant file before touching that UI area.
 
 | File | Covers |
 |---|---|
@@ -20,18 +20,12 @@ for the UI. **Read the relevant file before touching that UI area.**
 | [frontend-layout.md](frontend-layout.md) | Module split satisfying the <1000-line cap; key types/entry points |
 | [theming.md](theming.md) | Light/Dark/Classic themes, the 14-role `Theme` palette (+ its `rounded` border-style flag), the Light↔Dark hotkey, persistence, and the custom-theme (`[theme.NAME]`) config API |
 
-## The golden-safe law (the one invariant)
+## Golden-safe
 
-Every core change made *for the UI* is read-only `&self` debug introspection
-(`slopgb_core::debug` + a few `GameBoy` accessors) — it never advances a cycle or
-mutates state, so the gbtr golden frame-hash stays **byte-identical**. Mutating
-hooks (link, profiler, exception mask, channel mute) are **gated off by default**
-(`link_connected`/`None`/`0`) so every golden path is byte-identical.
-
-- **Do** verify any core touch with `cargo test -p slopgb-core --test gbtr` (the
-  `golden_fingerprint` case) + the mooneye matrix.
-- **Don't** add a core hook that runs on a golden path. Gate it on an opt-in flag
-  that defaults to inert.
+Every core touch made for the UI follows the golden-safe law in the root
+[`CLAUDE.md`](../../CLAUDE.md): read-only `&self` introspection, or a mutating
+hook gated off by default. Verify with `cargo test -p slopgb-core --test gbtr`
+(`golden_fingerprint`) and the mooneye matrix.
 
 ## Never invent bgb's UI — capture it
 
