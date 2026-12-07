@@ -91,8 +91,20 @@ pub fn read_hex_screen(rom: &[u8], frame: &[u32]) -> String {
     row.trim_end().to_owned()
 }
 
-pub fn check_blank(_frame: &[u32]) -> Result<(), String> {
-    todo!("rederive: check_blank")
+/// The `blank` verdict: the ROM never reaches its print routine, so the top
+/// tile row (lines 0-7, every column) is all paper. Lines 8 and below are
+/// not judged.
+pub fn check_blank(frame: &[u32]) -> Result<(), String> {
+    let row = &frame[..8 * SCREEN_W];
+    match row.iter().position(|&px| ink(px) != Some(false)) {
+        None => Ok(()),
+        Some(at) => Err(format!(
+            "want a blank top tile row, line {}, column {} is #{:06X}",
+            at / SCREEN_W,
+            at % SCREEN_W,
+            row[at]
+        )),
+    }
 }
 
 /// The `outaudio` verdict on the judged frame's raw stream (one stereo
@@ -211,5 +223,14 @@ mod tests {
         check_blank(&frame).unwrap();
         frame[3 * SCREEN_W + 100] = 0x00AA_AAAA;
         check_blank(&frame).unwrap_err();
+    }
+
+    #[test]
+    fn blank_error_names_the_first_non_paper_pixel() {
+        let mut frame = vec![PAPER; SCREEN_W * 144];
+        frame[5 * SCREEN_W + 3] = INK;
+        frame[2 * SCREEN_W + 159] = 0x00FF_FFF7; // CGB $7BFF: not paper
+        let err = check_blank(&frame).unwrap_err();
+        assert!(err.contains("line 2, column 159"), "{err}");
     }
 }

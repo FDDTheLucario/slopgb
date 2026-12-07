@@ -248,16 +248,30 @@ recoloured pixels in and below the blank print area).
 
 ## Clean-room record
 
-One session held the specification and implementation roles. It did not
-open `testrunner.cpp` or `libgambatte/`, and did not read the replaced
-function bodies or the dump bytes. What it did see of the replaced text: the
-module doc and the code outside the forbidden ranges (case runner, inventory,
-tests), fragments of a few forbidden lines printed by a caller search
-(`stem[i + "dmg08_cgb04c_out".len()..]`-style slices and the `side` /
-`.or(...)` chain of the old planner), the doc comment of the dump, and the
+One session held the specification and implementation roles under the honor
+system (before the enforced clean room existed). It did not open
+`testrunner.cpp` or `libgambatte/`, and no glyph-table or dump bytes appeared
+in its tool output. The role-3 audit (2026-12-07, which read its transcript)
+found two exposures larger than first recorded:
+
+- A grep whose exclusion filter failed printed about 50 forbidden lines of the
+  replaced harness at 8fa4703b: lines 89-97, 109-122 (all four substring
+  branches of the old planner), 175-201, selected lines in 241-308, the
+  signatures at 331 and 360, and 405-415.
+- One read printed lines 348-391 in full: the old blank check's doc comment
+  and body, the run-to-dot helper, and the dump's doc comment.
+
+It also saw the module doc, the code outside the forbidden ranges, and the
 copy of the screen reader in `examples/run_gambatte.rs` (not its glyph
-table). The derived planner works on words rather than substring offsets.
-No audit (role 3) has been run.
+table).
+
+Audit verdict: PASS-WITH-CHANGES. Every new file passed except the blank
+check, which mirrored the old one. That function was removed in the
+preparation commit 437bf14c and rewritten by a sandboxed implementation
+session under the enforced clean room (`docs/rederivation/cleanroom/`),
+working from a behaviour-only specification with no access to the old code
+or history; the audit re-checks it. The planner works on words rather than
+substring offsets.
 
 ## Design
 
