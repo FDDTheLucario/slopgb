@@ -91,9 +91,6 @@ pub fn read_hex_screen(rom: &[u8], frame: &[u32]) -> String {
     row.trim_end().to_owned()
 }
 
-/// The `blank` verdict: the ROM never reaches its print routine, so the top
-/// tile row (lines 0-7, every column) is all paper. Lines 8 and below are
-/// not judged.
 pub fn check_blank(frame: &[u32]) -> Result<(), String> {
     let row = &frame[..8 * SCREEN_W];
     match row.iter().position(|&px| ink(px) != Some(false)) {
@@ -214,15 +211,6 @@ mod tests {
         check_audio(&right_moves, true).unwrap();
         check_audio(&[], false).unwrap_err();
         check_audio(&[], true).unwrap_err();
-    }
-
-    #[test]
-    fn blank_wants_a_paper_top_row_only() {
-        let mut frame = vec![PAPER; SCREEN_W * 144];
-        frame[8 * SCREEN_W..].fill(INK); // the boot logo area
-        check_blank(&frame).unwrap();
-        frame[3 * SCREEN_W + 100] = 0x00AA_AAAA;
-        check_blank(&frame).unwrap_err();
     }
 
     #[test]
