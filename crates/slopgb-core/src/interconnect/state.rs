@@ -4,7 +4,7 @@
 //! Interconnect save-state (de)serialization (a second `impl Interconnect`
 //! block; see `crate::state`). Delegates the peripherals to their own
 //! serializers and writes the interconnect's own volatile state (WRAM/HRAM, IF/
-//! IE, the deferred-commit clock, the STAT sub-dot edges, the OAM-DMA + HDMA
+//! IE, the STAT sub-dot edges, the OAM-DMA + HDMA
 //! engines, CGB misc regs).
 //!
 //! NOT serialized: `model`/`cgb_mode` (ROM-derived — a state loads into a
@@ -142,7 +142,6 @@ impl Interconnect {
         self.joypad.write_state(w);
 
         w.u64(self.cycles);
-        self.clock.write_state(w);
         w.bool(self.double_speed);
         w.bool(self.key1_armed);
 
@@ -224,8 +223,8 @@ impl Interconnect {
         self.joypad.read_state(r)?;
 
         self.cycles = r.u64()?;
-        if r.version() >= 2 {
-            self.clock.read_state(r)?;
+        if (2..36).contains(&r.version()) {
+            r.skip(12)?; // retired: the deferred-commit clock (u64 + u32)
         }
         // Two retired clock-mode flags: v2-v4 had both, v5 the first.
         match r.version() {

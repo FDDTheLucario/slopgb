@@ -119,9 +119,9 @@ their respective owners; none of the projects below are bundled here.
 the per-subsystem split is in `docs/ARCHITECTURE.md`, Provenance):
 
 - [**SameBoy**](https://github.com/LIJI32/SameBoy) (Lior Halphon, MIT) — the
-  primary cross-check. The STAT interrupt engine, the deferred-commit CPU
-  clock, parts of the APU, the window-Y latch and the SGB HLE are ported from
-  it (`display.c`, `sm83_cpu.c`, `apu.c`, `sgb.c`); the line-start timeline
+  primary cross-check. The STAT interrupt engine, parts of the APU, the
+  window-Y latch and the SGB HLE are ported from it (`display.c`,
+  `sm83_cpu.c`, `apu.c`, `sgb.c`); the line-start timeline
   and the FF41 read are derived from hardware captures instead.
 - [**gambatte**](https://github.com/sinamas/gambatte) (Sindre Aamås, GPL-2.0) —
   a cross-check for undocumented-corner timing and the source of the gambatte

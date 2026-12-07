@@ -75,7 +75,6 @@ source.
 | Ported | From | Where |
 |---|---|---|
 | STAT IRQ engine: one level line, IF on its rising edge | SameBoy `GB_STAT_update` | `stat_update.rs`, `ppu/stat_irq/reclock.rs` |
-| Deferred-commit CPU clock and per-IO-write conflict classes (computed, not yet consumed: `interconnect/bus.rs` discards them) | SameBoy `pending_cycles` (`sm83_cpu.c`) | `cycle_clock.rs`, `interconnect/cycle.rs` |
 | APU: noise LFSR, channel-1 sweep, envelope write glitch, power-on DIV-event skip | SameBoy `apu.c` | `apu/noise.rs`, `apu/pulse.rs`, `apu/envelope.rs`, `apu/mod.rs` |
 | Window-Y latch (its compare instants are derived: `line_clock::wy_compare_dot`) | SameBoy `wy_check` | `Ppu::wy_check` (`ppu/engine.rs`) |
 | SGB command packets and screen composite (HLE) | SameBoy `Core/sgb.c` | `ppu/sgb.rs` |
@@ -99,12 +98,8 @@ are in [`rederivation/README.md`](rederivation/README.md).
   2. then perform the memory access (if any).
   So a read observes peripheral state *after* the cycle's ticks; this is the
   same ordering mooneye-gb uses and the mooneye timing tests expect.
-  The bus also drives SameBoy's deferred-commit `pending_cycles` clock
-  (`crate::cycle_clock`, with its per-IO-write `Conflict` classes), but
-  nothing consumes the leading-edge sample or commit positions it returns
-  (`interconnect/bus.rs` discards them): every register read, FF41 included
-  (`Ppu::derived_stat`), returns the post-tick value, and the debugger's
-  views read the same functions.
+  Every register read, FF41 included (`Ppu::derived_stat`), returns the
+  post-tick value, and the debugger's views read the same functions.
 - `Bus::pending`/`pending_halt_wake`/`ack` are free (no time). The CPU samples
   `pending()` at the architecturally correct points (see CPU notes); the halt
   idle loop samples `pending_halt_wake()` instead, an earlier intra-cycle view
@@ -457,7 +452,7 @@ evidence, in that suite's module. The history of the former failure floor
 
 | Package | Files (exclusive) |
 |---|---|
-| CPU | `src/cpu/execute.rs`, `src/cpu/registers.rs`, `src/cpu/mod.rs` (the `Bus` trait), `src/cycle_clock.rs` |
+| CPU | `src/cpu/execute.rs`, `src/cpu/registers.rs`, `src/cpu/mod.rs` (the `Bus` trait) |
 | Timer/serial/joypad | `src/timer.rs`, `src/serial.rs`, `src/joypad.rs` |
 | Cartridge | `src/cartridge.rs` + `src/cartridge/` (`banking`/`header`/`mbc6`/`rtc`/`save`/`state`) |
 | PPU | `src/ppu/mod.rs` (struct + driver) + submodules below, `src/stat_update.rs`, `src/mode_timeline.rs` |
@@ -474,7 +469,6 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | `interconnect.rs` | `interconnect/bus.rs` | `impl Bus for Interconnect` (a trait impl cannot split across files, so its bodies live in the siblings below) |
 | | `interconnect/boot.rs` | power-on / post-boot state install |
 | | `interconnect/boot_rom.rs` | opt-in boot-ROM overlay (inert with none attached) |
-| | `interconnect/cycle.rs` | deferred-commit clock helpers: write-conflict class, staged-write offset |
 | | `interconnect/phase.rs` | the eighth-grid sub-cc phase model (`EdgeKind`, the edge-stamp helpers) |
 | | `interconnect/speed.rs` | STOP / speed switch, halt-wake samplers, IF ack, halt-entry view |
 | | `interconnect/oam_dma.rs` | OAM DMA engine + bus conflicts |

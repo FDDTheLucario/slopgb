@@ -16,7 +16,7 @@ were not repeated.
 
 | # | Item | Where | From | Proof it is inert |
 |---|---|---|---|---|
-| 1 | Deferred-commit cycle clock and the per-model write-conflict maps | `cycle_clock.rs` (193 lines); `interconnect/cycle.rs:12-79`; calls at `interconnect/bus.rs:14-16, 45-49, 127-129, 133-141, 147-148, 257-262`; `cpu/mod.rs:245-251`; `cpu/execute.rs:13-25`; field `interconnect.rs:185-194` | SameBoy `sm83_cpu.c` `pending_cycles`, `GB_CONFLICT_*`, conflict maps (port and table transcription) | executed (*review*); every return value is bound to `_` at the four call sites; `now()`/`pending()` are `cfg(test)`; the only non-test reader is the serializer |
+| 1 | Deferred-commit cycle clock and the per-model write-conflict maps | cycle_clock.rs (193 lines); interconnect/cycle.rs:12-79; calls at `interconnect/bus.rs:14-16, 45-49, 127-129, 133-141, 147-148, 257-262`; `cpu/mod.rs:245-251`; `cpu/execute.rs:13-25`; field `interconnect.rs:185-194` | SameBoy `sm83_cpu.c` `pending_cycles`, `GB_CONFLICT_*`, conflict maps (port and table transcription) | executed (*review*); every return value is bound to `_` at the four call sites; `now()`/`pending()` are `cfg(test)`; the only non-test reader is the serializer |
 | 2 | The cc+0 mode view: vis_mode, vis_early, vis_hold_until, mode3_entry_dot, mode_bits | `ppu/stat_irq.rs:9-76`; `ppu/render/mode0.rs:171-182, 230-235, 341-344`; fields `ppu/mod.rs:410-423` | SameBoy visible-mode instants | executed (*review*); sole consumer is the debugger's LCD-off exception (`interconnect/debug.rs:54-62`, default off), which only asks "is it mode 1" and never reaches these fields |
 | 3 | Palette unblock stamp: pal_access_flip, pal_access_edge, EdgeKind::PalAccess | `ppu/render/mode0.rs:117`; `interconnect/tick.rs:164-170`; `interconnect.rs:265-272`; `interconnect/phase.rs:84-97` | gambatte `cgbpAccessible` / `m0Time` framing (**gambatte**) | executed (*review*); written and drained, never read; the live block is `Ppu::pal_ram_blocked` |
 | 4 | Line-0 pulse read mask: ly0_pulse_age, ff0f_ly0_pulse_mask | `ppu/stat_irq/ff0f.rs:73-100`; `ppu/stat_irq/reclock.rs:80-87`; `ppu/mod.rs:300-307`; `ppu/engine.rs:197` | SameBoy trace | executed (*review*); the writer needs `line 0, dot 4, mode-for-interrupt 2`, which holds only at dots 2-3 |
@@ -44,7 +44,7 @@ Save states: items 1-7 drop serialized fields. One `STATE_VERSION` bump
 versions that carry it (`if r.version() < 36`), per
 `crates/slopgb-core/CLAUDE.md`. `tests/savestate_fixtures/regen.sh` gains the
 v35 line. Dropping the clock's `pending` field also removes the unvalidated
-`checked_add(4).expect` at `cycle_clock.rs:186`.
+`checked_add(4).expect` at cycle_clock.rs:186.
 
 ## Clean-room procedure
 
@@ -69,7 +69,7 @@ removal plus the state reader's skips.
 One commit per item, each with the gate run, in the order 6, 7, 5, 4, 3, 2,
 1, 8, 9, 10, 11, so that the state-layout commits land together before the
 version bump closes the phase. After item 1, `Bus::fetch` is `Bus::read` and
-the `flush_pending` hook disappears from the `Bus` trait.
+the flush_pending hook disappears from the `Bus` trait.
 
 The same pass fixes the stale comments the inventory listed that the
 comment refresh of `ad8e16ab` did not already reach (they name symbols that

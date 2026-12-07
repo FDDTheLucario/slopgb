@@ -18,7 +18,6 @@
 pub(crate) mod apu;
 pub(crate) mod cartridge;
 pub(crate) mod cpu;
-pub(crate) mod cycle_clock;
 pub mod debug;
 pub(crate) mod interconnect;
 pub(crate) mod joypad;

@@ -127,28 +127,20 @@ pub trait Bus {
         self.pending_halt_wake()
     }
     /// `IF & IE & 0x1F` as seen by HALT's own entry decision (the
-    /// halt-bug / no-halt arm). SameBoy's `halt()` performs the prefetch
-    /// `cycle_read` (advancing the machine through the HALT opcode-fetch
-    /// M-cycle) and then checks IE & IF, so the entry decision observes the
-    /// machine at the fetch's END (t0+4), one M-cycle past the deferred
-    /// leading-edge view `pending()` gives (sm83_cpu.c:1036-1058). The
-    /// default (non-interconnect buses) keeps `pending()`; the interconnect
-    /// overrides it.
+    /// halt-bug / no-halt arm. The entry decision observes the machine at the
+    /// end of the HALT prefetch M-cycle (t0+4), one M-cycle past the view
+    /// `pending()` gives. The default (non-interconnect buses) keeps
+    /// `pending()`; the interconnect overrides it.
     fn pending_halt_entry(&mut self) -> u8 {
         self.pending()
     }
     /// `IF & IE & 0x1F` as seen by the running CPU's end-of-fetch
-    /// dispatch check. SameBoy's `cycle_read` advances the machine through
-    /// the opcode-fetch M-cycle before `GB_cpu_run`'s interrupt check reads
-    /// IF, so a rise landing INSIDE the fetch M-cycle still dispatches at
-    /// that boundary; the deferred leading-edge `pending()` view is one
-    /// M-cycle stale there. The interconnect is already flushed to the
-    /// boundary by this point (the previous step's `flush_pending`), so this
-    /// default's plain `pending()` sees every rise before it — the SameBoy
-    /// view — and needs no interconnect override: only the m0-rise
-    /// visibility deadline (the same frame offset the halt samples consult)
-    /// would apply on top. An extra flush here is NOT SameBoy's semantics — it
-    /// would re-frame every following instruction's deferred operand timing.
+    /// dispatch check. The fetch advances the machine through the opcode-fetch
+    /// M-cycle before the interrupt check reads IF, so a rise landing INSIDE
+    /// the fetch M-cycle still dispatches at that boundary. The default's
+    /// plain `pending()` sees every rise before it and needs no interconnect
+    /// override: only the m0-rise visibility deadline (the same frame offset
+    /// the halt samples consult) would apply on top.
     fn pending_dispatch(&mut self) -> u8 {
         self.pending()
     }
@@ -241,14 +233,6 @@ pub trait Bus {
     /// no time; calls are idempotent. Defaults to a no-op for `Bus`
     /// implementations that do not model the DMA engine.
     fn set_halted(&mut self, _halted: bool) {}
-
-    /// Instruction boundary: drain the deferred-commit clock's parked debt
-    /// (SameBoy `flush_pending_cycles`, `sm83_cpu.c:336`). Called exactly
-    /// once per [`Cpu::step`] invocation, after the instruction (or idle /
-    /// dispatch step) completes, so the next instruction begins at a clean
-    /// cc+0. Takes no time. Defaults to a no-op for `Bus` implementations
-    /// without a cycle clock.
-    fn flush_pending(&mut self) {}
 }
 
 /// SM83 CPU. Owns architectural registers, IME, halt state.

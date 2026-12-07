@@ -39,7 +39,7 @@ dispatch reads plain IF & IE.
   still reads it clear (gbmicrotest `line_144_oam_int_b` reads `E0` then
   dispatches before its `DI`; `_d` dispatches before its read). SameBoy pokes
   `IF |= 2` two dots into that M-cycle and samples IF only after flushing the
-  instruction's last M-cycle (`GB_cpu_run` → `flush_pending_cycles`).
+  instruction's last M-cycle.
 - m0 half-cycle halt law (`take_m0_rise` → `if_late`).
 
 ### FF41 reads

@@ -11,9 +11,6 @@ use super::*;
 
 impl Bus for Interconnect {
     fn read(&mut self, addr: u16) -> u8 {
-        // Deferred-commit clock: pay the previous M-cycle's parked debt
-        // and park this read's 4 T-cycles.
-        let _leading_edge = self.clock.read();
         self.tick_machine();
         // An opcode fetch samples first and the block follows it in
         // `Bus::run_dma` (see `Bus::fetch`). That is the only seam — a
@@ -42,11 +39,6 @@ impl Bus for Interconnect {
     }
 
     fn write(&mut self, addr: u16, value: u8) {
-        // Deferred-commit clock: a write commits per its per-model conflict
-        // class (`write_conflict`, the SameBoy `cycle_write` map). The commit
-        // position is currently discarded (nothing samples it).
-        let conflict = self.write_conflict(addr);
-        let _commit = self.clock.write(conflict);
         // The CPU drives the data bus during the second half of the write
         // M-cycle (gbctr "Memory access timing"), which the dot-clocked
         // pixel pipeline can observe mid-cycle: stage rendering-register
@@ -57,7 +49,7 @@ impl Bus for Interconnect {
             // Per-register render-frame stage offsets: mid-mode-3
             // SCX/SCY/palette/WX/LCDC land at the render position
             // `stage_write_dots` picks.
-            let dots = self.stage_write_dots(addr);
+            let dots = self.ppu.stage_write_dots(addr, self.double_speed);
             self.ppu.stage_write(addr, value, dots);
         }
         self.tick_machine();
@@ -124,28 +116,17 @@ impl Bus for Interconnect {
     }
 
     fn tick(&mut self) {
-        // Deferred-commit clock: an internal M-cycle parks +4 without
-        // committing (SameBoy `cycle_no_access`); the next access pays it.
-        self.clock.internal();
         self.tick_machine();
     }
 
     fn tick_addr(&mut self, value: u16) {
-        // Deferred-commit clock: the OAM-bug-carrying internal M-cycle (a
-        // 16-bit register driven on the address bus) is SameBoy's
-        // `cycle_oam_bug` (`sm83_cpu.c:326`), which — unlike `cycle_no_access`
-        // — commits the previous debt at the leading edge and reparks 4, just
-        // like a read. (Conserves the same 4 T as `internal`; the difference
-        // is the commit *phase*, which matters once a later stage samples on
-        // this cycle.)
-        let _leading_edge = self.clock.read();
+        // An internal M-cycle that drives a 16-bit register on the address
+        // bus, which the OAM bug corrupts on.
         self.tick_machine();
         self.maybe_oam_bug(value, OamBugKind::Write);
     }
 
     fn read_inc(&mut self, addr: u16) -> u8 {
-        // Deferred-commit clock: same leading-edge read as `read`.
-        let _leading_edge = self.clock.read();
         self.tick_machine();
         self.maybe_oam_bug(addr, OamBugKind::ReadIncrease);
         self.check_access(addr, false);
@@ -206,10 +187,6 @@ impl Bus for Interconnect {
         self.service_vram_dma();
     }
 
-    fn fetch(&mut self, addr: u16) -> u8 {
-        self.read(addr)
-    }
-
     fn refetch(&mut self, addr: u16, _current: u8) -> u8 {
         self.read_no_tick(addr)
     }
@@ -249,12 +226,5 @@ impl Bus for Interconnect {
 
     fn halt_entry_rewind(&mut self) -> bool {
         self.halt_entry_rewind_impl()
-    }
-
-    fn flush_pending(&mut self) {
-        // Instruction boundary: drain the deferred-commit clock's parked debt
-        // (SameBoy `flush_pending_cycles`), keeping `clock.now()` exact at
-        // boundaries for the leading-edge sampling.
-        self.clock.flush();
     }
 }

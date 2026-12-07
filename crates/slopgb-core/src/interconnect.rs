@@ -14,7 +14,6 @@
 use crate::apu::Apu;
 use crate::cartridge::Cartridge;
 use crate::cpu::Bus;
-use crate::cycle_clock::{Conflict, CycleClock};
 use crate::joypad::Joypad;
 use crate::model::Model;
 use crate::ppu::{OamBugKind, Ppu};
@@ -32,7 +31,6 @@ mod accessors;
 mod boot;
 mod boot_rom;
 mod bus;
-mod cycle;
 mod debug;
 mod hdma;
 mod link;
@@ -182,16 +180,6 @@ pub struct Interconnect {
     /// deliberately NOT serialized, so save-states stay byte-identical and it
     /// simply restarts from 0 on load.
     halt_cycles: u64,
-    /// CPU-side deferred-commit clock (SameBoy `pending_cycles`,
-    /// `sm83_cpu.c`). Every CPU-driven M-cycle (the five [`Bus`] access
-    /// methods) parks its 4 T-cycles here, commits the previous M-cycle's debt
-    /// at the leading edge, and drains at the instruction boundary via
-    /// [`Bus::flush_pending`]. Counts pure CPU T-cycles (4 per M-cycle in
-    /// *both* speeds — the double-speed factor lives in the PPU/APU domain, not
-    /// here; `cycle_clock.rs` module doc). Advanced only by the CPU's own
-    /// M-cycles, never by OAM-DMA / HDMA / STOP-pause stolen ticks (those call
-    /// `tick_machine` directly, not through `Bus`).
-    clock: CycleClock,
     /// A CGB single-speed WriteCpu-conflict engine write (FF41/FF0F/FF45) just
     /// committed one PPU dot into the next M-cycle (SameBoy `GB_CONFLICT_
     /// WRITE_CPU` lands the CPU value 1 T past the M-cycle boundary). The write
@@ -425,7 +413,6 @@ impl Interconnect {
             joypad: Joypad::new(sgb_joypad),
             cycles: 0,
             halt_cycles: 0,
-            clock: CycleClock::new(),
             eager_wr_borrow: false,
             cgb_mode,
             double_speed: false,

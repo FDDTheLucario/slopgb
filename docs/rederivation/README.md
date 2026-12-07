@@ -34,7 +34,7 @@ both to be confirmed ([snes-audio.md](snes-audio.md)).
 
 | Item | Main files (under `crates/slopgb-core/src/` unless noted) | From | Class | Live | Pinned by | gambatte | Plan |
 |---|---|---|---|---|---|---|---|
-| Deferred-commit cycle clock, write-conflict maps | `cycle_clock.rs`, `interconnect/cycle.rs` | SameBoy `sm83_cpu.c` | port, data | inert | nothing | no | [inert-deletion](inert-deletion.md) |
+| Deferred-commit cycle clock, write-conflict maps | cycle_clock.rs, interconnect/cycle.rs | SameBoy `sm83_cpu.c` | port, data | inert | nothing | no | [inert-deletion](inert-deletion.md) |
 | cc+0 mode view (`vis_*`), palette stamp, line-0 pulse mask, PPU ack squash, dead fields, `mode_timeline.rs` | `ppu/stat_irq.rs`, `ppu/render/mode0.rs`, `interconnect/tick.rs`, `interconnect.rs` | SameBoy; palette stamp framed on gambatte | derived | inert | nothing | palette stamp: yes | [inert-deletion](inert-deletion.md) |
 | Port tooling | `docs/sameboy-port/tools/` | SameBoy excerpts; gambatte glyph table | data | not built | n/a | yes | [inert-deletion](inert-deletion.md) |
 | gambatte suite harness | `crates/slopgb-core/tests/gbtr/gambatte.rs`, `tests/common/framecmp.rs`, `examples/run_gambatte.rs` | gambatte `testrunner.cpp`, `initstate.cpp` | data, derived | live (judges 5259 rows) | itself | **yes** | [gambatte-suite-harness](gambatte-suite-harness.md) |
