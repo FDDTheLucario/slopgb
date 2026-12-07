@@ -18,8 +18,9 @@ use super::*;
 
 // ---- OAM DMA bus-conflict writes and CGB quirks ----------------------
 //
-// Calibrated against the hardware-recorded gambatte/oamdma expectation
-// matrix; per-test citations name the pinning ROMs.
+// The bus-ownership rules of docs/rederivation/oam-dma.md §Specification,
+// against the hardware-recorded gambatte/oamdma expectation matrix; per-test
+// citations name the pinning ROMs.
 
 // ---- prohibited area ------------------------------------------------
 

@@ -418,16 +418,16 @@ impl Ppu {
 
 impl Ppu {
     /// The OAM DMA portion of the PPU's save-state stream, between
-    /// `dma_freeze` and `enabled`: whatever PPU state the OAM DMA
-    /// rederivation (docs/rederivation/oam-dma.md) keeps here.
-    fn write_oam_dma_state(&self, _w: &mut Writer) {
-        todo!("rederive: oam-dma state")
+    /// `dma_freeze` and `enabled`: `oam_scan_cut`, one byte in every version.
+    fn write_oam_dma_state(&self, w: &mut Writer) {
+        w.bool(self.oam_scan_cut);
     }
 
     /// Reads what [`Self::write_oam_dma_state`] writes, for every stream
     /// version that loads.
-    fn read_oam_dma_state(&mut self, _r: &mut Reader<'_>) -> Result<(), StateError> {
-        todo!("rederive: oam-dma state")
+    fn read_oam_dma_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        self.oam_scan_cut = r.bool()?;
+        Ok(())
     }
 }
 

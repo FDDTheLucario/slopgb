@@ -215,10 +215,6 @@ pub struct Interconnect {
     /// (acceptance/oam_dma/reg_read).
     dma_reg: u8,
     /// The OAM DMA controller ([`OamDma`]).
-    #[expect(
-        dead_code,
-        reason = "rederive: oam-dma, read once the entry points are implemented"
-    )]
     oam_dma: OamDma,
     /// CPU core clock gated off by HALT/STOP (see [`Self::set_cpu_halted`]).
     /// The OAM DMA controller shares that clock and freezes with it.

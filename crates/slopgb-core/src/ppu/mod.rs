@@ -89,8 +89,8 @@
 //!   re-selects an already-latched entry. blargg's oam_bug suite keeps
 //!   checking the memory effect only; the corrupted line's own selection
 //!   is unpinned.
-//! * What the scan sees while an OAM DMA transfer runs is being
-//!   re-derived (docs/rederivation/oam-dma.md).
+//! * While an OAM DMA transfer has OAM (`oam_scan_cut`, one M-cycle behind
+//!   the CPU's OAM gate) every entry reads `$FF`, so none is selected.
 //! * The per-entry LCDC.2 sample (8×16 selection) happens at each
 //!   entry's latch dot, which the gambatte
 //!   sprites/late_sizechange* families race per slot.
@@ -301,6 +301,10 @@ pub struct Ppu {
     /// (madness/mgb_oam_dma_halt_sprites.s — see
     /// `mgb_dma_freeze_glitch_entry` in render/sprite.rs).
     dma_freeze: Option<(u8, u8)>,
+    /// An OAM DMA transfer has OAM: the scan reads `$FF` for every entry, so
+    /// no object is selected (Pan Docs "OAM DMA bus conflicts"). Set by the
+    /// interconnect at the head of each M-cycle (`set_oam_scan_cut`).
+    oam_scan_cut: bool,
 
     // Timing state.
     enabled: bool,

@@ -58,6 +58,123 @@ fn oracle_corpus() {
     check_all(CORPUS.map(|rel| root.join(rel)).iter(), compare);
 }
 
+/// Frames per OAM DMA corpus case: every ROM there prints its verdict within
+/// a few frames.
+const OAM_DMA_FRAMES: u32 = 20;
+
+/// The OAM DMA plan's corpus (docs/rederivation/oam-dma.md §Acceptance): every
+/// gambatte `oamdma` ROM, the gambatte `dma/` ROMs that run an OAM DMA, and
+/// mooneye's `oam_dma*`, on every model. `SLOPGB_ORACLE_FILTER=<substring>`
+/// keeps the ROMs whose path contains it.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_oam_dma() {
+    let Some(root) = corpus_root() else { return };
+    let filter = std::env::var("SLOPGB_ORACLE_FILTER").unwrap_or_default();
+    let list = |dir: &str, pick: fn(&str) -> bool| -> Vec<PathBuf> {
+        std::fs::read_dir(root.join(dir))
+            .map(|d| {
+                d.filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.file_name().is_some_and(|n| pick(&n.to_string_lossy())))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut roms = list("gambatte/oamdma", |n| n.ends_with(".gbc"));
+    roms.extend(list("gambatte/dma", |n| n.contains("oamdma")));
+    roms.extend(list("mooneye-test-suite/acceptance", |n| {
+        n.starts_with("oam_dma") && n.ends_with(".gb")
+    }));
+    roms.extend(list("mooneye-test-suite/acceptance/oam_dma", |n| {
+        n.ends_with(".gb")
+    }));
+    roms.retain(|p| p.to_string_lossy().contains(&filter));
+    roms.sort();
+    assert!(!roms.is_empty(), "no ROM matched");
+    check_all(roms.iter(), |rom, model| {
+        compare_frames(rom, model, OAM_DMA_FRAMES)
+    });
+}
+
+/// The OAM DMA corpus ROMs whose transfers meet a HALT, a speed switch, a
+/// restart or a VRAM DMA: the oracle's states saved at instants across each
+/// of their first two transfers load and trace on like the oracle.
+/// `SLOPGB_ORACLE_FILTER` narrows them as for [`oracle_oam_dma`].
+///
+/// An instant right after a step that wrote FF0F or FF41 is skipped: the
+/// one-dot write-commit borrow (`Interconnect::eager_wr_borrow`) is not part
+/// of the save state, so neither side's state can carry it.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_oam_dma_save_state() {
+    let Some(root) = corpus_root() else { return };
+    let filter = std::env::var("SLOPGB_ORACLE_FILTER").unwrap_or_default();
+    let roms: Vec<PathBuf> = [
+        "gambatte/oamdma/oamdmasrc80_halt_m2irq_read8000_dmg08_cgb04c_out81.gbc",
+        "gambatte/oamdma/oamdma_late_halt_stat_2_dmg08_cgb04c_out3.gbc",
+        "gambatte/oamdma/oamdmasrcC0_speedchange_readC000_cgb04c_out11.gbc",
+        "gambatte/oamdma/oamdma_src8000_srcchange0000_busyread0000_1_dmg08_cgb04c_out5.gbc",
+        "gambatte/oamdma/oamdmasrcC000_hdmasrc0000_cgb04c_out0A940C0D.gbc",
+        "gambatte/oamdma/oamdma_srcC000_busypushFEA1_dmg08_out65768700_cgb04c_out65768734.gbc",
+        "gambatte/dma/hdma_transition_oamdma_2_cgb04c_out67.gbc",
+    ]
+    .iter()
+    .map(|rel| root.join(rel))
+    .filter(|p| p.to_string_lossy().contains(&filter))
+    .collect();
+    check_all(roms.iter(), |rom, model| {
+        let steps = steps(rom, model)?;
+        let writes = steps.iter().filter(|s| s.ff46).take(2);
+        for write in writes {
+            for m in [0u64, 1, 2, 3, 40, 159, 160, 161, 162] {
+                let at = write.end + 4 * m;
+                let Some(saved) = steps.iter().find(|s| s.end >= at) else {
+                    continue;
+                };
+                if !saved.borrow {
+                    compare_after_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
+/// Frames a loaded OAM DMA state must track the oracle for.
+const OAM_DMA_FRAMES_AFTER_LOAD: u32 = 4;
+
+/// One CPU step of a local run: its closing T-cycle, whether it wrote FF46,
+/// and whether it wrote FF0F or FF41.
+struct Step {
+    end: u64,
+    ff46: bool,
+    borrow: bool,
+}
+
+/// Every step of the first [`OAM_DMA_FRAMES`] frames of `rom` on `model`.
+fn steps(rom: &Path, model: &str) -> Result<Vec<Step>, String> {
+    let bytes = std::fs::read(rom).map_err(|e| e.to_string())?;
+    let mut gb = trace::machine(bytes, trace::model(model).expect("a model name"))?;
+    gb.set_mcycle_trace(Some(Vec::new()));
+    let end = u64::from(OAM_DMA_FRAMES) * u64::from(CYCLES_PER_FRAME);
+    let mut steps = Vec::new();
+    while gb.cycles() < end {
+        gb.step();
+        let writes: Vec<u16> = gb
+            .take_mcycle_trace()
+            .chunks(4)
+            .filter(|a| a[0] == 2)
+            .map(|a| u16::from_le_bytes([a[1], a[2]]))
+            .collect();
+        steps.push(Step {
+            end: gb.cycles(),
+            ff46: writes.contains(&0xFF46),
+            borrow: writes.iter().any(|a| matches!(a, 0xFF0F | 0xFF41)),
+        });
+    }
+    Ok(steps)
+}
+
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_fuzz() {
@@ -83,7 +200,7 @@ fn oracle_save_state() {
     let roms = CORPUS.map(|rel| root.join(rel));
     check_all(roms.iter(), |rom, model| {
         let at = 1 + rng_below(&mut rng, 20 * u64::from(CYCLES_PER_FRAME));
-        compare_after_load(rom, model, at)
+        compare_after_load(rom, model, at, FRAMES_AFTER_LOAD)
     });
 }
 
@@ -163,13 +280,18 @@ fn local_trace(
 /// The two traces agree; on a difference, dump the first differing frame on
 /// both sides and report its first differing line.
 fn compare(rom: &Path, model: &str) -> Result<(), String> {
+    compare_frames(rom, model, FRAMES)
+}
+
+/// [`compare`] over `frames` frames.
+fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
     let run = trace::Run {
-        frames: FRAMES,
+        frames,
         dump: None,
         save_at: None,
     };
     let ours = local_trace(rom, model, run, None)?.lines;
-    let theirs = oracle_trace(rom, model, FRAMES, &[])?;
+    let theirs = oracle_trace(rom, model, frames, &[])?;
     let Some(i) = first_diff(&ours, &theirs) else {
         return Ok(());
     };
@@ -189,7 +311,7 @@ fn compare(rom: &Path, model: &str) -> Result<(), String> {
         None,
     )?
     .lines;
-    let theirs = oracle_trace(rom, model, FRAMES, &["--dump", &dump])?;
+    let theirs = oracle_trace(rom, model, frames, &["--dump", &dump])?;
     Err(match first_diff(&ours, &theirs) {
         Some(j) => format!("frame {frame}: {}", describe(&ours, &theirs, j)),
         None => format!("frame {frame}: {first} (the dumped runs agree)"),
@@ -198,19 +320,14 @@ fn compare(rom: &Path, model: &str) -> Result<(), String> {
 
 /// The oracle saves at T-cycle `at`; the state loaded here must then trace
 /// like the oracle continuing from the same instant.
-fn compare_after_load(rom: &Path, model: &str, at: u64) -> Result<(), String> {
+fn compare_after_load(rom: &Path, model: &str, at: u64, frames: u32) -> Result<(), String> {
     let file = std::env::temp_dir().join(format!(
         "slopgb-oracle-{}-{model}-{at}.state",
         std::process::id()
     ));
     let file_arg = file.to_string_lossy().into_owned();
     let at_arg = at.to_string();
-    let theirs = oracle_trace(
-        rom,
-        model,
-        FRAMES_AFTER_LOAD,
-        &["--save-at", &at_arg, &file_arg],
-    )?;
+    let theirs = oracle_trace(rom, model, frames, &["--save-at", &at_arg, &file_arg])?;
     let state = std::fs::read(&file).map_err(|e| format!("{file_arg}: {e}"));
     let _ = std::fs::remove_file(&file);
     let state = state?;
@@ -221,7 +338,7 @@ fn compare_after_load(rom: &Path, model: &str, at: u64) -> Result<(), String> {
     let mut after = vec![theirs[0].clone()];
     after.extend_from_slice(&theirs[saved + 1..]);
     let run = trace::Run {
-        frames: FRAMES_AFTER_LOAD,
+        frames,
         dump: None,
         save_at: None,
     };
@@ -265,6 +382,124 @@ fn describe(ours: &[String], theirs: &[String], i: usize) -> String {
         }
     }
     format!("line {i}: {}", fields.join(", "))
+}
+
+/// OAM DMA fuzz programs per run (`SLOPGB_OAM_DMA_FUZZ=<n>` overrides).
+const OAM_DMA_FUZZ_PROGRAMS: u64 = 16;
+
+/// Frames per OAM DMA fuzz program: its rounds, HALTs and speed switches end
+/// within two.
+const OAM_DMA_FUZZ_FRAMES: u32 = 4;
+
+/// The OAM DMA plan's fuzzer (docs/rederivation/oam-dma.md §Acceptance):
+/// [`oam_dma_fuzz_rom`] programs on every model, against the oracle.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_oam_dma_fuzz() {
+    let n = std::env::var("SLOPGB_OAM_DMA_FUZZ")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(OAM_DMA_FUZZ_PROGRAMS);
+    let dir = std::env::temp_dir().join(format!("slopgb-oamdma-fuzz-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fuzz ROM dir");
+    let roms: Vec<PathBuf> = (0..n)
+        .map(|seed| {
+            let path = dir.join(format!("oamdma_seed{seed}.gbc"));
+            std::fs::write(&path, oam_dma_fuzz_rom(seed)).expect("write a fuzz ROM");
+            path
+        })
+        .collect();
+    check_all(roms.iter(), |rom, model| {
+        compare_frames(rom, model, OAM_DMA_FUZZ_FRAMES)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Where an OAM DMA fuzz round's routine runs: HRAM, the one region no
+/// transfer can conflict with, so the CPU's own fetches stay its own.
+const FUZZ_HRAM: u16 = 0xFF80;
+/// Where the routine keeps the SP it restores (FFFC-FFFD).
+const FUZZ_SAVED_SP: u8 = 0xFC;
+/// Bytes a round's random accesses may take: the routine and its frame must
+/// fit in FF80-FFF9, below the caller's return address.
+const FUZZ_BODY: usize = 96;
+
+/// A program of 24 rounds. Each copies a routine to HRAM and calls it; the
+/// routine writes FF46 with a random page, then makes random reads, writes,
+/// pushes and pops at random addresses below FF00 (SP moved there and
+/// restored), with a HALT (the timer wakes it, IME off), a STOP (a speed
+/// switch on CGB, a timer-woken stop elsewhere) and a second FF46 write
+/// mixed in, and waits out the transfer before it returns. No calls: a call
+/// whose stack meets the transfer's bus loses its return address (the
+/// `busycall` rows) and the program with it. The cartridge is an MBC5 with
+/// RAM, enabled, so cartridge-RAM sources and bank writes are live.
+fn oam_dma_fuzz_rom(seed: u64) -> Vec<u8> {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x0A3D_0A3D);
+    let mut rom = vec![0; 0x8000];
+    rom[0x100..0x104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]); // nop ; jp $0150
+    rom[0x143] = 0x80; // CGB features on the CGB models
+    rom[0x147] = 0x1B; // MBC5 + RAM + battery
+    rom[0x149] = 0x03; // 32 KiB RAM
+    let tma = 0xF0 | rng_below(&mut rng, 16) as u8;
+    let mut main = vec![
+        0xF3, // di
+        0x31, 0xFC, 0xFF, // ld sp,$FFFC
+        0x3E, 0x0A, 0xEA, 0x00, 0x00, // ld a,$0A ; ld ($0000),a: RAM on
+        0x3E, tma, 0xE0, 0x06, // TMA
+        0x3E, 0x05, 0xE0, 0x07, // TAC: on, 16 T
+        0x3E, 0x04, 0xE0, 0xFF, // IE: timer
+    ];
+    for round in 0..24u16 {
+        let routine = fuzz_routine(&mut rng);
+        let src = 0x1000 + 0x80 * round;
+        rom[usize::from(src)..usize::from(src) + routine.len()].copy_from_slice(&routine);
+        main.extend([0x21, src as u8, (src >> 8) as u8]); // ld hl,src
+        main.extend([0x0E, FUZZ_HRAM as u8, 0x06, routine.len() as u8]); // ld c ; ld b
+        main.extend([0x2A, 0xE2, 0x0C, 0x05, 0x20, 0xFA]); // copy loop
+        main.extend([0xCD, FUZZ_HRAM as u8, (FUZZ_HRAM >> 8) as u8]); // call
+    }
+    main.extend([0x18, 0xFE]); // jr -2
+    rom[0x150..0x150 + main.len()].copy_from_slice(&main);
+    rom
+}
+
+/// One round's HRAM routine (see [`oam_dma_fuzz_rom`]).
+fn fuzz_routine(rng: &mut Rng) -> Vec<u8> {
+    let page = |rng: &mut Rng| rng_below(rng, 256) as u8;
+    let addr = |rng: &mut Rng| rng_below(rng, 0xFF00) as u16;
+    let mut r = vec![0x08, FUZZ_SAVED_SP, 0xFF]; // ld ($FFFC),sp
+    r.extend([0x3E, page(rng), 0xE0, 0x46]); // ld a,page ; ldh ($46),a
+    let mut body = Vec::new();
+    while body.len() < FUZZ_BODY - 8 {
+        let a = addr(rng);
+        let (lo, hi) = (a as u8, (a >> 8) as u8);
+        let sp = (a & !1).max(2);
+        match rng_below(rng, 24) {
+            0..=5 => body.extend([0xFA, lo, hi]),  // ld a,(a)
+            6..=10 => body.extend([0xEA, lo, hi]), // ld (a),a
+            11..=13 => body.extend([0x31, sp as u8, (sp >> 8) as u8, 0xF5]), // push af
+            14..=16 => body.extend([0x31, sp as u8, (sp >> 8) as u8, 0xC1]), // pop bc
+            17 => body.extend([0xAF, 0xE0, 0x0F, 0x76, 0x00]), // IF = 0 ; halt ; nop
+            18 => body.extend([0x3E, 0x01, 0xE0, 0x4D, 0x10, 0x00]), // KEY1 ; stop
+            19 => body.extend([0x3E, page(rng), 0xE0, 0x46]), // FF46 again
+            _ => body.extend(std::iter::repeat_n(0x00, 1 + rng_below(rng, 3) as usize)),
+        }
+    }
+    r.extend(body);
+    // ldh a,($FC) ; ld l,a ; ldh a,($FD) ; ld h,a ; ld sp,hl
+    r.extend([
+        0xF0,
+        FUZZ_SAVED_SP,
+        0x6F,
+        0xF0,
+        FUZZ_SAVED_SP + 1,
+        0x67,
+        0xF9,
+    ]);
+    r.extend([0x06, 0x30, 0x05, 0x20, 0xFD]); // 192 M-cycles: the transfer ends
+    r.push(0xC9); // ret
+    assert!(usize::from(FUZZ_HRAM) + r.len() <= 0xFFFA);
+    r
 }
 
 /// A ROM that writes `writes` random values to random registers `0xFF00 +

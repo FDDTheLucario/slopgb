@@ -740,3 +740,35 @@ fn offscreen_x168_objects_leave_the_line_bare() {
         assert_eq!(trace(true), trace(false), "{model:?}");
     }
 }
+
+/// While an OAM DMA transfer has OAM the scan reads `$FF` for every byte, a
+/// Y no line matches: nothing is selected (Pan Docs "OAM DMA bus
+/// conflicts"; `gambatte/oamdma/late_sp*` rows). Released, the same entry
+/// is selected again.
+#[test]
+fn oam_dma_scan_cut_selects_no_object() {
+    let mut p = dmg_on(0x93);
+    sprite(&mut p, 0, 0x10, 0x10, 0, 0);
+    p.ly = 0;
+    p.set_oam_scan_cut(true);
+    p.oam_scan();
+    assert_eq!(p.render.n_sprites, 0, "cut: every entry reads $FF");
+    p.set_oam_scan_cut(false);
+    p.oam_scan();
+    assert_eq!(p.render.n_sprites, 1, "released: the entry is seen");
+}
+
+/// The MGB's frozen-transfer glitch (madness/mgb_oam_dma_halt_sprites.s) is
+/// what the scan sees during a freeze, although the transfer still has OAM.
+#[test]
+fn mgb_frozen_glitch_overrides_the_scan_cut() {
+    let mut p = mgb_on(0x93);
+    sprite(&mut p, 1, 0x98, 0x00, 0x09, 0x00); // minimal magic entry
+    p.oam[8] = 0x21;
+    p.oam[9] = 0x05;
+    p.set_oam_scan_cut(true);
+    p.set_oam_dma_freeze(Some((8, 0x18)));
+    p.ly = 40;
+    p.oam_scan();
+    assert_eq!(p.render.n_sprites, 10);
+}

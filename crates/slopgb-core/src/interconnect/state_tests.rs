@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The HALT latches v26 re-meant and the STOP countdown v28 added.
+//! The HALT latches v26 re-meant, the STOP countdown v28 added, and the OAM
+//! DMA portion v37 re-laid.
 
 use super::*;
 
@@ -62,4 +63,117 @@ fn state_v35_with_nonzero_dropped_fields_loads() {
     assert_eq!((old.halt_entry_if, old.halt_exit_gate), (0x55, 0x66));
     assert_eq!(old.stop_div_reset_in, new.stop_div_reset_in);
     assert_eq!((new.halt_entry_if, new.halt_exit_gate), (0x55, 0x66));
+}
+
+/// A v36 OAM DMA portion: FF46 $10; the running count (source address,
+/// next index); the reset latch (source address, M-cycles to the reset); the
+/// retired flag; the byte in flight; `cpu_halted`; this M-cycle's access
+/// (kind, page, index, byte); the extra OAM RAM 0..24.
+fn oam_dma_v36(
+    run: Option<u8>,
+    reset_in: Option<u8>,
+    in_flight: Option<(u8, u8)>,
+    halted: bool,
+    access: Option<u8>,
+) -> Interconnect {
+    let mut w = Writer::new();
+    w.u8(0x10);
+    w.write_opt(&run, |w, &k| {
+        w.u16(0x1000);
+        w.u8(k);
+    });
+    w.write_opt(&reset_in, |w, &n| {
+        w.u16(0x1000);
+        w.u8(n);
+    });
+    w.bool(true);
+    w.write_opt(&in_flight, |w, &(i, b)| {
+        w.u8(i);
+        w.u8(b);
+    });
+    w.bool(halted);
+    w.write_opt(&access, |w, &b| {
+        w.u8(0);
+        w.u8(0x10);
+        w.u8(0);
+        w.u8(b);
+    });
+    let extra: Vec<u8> = (0..24).collect();
+    w.bytes(&extra);
+    let bytes = w.into_vec();
+    let mut r = Reader::new(&bytes);
+    r.set_version(36);
+    let mut ic = machine();
+    ic.read_oam_dma_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0, "the whole v36 portion is read");
+    ic
+}
+
+#[test]
+fn oam_dma_v36_running_transfer_translates() {
+    let ic = oam_dma_v36(Some(0x12), None, Some((0x11, 0xAB)), false, Some(0xAB));
+    let d = &ic.oam_dma;
+    assert_eq!(ic.dma_reg, 0x10);
+    assert!(!ic.cpu_halted && !d.restart);
+    assert_eq!(d.next, Some(0x12));
+    assert_eq!(d.in_flight, Some((0x11, 0xAB)));
+    assert_eq!(d.bus, Some(0xAB));
+    assert_eq!(d.extra[23], 23);
+    // After the last read the count is gone.
+    assert_eq!(
+        oam_dma_v36(None, None, Some((0x9F, 1)), false, Some(1))
+            .oam_dma
+            .next,
+        None
+    );
+}
+
+#[test]
+fn oam_dma_v36_reset_latch_translates() {
+    // Written this M-cycle: the running count still takes the next one.
+    let ic = oam_dma_v36(Some(0x50), Some(1), None, false, None);
+    assert!(ic.oam_dma.restart);
+    assert_eq!(ic.oam_dma.next, Some(0x50));
+    // The M-cycle after the write: byte 0 comes next.
+    let ic = oam_dma_v36(Some(0x51), Some(0), Some((0x50, 7)), false, Some(7));
+    assert!(!ic.oam_dma.restart);
+    assert_eq!(ic.oam_dma.next, Some(0));
+    assert_eq!(ic.oam_dma.bus, Some(7));
+}
+
+#[test]
+fn oam_dma_v36_frozen_transfer_holds_its_next_access() {
+    // A zero ROM: the frozen access reads $00 from page $10.
+    let ic = oam_dma_v36(Some(0x0D), None, None, true, None);
+    assert!(ic.cpu_halted);
+    assert_eq!(ic.oam_dma.bus, Some(0x00));
+    // Halted after the last store: nothing held.
+    assert_eq!(oam_dma_v36(None, None, None, true, None).oam_dma.bus, None);
+}
+
+#[test]
+fn oam_dma_state_round_trips() {
+    let mut ic = machine();
+    ic.dma_reg = 0x9F;
+    ic.cpu_halted = true;
+    ic.oam_dma.restart = true;
+    ic.oam_dma.next = Some(0x42);
+    ic.oam_dma.in_flight = Some((0xA9, 0x5A));
+    ic.oam_dma.bus = Some(0x5A);
+    ic.oam_dma.extra[5] = 0x77;
+    let mut w = Writer::new();
+    ic.write_oam_dma_state(&mut w);
+    let bytes = w.into_vec();
+    let mut r = Reader::new(&bytes);
+    r.set_version(37);
+    let mut back = machine();
+    back.read_oam_dma_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    assert_eq!((back.dma_reg, back.cpu_halted), (0x9F, true));
+    let (a, b) = (&ic.oam_dma, &back.oam_dma);
+    assert_eq!(
+        (a.restart, a.next, a.in_flight, a.bus),
+        (b.restart, b.next, b.in_flight, b.bus)
+    );
+    assert_eq!(a.extra, b.extra);
 }

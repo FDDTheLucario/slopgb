@@ -121,9 +121,10 @@ fn prohibited_area_dmg() {
 /// FEA0-FEFF on CPU CGB C (the silicon [`Model::Cgb`] pins, see
 /// ARCHITECTURE §CGB revision policy): extra OAM RAM whose low address
 /// bits 3-4 don't decode, so each of the 24 cells is mirrored 4 times
-/// across the region (Pan Docs "FEA0-FEFF range", revisions 0-D;
-/// pinned by gambatte oamdma_srcXXXX_busypushFEA1/FF01 cgb04c rows,
-/// whose markers written there survive a dropped mid-DMA push).
+/// across the region (Pan Docs "FEA0-FEFF range", revisions 0-D; the
+/// hwtests `fexx_ffxx_dumper_cgb.bin` dump repeats one 8-byte block through
+/// each 32-byte quarter; pinned by gambatte oamdma_srcXXXX_busypushFEA1/FF01
+/// cgb04c rows, whose markers written there survive a dropped mid-DMA push).
 #[test]
 fn prohibited_area_cgb_c_is_extra_ram_with_mirrors() {
     let mut b = ic(Model::Cgb);

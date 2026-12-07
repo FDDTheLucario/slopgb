@@ -50,10 +50,22 @@ impl Ppu {
         self.dma_freeze = freeze;
     }
 
+    /// Interconnect wiring: an OAM DMA transfer has OAM for this M-cycle,
+    /// so the scan reads `$FF` (see `oam_scan_cut`).
+    pub(crate) fn set_oam_scan_cut(&mut self, cut: bool) {
+        self.oam_scan_cut = cut;
+    }
+
     /// Test hook for the interconnect wiring tests.
     #[cfg(test)]
     pub(crate) fn oam_dma_freeze(&self) -> Option<(u8, u8)> {
         self.dma_freeze
+    }
+
+    /// Test hook for the interconnect wiring tests.
+    #[cfg(test)]
+    pub(crate) fn oam_scan_cut(&self) -> bool {
+        self.oam_scan_cut
     }
 
     /// Test hook: raw (BG, OBJ) palette RAM. FF69/FF6B reads are gated on

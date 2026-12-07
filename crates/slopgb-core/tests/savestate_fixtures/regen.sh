@@ -58,6 +58,7 @@ v32  48898c65~1 dmg cgb
 v33  163f0fea   dmg cgb
 v34  6c9febf1   dmg cgb
 v35  ae416de7   dmg cgb
+v36  1cd500b3   dmg cgb
 EOF
 )
 

@@ -411,3 +411,97 @@ fn oam_dma_restart_handover_copies_from_new_source() {
     assert_eq!(b.read(0xFE00), 0x10);
     assert_eq!(b.read(0xFE05), 0x15);
 }
+
+/// The PPU's scan is cut off one M-cycle behind the CPU's OAM gate, W+3 …
+/// W+162: a registered copy of "the transfer read a byte" (spec item 11;
+/// the `late_sp{00,01,02,39}{x,y}` `_1`/`_2` rungs pin both edges).
+#[test]
+fn scan_cut_spans_w3_to_w162() {
+    let mut b = ic(Model::Dmg);
+    b.write(0xFF46, 0xC0); // cycle W
+    let cut: Vec<bool> = (0..163)
+        .map(|_| {
+            b.tick();
+            b.ppu.oam_scan_cut()
+        })
+        .collect(); // W+1 ..= W+163
+    assert!(!cut[0] && !cut[1], "W+1, W+2: scan still sees OAM");
+    assert!(cut[2..162].iter().all(|&c| c), "W+3 ..= W+162: cut");
+    assert!(!cut[162], "W+163: released");
+}
+
+/// A gated core clock stops the transfer mid-run holding its next access:
+/// the scan stays cut for the whole HALT.
+#[test]
+fn mid_transfer_freeze_keeps_the_scan_cut() {
+    let mut b = ic(Model::Dmg);
+    b.write(0xFF46, 0xC0);
+    ticks(&mut b, 10);
+    b.set_cpu_halted(true);
+    for _ in 0..300 {
+        b.tick();
+        assert!(b.ppu.oam_scan_cut());
+    }
+}
+
+/// Stopped right after its last read, the transfer lets go with its first
+/// gated store (`oamdma_late_halt_stat_2`: HALT's prefetch reads byte 159
+/// and the next line's scan finds the object).
+#[test]
+fn halt_after_the_last_read_releases_the_scan() {
+    let mut b = ic(Model::Dmg);
+    b.write(0xFF46, 0xC0);
+    ticks(&mut b, 161); // W+1 ..= W+161: byte 159 read
+    b.set_cpu_halted(true);
+    b.tick(); // stores byte 159
+    assert!(b.ppu.oam_scan_cut(), "the store's own M-cycle");
+    b.tick();
+    assert!(!b.ppu.oam_scan_cut(), "transfer over: scan back under HALT");
+}
+
+/// CGB: a VRAM-source transfer drives the video bus, not the external
+/// address lines, so WRAM keeps the CPU's own bank select (the 7 cgb04c
+/// `src{8000,9F00}` push rows to C001-F001 and FE01 that reject the
+/// FF46-bit-4 select for VRAM sources).
+#[test]
+fn cgb_vram_source_keeps_the_cpu_wram_bank_select() {
+    let mut b = ic(Model::Cgb);
+    b.write_no_tick(0xC123, 0x11);
+    b.write_no_tick(0xD123, 0x22);
+    b.write(0xFF46, 0x90); // VRAM page, bit 4 set
+    b.tick();
+    b.tick();
+    assert_eq!(b.read(0xC123), 0x11, "bank 0 cell, not the SVBK bank's");
+    b.write(0xC456, 0x99);
+    ticks(&mut b, 165);
+    assert_eq!(b.read(0xC456), 0x99, "write landed at its own address");
+    assert_eq!(b.read(0xD456), 0x00, "the SVBK bank cell untouched");
+}
+
+/// CGB: a WRAM-source transfer owns the WRAM bus only; ROM reads reach ROM.
+#[test]
+fn cgb_wram_source_leaves_the_external_bus_free() {
+    let mut b = ic(Model::Cgb);
+    fill_wram(&mut b, 0xC000, 0x80, 160);
+    b.write(0xFF46, 0xC0);
+    b.tick();
+    b.tick();
+    assert_eq!(b.read(0x1003), 0x03 ^ 0x5A, "ROM read is the CPU's");
+    assert_eq!(b.read(0xC000), 0x82, "WRAM read at W+4 sees DMA byte 2");
+}
+
+/// The M-cycle that observed a HALT wake belongs to the transfer: an access
+/// replayed in it (the IME = 0 refetch) meets the byte the wake read, and
+/// the OAM gate.
+#[test]
+fn halt_wake_cycle_belongs_to_the_transfer() {
+    let mut b = ic(Model::Dmg);
+    b.write(0xFF46, 0x10); // ROM pattern page
+    ticks(&mut b, 6); // W+1 ..= W+6: byte 4 read
+    b.set_cpu_halted(true);
+    ticks(&mut b, 3); // stores byte 4, then frozen on byte 5
+    b.set_cpu_halted(false); // the wake cycle takes byte 5
+    assert_eq!(b.read_no_tick(0x0000), 0x05 ^ 0x5A, "conflict: byte 5");
+    assert_eq!(b.read_no_tick(0xFE00), 0xFF, "OAM gate closed");
+    assert_eq!(b.peek_no_io(0xFE05), 0x05 ^ 0x5A, "and stored at the wake");
+}

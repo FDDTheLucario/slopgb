@@ -77,7 +77,7 @@ hand.
 
 ## Unit tests & ROM availability
 
-- All subsystems implemented; 1119 core unit tests (`cargo test -p slopgb-core --lib`, 2026-12-07).
+- All subsystems implemented; 1102 core unit tests (`cargo test -p slopgb-core --lib`, 2026-12-07, after the OAM DMA rederivation).
 - Missing test ROMs skip silently unless `SLOPGB_REQUIRE_ROMS=1` (set in CI) — run `test-roms/download.sh` first.
 
 ## The age ladders — decoded

@@ -12,7 +12,7 @@ Paths are under `crates/slopgb-core/src/`.
 |---|---|---|---|
 | Source classes by FF46 page; CGB `$E0-$FF` reads `$FF` | `interconnect.rs:60-79`; `interconnect/oam_dma.rs:133-144` | `OamDmaSrc`, `oamDmaInitSetup`, `oamDmaSrcPtr` | port |
 | Bus-conflict page masks per class | `interconnect/oam_dma.rs:167-187` | "transcribed from gambatte-core memptrs.cpp `OamDmaConflictMap`" | data transcription |
-| Conflicted CPU reads and writes: read sees the DMA byte, write derails into the OAM slot (wire-AND for DMG WRAM sources), CGB WRAM-region redirect chosen by FF46 bit 4, CGB VRAM-source zeroing | `interconnect/memory.rs:148-171, 194-228`; `interconnect/oam_dma.rs:189-201` | `nontrivial_read` / `nontrivial_write` conflict blocks, two expressions quoted | port |
+| Conflicted CPU reads and writes: read sees the DMA byte, write derails into the OAM slot (wire-AND for DMG WRAM sources), CGB WRAM-region redirect chosen by FF46 bit 4, CGB VRAM-source zeroing | `interconnect/memory.rs:148-171, 194-228`; `interconnect/oam_dma.rs:189-201` | nontrivial_read / nontrivial_write conflict blocks (the port, removed), two expressions quoted | port |
 | Byte commits to OAM at the head of the next M-cycle | `interconnect/oam_dma.rs:9-22`; `interconnect.rs:308-312` | `updateOamDma` | derived |
 | PPU scan disconnected from OAM (latches `$FF`), both edges one M-cycle late | `interconnect/oam_dma.rs:24-43`; `ppu/render/sprite.rs:90-105`; `ppu/mod.rs:96-108, 340-348` | `startOamDma` / `endOamDma`, `OamReader` | derived |
 | FF46 rewrite retargets the running transfer at once | `interconnect/memory.rs:419-435` | FF46 handler | derived |
@@ -318,6 +318,42 @@ memory images. Rebuilt from the oracle's SRAM writes
 
 The gate requires the oracle's behaviour (README, G8); these are findings
 to decide separately, not targets.
+
+### Implementation notes
+
+Written 2026-12-07 in the implementation role (`interconnect/oam_dma.rs`,
+`Ppu::set_oam_scan_cut`; state in `docs/hardware-state/dma.md`).
+
+- **State.** The restart latch, the next index, the byte awaiting its
+  store, the byte on the source bus this M-cycle (`None` = no bus owned),
+  the 24-byte extra OAM RAM; the PPU's cut-off flag. No source class: every
+  outcome is computed from `cpu_bus` / `source_bus`.
+- **Item 8, as built.** The first gated M-cycle still makes its store (the
+  clock edge that ends the CPU's last running M-cycle); nothing reads while
+  gated; a halt wake runs the M-cycle that observed it as a transfer M-cycle,
+  read and store at once (`oam_dma_wake`); the speed-switch pause has none.
+  CPU-equivalent to the recommended structure, and it gives the MGB freeze
+  its "byte 2 mid-access" without a separate rule.
+- **Item 11, refined by the oracle.** The cut-off is the registered copy of
+  "the transfer owns a bus" and holds through a freeze only while the count
+  runs: a HALT whose prefetch reads byte 159 releases the scan at that
+  store. `oamdma_late_halt_stat_2` (DMG and CGB) and
+  `oamdma_late_speedchange_stat_2` failed until this; every `late_*` row
+  then matches the oracle on all eight models.
+- **Save state** (v37). The v1-v36 portion was read off oracle `--save-at`
+  states (FF46; running count as (source address, next index); start latch
+  as (source address, 1 then 0); a flag set in M-cycles that both stored and
+  read; the byte in flight; `cpu_halted`; the M-cycle's access as (source
+  kind, page, index, byte), absent while frozen; 24 extra-RAM bytes in
+  A0-A7, C0-C7, E0-E7 order) and is translated exactly
+  (`read_oam_dma_state_v36`). The PPU byte kept its meaning. Every fixture
+  v1-v35 loads and runs on; the v36 fixture needs `regen.sh` at the last
+  v36 commit (history, not available to this role).
+- **Finding, outside this plan.** `Interconnect::eager_wr_borrow` (the
+  one-dot borrow after an FF0F / FF41 write) is not in the save state, so a
+  state saved right after such a write (on either build) loads one dot off:
+  `oamdma_late_halt_stat_2` saved at the step after its `ldh (0f),a`
+  diverges after loading. `oracle_oam_dma_save_state` skips those instants.
 
 ### Families
 
