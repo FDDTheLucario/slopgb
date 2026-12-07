@@ -127,6 +127,261 @@ A sampling schedule in place of ported instants.
    mapped one to one. A bump only if a field's meaning changes; the mode-3
    fixtures decide.
 
+## Specification
+
+Written 2026-12-07 by the specification role, from Pan Docs (`Rendering.md`,
+`pixel_fifo.md`, `OAM.md`, `Window.md`), furrtek's DMG-CPU-B die schematics,
+test-ROM sources and expected values, `docs/hardware-state/line-start-timeline.md`
+and oracle traces. No emulator source and none of the ported code was read.
+Task 2 (the full consumer × model × speed sampling schedule, fable
+recommended) is not attempted: the cells it owns are listed under
+[Open](#open-cells-and-oracle-only-behaviours) with the rows that would fill
+them. Row tables: [`ppu-pipeline/`](ppu-pipeline/).
+
+### Conventions
+
+- `p`: the line clock of `line-start-timeline.md`. `p = 0` is the LY change;
+  each CPU access M-cycle has one sample instant `p` (single speed, aligned
+  grid: `p ≡ 2 mod 4`; double speed: odd `p`). Every instant below is a `p`, at
+  both speeds.
+- `H`: the X counter (pixel position). Visible pixel `x = H - 8`; the LCD
+  takes `H` 8 to 167.
+- `s`: SCX & 7 as the fine-scroll compare takes it.
+- `E`: the instant `H` reaches 167, the 160th visible pixel popping. Bare line:
+  `E = 256 + s` (pixel `x` pops on `97 + x + s`, the timeline's palette
+  ladders; the mode-0 STAT reading at `(254, 255] + s` is `E - 1`).
+- `E_irq`, `E_mode`: the end as the interrupt source and as the visible mode
+  (STAT, VRAM/OAM unlock) see it; equal except as M9 says.
+- A rung `k` → `p` uses the timeline's "Rung → p" table, `k` read off an
+  oracle dump (`obs_trace <rom> <model> <n> --dump <f>`: dots from the
+  interrupt vector's fetch M-cycle to the access M-cycle). Only CPU instants
+  are taken from the oracle; every value compared is the ROM's expected value.
+
+### Structure in the netlist
+
+Cell names are the labels of the schematic pages
+(`~/.cache/slopgb-evidence/DMG-CPU-Inside/Schematics/<page>_*.png`).
+
+| block | cells (page) | what it does |
+|---|---|---|
+| X counter | `XEHO`..`SYBE` (21), reset `TADY`, clock `CLKPIPE` = `SACU` (24) | 8-bit synchronous pixel position `H` |
+| shifter clock | `TYFA` = `POKY` · ¬`TOMU` · `VYBO`; `VYBO` = NOR(`FEPO`, `WODU`, clock) (24) | stops while any object matches (`FEPO`), at the line end (`WODU`), before the prefill is done (`POKY`) and during a window restart (`TOMU`) |
+| X counter clock | `SACU` = shifter clock gated by `ROXY` (24) | `H` does not move while the fine-scroll gate is set |
+| BG fetch counter | `LAXU`/`MESU`/`NYVA`, done `LYRY`, held at step 5 by `MOCE`, restart `NYXU` = NOR(`AVAP`, `MOSU`, `TEVO`) (27) | one 3-bit counter per tile, restarted at mode-3 start, window start and every shifter load |
+| BG address | adders `ATAD`..`ACUL` (H + SCX → map column `MA0-4`), `FAFO`..`EJOK` (LY + SCY → row and fine row), map select `AMUV` = LCDC.3 (26) | combinational: column and row are whatever `H`, SCX, LY and SCY hold at the read |
+| prefill | `NYKA` → `PORY` → `PYGO` → `POKY` from `LYRY` (24); first load `SUVU` → `TAVE` (27) | the first fetch is loaded, the fetcher restarts, the shifter clock starts a fixed delay after the first fetch is done |
+| fine scroll | pixel-in-tile counter `RYKU`/`ROGA`/`RUBU` (held at 7 by `ROZE`, cleared by `PASO` on each load); `SUHA`/`SYBY`/`SOZU` compare it with SCX bits 0-2 (the register, live); `RONE` → flops `PUXA`, `NYZE` → pulse `POVA` clears the gate latch `ROXY` (27) | the hunt |
+| shifter load | `PANY` → `RYFA` → `SEKO` → `TEVO` (27) | loads the shifter when the pixel-in-tile counter reaches 7 |
+| object fetch | request `TEKY` = `FEPO` · `LYRY` · ¬window · …, start `SOBU`/`SUDA` → `SECA` (27); counter `TOXE`/`TULY`/`TESE` held at 5 by `TAME`, plane strobes `TOPU` (on `TULY`) and `RACA` (on `VONU`), done `WUTY` (29) | six steps, started only once the BG fetch is done |
+| line end | `XUGU` = NAND(H0, H1, H2, H5, H7) (`H` = 167); `WODU` = ¬`FEPO` · (`H` = 167); `INT_HBL` = `TARU`(`WODU`); `VOGA` (flop, D = `WODU`) → `WEGO` resets the mode-3 latch `XYMU` (21) | interrupt off the decode, mode flag one clocked stage later |
+| LCD clock | `WUSA` set at `H` = 9 (`XAJO`), `TOBA`/`SEMU` → `CP` (21) | the LCD clocks pixels from the shifter only from `H` 8 on |
+
+The CGB has no published netlist. Every CGB row below fits the same structure
+with the CGB's own write landing (M10), so the structure is taken as common;
+the CGB-only behaviours are LCDC.1 (M6) and the WX = 166 start (M9).
+
+### Mechanism
+
+**M1. Line counters.** `H` is cleared at the line start and counts shifter
+clocks once the hunt (M4) is over. On a bare line `H = 0` at `p = 89 + s` and
+`H = 167` at `E = 256 + s`.
+
+**M2. BG fetch.** Six dots per tile: tile-number read, low-plane read,
+high-plane read, two dots each; the counter then holds ("done") until the
+next load restarts it. The fetcher restarts at mode-3 start, at a window
+start and at every shifter load, so a tile's fetch runs while the previous
+tile shifts out and is done 5 shifter dots after the load. Addresses are
+combinational, sampled by the read that uses them: map column
+`((H + SCX) >> 3) & 31` and row `((LY + SCY) >> 3)` with LCDC.3 at the
+tile-number read (CGB: attributes there too), fine row `(LY + SCY) & 7` and
+LCDC.4 at each plane read. `H` at a tile-number read lies inside the tile then
+shifting out; the column it gives is the next tile's because the line's first
+tile is a duplicate (M3). The port's "+6 or +7" is the distance from `H` at
+that read to the tile start, not a separate formula; SCX's low bits carry
+into the column.
+
+**M3. Prefill.** Mode 3 starts by fetching at `H = 0` (column `SCX >> 3`),
+loads that tile, restarts the fetcher and starts the shifter clock. That
+first tile shifts out under `H` 0-7 (after the hunt has dropped `s` of its
+pixels) and is never displayed; the second fetch, made with `H` in 0-7, reads
+the same column and is the one shown at `x` 0-7.
+
+**M4. Fine-scroll hunt.** From the first load the pixel-in-tile counter counts
+shifter clocks (0 to 7, holding at 7, cleared at each load). While the
+line-start gate is set the counter is compared with the live SCX bits 0-2; a
+match, through two flops, clears the gate and `H` starts. Until then the
+shifter discards pixels and `H` holds at 0. If SCX changes so that the counter
+passes its value, the counter reaches 7, the next tile loads, the counter
+restarts at 0 and the hunt goes on: 8 dots per miss. The value matched sets
+the phase of the line's tile periods (M5).
+
+**M5. Objects.** The ten objects the OAM scan keeps (clean code: scan order,
+first ten covering the line) are compared with `H`. Any match stops the
+shifter clock, and with it `H` and the pixel-in-tile counter. An object fetch
+starts when the BG fetch is done and no window start is pending, takes six
+dots (OAM read, low plane, high plane), and at its end clears that store
+entry; the next object at the same `H` then matches, and when none is left
+the shifter resumes. The stall of one object is `w + 6`, with
+`w = max(0, 5 - d)` for the first object matched in a tile period and 0 for
+later ones in it; `d` is the object's position in the shifter's tile period:
+`(X + s) mod 8` on the BG, `(X - c_w) mod 8` after a window start at
+`H = c_w` (M8). This is Pan Docs' "OBJ penalty algorithm" as a consequence
+of the counters, not a table.
+
+**M6. LCDC.1.** DMG: LCDC.1 gates the comparators' output. A clear landing
+while an object is matched ends the stall on the landing dot (`stall =
+landing - match`, capped at `w + 6`); a set landing after `H` passed `X`
+matches nothing. The landing is the write's own sample instant (M10: one dot
+before the DMG's other consumers). CGB: LCDC.1 is not in the fetch path; it
+hides object pixels only.
+
+**M7. Edges of the X range.** `X = 0`: `H` is 0 from mode-3 start through the
+hunt, so the object matches before the hunt, while the second prefill fetch
+runs: `w = 5` whatever `s`, stall 11, hunt after. `X = 1..7`: matched after
+the hunt like any object, `d = (X + s) mod 8`. `X ≥ 168`: `H` never gets
+there; never fetched (still counted by the scan). `X = 167`: M9.
+
+**M8. Window start** (ppu-window's event; used here because object rows sit on
+window lines). A window starting at `H = c_w = WX + 1` stops the shifter 6
+dots while the first window tile is fetched; tile periods restart at `c_w`.
+
+**M9. Line end.** On `H` reaching 167 the decode raises the hblank request.
+The mode-0 interrupt source takes it directly: `E_irq` = the instant `H`
+reaches 167, whatever is matched there. The mode flag is a clocked copy of
+"`H` = 167 and no object match", so it also waits for every object matched on
+167 and, on CGB only, for a window starting on 167 (WX = 166):
+`E_mode = E_irq + (stalls on 167)`. A DMG starts no window on 167 (its
+WX = 166 effect is the next line's, Pan Docs `Window.md`; ppu-window).
+Why the interrupt does not wait for a match on 167 is not in the schematic,
+which has no delays: the match goes through the store's comparators and a
+ten-input OR, the decode through one gate pair, and the flag is set by the
+edge. The rows pin the behaviour; the reason is a hypothesis.
+
+| after the end | single speed | double speed |
+|---|---|---|
+| STAT reads mode 0 | sample `p ≥ E_mode - 1` | same |
+| IF bit 1 seen by a read sampling at `p` | `p ≥ E_irq` | `p ≥ E_irq - 1` |
+| VRAM and OAM reads and writes reach memory | sampled at `p ≥ E_mode - 1` | same |
+| CGB palette reads and writes reach memory | `p ≥ E + 3` | `p ≥ E + 1` |
+| CGB HBlank DMA's first block runs ahead of a CPU M-cycle sampling at `p` | `p ≥ E + 5` | `p ≥ E + 2` |
+
+The interrupt rows are the timeline's (`(255, 256] + s`, `(254, 255] + s`);
+the last row is what the CPU sees, and how the transfer takes the bus is
+[vram-dma](vram-dma.md)'s.
+
+**M10. Write landing.** A register write sampled at `p` is seen by a pipeline
+consumer from its landing on; each consumer samples on its own step. The
+cut-offs (a write sampled before `θ` reaches the consumer, at or after it
+does not; `n` the tile index from the tile at `x` 0-7, `P` the object-fetch
+dots ahead of it, `e` the dot the pipe pops again after an object fetch, `d`
+the dot a pixel pops on, `m` the match instant of M6):
+
+| register → consumer | DMG | CGB (CPU CGB C) single speed | CGB double speed | source |
+|---|---|---|---|---|
+| SCY → map read of tile `n` | — | `(87, 88] + 8n` | same `p` | timeline (`scy/scy_during_m3_*`) |
+| SCY → low / high plane read | — | `θ + 2` / `θ + 4` | same | timeline |
+| LCDC.3 → map read | `(89, 90] + 8n + P` | `(87, 88] + 8n + P` | — | timeline (mealybug `m3_lcdc_bg_map_change`) |
+| LCDC.4 → low / high plane | `(91, 92] + 8n + P`, high `+2` | `(89, 90] + 8n + P`, high `+2` | — | timeline (mealybug `m3_lcdc_tile_sel_change`) |
+| LCDC.2 → object low / high plane | by `e - 3` / `e - 1` | by `e - 6` / `e - 4` | — | timeline (mealybug `m3_lcdc_obj_size_change*`) |
+| LCDC.2 → scan height compare, entry `n` | one dot later than CGB: 16→8 by `4 + 2n`, 8→16 by `5 + 2n` | 16→8 `(3, 4] + 2n`, 8→16 `(4, 5] + 2n` | same `p` | timeline; `render_write_rows.tsv` |
+| LCDC.1 → object match | landing = sample: `(-1, 0]` after `p` | not a consumer | not a consumer | `obj_enable_rows.tsv` |
+| LCDC.0 → pixel popping on `d` | by `d - 1`; pixel 0 by `d` | by `d - 2` | — | timeline (mealybug `m3_lcdc_bg_en_change*`) |
+| BGP/OBP → pixel popping on `d` | sampled on `d`: the OR of old and new; by `d - 1`: new; pixel 0 latched after the write of its own dot | new from the pixel popping on `p + 1`, no blend | — | timeline (mealybug, age `m3-bg-bgp`) |
+| SCX → hunt compare of value 0 | reaches if sampled by 86, not by 90 | same | by 87, not by 89 | `sprites/late_scx4*`, `render_write_rows.tsv` |
+| SCX → map column | — | — | — | open (task 2) |
+
+Read as landings: a DMG write reaches the fetch consumers a dot after its
+sample and the object side (match, plane address) and pixel 0 on it; a CGB
+write two dots after it in single speed and one in double speed, where the
+CGB's fetch also runs a dot earlier in `p`, so a cut-off is one `p` at both
+speeds. CPU CGB D/E and the AGB take palettes one pixel earlier than CPU
+CGB C (timeline, "CGB E and the AGB").
+
+### Why this structure
+
+| alternative the rows also allow | why the specification does not take it |
+|---|---|
+| a per-object penalty table (Pan Docs' algorithm as stated) | same numbers on every row checked; the counter stall needs no exception for `X = 0` or `X ≥ 168`, covers objects behind a window start and mid-fetch LCDC.1 writes with the same counters, and is the netlist's |
+| a discard count fixed at the line start | cannot give the 8-dot miss, nor `late_scx4*` (SCX written after mode 3 started changes the length both ways, the object variant inverting the outcome through the tile-period phase) |
+| a separate BG column counter | the netlist forms the column in an adder from `H` and SCX at the read |
+| two independent latches for the interrupt and the mode | the netlist has one decode and one flop behind it; same rows |
+| a DMG fetch-abort state machine | one gate on the comparators, with one landing instant, gives both the late clears and the late sets |
+
+### Constants
+
+| constant | value | lower-side row | upper-side row | status |
+|---|---|---|---|---|
+| bare-line end `E` | `256 + s` | `m2int_m3stat_1` (`p` 254: mode 3) | `m2int_m3stat_2` (258: mode 0); `lcd_offset/offset3_lyc99int_m0stat_count_scx0_2` (255: 0) against `_scx1_1` (255: 3) | two-sided (timeline) |
+| `H = 0` | `p = 89 + s` (= `E - 167`) | dmgpalette ladders, `x = p - 97 - SCX` | same | two-sided (timeline) |
+| BG fetch done after a load | 5 dots (`w = max(0, 5 - d)`) | mooneye `intr_2_mode0_timing_sprites`, one object at X 3: 2 extra M-cycles (4 dots would give stall 7, 1 M-cycle) | same, X 4: 1 extra M-cycle (6 dots would give stall 8, 2) | two-sided; `10spritesprline_1xposa{0..7}_m3stat_ds_{1,2}` agree at 2 dots |
+| object fetch | 6 dots | mooneye ten objects at X 7: 15 extra M-cycles (5 dots would give 12) | ten at X 0: 16 (7 dots would give 18) | two-sided |
+| `X = 0` wait | 5 (stall 11) | mooneye `N` objects at X 0, `N` = 4, 6, 8 (`w > 3`) | `N` = 1, 3, 5, 7, 9 (`w ≤ 5`) | two-sided at `w ∈ {4, 5}`; 5 is the fetch-done law of M2 (the second prefill fetch) and Pan Docs' 11 |
+| `X ≥ 168` | no match | mooneye ten at X 168, 169 (0 extra) | `10spritesPrLine_1xposA8_m3stat_{1,2}` (X 168 not fetched) | two-sided |
+| `X = 167`: interrupt not held | `E_irq` = bare | `10spritesPrLine_10xposA7_m0irq_1` (254: clear) | `_2` (258: set), with `_m3stat_{1,2}` holding the mode to (306, 310] | two-sided |
+| CGB window start on 167 (WX = 166) | 6 dots on `E_mode` only | `window/m2int_wxA6_scx2_m3stat_3` [cgb04c] (262: mode 3 where the bare line reads 0 from 257: > 5) | `m2int_wxA6_m3stat_ds_2` (261: mode 0, bare 255: ≤ 6), `_scx5_m3stat_3` (266: 0) | two-sided: the six ladders (SCX 0, 2, 3, 5; SCX 0 and 5 double speed) intersect in `(5, 6]` |
+| DMG, WX = 166 | no stall | `m2int_wxA6_m3stat_2` [dmg08] (258: mode 0) | — | one-sided (no row asks for a shorter line) |
+| VRAM/OAM unlock | `E_mode - 1` | `vram_m3/postread_1` (`E - 2`: blocked), `window/m2int_wxA6_vrambusyread_2` [cgb04c] (`E_irq + 2`, `E_mode - 4`: blocked) | `vram_m3/postread_scx3_2` (`E - 1`: open) | two-sided, both models, both speeds, reads and writes (`access_unlock_rows.tsv`) |
+| CGB palette unlock, single speed | `E + 3` | `cgbpal_m3/cgbpal_m3end_1` (`E + 2`: blocked) | `cgbpal_m3end_scx3_2` (`E + 3`: open) | two-sided |
+| CGB palette unlock, double speed | `E + 1` | `cgbpal_m3end_scx5_ds_1` (`E`: blocked) | `cgbpal_m3end_ds_2` (`E + 1`: open) | two-sided |
+| HBlank DMA ahead of the CPU, single speed | `E + 5` | `dma/hdma_start_scx2_1` (`E + 4`: not ahead) | `hdma_start_scx5_2` (`E + 5`: ahead) | two-sided (`hdma_start_rows.tsv`) |
+| HBlank DMA, double speed | `E + 2` | `hdma_start_ds_1` (`E + 1`) | `hdma_start_scx5_ds_2` (`E + 2`) | two-sided |
+| DMG LCDC.1 landing | `(-1, 0]` after the sample | `sprite_late_disable_spx19_2` (clear at 118, X 25: stall ≥ 4), `sprite_late_enable_spx18_2` (set at 114, X 24: no match) | `sprite_late_disable_spx1A_1` (clear at 118, X 26: stall ≤ 3), `sprite_late_enable_spx1A_1` (set at 114, X 26: fetched) | two-sided |
+| hunt compare of value 0 (SCX) | `θ ∈ (87, 89]` | `sprites/late_scx4_ds_1` (87: reaches) | `late_scx4_ds_2` (89: does not) | two-sided at 2 dots; single speed 86 / 90 on both models |
+
+### Evidence
+
+| behaviour | evidence | status |
+|---|---|---|
+| Mode-3 end from object positions, counts, overlaps, SCX (M5, M7) | `mode3_end_rows.tsv`: gambatte `sprites` 381 (ROM, model) rows, `m2int_m3stat` 38, `m2int_m0irq` 32, `m0enable` 6, `window/m2int_wxA6*` 58; `mooneye_sprite_cases.tsv`: 105 cases of `intr_2_mode0_timing_sprites` | pinned two-sided (2 dots double speed, 4 single, 1 by combining SCX ladders) |
+| Objects on window lines (M8 with M5) | `sprites/10spritesPrLine_wx{0..7}_m3stat_ds_*`, `9pos8_wx*`, `1pos8_8pos9_wx08_*` | pinned (window stall is ppu-window's constant) |
+| Interrupt vs visible mode at the end (M9) | `10spritesPrLine_10xpos{A6,A7}_m{0irq,3stat}_*`, `window/m2int_wxA6*`, `m0enable/enable_wxA6_2x_spxA7_*` | pinned two-sided |
+| Access unlocks after the end | `access_unlock_rows.tsv` (175 rows: 162 of `vram_m3`, `oam_access`, `cgbpal_m3`, `vramw_m3end`, 13 of `window/m2int_wxA6_*busyread`) | pinned two-sided |
+| HBlank DMA lead | `hdma_start_rows.tsv` (14 rows) | pinned two-sided; the bus side is vram-dma's |
+| DMG LCDC.1 abort and late enable (M6) | `obj_enable_rows.tsv` (25 rows, `dmg08`) | pinned two-sided |
+| CGB LCDC.1 ignored by the fetch | `sprites/late_disable_ds_1`, `sprites/enable/late_disable_ds_{3,4}` (`render_write_rows.tsv`), timeline | pinned |
+| Scan height compare | `render_write_rows.tsv` (`late_sizechange*`, 64 rows, both models) | pinned two-sided |
+| Hunt compares the live SCX (M4) | `late_scx4*`, `10spritesPrLine_late_scx4_ds_*` (inverse outcome: the matched value sets the object grid), timeline `m2int_m3stat/scx/late_scx4_ds` | pinned at value 0 |
+| `X = 0` before the hunt, `X = 1..7` after | mooneye `X = 0` cases; `1spritesPrLine_xpos01{,_scx4}_m3stat_*`, `xpos07`, `xpos09_scx4`, `scx1_offset7` | pinned (SCX ≠ 0 with `X = 0`: one-sided, see below) |
+| Render-register cut-offs (M10) | timeline "Render-register writes" (scy, mealybug photos, age, dmgpalette, late_sizechange) | as the timeline gives them; not re-derived here |
+| Map column adder (M2) | netlist page 26 | structure only; the SCX cut-off is open |
+
+### Open cells and oracle-only behaviours
+
+| behaviour | why open | what would settle it |
+|---|---|---|
+| SCX → map column cut-off, all models and speeds; the 8-dot miss; hunt compares of values 1-7 | rows exist (`scx_during_m3/*` images, the `spx0`/`spx1`/`spx2` sets, `scx_attrib_during_m3*`) but are task 2's | task 2 (fable recommended): bracket each from the ladders |
+| CGB double-speed cut-offs for LCDC.0, LCDC.2 planes, LCDC.3/4, palettes; DMG SCY | no row in the timeline's table; the probe "double-speed render-write delay 4 → 2 half-dots fails 15 `scx_during_m3_ds_*`" pins SCX only | task 2 from `scx_during_m3_ds`, `bgtiledata`/`bgtilemap` `_ds` rows; else a mealybug-style double-speed photo |
+| `X = 0` with SCX ≠ 0 at 1-dot resolution; `w = 5` against 4 | mooneye is SCX 0 and 4-dot; gambatte has no 2-dot `X = 0` ladder | a `_ds` m3stat pair with one object at X 0, SCX 0..7 |
+| Aborted object stays fetched (store entry cleared by an aborted fetch); only the first object at a position abortable | no row (port: SameBoy only) | **oracle only**: a DMG ROM clearing and re-setting LCDC.1 inside one object's fetch, mode-3 length read back |
+| The split of the six object-fetch dots (OAM read first) | only the plane cut-offs (`e - 3` / `e - 1` DMG, `e - 6` / `e - 4` CGB) are pinned | **oracle only** for the OAM-read dot; an OAM-entry write mid-fetch ROM |
+| SGB and MGB LCDC write arms | no capture (README Open evidence) | **oracle only**: mealybug `m3_lcdc_*` photos on those models |
+| Palette unlock and HDMA lead relative to `E_mode` or `E_irq` | every row has `E_mode = E_irq` | **oracle only**: `cgbpal_m3end` / `hdma_start` on an X 167 or WX 166 line |
+| CGB OBP blend / pixel-0 latch for object palettes | timeline: no capture has an object-palette bit falling on pixel 0 | mealybug `m3_obp0_change` read at pixel 0 |
+
+### Families the plan names
+
+| family | rows | predicted | not predicted, or not checked here |
+|---|---|---|---|
+| gambatte `sprites` (420 ROMs) | 381 + 64 + 25 (ROM, model) rows in the three tables | all | 6 rows read mode 2 (line clock, not this plan) |
+| gambatte `scx_during_m3` | images | — | not checked pixel by pixel: task 2 |
+| gambatte `scy`, `bgtiledata`, `bgtilemap` | images | cut-offs as the timeline states them | not re-checked pixel by pixel; their `_dmg08.png` pictures are emulator-drawn, not captures (timeline, "The `dmg08` palette references draw no blend") |
+| gambatte `dmgpalette_during_m3` | images | the timeline's blend rule (17 `_dmg08.png` match only without the blend; 8 rows judged out of the matrix there) | not re-checked here |
+| gambatte `m0enable` | 167 | 6 directly; 161 need the STAT write, acknowledge and held-line rules (timeline D3-D5), with `E` bare | the 161 not checked here: stat-irq's |
+| gambatte `m2int_m0irq` | 72 | 32 | 28 `_ifw`/`_ei`/`_reti` and IF-write rows (D3, interrupts-halt-stop), 12 mode-2 reads |
+| gambatte `m2int_m3stat` | 44 | all (38 + 6 `late_scx4`) | — |
+| gambatte `cgbpal_m3`, `vram_m3`, `vramw_m3end`, `oam_access` | 162 end-side | all | start-side rows (`preread`, `prewrite`, `midread`, `midwrite`, `*_m3start`, `lcdoffset`): the line clock's mode-3 start lock, not checked here |
+| gambatte `dma/hdma_start` | 14 | all | — |
+| gambatte `window/m2int_wxA6*` | 58 + 13 | all | — |
+| mealybug photos, cgb-acid2, dmg-acid2 | images | cut-offs as the timeline reads them | not re-checked here |
+| age `m3-*`, `stat-mode-*` | images / hex | timeline ("CGB E and the AGB") | not re-checked here |
+| mooneye `intr_2_mode0_timing_sprites` | 105 cases | all | — |
+| wilbertpol `intr_2_mode0_timing_sprites{,_scx1..4}_nops` | hex | — | not checked here; the `X ≥ 168` and SCX cases should follow M5 and M7 |
+| gbmicrotest `hblank_int_scx0-7` | hex | timeline D1 | not re-checked here |
+
+No checked row contradicts the mechanism. The row tables are regenerated by
+the scripts kept untracked in the specification session's `scratchpad/`
+(`extract.py`, `model.py`, `make_tsv.py`).
+
 ## Tasks
 
 ```xml
