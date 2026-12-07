@@ -35,8 +35,6 @@ generateSamples
 HdmaState
 memevent_hdma
 nontrivial_ff_write
-nontrivial_read
-nontrivial_write
 pal_command
 pending_cycles
 screen_buffer
