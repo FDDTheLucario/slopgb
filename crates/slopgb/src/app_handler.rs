@@ -356,7 +356,9 @@ impl ApplicationHandler for App {
             // (The menu's own hover highlighting is handled by its own window.)
             WindowEvent::CursorMoved { position, .. } => {
                 self.game_cursor = (position.x as i32, position.y as i32);
+                self.game_cursor_inside = true;
             }
+            WindowEvent::CursorLeft { .. } => self.game_cursor_inside = false,
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button,

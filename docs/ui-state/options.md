@@ -103,7 +103,7 @@ all — uninitialized RAM is instead a live System-tab checkbox (see the Live ta
 - **MBC7 tilt** (bgb's joystick-ID row, `tilt.rs`): the box cycles the tilt
   source on click, persisted as `Settings.tilt_source` (`tilt_source` /
   `SlopgbTiltSource`). **mouse** (default): the cursor over the game window,
-  centre = level, an edge = 1 g. **keys**: I/J/K/L tilt up/left/down/right by
+  centre = level, an edge = 1 g, off the window = level. **keys**: I/J/K/L tilt up/left/down/right by
   1 g while held (they take precedence over joypad bindings only with this
   source). **stick**: the controller's right stick (left stick stays on the
   D-pad), 0.1 deadzone. Each frame `App::apply_tilt` converts the tilt in g to

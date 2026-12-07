@@ -160,6 +160,8 @@ impl App {
     /// Joypad). The core ignores it on every other cart.
     pub(crate) fn apply_tilt(&mut self) {
         let (right, up) = match self.settings.tilt_source {
+            // Off the window (or before the pointer first enters it): level.
+            tilt::TiltSource::Mouse if !self.game_cursor_inside => (0.0, 0.0),
             tilt::TiltSource::Mouse => {
                 let size = self.window.as_ref().map(|w| w.inner_size());
                 size.map_or((0.0, 0.0), |s| {

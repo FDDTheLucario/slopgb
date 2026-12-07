@@ -436,6 +436,9 @@ struct App {
     /// Last cursor position over the game window (physical px), so a right-click
     /// can open the menu where the pointer is.
     game_cursor: (i32, i32),
+    /// The pointer is over the game window (the MBC7 mouse tilt reads level
+    /// otherwise).
+    game_cursor_inside: bool,
     /// The currently-applied Options settings (bgb's Options control panel) —
     /// the source of truth read by pacing/audio/title/debugger render.
     settings: windows::options::Settings,
@@ -609,6 +612,7 @@ impl App {
             plugin_menu_rows: Vec::new(),
             window_size,
             game_cursor: (0, 0),
+            game_cursor_inside: false,
             custom_themes,
             camera,
         };

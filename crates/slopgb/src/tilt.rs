@@ -19,7 +19,7 @@ const STICK_DEADZONE: f32 = 0.1;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TiltSource {
     /// The cursor's position over the game window: the centre is level, an
-    /// edge is a full 1 g tilt.
+    /// edge is a full 1 g tilt, and a pointer off the window reads level.
     #[default]
     Mouse,
     /// I / J / K / L tilt up / left / down / right by 1 g while held.
