@@ -198,15 +198,59 @@ const HWIO_SGB: &[(u16, u8)] =
 const HWIO_CGB: &[(u16, u8)] =
     hwio_table!(p1: 0x30, beep: 0xC1, 0x87, wave: WAVE_RAM_CGB, obp: 0x00, dma: 0x00);
 
+/// The colour boot ROM's hand-off of a CGB-flagged cart, line 144 dot 164,
+/// as a frame dot. The read sample of the hand-off M-cycle is `p` 170 on
+/// line 144's clock (dot + 6, `docs/hardware-state/line-start-timeline.md`).
+/// Pinned on CPU CGB C by gambatte `display_startstate`:
+/// `stat_1_cgb04c_out87` (mode 3 at line 0 `p` 254, so `p` ≤ 170) and
+/// `stat_scx3_2_cgb04c_out84` (mode 0 at `p` 258 with SCX 3, so `p` ≥ 170);
+/// the other six `stat*_cgb04c` rows fall inside. CPU CGB E runs the same
+/// boot ROM.
+const CGB_CART_HANDOFF_DOT: u32 = 144 * 456 + 164;
+
+/// The compatibility tail a DMG cart runs after the colour boot ROM's last
+/// LCD wait (KEY0, OPRI, the compatibility palettes: Pan Docs, Power Up
+/// Sequence), in dots. It moves the PPU and the divider together, so it is
+/// the same 2012 the caller (`Interconnect::apply_post_boot_state`)
+/// subtracts as `0x7DC` for a CGB-flagged cart. Pinned two-sided through
+/// the AGS: gbmicrotest `002-vram_locked.s` AGS note 474 (LY `$99` at line
+/// 153 `p` 6, so `p` ≤ 362) and `000-oam_lock.s` AGS note 586 (OAM locked at
+/// line 0 `p` 2, so `p` ≥ 362) put a DMG cart at line 148 `p` 362, 2012 dots
+/// after the AGB's CGB-cart hand-off (line 144 `p` 174: CPU CGB C's plus
+/// [`AGB_INC_B_DOTS`]). The divider agrees:
+/// gambatte `div/start_inc_{1,2}_cgb04c` (CGB cart) and mooneye
+/// `misc/boot_div-cgbABCDE` (DMG cart, licensee `$33`) differ by 2008, and
+/// licensee `$33` steps one M-cycle less before the LCD wait than `$00`
+/// (oracle only; gbmicrotest `004-tima_boot_phase` pins it mod 4 M-cycles).
+const DMG_CART_TAIL_DOTS: u32 = 2012;
+
+/// The AGB boot ROM's one extra instruction after the last LCD wait: an
+/// `inc b` that marks the AGB in B (Pan Docs, Power Up Sequence), one
+/// M-cycle. mooneye `misc/boot_div-A` reads the divider 4 T-cycles ahead of
+/// `misc/boot_div-cgbABCDE`'s ladder on the same header. No row compares
+/// the two PPU positions directly (oracle agrees): the `display_startstate`
+/// `stat*` ROMs on an AGB would, reading 84 for every `_1` ROM.
+const AGB_INC_B_DOTS: u32 = 4;
+
 impl Model {
     /// PPU position at hand-off of a DMG-mode cart on a CGB-family model,
     /// in dots from the start of a steady frame (the `lcd_phase_dots`
     /// convention). Called by [`Model::post_boot_state`] for `Cgb`, `CgbE`
     /// and `Agb` only; the caller warms the PPU up to exactly this position,
-    /// less `0x7DC` dots for a CGB-flagged cart. The AGB lands a few dots
-    /// after the CGB.
+    /// less `0x7DC` dots for a CGB-flagged cart.
+    ///
+    /// One clock runs the PPU and the divider through the boot ROM, so each
+    /// boot path is the CGB-cart hand-off plus the instructions it runs after
+    /// the last LCD wait: the DMG cart's compatibility tail and the AGB's
+    /// `inc b`. CPU CGB C and E land at line 148 dot 352 (`p` 358), the AGB
+    /// at dot 356.
     fn cgb_lcd_phase_dots(self) -> u32 {
-        todo!("rederive: boot-and-power-on-data")
+        let inc_b = if self == Model::Agb {
+            AGB_INC_B_DOTS
+        } else {
+            0
+        };
+        CGB_CART_HANDOFF_DOT + DMG_CART_TAIL_DOTS + inc_b
     }
 
     /// Post-boot state table for this model.

@@ -177,26 +177,74 @@ fn lcd_phase_is_inside_the_boot_hwio_window() {
     let p0 = Model::Dmg0.post_boot_state().lcd_phase_dots;
     let pos = (p0 + 4556) % 70224;
     assert!((456 + 84..456 + 256).contains(&pos), "DMG0: {p0}");
-    // CGB/AGB: no mooneye oracle (boot_hwio masks LY/STAT), but real
-    // hardware hands off inside vblank with LY in $90-$94
-    // (gbdev/pandocs#426). The table holds the DMG-cart hand-off:
-    // the CGB-cart point (AGB a few dots later) plus the boot ROM's
-    // DMG-compat tail of 0x7DC dots (see Interconnect::apply_post_boot_state).
-    for m in [Model::Cgb, Model::Agb] {
-        let p0 = m.post_boot_state().lcd_phase_dots;
-        assert!((144 * 456..149 * 456).contains(&p0), "{m:?}: {p0}");
-    }
+}
+
+/// The colour boot ROM's hand-off, from the rows that bound it. A position
+/// is `(line, p)`: `p` is the read sample of the hand-off M-cycle on that
+/// line's clock, the PPU dot at the M-cycle's start plus 6
+/// (`docs/hardware-state/line-start-timeline.md`; gauge in
+/// `docs/rederivation/boot-and-power-on-data.md` §S1). Each row is a
+/// one-M-cycle rung of a read ladder and bounds `p` on the hand-off line,
+/// both ends inclusive (bounds worked in
+/// `docs/rederivation/boot-and-power-on-data/handoff-rows.tsv`).
+/// `lcd_phase_dots` holds the DMG-cart hand-off; the caller hands a
+/// CGB-flagged cart off `0x7DC` dots earlier.
+#[test]
+fn cgb_cart_handoff_is_line_144_dot_164() {
+    let at = |frame_dot: u32| (frame_dot / 456, frame_dot % 456 + 6);
+    // CPU CGB C, CGB-flagged cart: gambatte display_startstate, the STAT
+    // read in mode 3 (87) or mode 0 (84) of line 0.
+    let cgb_cart_rows = [
+        ("stat_1_cgb04c_out87", 0, 170),
+        ("stat_2_cgb04c_out84", 167, 461),
+        ("stat_scx2_1_cgb04c_out87", 0, 172),
+        ("stat_scx2_2_cgb04c_out84", 169, 461),
+        ("stat_scx3_1_cgb04c_out87", 0, 173),
+        ("stat_scx3_2_cgb04c_out84", 170, 461),
+        ("stat_scx5_1_cgb04c_out87", 0, 171),
+        ("stat_scx5_2_cgb04c_out84", 168, 461),
+    ];
+    // AGS, DMG cart with a non-Nintendo licensee: the readings in the AGS
+    // notes of gbmicrotest `002-vram_locked.s` (LY, STAT) and
+    // `000-oam_lock.s` (OAM locked or open), by the note's delay.
+    let ags_dmg_cart_rows = [
+        ("vram_locked 474 LY", 356, 362),
+        ("vram_locked 475 LY", 359, 461),
+        ("vram_locked 475 STAT", 0, 365),
+        ("vram_locked 476 STAT", 359, 461),
+        ("vram_locked 587 STAT", 0, 365),
+        ("vram_locked 588 STAT", 359, 461),
+        ("oam_lock 585", 0, 365),
+        ("oam_lock 586", 362, 461),
+        ("oam_lock 649", 0, 363),
+        ("oam_lock 650", 360, 461),
+    ];
+    let inside = |(line, p): (u32, u32), want_line: u32, rows: &[(&str, u32, u32)]| {
+        assert_eq!(line, want_line, "hand-off line");
+        for &(row, lo, hi) in rows {
+            assert!((lo..=hi).contains(&p), "{row}: p {p} outside {lo}..={hi}");
+        }
+    };
+
     for m in [Model::Cgb, Model::CgbE] {
-        assert_eq!(
-            m.post_boot_state().lcd_phase_dots,
-            144 * 456 + 164 + 0x7DC,
-            "{m:?}"
-        );
+        let cgb_cart = at(m.post_boot_state().lcd_phase_dots - 0x7DC);
+        assert_eq!(cgb_cart, (144, 170), "{m:?}: line 144, dot 164");
+        inside(cgb_cart, 144, &cgb_cart_rows);
     }
-    assert_eq!(
-        Model::Agb.post_boot_state().lcd_phase_dots,
-        144 * 456 + 164 + 4 + 0x7DC
-    );
+
+    // The AGB's boot ROM adds one `inc b` (Pan Docs, Power Up Sequence)
+    // after the last LCD wait: one M-cycle later on either cart.
+    let agb = Model::Agb.post_boot_state().lcd_phase_dots;
+    assert_eq!(at(agb - 0x7DC), (144, 174), "AGB, CGB cart");
+    inside(at(agb), 148, &ags_dmg_cart_rows);
+
+    // CPU CGB C, DMG cart: the AGS reading less the `inc b`. Rows bound it
+    // on one side only: mooneye `acceptance/ppu/stat_irq_blocking` [Cgb]
+    // polls FF41 every 32 dots and fails if a poll lands on line 0's `p` 2,
+    // which a hand-off at `p` 354 does; 358 and 362 pass.
+    let cgb_dmg_cart = at(Model::Cgb.post_boot_state().lcd_phase_dots);
+    assert_eq!(cgb_dmg_cart, (148, 358));
+    assert_ne!(cgb_dmg_cart.1 % 32, 354 % 32);
 }
 
 /// The post-boot beep is the boot ROM's *second* chime note, so the frequency
