@@ -8,9 +8,9 @@ use super::*;
 impl Ppu {
     /// Whether the object fetcher may start a fetch on this dot.
     ///
-    /// DMG family: LCDC.1 as the fetcher reads it on the trigger dot (`LCDC.1` at the position match) — the deferred
-    /// `render_lcdc` view the mixer also reads. A clear arriving after the
-    /// fetch started aborts it instead (`Ppu::dmg_lcdc_write_conflict`). Pinned
+    /// DMG family: LCDC.1 as the fetcher reads it on the trigger dot — the
+    /// deferred `render_lcdc` view the mixer also reads. A clear arriving
+    /// after the fetch started is `Ppu::dmg_lcdc_write_conflict`'s. Pinned
     /// by the gambatte `sprite_late_{enable,disable}_spx*` and
     /// `sprite_late_late_disable_spx*` ladders.
     ///
@@ -191,7 +191,7 @@ impl Ppu {
 
     /// The fetcher-grid position the OBJ alignment penalty is measured from.
     /// The penalty is the fetcher finishing its current tile row, so it runs off
-    /// whichever grid the fetcher is on: normally the BG's `x + SCX`, but a
+    /// whichever grid the fetcher is on: normally the BG's, but a
     /// WX 0-7 window owns the fetcher from before the first pixel pops, so its
     /// own column (origin `WX - 7`) sets the tile phase for the whole line. The
     /// `+255` keeps that form non-negative without disturbing the low three bits
@@ -211,32 +211,24 @@ impl Ppu {
     /// its own line, and `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (mode 3 at
     /// 258, mode 0 at 262) leave room for the object's 6 dots only.
     ///
-    /// The BG phase is the fine scroll the line's start latched, not the
-    /// live SCX. `sprites/space/10spritesPrLine_late_scx4_
-    /// ds_{1,2}` [cgb04c] write SCX 4 at `p` = 87 / 89 on a line of ten
-    /// objects eight pixels apart: the first shortens the line to the SCX 4
-    /// length (alignment 1 per object, as `10spritesPrLine_scx4_m3stat_ds`),
-    /// the second, past the latch, leaves the SCX 0 length (alignment 5).
-    ///
-    /// An OAM X 0 object is matched before the fine-scroll discard (the match
-    /// position reads 0 across the discard positions), with the
-    /// fetcher at the start of its tile, so SCX&7 does not enter its phase.
+    /// With no window on the fetcher the BG's grid applies
+    /// ([`Ppu::bg_penalty_pos`]).
     pub(super) fn penalty_pos(&self, x: u8) -> u16 {
         if self.render.win_mode
             && (self.eff.wx <= 7 || self.render.penalty_tiles & WINDOW_GRID != 0)
         {
             u16::from(x) + 255 - u16::from(self.eff.wx)
-        } else if x == 0 {
-            u16::from(self.eff.scx & !7)
-        } else if self.render.hunt_done {
-            u16::from(x) + u16::from(self.eff.scx & !7) + u16::from(self.render.hunt_fine & 7)
         } else {
-            u16::from(x) + u16::from(self.eff.scx)
+            self.bg_penalty_pos(x)
         }
     }
 
     /// First-per-tile sprite alignment penalty (Pan Docs OBJ penalty
     /// algorithm; verified against intr_2_mode0_timing_sprites).
+    #[expect(
+        dead_code,
+        reason = "rederive: ppu-pipeline, called once the object fetch is implemented"
+    )]
     pub(super) fn sprite_penalty(&mut self, x: u8) -> u16 {
         let v = self.penalty_pos(x);
         let key = v >> 3;
@@ -248,67 +240,11 @@ impl Ppu {
         }
     }
 
-    /// Run the object-fetch VRAM reads due on this mode-3 dot: each plane of a
-    /// sprite's row is read on its own dot near the end of its fetch, the low
-    /// plane 3 dots and the high plane 1 dot before the pipeline resumes, and
-    /// the row joins the sprite FIFO with the high read (the address, object size included, is formed afresh for
-    /// each plane). CGB: a dot earlier each, where the address forms
-    /// (`Ppu::fetch_picked_sprite`).
-    ///
-    /// LCDC.2 against those dots, with `e` the dot the pipeline resumes on
-    /// and `p` the write's sample: a CGB low plane takes a write sampled by
-    /// `p = e - 6` and the high plane one by `e - 4`; the DMG planes by
-    /// `e - 3` and `e - 1` (mealybug `m3_lcdc_obj_size_change{,_scx}`
-    /// photos; unit tests `cgb_object_plane_addresses_form_a_dot_before_the_
-    /// reads`, `dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does`).
-    pub(super) fn sprite_plane_reads(&mut self) {
-        let now = self.render.mode3_dot;
-        for i in 0..usize::from(self.render.n_sprites).min(10) {
-            if self.render.obj_lo_at[i] == now {
-                self.render.obj_lo_at[i] = 0;
-                self.render.obj_lo[i] = self.vram[self.sprite_row_addr(i)];
-                self.render.sel_glitch_data = self.render.obj_lo[i];
-            }
-            if self.render.obj_hi_at[i] == now {
-                self.render.obj_hi_at[i] = 0;
-                let hi = self.vram[self.sprite_row_addr(i) + 1];
-                self.render.sel_glitch_data = hi;
-                self.merge_sprite_row(i, self.render.obj_lo[i], hi);
-            }
-        }
-    }
-
-    /// Sprite `i`'s row address on this line at the object size LCDC.2 shows
-    /// the fetcher now (`render_lcdc`).
-    fn sprite_row_addr(&self, i: usize) -> usize {
-        let s = self.render.sprites[i];
-        let tall = self.eff.render_lcdc & LCDC_OBJ_SIZE != 0;
-        let h: u8 = if tall { 16 } else { 8 };
-        // Selection bounded the row by the height LCDC.2 held at OAM-scan
-        // time (dot 80), but LCDC.2 is re-read here at fetch time: a game
-        // clearing it (16 -> 8) mid-mode-3 can leave row >= h. Mask into the
-        // current height (h is a power of two) — the hardware row counter
-        // feeds the tile-data address through these low bits either way —
-        // so the Y flip below cannot underflow.
-        let mut row = self.ly.wrapping_add(16).wrapping_sub(s.y) & (h - 1);
-        if s.flags & 0x40 != 0 {
-            row = h - 1 - row; // Y flip.
-        }
-        let tile = if tall {
-            // 8x16: bit 0 of the tile index is ignored (Pan Docs).
-            (s.tile & 0xFE) + (row >> 3)
-        } else {
-            s.tile
-        };
-        let bank = if self.model.is_cgb() && s.flags & 0x08 != 0 {
-            0x2000
-        } else {
-            0
-        };
-        bank + usize::from(tile) * 16 + usize::from(row & 7) * 2
-    }
-
     /// Merge sprite `i`'s row (`lo`/`hi` planes) into the sprite FIFO.
+    #[expect(
+        dead_code,
+        reason = "rederive: ppu-pipeline, read once the object fetch is implemented"
+    )]
     fn merge_sprite_row(&mut self, i: usize, mut lo: u8, mut hi: u8) {
         let s = self.render.sprites[i];
         if s.flags & 0x20 != 0 {
@@ -415,13 +351,13 @@ impl Ppu {
         self.render.sp_fifo[7] = EMPTY_SPRITE_PIXEL;
         // LCDC.1 also gates sprite pixels at the mix: pixels already in
         // the FIFO stop showing on dots where the OBJ enable reads low
-        // (mealybug m3_lcdc_obj_en_change: sprites fetched during the
-        // prefill turn into background mid-glyph at the disable commit).
+        // (mealybug m3_lcdc_obj_en_change: sprites fetched at
+        // OAM X 0-7 turn into background mid-glyph at the disable commit).
         let cgb = self.model.is_cgb();
         // The mixer's LCDC bits sample the DEFERRED view (`render_lcdc`), like
         // the BG fetch's map/data bits: a mid-mode-3 toggle lands its column
-        // at the SameBoy render dot, not the earlier flip dot. LCDC.1 is read
-        // as the pixel pops; on DMG this view also carries the early bits of
+        // at the render dot, not the earlier flip dot. LCDC.1 is read as the
+        // pixel pops; on DMG this view also carries the early bits of
         // `Ppu::dmg_lcdc_write_conflict`.
         let render_lcdc = self.mixer_lcdc();
         if render_lcdc & LCDC_OBJ_ENABLE == 0 {

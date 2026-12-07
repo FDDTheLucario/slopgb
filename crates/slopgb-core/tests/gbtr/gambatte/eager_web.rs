@@ -399,7 +399,7 @@ fn eager_dmg_lyc153_m1disable_passes() {
 
 /// CGB double-speed mid-mode-3 SCX (FF43) render commit. These 4
 /// `scx_during_m3_ds` rows write SCX twice per line, both POST-match (after
-/// this line's fine-scroll comparator lock `hunt_done` at `hunt_match_dot`=89;
+/// this line's fine-scroll comparator lock (at dot 89);
 /// write dots 90/232 and 96/226) — a pure coarse/tile shift with no
 /// mode-3-length effect. The post-match commit uses render debt 2 (6hd) so it
 /// lands on the correct dot (`regs/stage.rs`); post-match-scoped (the `_ds_1`

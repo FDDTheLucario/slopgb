@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! CGB single-speed fetch sequencing against SameBoy's T-cycle model: the
+//! CGB single-speed fetch sequencing at T-cycle granularity: the
 //! object fetch cost, each fetch step's address-forming dot, and the dots the
 //! pixel pipeline sees mid-mode-3 register writes.
 
@@ -11,7 +11,8 @@ use super::*;
 /// Every object fetch costs 6 dots on CGB-C too, the line's first included: a
 /// sprite at OAM X 8 waits 5 dots for the BG fetcher to reach its high-plane
 /// read and 6 more for its own fetch, so pixel 0 pops on dot 108 (traced on
-/// gambatte `bgtiledata_spx08_1` [Cgb] line 0, object fetch at cfl 97-107, pixel 0 at 108). The mode-0 flip stays at 264.
+/// gambatte `bgtiledata_spx08_1` [Cgb] line 0,
+/// object fetch at cfl 97-107, pixel 0 at 108). The mode-0 flip stays at 264.
 #[test]
 fn cgb_first_object_fetch_costs_six_dots() {
     let mut p = cgb_on(0x93);
@@ -35,8 +36,8 @@ fn tile_1_after(start: u8, lcdc: u8, dot: u16, vram: impl Fn(&mut Ppu)) -> [u32;
     std::array::from_fn(|i| px(&p, 3, 8 + i))
 }
 
-/// The tile-number step forms its map address on its first dot, so a map-select
-/// change landing between the step's two dots misses that tile.
+/// The tile-number step forms its map address on its first dot, so a map-select change landing between the
+/// step's two dots misses that tile.
 #[test]
 fn cgb_tile_number_address_is_formed_on_the_first_dot() {
     // Map 9800 holds tile 0 (white), map 9C00 tile 1 (solid colour 3).
@@ -239,12 +240,11 @@ fn view_lands_on(model: Model, addr: u16, ds: bool) -> u16 {
     }
 }
 
-/// SCY and SCX reach the pixel pipeline at the end of the write M-cycle
-/// (8 dots after the stage), and a palette one T-cycle earlier (CGB-C).
-/// Traced: mealybug `m3_bgp_change` [Cgb]
-/// line 5, SameBoy's pop takes BGP from `s + 7`.
+/// SCY and SCX reach the pixel pipeline at the end of the write M-cycle, 8
+/// dots after the stage, and a palette one T-cycle earlier (CGB-C). Traced:
+/// mealybug `m3_bgp_change` [Cgb] line 5, the pop takes BGP from `s + 7`.
 #[test]
-fn cgb_render_registers_land_on_sameboy_write_instants() {
+fn cgb_render_registers_land_on_their_write_instants() {
     assert_eq!(view_lands(0xFF47), 7, "BGP");
     assert_eq!(view_lands(0xFF42), 8, "SCY");
     assert_eq!(view_lands(0xFF43), 8, "SCX");
@@ -278,18 +278,24 @@ fn ds_tile_sel_glitch_reads_by_the_steps_area() {
     p.render.t_no = 0x01;
     p.render.sel_glitch_data = 0x3C;
     p.tile_sel_glitch = 1;
-    p.render.t_lcdc = 0x91;
-    assert_eq!(p.tile_data_read(0x10), 0x01, "$8000 area: tile number");
-    p.render.t_lcdc = 0x81;
-    assert_eq!(p.tile_data_read(0x10), 0x3C, "$8800 area: last data byte");
+    assert_eq!(
+        p.tile_data_read(0x10, 0x91),
+        0x01,
+        "$8000 area: tile number"
+    );
+    assert_eq!(
+        p.tile_data_read(0x10, 0x81),
+        0x3C,
+        "$8800 area: last data byte"
+    );
     p.tile_sel_glitch = 0;
-    assert_eq!(p.tile_data_read(0x10), 0x99, "no glitch: VRAM");
+    assert_eq!(p.tile_data_read(0x10, 0x91), 0x99, "no glitch: VRAM");
 }
 
 /// Double speed: SCX reaches the pipeline one dot before the 2-dot write
 /// M-cycle ends, on lines 1-143 `s + 5` (traced: `bgtiledata_spx09_ds_1`
-/// [Cgb], SameBoy's LCDC partial write lands on the same dot).
+/// [Cgb]).
 #[test]
-fn ds_scx_lands_on_sameboy_write_instant() {
+fn ds_scx_lands_on_its_write_instant() {
     assert_eq!(view_lands_at(0xFF43, true), 5);
 }

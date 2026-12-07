@@ -121,10 +121,10 @@ A sampling schedule in place of ported instants.
    `SLOPGB_PIPELINE=port` that swaps one ported instant for the table's;
    the differential must be clean after each. Rules (hunt, abort, object
    dots, end anchors) follow the same way.
-3. Save states: fields named after upstream latches (`t_lcdc`, `t_scx`,
-   `t_scy`, `obj_abort*`, `irq_done`, the hunt indices) keep their meaning
-   under new names where the mechanism is unchanged; the reader maps them
-   one to one. A bump only if a field's meaning changes; the mode-3
+3. Save states: the pipeline's portion of the render block
+   (`Render::write_pipeline_state` / `read_pipeline_state`) keeps loading
+   every older version; a field that keeps its meaning under a new name is
+   mapped one to one. A bump only if a field's meaning changes; the mode-3
    fixtures decide.
 
 ## Tasks

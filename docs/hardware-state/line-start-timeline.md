@@ -929,7 +929,7 @@ the row's 2723 differing pixels were that white and 429, three a line, the
 column.)
 
 In code: the map read of the line's first tile takes SCY from two fetcher
-steps back at both speeds (`map_scy_formed`). A double-speed WX write is held
+steps back at both speeds (`Ppu::fetch_samples`). A double-speed WX write is held
 as many dots past its M-cycle as a single-speed one (`Ppu::stage_write`),
 which is one dot more in `p`: our WX ≤ 7 comparator sits on one fixed dot,
 a dot after the SCX 0 cut-off above, and only the double-speed rungs resolve

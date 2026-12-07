@@ -72,21 +72,11 @@ impl Ppu {
         // expired into it — see `stage_write`; writes that never went
         // through the staging path land in both views here).
         //
-        // A staged mid-mode-3 render write (SCY/SCX/BGP/OBP) SURVIVES the
-        // architectural write and strobe-commits at the render frame instead of
-        // the leading edge (the io write lands at the write M-cycle's END —
-        // the display advances BEFORE the write commits, so the pixel pipe sees the new value only from
-        // the next dot). Collapsing it here onto the write's edge would merge the
-        // late_scx/late_disable/late_wx render-length legs separate by
-        // whether the commit lands before/after the fine-scroll comparator's first
-        // sample (`late_scx4`). LCDC lands via the split `render_lcdc` view.
-        // The render-frame debt ([`Ppu::stage_write`]) keeps the staged commit
-        // alive past the write's own `tick_machine` (its `dots_left` exceeds the
-        // M-cycle's half-dots), so the stage is still present here and this
-        // survive-check holds, letting the debt-delayed strobe commit at the read
-        // frame instead of a redundant M-cycle-END (D+4) re-commit clobbering it.
-        // On the un-shifted DMG path (debt 0) the stage drains inside
-        // `tick_machine`, so this is false and the M-cycle-END commit still runs.
+        // A staged mid-mode-3 render write (SCY/SCX/BGP/OBP) survives the
+        // architectural write and commits when its strobe counts out
+        // ([`Ppu::stage_write`]), not at the write's own edge. LCDC lands via
+        // the split `render_lcdc` view. Where the stage has already drained
+        // (no debt) the commit here still runs.
         let staged_pending = matches!(addr, 0xFF42 | 0xFF43 | 0xFF47..=0xFF49 | 0xFF4B)
             && !self.glitch_line
             && self

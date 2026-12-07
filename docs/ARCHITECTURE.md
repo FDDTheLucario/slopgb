@@ -146,23 +146,20 @@ are in [`rederivation/README.md`](rederivation/README.md).
   (gambatte weMaster) with a live comparison against a delayed WY copy
   (wy2). WX writes commit to the pipeline one dot later than the
   palette class. DMG WX=166 matches carry a window-start request into
-  the next line. Sprites with OAM X 0-7 are fetched during the
-  pause-aware prefill walk that also drives the SCX comparator hunt.
-- **BG/window fetch grid** (mealybug fetch cluster): every fetch VRAM
-  access samples the pipeline-view registers (`eff`) at its read dot
-  on both families (the gambatte bgtiledata cgb04c rows pin the clean
-  commit on CGB-C; the CGB-C photo residue is documented in
-  baselines/mealybug.txt). The BG fetcher
-  free-runs through sprite-fetch stalls — the alignment penalty *is*
-  the fetcher finishing its tile row in real time, prefill included —
-  with the line's first push gated on the pause-aware startup walk
-  (pixel 0 stays on its stall-shifted dot). The DMG blob pays the full
-  6 dots for every OBJ fetch (no first-fetch discount; the mode-0
-  flip leads sprite-extended pipe ends by 3 dots so every mooneye/
-  gbmicrotest anchor keeps its dot), CGB-C discounts the line's first
-  fetch to 5. LCDC.1 also gates sprite pixels at the mix, not just the
-  fetch trigger. Calibrated against the mealybug m3_lcdc_*/m3_scy/
-  m3_scx/m3_bgp/m3_obp0 reference photographs.
+  the next line.
+- **BG/window fetch grid** (mealybug fetch cluster): the register
+  sampling instants of the fetch steps, the object fetch and the
+  fine-scroll discard are being re-derived
+  (`docs/rederivation/ppu-pipeline.md`; entry points in
+  `ppu/render/pipeline.rs`). The BG fetcher free-runs through
+  sprite-fetch stalls — the alignment penalty *is* the fetcher finishing
+  its tile row in real time, prefill included — with the line's first
+  push gated on the pause-aware startup walk (pixel 0 stays on its
+  stall-shifted dot). Every OBJ fetch costs 6 dots (the mode-0 flip
+  leads sprite-extended pipe ends by 3 dots so every mooneye/gbmicrotest
+  anchor keeps its dot). LCDC.1 also gates sprite pixels at the mix, not
+  just the fetch trigger. Calibrated against the mealybug m3_lcdc_*/
+  m3_scy/m3_scx/m3_bgp/m3_obp0 reference photographs.
 - The running CPU's interrupt dispatch samples plain `IF & IE`. Line 0's
   OAM STAT rise raises no interrupt while the VBlank source is enabled: line
   0 carries the VBlank source up to its OAM rise, so the STAT line is
@@ -213,8 +210,7 @@ are in [`rederivation/README.md`](rederivation/README.md).
   hblank_int/int_hblank(+_halt)/ppu_sprite0/win/sprite4 grids, mooneye
   intr_2_mode0_timing(+_sprites)/hblank_ly_scx_timing-GS/lcdon_timing-GS
   and the mealybug photos (whose dispatch anchors stay bit-identical at
-  SCX=0); gambatte's xpos-166/167 event pair folds to the same single
-  dot under its cc+2 access offset.
+  SCX=0).
 - OAM DMA (FF46) is an interconnect engine being re-derived
   (`docs/rederivation/oam-dma.md`).
 - CGB VRAM DMA (FF51-FF55) is a *request* engine mirroring gambatte-core:

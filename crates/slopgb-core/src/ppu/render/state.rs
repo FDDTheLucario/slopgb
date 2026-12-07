@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The fetch pipeline's save state (see `crate::state`), every field of
-//! [`Render`] in declaration order. An older stream's fields are read when its
+//! The fetch pipeline's save state (see `crate::state`), the fields of
+//! [`Render`] in declaration order, the pipeline's portion in one block
+//! ([`Render::write_pipeline_state`]). An older stream's fields are read when its
 //! version has them (`lib/savestate.rs`).
 
 use super::*;
@@ -75,9 +76,6 @@ impl Render {
         w.u8(self.discard);
         w.u16(self.mode3_dot);
         w.u16(self.pos_dot);
-        w.u8(self.hunt_idx);
-        w.bool(self.hunt_done);
-        w.u16(self.hunt_match_dot);
         w.u16(self.stall);
         w.u16(self.fetch_run);
         w.u8(self.bg_lo);
@@ -93,22 +91,12 @@ impl Render {
         w.u8(self.t_attr);
         w.u8(self.t_lo);
         w.u8(self.t_hi);
-        w.u8(self.t_lcdc);
-        w.u8(self.t_scx);
-        w.u8(self.t_scy);
         w.u8(self.sel_glitch_data);
         for s in &self.sprites {
             s.write_state(w);
         }
         w.u8(self.n_sprites);
         w.u16(self.fetched);
-        w.u8(self.obj_abort);
-        w.u8(self.obj_abort_slot);
-        for i in 0..10 {
-            w.u16(self.obj_lo_at[i]);
-            w.u16(self.obj_hi_at[i]);
-            w.u8(self.obj_lo[i]);
-        }
         w.u64(self.penalty_tiles);
         for p in &self.sp_fifo {
             p.write_state(w);
@@ -122,17 +110,15 @@ impl Render {
         w.u16(self.wx_write_dot);
         w.u16(self.scx_write_dot);
         w.bool(self.win_match_prev);
-        w.u8(self.prefill_pos);
         w.u16(self.wx_match_dot);
         w.u16(self.win_pending_until);
+        self.write_pipeline_state(w);
     }
 
-    /// `cgb`: the machine's model, for the two fields v31 re-meant. Up to v30
-    /// the tile-data latch
-    /// held the last high-plane byte (it now holds the last byte read in the
-    /// $8000 mode, which cannot be told apart, so an old one is dropped), and
-    /// a CGB object plane's dot was its read (it is now the dot the address
-    /// forms on, one earlier).
+    /// `cgb`: the machine's model, for the pipeline's portion. Up to v30 the
+    /// tile-data latch held the last high-plane byte (it now holds the last
+    /// byte read in the $8000 mode, which cannot be told apart, so an old one
+    /// is dropped).
     pub(in crate::ppu) fn read_state(
         &mut self,
         r: &mut Reader<'_>,
@@ -145,11 +131,6 @@ impl Render {
         self.discard = r.u8()?;
         self.mode3_dot = r.u16()?;
         self.pos_dot = r.u16()?;
-        self.hunt_idx = r.u8()?;
-        self.hunt_done = r.bool()?;
-        if v >= 2 {
-            self.hunt_match_dot = r.u16()?;
-        }
         self.stall = r.u16()?;
         self.fetch_run = r.u16()?;
         self.bg_lo = r.u8()?;
@@ -167,11 +148,6 @@ impl Render {
         self.t_attr = r.u8()?;
         self.t_lo = r.u8()?;
         self.t_hi = r.u8()?;
-        if v >= 23 {
-            self.t_lcdc = r.u8()?;
-            self.t_scx = r.u8()?;
-            self.t_scy = r.u8()?;
-        }
         if v >= 24 {
             let latch = r.u8()?;
             if !remeant {
@@ -183,18 +159,6 @@ impl Render {
         }
         self.n_sprites = r.u8()?;
         self.fetched = r.u16()?;
-        if v >= 12 {
-            self.obj_abort = r.u8()?;
-            self.obj_abort_slot = r.u8()?;
-        }
-        if v >= 21 {
-            let lead = u16::from(remeant && cgb);
-            for i in 0..10 {
-                self.obj_lo_at[i] = r.u16()?.saturating_sub(lead);
-                self.obj_hi_at[i] = r.u16()?.saturating_sub(lead);
-                self.obj_lo[i] = r.u8()?;
-            }
-        }
         self.penalty_tiles = r.u64()?;
         for p in &mut self.sp_fifo {
             p.read_state(r)?;
@@ -220,7 +184,6 @@ impl Render {
             self.scx_write_dot = r.u16()?;
         }
         self.win_match_prev = r.bool()?;
-        self.prefill_pos = r.u8()?;
         if v >= 2 {
             self.wx_match_dot = r.u16()?;
             if v < 36 {
@@ -230,6 +193,7 @@ impl Render {
         if v >= 14 {
             self.win_pending_until = r.u16()?;
         }
+        self.read_pipeline_state(r, cgb)?;
         Ok(())
     }
 }

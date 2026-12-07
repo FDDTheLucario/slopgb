@@ -278,7 +278,7 @@ gbtr/gambatte.rs; docs/hardware-state/line-start-timeline.md,
 The `scy_during_m3_*_ds_*` [Cgb] rows (spx09_ds_1/_2 lifted by the 6-dot CGB
 object fetch): five missed by exactly ONE TILE
 (8 px) and the rest by a few, so the mid-mode-3 SCY write reaches the map row
-one fetch off. It is NOT the sampling lead: `map_scy_formed` gives double speed
+one fetch off. It is NOT the sampling lead: the fetch's SCY sampling lead gives double speed
 d = 0 against single speed's 1-2, and raising it to 1 or 2 breaks five rows that
 pass today (ds_1, ds_4, ds_7, spx08_ds_1, spx08_ds_2) without fixing any of
 these. Note the ring is indexed per FETCHER STEP, not per tile — eight steps

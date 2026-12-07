@@ -27,11 +27,13 @@ use super::{
 };
 use crate::SCREEN_W;
 use crate::model::Model;
+use pipeline::{FetchSamples, FetchSampling, FineScroll, ObjectFetch};
 
 // Behavior-preserving submodules (each a second `impl Ppu` block). The Render
 // struct, SpritePixel/FetchPhase types, consts, and the render_init/render_step
 // driver stay here.
 mod mode0;
+mod pipeline;
 mod sprite;
 mod state;
 mod window;
@@ -66,11 +68,10 @@ const EMPTY_SPRITE_PIXEL: SpritePixel = SpritePixel {
 };
 
 /// OBJ fetch stall base cost, on every model and for every object of the
-/// line: one dot finishing the BG fetcher's high-plane read, two reading the
-/// object's OAM entry, two its low plane and one its high plane. The alignment wait before it is the BG fetcher
-/// reaching that read (`Ppu::sprite_penalty`). The mode-0 flip leads the
-/// sprite-extended pipe end by 3 dots (see `m0_flip_events`), so
-/// intr_2_mode0_timing_sprites' X=0 case still flips at 264.
+/// line: six dots (Pan Docs "Mode 3 length"). The alignment wait before it
+/// is the BG fetcher reaching its read (`Ppu::sprite_penalty`). The mode-0
+/// flip leads the sprite-extended pipe end by 3 dots (see `m0_flip_events`),
+/// so intr_2_mode0_timing_sprites' X=0 case still flips at 264.
 const OBJ_FETCH_DOTS: u16 = 6;
 
 /// Bit of `Render::penalty_tiles` no tile key reaches (keys end at 52):
@@ -109,37 +110,26 @@ pub(super) struct Render {
     pub(super) active: bool,
     /// Next output pixel x (0-159).
     lx: u8,
-    /// Leading pixels still to discard (the fixed post-match fine-scroll
-    /// schedule, or 7-WX window columns for WX<7).
+    /// Leading pixels still to discard (the fine-scroll schedule, or 7-WX
+    /// window columns for WX<7).
     discard: u8,
-    /// Mode-3 dots elapsed (render_step calls), anchoring the fine-scroll
-    /// comparator hunt below.
+    /// Mode-3 dots elapsed (render_step calls).
     mode3_dot: u16,
     /// Pause-aware mode-3 dot: counts only dots the pipeline actually
     /// advances (frozen through sprite-fetch and window-start stalls),
     /// mirroring the hardware position counter the WX comparator runs
     /// against. Anchors the WX 0-7 window trigger: with no stalls it
-    /// equals `mode3_dot`, and a prefill (OAM X < 8) sprite stall shifts
+    /// equals `mode3_dot`, and a stall from an object at OAM X < 8 shifts
     /// the match later by the stall instead of skipping the comparison
     /// dot (m3_lcdc_win_map_change2: WX=7 with X=1/X=5 sprites on every
     /// line still draws the window).
     pos_dot: u16,
-    /// SCX fine-scroll position comparator index (hardware positions
-    /// -16..-9, cycling). From mode-3 dot 5 — where the first (thrown
-    /// away) tile's pixels start popping on hardware — the comparator
-    /// advances one step per dot (one per pop once real pops begin),
-    /// comparing against SCX&7 *live* each step; on a match the discard
-    /// schedule is fixed (position -8, with the -9 -> -16 wrap when
-    /// the match was missed; gambatte scx_during_m3 sweeps).
-    /// (`pub(super)` with `hunt_done` for the glitch re-open, `regs.rs`.)
-    pub(super) hunt_idx: u8,
-    /// The comparator matched: the fine-scroll discard is locked in.
-    pub(super) hunt_done: bool,
-    /// The machine dot of the fine-scroll comparator match (0 = none yet). The
-    /// glitch-line same-dot SCX-write hunt re-open keys on it (`regs.rs` FF43):
-    /// a write landing on the match dot committed AFTER that dot's render tick,
-    /// where hardware's comparator still sees the new value.
-    pub(super) hunt_match_dot: u16,
+    /// The fine-scroll discard state (see `render/pipeline.rs`).
+    #[expect(
+        dead_code,
+        reason = "rederive: ppu-pipeline, read once the entry points are implemented"
+    )]
+    scroll: FineScroll,
     /// Pipeline frozen for this many dots (sprite fetches).
     stall: u16,
     /// While a sprite-fetch stall runs, the BG fetcher keeps stepping in
@@ -147,7 +137,7 @@ pub(super) struct Render {
     /// fetcher finishing its in-flight tile row, after which it parks in
     /// `Push` (m3_lcdc_tile_sel_change bands 8-17 pin the mid-line read
     /// dots landing on consecutive stall dots; m3_scy_change line 0 pins
-    /// the prefill X<8 path's refetch sampling the SCY written
+    /// the X<8 object stall's refetch sampling the SCY written
     /// mid-stall). The first pixel still pops on the stall-shifted dot:
     /// see `push_allowed`.
     fetch_run: u16,
@@ -175,15 +165,12 @@ pub(super) struct Render {
     t_attr: u8,
     t_lo: u8,
     t_hi: u8,
-    /// LCDC and SCX (CGB) and SCY (CGB single speed) as the current fetch
-    /// step formed its VRAM address on its first dot (`FetchPhase::TileNoWait`
-    /// / `LoWait` / `HiWait`) —
-    /// the second dot reads VRAM at that address. At single speed only the map
-    /// select is taken from `t_lcdc`, LCDC.4 being read on the second dot (see
-    /// `Ppu::fetcher_step`).
-    t_lcdc: u8,
-    t_scx: u8,
-    t_scy: u8,
+    /// When each fetch step takes LCDC, SCX and SCY.
+    #[expect(
+        dead_code,
+        reason = "rederive: ppu-pipeline, read once the entry points are implemented"
+    )]
+    sampling: FetchSampling,
     /// The last tile-data byte read in the $8000 addressing mode: an object
     /// plane, or a BG/window plane read while LCDC.4 was set. It is what a
     /// read caught in an LCDC.4 set returns (`Ppu::tile_data_read`,
@@ -195,20 +182,12 @@ pub(super) struct Render {
     pub(super) sprites: [Sprite; 10],
     pub(super) n_sprites: u8,
     fetched: u16,
-    /// Dots left in the first object fetch at this position, counting the
-    /// trigger dot and not its last: while
-    /// non-zero a DMG-family LCDC.1 clear cancels the fetch
-    /// (`Ppu::dmg_lcdc_write_conflict`). 0 outside an object fetch.
-    obj_abort: u8,
-    /// Per `sprites` slot, the mode-3 dot (`mode3_dot`) of the fetch's pending
-    /// low/high-plane VRAM read, 0 = none (`Ppu::sprite_plane_reads`).
-    obj_lo_at: [u16; 10],
-    obj_hi_at: [u16; 10],
-    /// The low plane each pending fetch read.
-    obj_lo: [u8; 10],
-    /// `sprites` slot the open abort window belongs to. Meaningless while
-    /// `obj_abort` is 0.
-    obj_abort_slot: u8,
+    /// The object fetch's dots, plane reads and abort window.
+    #[expect(
+        dead_code,
+        reason = "rederive: ppu-pipeline, read once the entry points are implemented"
+    )]
+    objects: ObjectFetch,
     /// BG tiles that already paid the first-sprite alignment penalty,
     /// keyed by (x + SCX) / 8.
     penalty_tiles: u64,
@@ -263,29 +242,10 @@ pub(super) struct Render {
     /// at 101, activation at 102, against slopgb's match at dot 97). Reset per
     /// line and at activation.
     pub(super) win_pending_until: u16,
-    /// `SCX & 7` at the fine-scroll comparator match — the value that fixed
-    /// this line's discard, and therefore the alignment of `lx` to the tile
-    /// grid. The BG map column only needs its position-derived form once the
-    /// fine scroll moves away from it; while it holds, that form and the tile
-    /// counter agree exactly.
-    pub(super) hunt_fine: u8,
-    /// History of `eff.scx` sampled once per BG fetcher advance, newest at
-    /// `scx_ring_i`.
-    pub(super) scx_ring: [u8; 8],
-    pub(super) scx_ring_i: u8,
-    /// History of `eff.scy` over the same advances, read at its own lead
-    /// (`map_scy_formed`); shares `scx_ring_i`.
-    pub(super) scy_ring: [u8; 8],
     /// WX comparator output on the previous dot: activations and
     /// reactivations fire on the rising edge only (the match holds while
     /// lx is frozen during the start stall and must not re-fire).
     win_match_prev: bool,
-    /// Pause-aware prefill position (hardware positions -16..-9 as
-    /// 0..=8): walks one step per *non-stalled* dot from mode-3 dot 5,
-    /// driving both the SCX comparator hunt and the OBJ position
-    /// comparator for sprites with OAM X 0-7 — an OBJ fetch freezes the
-    /// walk (the SCX hunt pauses during an X<8 sprite fetch).
-    prefill_pos: u8,
     /// **Shadow WX-activation dot (CGB only; 0 = no match yet).** The dot the
     /// raw WX comparator first matched this line, recorded *before* the
     /// `wy_ok`/`win_en` activation gate — so it is available even on a bare line
@@ -302,16 +262,6 @@ impl Render {
     pub(in crate::ppu) fn lx_add(&mut self, n: u8) {
         self.lx = self.lx.saturating_add(n);
     }
-    /// Whether the OAM scan selected an object that can match a pixel
-    /// position. Objects at X >= 168 still take a scan slot but never match
-    /// (the object match position peaks at 167), so a line holding only
-    /// those renders and times as a bare line.
-    pub(in crate::ppu) fn has_line_objects(&self) -> bool {
-        self.sprites[..usize::from(self.n_sprites)]
-            .iter()
-            .any(|s| s.x < 168)
-    }
-
     pub(in crate::ppu) fn phase_of(&self) -> FetchPhase {
         self.phase
     }
@@ -322,9 +272,7 @@ impl Render {
             discard: 0,
             mode3_dot: 0,
             pos_dot: 0,
-            hunt_idx: 0,
-            hunt_done: false,
-            hunt_match_dot: 0,
+            scroll: FineScroll::default(),
             stall: 0,
             fetch_run: 0,
             bg_lo: 0,
@@ -340,18 +288,12 @@ impl Render {
             t_attr: 0,
             t_lo: 0,
             t_hi: 0,
-            t_lcdc: 0,
-            t_scx: 0,
-            t_scy: 0,
+            sampling: FetchSampling::default(),
             sel_glitch_data: 0,
             sprites: [Sprite::default(); 10],
             n_sprites: 0,
             fetched: 0,
-            obj_abort: 0,
-            obj_lo_at: [0; 10],
-            obj_hi_at: [0; 10],
-            obj_lo: [0; 10],
-            obj_abort_slot: 0,
+            objects: ObjectFetch::default(),
             penalty_tiles: 0,
             sp_fifo: [EMPTY_SPRITE_PIXEL; 8],
             win_active: false,
@@ -362,12 +304,7 @@ impl Render {
             win_disabled_line: false,
             wx_write_dot: 0,
             scx_write_dot: 0,
-            hunt_fine: 0,
-            scx_ring: [0; 8],
-            scx_ring_i: 0,
-            scy_ring: [0; 8],
             win_match_prev: false,
-            prefill_pos: 0,
             wx_match_dot: 0,
             win_pending_until: 0,
         }
@@ -403,9 +340,6 @@ impl Ppu {
         r.discard = 0;
         r.mode3_dot = 0;
         r.pos_dot = 0;
-        r.hunt_idx = 0;
-        r.hunt_done = false;
-        r.hunt_match_dot = 0;
         r.stall = 0;
         r.fetch_run = 0;
         r.bg_count = 0;
@@ -415,10 +349,6 @@ impl Ppu {
         r.win_end_pending = false;
         r.first_discard = true;
         r.fetched = 0;
-        r.obj_abort = 0;
-        r.obj_abort_slot = 0;
-        r.obj_lo_at = [0; 10];
-        r.obj_hi_at = [0; 10];
         r.penalty_tiles = 0;
         r.sp_fifo = [EMPTY_SPRITE_PIXEL; 8];
         r.win_active = false;
@@ -428,12 +358,7 @@ impl Ppu {
         r.win_reenable_dot = 0;
         r.wx_write_dot = 0;
         r.scx_write_dot = 0;
-        r.hunt_fine = self.eff.scx & 7;
-        r.scx_ring = [self.eff.scx; 8];
-        r.scx_ring_i = 0;
-        r.scy_ring = [self.eff.scy; 8];
         r.win_match_prev = false;
-        r.prefill_pos = 0;
         r.wx_match_dot = 0;
         r.win_pending_until = 0;
         if self.glitch_line {
@@ -449,6 +374,7 @@ impl Ppu {
             // dot 78, the pipe at 82, ending at 254 + SCX%8.
             r.stall = 4;
         }
+        self.pipeline_line_init();
         // A window-start request carried over from a DMG WX=166 match
         // (see `win_start_pending`): consumed at the next line's mode-3
         // start, which begins the line with the window drawing from the
@@ -458,8 +384,7 @@ impl Ppu {
         // normal 12-dot startup whose thrown-away first fetch consumes
         // window column 0 — the on_screen/wxA6_wy00 reference pins the
         // diagonal marker tiles one column left of their map position —
-        // and the SCX&7 fine-scroll hunt still applies (scx % 8 is
-        // discarded regardless of the window state).
+        // and the SCX&7 fine-scroll discard still applies.
         if std::mem::take(&mut self.win_start_pending) && self.eff.lcdc & LCDC_WIN_ENABLE != 0 {
             self.win_line = self.win_line.wrapping_add(1);
             if self.render.win_disabled_line {
@@ -482,37 +407,6 @@ impl Ppu {
         }
     }
 
-    /// Commit the sprite the fetch loop just picked at slot `i`: charge the
-    /// object-fetch base + per-sprite X penalty onto `stall`, mark it fetched
-    /// and run the fetch. The identical tail of both the prefill and mid-line
-    /// sprite loops.
-    fn fetch_picked_sprite(&mut self, i: usize) {
-        let s = self.render.sprites[i];
-        let base = OBJ_FETCH_DOTS;
-        self.render.fetched |= 1 << i;
-        let wait = self.sprite_penalty(s.x);
-        // The fetch ends when the stall already charged at this position
-        // plus its own cost has run out; its planes are read 3 and 1 dots
-        // before that (`Ppu::sprite_plane_reads`). A CGB forms each plane's
-        // address the dot before its read, and that dot is the one kept
-        // (VRAM cannot change in between).
-        let end = self.render.mode3_dot + self.render.stall + base + wait;
-        let lead = u16::from(self.model.is_cgb());
-        self.render.obj_lo_at[i] = end - 3 - lead;
-        self.render.obj_hi_at[i] = end - 1 - lead;
-        if self.render.stall == 0 {
-            // The in-fetch flag is raised once per position and
-            // dropped before each fetch's final dot, so
-            // it covers the first object fetched at a position for its whole
-            // length but the last dot. Only the DMG family aborts a fetch on an
-            // LCDC.1 clear inside it.
-            self.render.obj_abort = (base + wait) as u8;
-            self.render.obj_abort_slot = i as u8;
-        }
-        self.render.stall += base + wait;
-    }
-
-    #[expect(clippy::too_many_lines, reason = "the per-dot pixel-transfer sequence")]
     pub(super) fn render_step(&mut self) {
         self.render.mode3_dot += 1;
         if self.render.stall > 0 {
@@ -521,86 +415,9 @@ impl Ppu {
         }
         self.render.fetch_run = 0;
 
-        // SCX fine-scroll comparator hunt, dot-rate phase: on hardware the
-        // first (thrown away) tile's pixels pop on mode-3 dots 5-12 while
-        // the position comparator hunts for SCX&7 (see `hunt_idx`); our
-        // pipeline never pushes that tile, so the comparator runs here as
-        // a bare counter. A match at dot 5+n fixes the discard schedule
-        // at n leading pixels (pixel 0 then ships at dot 13+n, matching
-        // `hblank_ly_scx_timing-GS` for stable SCX). A line that *begins*
-        // in window mode (DMG WX=166 carryover) still runs the hunt —
-        // the scx % 8 discard applies regardless of
-        // the window state; mid-line window starts set `hunt_done`.
-        if self.render.mode3_dot >= 5 && self.render.prefill_pos < 8 {
-            let pos = self.render.prefill_pos;
-            if !self.render.hunt_done {
-                if self.render.hunt_idx == self.eff.scx & 7 {
-                    self.render.hunt_done = true;
-                    self.render.discard = pos;
-                    self.render.hunt_match_dot = self.dot;
-                    self.render.hunt_fine = self.eff.scx & 7;
-                } else {
-                    self.render.hunt_idx = (self.render.hunt_idx + 1) & 7;
-                }
-            }
-            // OBJ position comparator, prefill phase: sprites with OAM X
-            // 0-7 are reached while the thrown-away first tile shifts
-            // out — before any pixel pops — and their fetches freeze the
-            // pipeline *including the SCX hunt* (the SCX discard
-            // resumes afterwards). The stall arithmetic is unchanged
-            // (mooneye intr_2_mode0_timing_sprites is the frozen
-            // oracle). The BG fetcher free-runs through the stall like
-            // the mid-line path, sampling eff (m3_scy_change line 0 pins
-            // the refetch rows to the SCY written mid-stall) — the
-            // 12-dot startup anchor is held by the `pos_dot` push gate
-            // in `push_allowed`, not by freezing the fetch.
-            self.render.prefill_pos += 1;
-            if self.render.prefill_pos == 8 && !self.render.hunt_done {
-                // The prefill ran out with no comparator match: an SCX write
-                // moved `SCX & 7` behind the counter, so the whole first tile
-                // shifts out while the hunt carries on through the real pops
-                // below. That tile is thrown away like the line's first fetch,
-                // so it must not advance the map column either — hold the
-                // counter back one tile, or every column on the line reads one
-                // too high (gambatte scx_during_m3 `scx_0360c0`/`scx_0761c0`
-                // rounds 2-5, whose references keep the pre-write coarse column
-                // at pixel 0). The subtraction wraps when the tile has not
-                // pushed yet — `push_allowed` shares this dot — which is the
-                // same hold: `push_bg_row`'s increment brings the counter back
-                // to the index the dropped tile would have taken, and
-                // `bg_map_col` masks to 5 bits either way.
-                //
-                // Line 0 holds it too, at both speeds: `scx_0360c0/_ds_3`'s
-                // reference demands an EVEN first column (12/14/../30) and an
-                // ODD last (1..11), which only the held indices 0 and 19
-                // produce, and `scx_0761c0/_ds_3` needs it on line 0 itself.
-                // Line 0's handler runs two dots after the other lines'
-                // there, and with its writes on those dots line 0 holds the
-                // column like every line (`scx_0360c0/scx_during_m3_ds_2`,
-                // `old/offset_3/scx_during_m3_ds_{1,2}`).
-                self.render.fetch_x = self.render.fetch_x.wrapping_sub(1);
-            }
-            if self.obj_fetch_enabled() {
-                loop {
-                    let mut pick: Option<usize> = None;
-                    for i in 0..usize::from(self.render.n_sprites) {
-                        if self.render.fetched & (1 << i) != 0 {
-                            continue;
-                        }
-                        let s = self.render.sprites[i];
-                        if s.x == pos && pick.is_none() {
-                            pick = Some(i);
-                        }
-                    }
-                    let Some(i) = pick else { break };
-                    self.fetch_picked_sprite(i);
-                }
-                if self.render.stall > 0 {
-                    self.render.fetch_run = self.render.stall;
-                    self.stall_tick();
-                    return;
-                }
-            }
+        // Fine-scroll discard and the objects at OAM X 0-7 (pipeline entry point).
+        if self.fine_scroll_prefill_step() {
+            return;
         }
 
         // Window trigger first: when the WX match and a sprite trigger
@@ -621,12 +438,12 @@ impl Ppu {
         // Multiple sprites can share a trigger only in the left-clipped
         // X <= 8 group (all trigger at lx == 0); they are fetched in
         // ascending (X, OAM index) order, not OAM order: on hardware the
-        // OBJ position comparator also runs through the 8-pixel prefill,
-        // so an X=3 sprite is reached before an X=8 one. That keeps the
+        // OBJ position match also covers the first 8 pixels,
+        // so an X=3 sprite is fetched before an X=8 one. That keeps the
         // first-fetched-wins FIFO merge equal to the DMG lower-X-wins rule
         // (Pan Docs "Drawing priority": smaller X = higher priority, OAM
         // order only breaks ties).
-        let fine_scrolling = !self.render.win_mode && !self.render.hunt_done;
+        let fine_scrolling = !self.render.win_mode && !self.fine_scroll_locked();
         if self.obj_fetch_enabled()
             && self.render.bg_count > 0
             && self.render.discard == 0
@@ -639,7 +456,7 @@ impl Ppu {
                         continue;
                     }
                     let s = self.render.sprites[i];
-                    if s.x < 8 || s.x >= 168 || s.x - 8 != self.render.lx {
+                    if !self.object_at_position(s.x) {
                         continue;
                     }
                     // Strict `<` keeps the earlier slot (= lower OAM
@@ -665,7 +482,7 @@ impl Ppu {
 
         // Pop one BG/window pixel.
         if self.render.bg_count > 0 {
-            let fine_scx = self.eff.scx & 7;
+            let locked = self.fine_scroll_locked();
             let r = &mut self.render;
             let c = ((r.bg_hi >> 7) << 1) | (r.bg_lo >> 7);
             r.bg_lo <<= 1;
@@ -674,19 +491,8 @@ impl Ppu {
             let attr = r.bg_attr;
             if r.discard > 0 {
                 r.discard -= 1;
-            } else if !r.hunt_done {
-                // Comparator hunt, pop-rate phase: the match was missed
-                // during dots 5-12 (an SCX write moved it), so the
-                // counter wrapped (-9 -> -16) and keeps hunting through
-                // the real pops, each one discarded; a match here leaves
-                // the 7 remaining -8..-1 drops (see `hunt_idx`).
-                if r.hunt_idx == fine_scx {
-                    r.hunt_done = true;
-                    r.discard = 7;
-                    r.hunt_fine = fine_scx;
-                } else {
-                    r.hunt_idx = (r.hunt_idx + 1) & 7;
-                }
+            } else if !locked {
+                self.fine_scroll_pop_step();
             } else {
                 self.output_pixel(c, attr);
                 self.advance_lx();

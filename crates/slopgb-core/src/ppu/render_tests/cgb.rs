@@ -175,8 +175,8 @@ fn set_dmg_palette_applies() {
 }
 
 /// End-to-end DMG-compat rendering through the CGB boot ROM's *default*
-/// compatibility palettes (Pan Docs "Compatibility palettes"; SameBoy
-/// cgb_boot.asm combination OBJ0=4, OBJ1=4, BG=29): BG pixels remap
+/// compatibility palettes (Pan Docs "Compatibility palettes"; CGB boot ROM
+/// combination OBJ0=4, OBJ1=4, BG=29): BG pixels remap
 /// through BGP into the BG table, OBJ pixels through OBP0/OBP1 into the
 /// distinct OBJ table. Expected XRGB values follow the c-sp collection's
 /// `(X << 3) | (X >> 2)` channel expansion (dmg-acid2 README).
@@ -287,7 +287,7 @@ fn cgb_tile_sel_clear_reads_the_tile_number() {
 
 #[test]
 fn tile_sel_glitch_needs_cgb_a_clear_and_a_low_tile_number() {
-    // A 0→1 write, a tile number >= $80 (SameBoy reads VRAM then) and the
+    // A 0→1 write, a tile number >= $80 (the VRAM read happens then) and the
     // DMG family (no CGB LCDC write conflict) never read the tile number.
     assert_eq!(tile_sel_glitch_hits(Model::Cgb, 0x81, 0x91, 0x55), (0, 0));
     assert_eq!(tile_sel_glitch_hits(Model::Cgb, 0x91, 0x81, 0xD5), (0, 0));

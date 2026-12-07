@@ -48,7 +48,7 @@ for a latch carried in from an earlier line).
   `lx == WX - 7`; rising edge only (`window_trigger_step`).
 - `Ppu::win_activation_lead`: a WX <= 7 match leads SameBoy's activation
   (`position_in_line`, which waits the SCX discard out) by the fine scroll the
-  hunt latched (`hunt_fine & 7`). Dual-traced on
+  hunt latched (`Ppu::fine_scroll_value`). Dual-traced on
   `window/arg/late_wy_FFto2_ly2{,_scx2,_scx3,_scx5}`: SameBoy activates at dot
   97, 99, 100, 102 for SCX&7 = 0, 2, 3, 5, slopgb matches at 97 throughout. A
   WX >= 8 match is on `lx`, which has absorbed the discard, so it leads by

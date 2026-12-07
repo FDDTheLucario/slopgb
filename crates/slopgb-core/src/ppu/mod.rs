@@ -349,9 +349,7 @@ pub struct Ppu {
     /// a late write arms a new stall (`m0_unflip`).
     line_render_done: bool,
     /// The IRQ-side companion of [`Self::line_render_done`]. They move together
-    /// except on a WX = 0xA6 line, where the window renders nothing: the IRQ
-    /// latch flips at the bare-line end while the CPU-visible mode bits keep the
-    /// window's extension (the IRQ-facing mode vs the STAT mode bits).
+    /// except on a WX = 0xA6 line (`Ppu::wx166_irq_latch`).
     irq_done: bool,
     /// The dot `line_render_done` fired on this line (0 =
     /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths
@@ -408,9 +406,8 @@ pub struct Ppu {
     /// visible flip above leads it by 3 dots and must not retime them.
     render_finished: bool,
     /// Pixel 159 shipped: the HBlank DMA trigger leads the mode-3 end by
-    /// one dot (the trigger sits one xpos before the 168 that ends mode 3 —
-    /// the dma/hdma_start and hdma_late_* `_1`/`_2` adjacent-cycle pairs
-    /// pin the lead). See [`Self::hdma_trigger_level`].
+    /// one dot (the dma/hdma_start and hdma_late_* `_1`/`_2` adjacent-cycle
+    /// pairs pin the lead). See [`Self::hdma_trigger_level`].
     hdma_lead: bool,
     /// The dot the render pipe ended this line (pixel 160
     /// shipped, `render_finished` rise; 0 = not yet this line). The CGB
@@ -435,7 +432,7 @@ pub struct Ppu {
     wy_triggered: bool,
     /// The dot [`Self::wy_triggered`] was latched on. A window activation whose
     /// screen position runs ahead of slopgb's WX match (a mid-line SCX rewrite
-    /// the fine-scroll hunt never absorbed) needs to know whether the compare
+    /// the locked fine scroll never absorbed) needs to know whether the compare
     /// beat the real instant or only the match.
     wy_trig_dot: u16,
     /// A CGB WY write or LCDC.5 enable on its way to the window-Y compare,

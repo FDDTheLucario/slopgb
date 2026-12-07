@@ -47,15 +47,15 @@ impl Ppu {
         // together with LCDC.5).
         let mut wy_ok = self.wy_triggered_for_activation();
         if self.model.is_cgb() {
-            // The stale-hunt skew: a mid-line SCX rewrite the fine-scroll hunt
+            // The stale-SCX skew: a mid-line SCX rewrite the locked fine scroll
             // never absorbed leaves the window's screen position that many dots
             // ahead of slopgb's match, so a compare that fired inside the gap
             // arrived after the real activation instant and does not count.
             // Pins gambatte/window/arg/late_scx_late_wy_FFto4_ly4_wx20_{1,2,3}
-            // [Cgb]: WX 32, hunt_fine 0 against SCX&7 4, match dot 122, compares
+            // [Cgb]: WX 32, fine scroll 0 against SCX&7 4, match dot 122, compares
             // at 116 / 120 / 124 — hardware puts the boundary at 118, not 122.
             // CGB only, as with the WX < 7 column cut in `win_activation_lead`.
-            let skew = u16::from((self.eff.scx & 7).saturating_sub(self.render.hunt_fine & 7));
+            let skew = u16::from((self.eff.scx & 7).saturating_sub(self.fine_scroll_value()));
             if skew > 0 && self.wy_triggered && self.wy_trig_dot + skew > self.dot {
                 wy_ok = false;
             }
@@ -221,6 +221,7 @@ impl Ppu {
                 } else {
                     self.m0_unflip();
                     let regrid = wx > 7;
+                    let fine_locked = self.fine_scroll_locked();
                     let r = &mut self.render;
                     if regrid {
                         // The fetcher restarts on the window's tile grid
@@ -236,7 +237,7 @@ impl Ppu {
                     r.first_discard = false;
                     // Window pixels are not subject to SCX fine scroll;
                     // WX<7 cuts the leading 7-WX window columns instead,
-                    // and the BG fine-scroll comparator hunt ends with
+                    // and the BG fine-scroll discard ends with
                     // the BG fetching.
                     // A WX <= 7 window activates inside the prefill, while the
                     // BG fine-scroll discard is still being paid out. Those
@@ -246,12 +247,11 @@ impl Ppu {
                     // a flat 261. (A WX >= 8 window activates after the discard
                     // has already been spent, so `discard` is 0 and nothing
                     // carries.)
-                    let bg_left = if r.hunt_done {
+                    let bg_left = if fine_locked {
                         r.discard
                     } else {
                         self.eff.scx & 7
                     };
-                    r.hunt_done = true;
                     r.discard = 7u8.saturating_sub(wx) + bg_left;
                     if wx == 0 && self.eff.scx & 7 > 0 {
                         // WX=0 pays one extra dot on top (the mealybug
@@ -259,6 +259,7 @@ impl Ppu {
                         // dot 103 + SCX&7 + 1 on both DMG and CGB-C).
                         r.discard += 1;
                     }
+                    self.lock_fine_scroll();
                 }
             } else if !self.model.is_cgb() && wx == 166 && !self.win_start_pending {
                 // DMG: a WX=166 match with the window already drawing
@@ -499,20 +500,20 @@ impl Ppu {
                 // the cost of a start called off.
             } else if self.model.is_cgb() {
                 if self.render.active && incomplete {
-                    let hf = self.render.hunt_fine & 7;
+                    let hf = self.fine_scroll_value();
                     self.render.lx_add(hf);
                 }
             } else if self.render.active {
                 // DMG: a pre-draw window abort re-anchors like CGB, but the BG
                 // fetcher keeps the fetch it already had in flight. A latched
-                // fetch (Push/Hi) or a tile-aligned hunt that had already matched
+                // fetch (Push/Hi) or a tile-aligned fine scroll that had already locked
                 // WX pays the full 6-dot refetch; anything else only skips the
                 // fine-scroll discard it never consumed. A mid-line SCX rewrite
                 // invalidates the in-flight fetch's own fine scroll, so an
                 // unlatched fetch pays the refetch there too.
                 // Pins gambatte/window/late_scx_late_disable_{0,1,2},
                 // late_scx03_wx10_{1,2}, early_scx03_wx12_{1,2} on DMG.
-                let hf = self.render.hunt_fine & 7;
+                let hf = self.fine_scroll_value();
                 let latched = matches!(self.render.phase_of(), FetchPhase::Push | FetchPhase::Hi);
                 let rewritten = self.render.scx_write_dot != 0;
                 let extend = (self.render.wx_match_dot != 0 && (hf == 0 || latched))
@@ -564,7 +565,7 @@ impl Ppu {
             !tileno_pending
                 && !latched
                 && r.discard > cut
-                && (cgb || self.dot < r.wx_match_dot + u16::from(r.hunt_fine & 7))
+                && (cgb || self.dot < r.wx_match_dot + u16::from(self.fine_scroll_value()))
         };
         let abandons = {
             let r = &self.render;

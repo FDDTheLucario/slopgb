@@ -8,7 +8,12 @@
 # on purpose (cross-check citations; no code or comment of the tree repeats them)
 bus_for_addr
 CGB_D
-pixel_to_bits
+GB_CONFLICT_DMG_LCDC
+GB_CONFLICT_PALETTE_DMG
+GB_CONFLICT_SGB_LCDC
+GB_CONFLICT_STAT_CGB
+fetcher_y
+pending_cycles
 reset_ram
 write_high_memory
 CGB_C
@@ -47,8 +52,6 @@ dmgBgPaletteChange
 
 # Test-ROM names the shape rule in doc_symbols.rs does not catch
 _ds_lcdoffset1
-bgtiledata_spx09
-bgtilemap_spx09
 ch2_init_env_counter_timing
 channel_4_align
 channel_4_freq_change
@@ -70,8 +73,6 @@ line_153_lyc0_int_inc_sled
 lyc8fint_m1stat
 m2irq_count
 m2stat_count
-m3_lcdc_obj_size_change_scx
-m3_scy_change2
 m3stat_count
 
 # Files and symbols inside the external ROM bundles or test-ROM sources

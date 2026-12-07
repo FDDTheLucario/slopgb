@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The fields v31 re-meant. Up to v35 the layout also carried three retired
+//! The tile-data latch v31 re-meant. Up to v35 the layout also carried three retired
 //! window slots, which `v35_layout` puts back into today's bytes.
 
 use super::*;
@@ -47,16 +47,8 @@ fn read_as(src: &Render, version: u16, cgb: bool) -> Render {
 
 fn saved() -> Render {
     let mut src = Render::new();
-    src.obj_lo_at[3] = 100;
-    src.obj_hi_at[3] = 102;
     src.sel_glitch_data = 0xAB;
     src
-}
-
-#[test]
-fn a_v30_cgb_object_plane_dot_moves_to_its_address_dot() {
-    let old = read_as(&saved(), 30, true);
-    assert_eq!((old.obj_lo_at[3], old.obj_hi_at[3]), (99, 101));
 }
 
 #[test]
@@ -67,16 +59,6 @@ fn a_v30_tile_data_latch_takes_the_fresh_value() {
 }
 
 #[test]
-fn v31_and_dmg_keep_the_stored_values() {
-    for (version, cgb) in [(31, true), (30, false)] {
-        let r = read_as(&saved(), version, cgb);
-        assert_eq!(
-            (r.obj_lo_at[3], r.obj_hi_at[3]),
-            (100, 102),
-            "v{version} cgb={cgb}"
-        );
-        if version >= 31 {
-            assert_eq!(r.sel_glitch_data, 0xAB, "v{version}");
-        }
-    }
+fn v31_keeps_the_stored_tile_data_latch() {
+    assert_eq!(read_as(&saved(), 31, true).sel_glitch_data, 0xAB);
 }

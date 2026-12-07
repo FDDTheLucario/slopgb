@@ -13,9 +13,9 @@
 
 ## SCX fine scroll & SCY sampling
 
-- SCX fine scroll is a **live position-comparator hunt** (`Render::hunt_idx`, SameBoy-equivalent semantics incl. the −9→−16 wrap).
+- SCX fine scroll (the discard) is being rederived ([ppu-pipeline](../rederivation/ppu-pipeline.md)).
 - SCY is **re-sampled at each fetcher VRAM access** (`bg_tile_addr`).
-- The discard is **not** latched at mode-3 start — mid-hunt SCX writes change mode-3 length.
+- The discard is **not** latched at mode-3 start — mid-line SCX writes before the discard ends change mode-3 length (gambatte `scx_during_m3`, `late_scx4`, `scx_m3_extend` rows).
 
 ## STAT IRQs — one line, rising edge
 

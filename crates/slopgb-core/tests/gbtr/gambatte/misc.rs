@@ -239,10 +239,10 @@ fn eager_ff0f_read_peek_passes() {
 }
 
 /// A DMG bare line whose SCX is rewritten mid-mode-3 is as long as the fine
-/// scroll its comparator resolved. `scx_m3_extend_1` writes SCX=5 with
-/// `hunt_fine == 5`, so its length is legitimate and the read must still see
+/// scroll the line resolved. `scx_m3_extend_1` writes SCX=5 with
+/// the lock at 5, so its length is legitimate and the read must still see
 /// mode 3 one M-cycle before its `_2` sibling sees mode 0; `late_scx4_2` has
-/// the hunt at 0 against `eff.scx & 7 == 4` and is pinned here alongside it.
+/// a locked fine scroll of 0 against `eff.scx & 7 == 4` and is pinned here alongside it.
 #[test]
 fn eager_dmg_scx_m3_extend_bare_exit_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -274,7 +274,7 @@ fn eager_dmg_scx_m3_extend_bare_exit_passes() {
             "0",
             Model::Cgb,
         ),
-        // The siblings the back-out exists for — hunt_fine 0 vs eff.scx&7 4.
+        // The siblings the back-out exists for — lock at 0 vs eff.scx&7 4.
         (
             "gambatte/m2int_m3stat/scx/late_scx4_1_dmg08_cgb04c_out3.gbc",
             "3",
@@ -295,13 +295,12 @@ fn eager_dmg_scx_m3_extend_bare_exit_passes() {
     }
 }
 
-/// The mid-mode-3 SCX BG map column: the DMG pre-output fetch lead
-/// (`map_scx_formed`) and the never-matched-hunt column holdback
-/// (`render.rs`, at `prefill_pos == 8`).
+/// The mid-mode-3 SCX BG map column: the DMG pre-output fetch lead and
+/// the column holdback when the fine scroll never locks on the written value.
 ///
 /// `scx_0363c0/_4` pins the lead — its first full tile must miss a write that
 /// commits one dot after the CGB cut-off. `scx_0360c0/_2` and `scx_0761c0/_4`
-/// pin the holdback: when an SCX write moves `SCX & 7` behind the comparator,
+/// pin the holdback: when an SCX write moves `SCX & 7` behind the discard already taken,
 /// the whole first tile is dropped and must not advance the map counter.
 /// The two double-speed rows pin the speed gate from both sides:
 /// `scx_0360c0/_ds_3` requires the holdback on lines >= 1, and
@@ -381,8 +380,7 @@ fn eager_scx_during_m3_map_column_passes() {
         ),
         (
             // A double-speed SCX write landing ON the fine-scroll comparator
-            // lock takes the POST-lock commit debt (`stage_write_dots`
-            // `dot >= hunt_match_dot`): raw dot 92 == the lock, and its
+            // lock takes the POST-lock commit debt (`stage_write_dots`): raw dot 92 == the lock, and its
             // dot-98 first-tile read must see it. With `>` it commits a dot
             // late and the tile lands on an odd column.
             "gambatte/scx_during_m3/scx_0360c0/scx_during_m3_ds_6.gbc",
@@ -410,7 +408,7 @@ fn eager_scx_during_m3_map_column_passes() {
     }
 }
 
-/// The mid-mode-3 SCY read frame (`map_scy_formed`): the CGB fetch forms the
+/// The mid-mode-3 SCY read frame: the CGB fetch forms the
 /// map row two fetcher steps early (one on a sprite-selected line), the DMG
 /// samples live, and the line's first visible tile takes two further steps on
 /// both models (our discarded-then-re-fetched first tile).

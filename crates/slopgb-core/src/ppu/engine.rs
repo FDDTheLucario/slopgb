@@ -249,13 +249,13 @@ impl Ppu {
     pub(in crate::ppu) fn win_activation_lead(&self) -> u16 {
         if self.eff.wx <= 7 {
             // The discard the fine-scroll comparator actually locked in, not
-            // the read-time SCX: a mid-line SCX rewrite that missed the hunt
+            // the read-time SCX: a mid-line SCX rewrite after the discard was decided
             // does not move the window's fetch
             // (`late_scx_late_wy_FFto4_ly4_wx00`). No WX < 7 column cut: the
             // CGB write lag alone separates
             // `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` (effective on dots 86
             // and 90, either side of the compare on 90).
-            u16::from(self.render.hunt_fine & 7)
+            u16::from(self.fine_scroll_value())
         } else {
             0
         }
