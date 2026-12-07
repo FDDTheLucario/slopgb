@@ -309,13 +309,24 @@ fn provenance_allowlist_is_exact() {
         }
         let found = upstreams(&src);
         match allow.get(path.as_str()) {
-            Some((listed, _)) => {
+            Some((listed, plans)) => {
                 seen.insert(path.clone());
-                if found.is_empty() {
-                    problems.push(format!("  {path}: no marker left — delete its entry"));
-                } else if *listed != found {
+                // Preparation and the comment scrub remove markers before the
+                // code is replaced, so fewer is fine while a plan is open.
+                let landed = plans.iter().all(|p| plan_landed(p));
+                if !found.is_subset(listed) {
                     problems.push(format!(
                         "  {path}: listed {}, has {} — update its entry",
+                        join(listed),
+                        join(&found)
+                    ));
+                } else if landed && found.is_empty() {
+                    problems.push(format!(
+                        "  {path}: no marker left and its plans have landed — delete its entry"
+                    ));
+                } else if landed && *listed != found {
+                    problems.push(format!(
+                        "  {path}: listed {}, has {} and its plans have landed — update its entry",
                         join(listed),
                         join(&found)
                     ));
@@ -348,6 +359,15 @@ fn provenance_allowlist_is_exact() {
         "tests/provenance.allow is out of date:\n{}",
         problems.join("\n")
     );
+}
+
+/// A plan has landed once its doc carries a `## Status (<date>): replaced`
+/// heading, the line its merge adds.
+fn plan_landed(plan: &str) -> bool {
+    std::fs::read_to_string(root().join(format!("docs/rederivation/{plan}.md"))).is_ok_and(|doc| {
+        doc.lines()
+            .any(|l| l.starts_with("## Status") && l.contains("replaced"))
+    })
 }
 
 fn join(set: &BTreeSet<&str>) -> String {

@@ -6,6 +6,10 @@ Inventory at `433a06a0`. Blocks the relicense: **yes** (gambatte
 
 Paths are under `crates/slopgb-core/src/`.
 
+
+## Status (2026-12-07): replaced
+
+The controller is the clean-room bus model ([Clean-room record](#clean-room-record)).
 ## What is ported today
 
 | Mechanism | Where | From | Class |

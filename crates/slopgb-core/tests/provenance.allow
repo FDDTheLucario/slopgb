@@ -1,11 +1,13 @@
 # Files that still carry upstream markers, for `provenance.rs`: one per line,
 # `<path> <upstreams> <plans>` (comma-separated), the plans being the
-# docs/rederivation/<plan>.md files whose landing removes the markers. The
-# upstreams must be exactly the ones the file names, so an entry changes as
-# its plan lands and goes when the last marker does. The relicense gate needs
-# no `gambatte` left here.
+# docs/rederivation/<plan>.md files whose landing removes the markers. While
+# any of its plans is open a file may name fewer upstreams than listed
+# (preparation and the comment scrub remove markers before the code is
+# replaced), never others. Once every plan carries `## Status (<date>):
+# replaced`, the entry must match the file exactly or go. The relicense gate
+# needs no `gambatte` left here.
 
-README.md SameBoy apu,ppu-pipeline,sgb-hle,interrupts-halt-stop
+README.md SameBoy,snes_spc apu,ppu-pipeline,sgb-hle,interrupts-halt-stop
 crates/slopgb-core/src/apu/envelope.rs SameBoy apu
 crates/slopgb-core/src/apu/mod.rs SameBoy,gambatte apu
 crates/slopgb-core/src/apu/noise.rs SameBoy apu
