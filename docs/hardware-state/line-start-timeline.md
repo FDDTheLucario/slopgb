@@ -680,12 +680,12 @@ own flip-flops take their inputs on, and loses to them:
 - a clear landing between the start and that latch (`p = T`) ends the
   window mode with the fetch running: it reads a BG tile, and the line is
   still the restart longer.
-- the WX comparator's output also holds back the BG shifter's tile load
-  for the dot it is high. When the match starts no window and falls on a
+- the window start (re-derived in `rederivation/ppu-window.md`) also holds
+  back the BG shifter's tile load for the dot the WX match is high. When the match starts no window and falls on a
   tile boundary, the shifter runs one pixel empty and the tile follows a
   pixel late (lines 15, 39; Pan Docs, "Pixel FIFO", has the same pixel for
   a WX matched again inside a drawn window).
-- the pixel counter the comparator reads does not move with LCDC.5, so the
+- the pixel counter the WX match reads does not move with LCDC.5, so the
   columns a WX < 7 window loses off the left edge stay lost when it is
   switched off (lines 2-7).
 
@@ -698,11 +698,9 @@ comparator's match out of the tile-load trigger `RYFA`). The half-dot
 placement of the write is the one number taken from the captures, and it is
 the cut-off the LCDC.3 and LCDC.6 rows above already have.
 
-In code: `Ppu::dmg_window_enabled` (the window logic reads LCDC.5 from the
-pipeline's view, on the dot after the sample), the start request living
-through `T + 1` (`window_trigger_step`, `Render::win_pending_until`),
-`Ppu::dmg_window_match_holds_tile_load`, and the left-edge cut kept in
-`window_abort_render`. `Model::Dmg` is the blob. Unit test:
+In code: the window machine's entry points (`ppu/render/window.rs`; the window
+logic reads LCDC.5 from the pipeline's view, on the dot after the sample).
+`Model::Dmg` is the blob. Unit test:
 `dmg_window_start_against_lcdc5_and_wx_writes`
 (`ppu/render_tests/window.rs`), the ROM's kernel on a bare `Ppu`, lines
 0-47 against the rows above.
@@ -932,23 +930,18 @@ column.)
 In code: the map read of the line's first tile takes SCY from two fetcher
 steps back at both speeds (`Ppu::fetch_samples`). A double-speed WX write is held
 as many dots past its M-cycle as a single-speed one (`Ppu::stage_write`),
-which is one dot more in `p`: our WX ≤ 7 comparator sits on one fixed dot,
+which is one dot more in `p`: our WX ≤ 7 window start sits on one fixed dot,
 a dot after the SCX 0 cut-off above, and only the double-speed rungs resolve
-that dot. For a WX write the fine-scroll term is still the calibrated
-`window_wx_uncatch` / `window_trigger_step` phase bound. For LCDC.5 it is
-the rows above: a CGB re-enable is in time if sampled by `p = 94 + s`
-measured from the comparator's first match, which stays live until then
-(`window_trigger_step`); a clear ahead of a WX 15 to 18 window leaves a bare
-line if sampled by `p = m - 2`, `m` our comparator's match dot
-(`window_abort_flags`), and calls the decided start off for the next four
+that dot. For LCDC.5 the rows above: a CGB re-enable is in time if sampled by
+`p = 94 + s` measured from the first WX match; a clear ahead of a
+WX 15 to 18 window leaves a bare line if sampled by `p = m - 2`, `m` our
+WX match dot, and calls the decided start off for the next four
 dots: landing ahead of the match it withholds the start, and on the bus
-when the comparator matches it is met there
-(`Ppu::window_start_called_off`). The called-off start costs the line one
-to three dots over a bare line (`late_disable_early_*_2` read mode 3 on the
-bare exit; `late_disable_wx0f_1`, `late_scx_late_disable_1` [cgb04c] read
-mode 0 three dots past it); two are charged (`DECIDED_START_COST`), and no
-row resolves it further: every rung that reads such a line is one of those
-two samples. The double-speed OAM scan reads
+when the WX match comes it is met there. The called-off start costs the
+line one to three dots over a bare line (`late_disable_early_*_2` read mode 3
+on the bare exit; `late_disable_wx0f_1`, `late_scx_late_disable_1` [cgb04c]
+read mode 0 three dots past it), and no row resolves it further: every rung
+that reads such a line is one of the two samples that bracket it. The double-speed OAM scan reads
 LCDC.2 live (`oam_scan_entry`); a CGB always fetches a
 line's objects (`Ppu::obj_fetch_enabled`); the line-0 exception to the held
 map column is gone (`render_step`). Unit tests: `ppu/render_tests/ds_writes.rs`.
@@ -1109,9 +1102,9 @@ line").
     boundary (SCX & 7 = 0). The netlist's gate does not know the position,
     so pixel 0 would be colour 0 and the BG a pixel right on every such
     line; but the match then falls among the eight pixels shifted out
-    ahead of pixel 0, where our comparator is a model of its own and the
+    ahead of pixel 0, where our window start is a model of its own and the
     captures (pixels 8 and 32) do not reach. The hold is taken for WX > 7
-    only (`Ppu::dmg_window_match_holds_tile_load`). Scribbltests
+    only. Scribbltests
     `fairylake` is that scene on lines 105-143 (WX 7, WY 96, LCDC.5 clear
     from line 105, a black BG): a DMG photograph of its bottom-left corner
     decides it. Its README lists an MGB and a CPU CGB D as verified and
@@ -1311,11 +1304,11 @@ where the pipe itself was the wrong length:
 
 | line | captures | pipe |
 |---|---|---|
-| an object on the first pixel of a window that started mid-line | `sprites/space/1pos8_8pos9_wx08_m3stat_ds_{1,2}` against `9pos8_wx08_m3stat_ds_{1,2}` (eight objects moved onto the WX 8 window's first pixel: mode 3 at `p` = 323, mode 0 at 325, against 319 / 321); `window/m2int_wxA6_spxA7_m3stat_{4,5}` [cgb04c] (mode 3 at 270, mode 0 at 274: 16 to 19 dots over bare = window 6 + object 6 + alignment 5) | the window start restarts the fetcher, so objects align to the window's tile grid from there (`Ppu::penalty_pos`, `WINDOW_GRID`) |
+| an object on the first pixel of a window that started mid-line | `sprites/space/1pos8_8pos9_wx08_m3stat_ds_{1,2}` against `9pos8_wx08_m3stat_ds_{1,2}` (eight objects moved onto the WX 8 window's first pixel: mode 3 at `p` = 323, mode 0 at 325, against 319 / 321); `window/m2int_wxA6_spxA7_m3stat_{4,5}` [cgb04c] (mode 3 at 270, mode 0 at 274: 16 to 19 dots over bare = window 6 + object 6 + alignment 5) | the window start restarts the fetcher, so objects align to the window's tile grid from there (`Ppu::penalty_pos`) |
 | DMG, WX 166 | `window/m2int_wxA6_scx{2,3}_m3stat_{1,2}` [dmg08] (mode 3 at 254, mode 0 at 258 with the bare exit at 257 and 258); `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (258 / 262: the object's six dots, no alignment); `m2int_wxA6_m0irq{,2}_{1,2}` | a bare line: the match holds nothing up (`window_trigger_step`); the earlier clock's two-dot freeze and FF0F look-ahead on that line are deleted |
 | an SCX write on an object line | `sprites/space/10spritesPrLine_late_scx4_ds_{1,2}` (SCX 4 sampled at `p` = 87: the SCX 4 line; at 89: the SCX 0 line, 36 dots longer) | objects align to the fine scroll the line's start latched, not the live SCX (`Ppu::penalty_pos`) |
 | CGB, LCDC.5 cleared ahead of the WX match | `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`, `late_disable_early_scx00_wx*_ds_{1,2}` | bare, fine scroll included, if the clear is in time; else one to three dots longer (see [Render-register writes](#render-register-writes)). The earlier "short exit" that dropped the fine scroll was the earlier read frame |
-| DMG, LCDC.5 cleared under a WX 7 window | `window/late_disable_scx{2,3,5}_{0,1,2}` [dmg08] (clear sampled at `p` = 98 / 102 / 106, read at 260: mode 0, mode 3, mode 3); `late_disable_{0,1,2}` (SCX 0: 94 / 98 / 102, read at 256) | the window starts once the `SCX & 7` fine-scroll pixels are dropped; a clear before that leaves a bare line, one after it the window line's length, the window's first tile shipping (`window_abort_render`, `unstarted`). SameBoy agrees as a cross-check: its pixel position reaches the WX 7 compare at cfl `97 + SCX&7` and the clear only stops the next tile-number read |
+| DMG, LCDC.5 cleared under a WX 7 window | `window/late_disable_scx{2,3,5}_{0,1,2}` [dmg08] (clear sampled at `p` = 98 / 102 / 106, read at 260: mode 0, mode 3, mode 3); `late_disable_{0,1,2}` (SCX 0: 94 / 98 / 102, read at 256) | the window starts once the `SCX & 7` fine-scroll pixels are dropped; a clear before that leaves a bare line, one after it the window line's length, the window's first tile shipping (the window rederivation's). SameBoy agrees as a cross-check: its pixel position reaches the WX 7 compare at cfl `97 + SCX&7` and the clear only stops the next tile-number read |
 
 **Two review points on the derived code, checked.**
 
@@ -1422,8 +1415,8 @@ late for it:
 | piece | evidence | code |
 |---|---|---|
 | the window-Y compare runs every fourth dot from the LY change (dots `2 mod 4`), skipping CGB line 0's first | `window/late_wy_{1,2}`, `window/arg/late_wy_{10to0_ly1,FFto1_ly2,1toFF,2toFF}_{1,2,3}`: in every ladder the CGB cut-off is one M-cycle before the DMG one | `line_clock::wy_compare_dot`, `engine.rs` |
-| WY and LCDC.5 reach that compare two dots late on CGB | the same ladders; `window/late_enable_afterVblank_{1,2,3}` | `WY_LAG` / `WIN_EN_LAG` in `Ppu::wy_check_in` |
-| the latch reaches the window logic two dots after its compare; no CGB WX < 7 column cut | `late_wy_FFto2_ly2{,_scx2,_scx3,_scx5,_wx00,_wx0f}`, `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` | `line_clock::WY_LATCH_LAG`, `Ppu::win_activation_lead` |
+| WY and LCDC.5 reach that compare two dots late on CGB | the same ladders; `window/late_enable_afterVblank_{1,2,3}` | `Ppu::wy_check_scheduled_tick` |
+| the latch reaches the window logic two dots after its compare; no CGB WX < 7 column cut | `late_wy_FFto2_ly2{,_scx2,_scx3,_scx5,_wx00,_wx0f}`, `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` | `line_clock::WY_LATCH_LAG` |
 | a CGB STAT write sampled two dots before a line-start rise is in time for it, one the same distance before a mode-0 rise is not | `m2enable/disable_ly0_1`, `m1/m1irq_disable_1` against `m0enable/disable_1` | `stat_update_tick` (two-phase write) |
 | on the line-start dot the order is: LYC rise, the CGB STAT write taking effect, line 0's OAM rise / line 144's mode-1 rise | `lycEnable/lyc153_late_m1disable_2` (the LYC rise still finds the VBlank source up) against the two rows above | `stat_update_tick` |
 | a CGB LYC write is effective two dots on, with no write-time trigger: the dot-clocked compare raises the interrupt | `lycEnable/lycwirq_trigger_ly00_stat50_{1,2,3}` (a matching write sampled on line 0's dot 0 fires on CGB, the VBlank source being down by dot 2; not on DMG); `lyc153_late_ff45_enable_{1..5}` | `Ppu::write` FF45, `engine.rs` (`lyc_ev_m_staged` landing) |

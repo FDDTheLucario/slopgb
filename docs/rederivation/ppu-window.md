@@ -16,7 +16,7 @@ Paths are under `crates/slopgb-core/src/ppu/`. Lands with or after
 | WX = 166 on DMG: the match draws nothing in-line and a start request is carried to the next line; row bookkeeping | `render/window.rs:117-145, 208-223, 267-276`; `render.rs:466-496`; `mod.rs:542-547` | `plotPixel`, `handleWinDrawStartReq`, `M3Start::f0/f1`, `win_draw_start(ed)` | **gambatte**, port |
 | Window line counter: starts at `0xFF`, incremented at activation | `mod.rs:537-541`; `line_setup.rs:17-21`; `engine.rs:74, 174-176`; `render/window.rs:202-207` | `winYPos`, `M2_Ly0::f0` | **gambatte**, port (field) |
 | After a mid-line disable the next BG column is `(SCX + x + 1 - cgb) >> 3` | `render/window.rs:341-350, 594-606` | `setLcdc` + `Tile::f0` | **gambatte**, port |
-| Frame-sticky WY latch: set when LY = WY with LCDC.5 on, cleared at the frame top | `engine.rs:230-244, 333-339`; `mod.rs:507-518`; `line_setup.rs:22-28` | SameBoy `wy_check`, `wy_triggered` | port |
+| Frame-sticky WY latch: set when LY = WY with LCDC.5 on, cleared at the frame top | `engine.rs:230-244, 333-339`; `mod.rs:507-518`; `line_setup.rs:22-28` | SameBoy `wy_check` | port |
 | Activation needs the latch; CGB reads the architectural LCDC.5 | `render/window.rs:46-48, 97-105` | SameBoy `check_window` | port |
 | A match that failed only on WY stays live until a later instant; a WX ≤ 7 activation lags by the locked fine scroll | `render/window.rs:71-96`; `render.rs:259-268`; `engine.rs:253-277` | SameBoy activation instant ("dual-traced") | derived |
 | The BG discard carried into a WX ≤ 7 window ("263 + SCX&7") | `render/window.rs:244-258` | SameBoy | derived |
@@ -112,10 +112,10 @@ with their rows, and are listed at the end of the specification.
    four gaps.
 2. Specification; implementation in a new module behind `SLOPGB_WINDOW=port`;
    differential clean; default flipped; ported paths deleted.
-3. Save states: the window fields (`win_active`, `win_start_pending`,
-   `win_line`, `wy_triggered`, `win_pending_until`, `win_end_pending`,
-   `wx_match_dot`) map onto the latch, the request flip-flop and the line
-   counter. The save-state fixtures are taken in mode 3 of line 60, so a
+3. Save states: the window machine's fields (the preparation commit
+   removed them; `write_window_state` / `read_window_state` in
+   `ppu/render/window.rs` are the hole) map onto the latch, the request flip-flop
+   and the line counter. The save-state fixtures are taken in mode 3 of line 60, so a
    wrong mapping fails `tests/savestate_migration.rs` directly; the cross-version
    check adds lines with a window. One `STATE_VERSION` bump, shared with
    ppu-pipeline if they land together.
@@ -167,8 +167,9 @@ with their rows, and are listed at the end of the specification.
 
 ## Risks and size
 
-- `docs/hardware-state/ppu-window-wy.md` documents several retracted
-  "collapses" of these arms. The differential stops a false collapse; expect
+- The port's narration (`docs/hardware-state/ppu-window-wy.md`, a stub in
+  the preparation commit) documented several retracted "collapses" of these
+  arms. The differential stops a false collapse; expect
   the result to keep some per-family arms.
 - Mode-3 length couples this plan to the mode-0 flip in ppu-pipeline.
 - Size: **L**. `render/window.rs` is 657 lines, about 200 of them ported.

@@ -13,7 +13,7 @@ Per-subsystem state and hardware behavior: the timing rules, quirks, the test RO
 | [line-start-timeline.md](line-start-timeline.md) | The hardware-derived line-start / IRQ event timeline (per model, speed and post-STOP grid), CPU read / dispatch / HALT-wake / write sample instants, render-register writes, the FF41 read (`derived_stat`, CPU and debugger alike), the earlier-model paths still reached |
 | [hardware-pass-plan.md](hardware-pass-plan.md) | The six-workstream plan for cases hardware passes and SameBoy fails, with each workstream's outcome (all rows pass or are exempt); the test-ROM source clones (§Test ROM sources) |
 | [ppu-render.md](ppu-render.md) | OAM scan, window machine, mode-3 fetch, mealybug, DMG OAM bug, boot VRAM, frame skip, IRQ drain, mid-mode-3 SCX / BG map column |
-| [ppu-window-wy.md](ppu-window-wy.md) | The window-Y latch (the latch shape, the derived compare cadence `line_clock::wy_compare_dot`) and the window-machine mechanisms (activation, aborts, re-enable, WX rewrites) |
+| [ppu-window-wy.md](ppu-window-wy.md) | The window machine (stub; being re-derived, docs/rederivation/ppu-window.md) |
 | [apu.md](apu.md) | post-boot warmup, SameBoy countdown model, ch1 sweep |
 | [io-misc.md](io-misc.md) | serial clock, SGB joypad, MBC30, MBC6 (+flash), public API facade, audio frontend |
 | [camera.md](camera.md) | Game Boy Camera ($FC): MAC-GBD banking and registers, capture timing, the M64282FP sensor model, what is approximate |

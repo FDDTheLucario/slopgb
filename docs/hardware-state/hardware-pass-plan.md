@@ -130,7 +130,7 @@ no source has a palette write on a CPU A or B. A photograph of
 | `bgtiledata/bgtiledata_spx08_ds_4` [Cgb] | LCDC.4 around an object fetch |
 | `scx_during_m3/scx_during_m3_spx2{,_ds}`, `scx_attrib_during_m3_spx2_ds` [Cgb] | pixel 0's colour on an object line after an SCX write |
 | `scx_during_m3/old/offset_3/scx_during_m3_ds_3` [Cgb] | the map column changes at x = 141, ours at 144 |
-| `window/late_disable_late_scx03_wx0f_2` [Cgb] | the cost of an LCDC.5 clear after the window start is decided (bracketed to 1-3 dots, `DECIDED_START_COST`) |
+| `window/late_disable_late_scx03_wx0f_2` [Cgb] | the cost of an LCDC.5 clear after the window start is decided (bracketed to 1-3 dots) |
 | `sprites/10spritesPrLine_10xposA7_m0irq_2` [Dmg, Cgb] | ten objects at X = 167 against the mode-0 interrupt |
 
 Extend the "Render-register writes" table of `line-start-timeline.md`
@@ -156,7 +156,7 @@ consumer reading at its own step.
 | mealybug `m3_lcdc_bg_en_change` [Dmg], `m3_lcdc_obj_size_change{,_scx}` [Dmg], `_scx` [Cgb], `m3_lcdc_tile_sel_change{,2}`, `m3_lcdc_tile_sel_win_change{,2}` [Cgb] | lifted (8) |
 | `bgtiledata/bgtiledata_spx08_ds_4` [Cgb] | lifted: the write lands on a tile-data read |
 | `sprites/10spritesPrLine_10xposA7_m0irq_2` [Dmg, Cgb] | lifted: objects at X 167 hold the mode, not the mode-0 interrupt |
-| `window/late_disable_late_scx03_wx0f_2` [Cgb] | lifted: a clear sampled up to four dots past the stop cut-off calls the decided start off. `DECIDED_START_COST` stays bracketed to 1-3 dots (2 charged): every rung that reads such a line is one of the two samples that bracket it |
+| `window/late_disable_late_scx03_wx0f_2` [Cgb] | lifted: a clear sampled up to four dots past the stop cut-off calls the decided start off. The cost stays bracketed to 1-3 dots: every rung that reads such a line is one of the two samples that bracket it |
 | mealybug `m3_lcdc_win_en_change_multiple_wx` [Dmg] | lifted: the DMG window logic takes LCDC.5 on the pipeline's landing dot, half a dot behind its own latches ([`line-start-timeline.md`](line-start-timeline.md), "The DMG window start") |
 | `scx_during_m3/scx_during_m3_spx2{,_ds}`, `scx_attrib_during_m3_spx2_ds` [Cgb] | lifted, not timing: pixel 0 is OBJ palette 0 colour 2, which the ROM never writes. The capture's `$4261` is bytes 4-5 of gambatte's power-on OBJ palette RAM dump. Power-on palette cells are per unit and the power-on RAM model draws another unit's word (`$0462` at the pinned seed), so the gambatte suite starts CGB carts on the reference unit's image ([`power-on-ram.md`](power-on-ram.md); [`ppu-render.md`](ppu-render.md), "The residue is known") |
 | `scx_during_m3/old/offset_3/scx_during_m3_ds_3` [Cgb] | out of the matrix: its untagged picture is a 2007 drawing, superseded by the `_cgb04c` capture of the same kernel (`scx_0360c0/scx_during_m3_ds_3`, passes); `SUPERSEDED_BARE_PNG` in `tests/gbtr/gambatte.rs` |

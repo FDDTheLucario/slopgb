@@ -278,7 +278,7 @@ fn ss_write(ppu: &mut Ppu, p: u16, addr: u16, value: u8) {
 
 /// A CGB window start is called off by an LCDC.5 clear sampled up to four
 /// dots past the last one that leaves the line bare, at a cost of two dots;
-/// after that the window draws. `m` is the WX comparator's match dot: 108
+/// after that the window draws. `m` is the WX match dot: 108
 /// for WX 15 under SCX 3, one more per WX step.
 ///
 /// Gambatte `window/late_disable_{early,late}_scx03_wx{0f,10,11,12}_*`

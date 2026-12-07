@@ -5,7 +5,7 @@ description: Crack a "structural floor" / "sub-M-cycle weld" / "welded" / "count
 
 # rom-diff-weld — crack an eager-clock "floor" / "weld" verdict on ANY ROM
 
-The load-bearing lesson of the slopgb eager-clock C3-flip endgame (#11ec–#11eh): **almost every ROM declared a "sub-M-cycle poll-phase weld / dispatch floor / structural floor / un-buildable / rphd-N weld / +N shuffle" was NONE of those.** Those verdicts came from sweeping a READ-FRAME lever (read-debt, a uniform exit-bias, `ARM8BIAS`, a uniform LYC back-date) — which shifts *all* affected ROMs EQUALLY, so want-opposite rows never separate and everything looks welded/shuffled. The truth: the passing and failing frames differ by a **whole-M-cycle** shift of a **WRITE** (or dispatch), which slopgb *does* represent as a latched dot or a render-FSM state term (`read_carried`, `n_sprites`, `win_active`, a write-dot). Find that DISCRIMINATOR and gate a per-frame arm on it — the rows separate, golden-safe, zero-shuffle.
+The load-bearing lesson of the slopgb eager-clock C3-flip endgame (#11ec–#11eh): **almost every ROM declared a "sub-M-cycle poll-phase weld / dispatch floor / structural floor / un-buildable / rphd-N weld / +N shuffle" was NONE of those.** Those verdicts came from sweeping a READ-FRAME lever (read-debt, a uniform exit-bias, `ARM8BIAS`, a uniform LYC back-date) — which shifts *all* affected ROMs EQUALLY, so want-opposite rows never separate and everything looks welded/shuffled. The truth: the passing and failing frames differ by a **whole-M-cycle** shift of a **WRITE** (or dispatch), which slopgb *does* represent as a latched dot or a render-FSM state term (`read_carried`, `n_sprites`, a write-dot). Find that DISCRIMINATOR and gate a per-frame arm on it — the rows separate, golden-safe, zero-shuffle.
 
 **Never trust a "floor"/"weld"/"shuffle" verdict that only swept ONE uniform lever class (read-debt, exit-bias, back-date, dispatch move). Run this method first. Five such verdicts were overturned this way.**
 
@@ -46,22 +46,22 @@ Diff the COMPLETE access traces (siblings, or eager-vs-passing for a lone ROM) �
 The failing frame's shifted write/dispatch sets — or the read lands against — a slopgb-tracked quantity that DIFFERS between the passing and failing case. Two kinds; find whichever separates them:
 
 **(a) a write-dot latch** (grep the field + where it's assigned `= self.dot`):
-- `win_predraw_abort_dot`, `win_reenable_dot`, `wx_match_dot`, `wy_trig_sb_dot`, `wy_xline_trig` (window family, `ppu/render.rs`/`window.rs`)
+- the window machine's write-dot latches (being re-derived, `ppu/render/window.rs`)
 - the `eng_stat` / `eng_stat_pending` commit dot (FF41 STAT engine, `ppu/regs.rs` / `stat_irq/`)
-- `scx_write_dot`, `wx_match_scx` (SCX fine-scroll)
+- the SCX fine-scroll match dot (`hunt_match_dot`)
 - the mode-0 emission dot / `m0_flip_events` `flip_dot` (`ppu/render/mode0.rs`)
 - the FF0F glitch mode-0 mask / ack-squash window (`stat_irq/ff0f.rs`, `interconnect/speed.rs`)
 
 **(b) a render-FSM / read-context state term** — when two ROMs read at the SAME dot/rphd but want opposite outcomes, the discriminator is NOT the read position; it's the state the read carries:
 - `read_carried` — polled read (`false`) vs a carried mode-2-ISR read (`true`); the exit's `- carry` term already owns carried reads, so a `!read_carried`-gated arm separates a polled read from a carried one at the same rphd (**this cracked sprite0, #11eh — the sole discriminator where #11eg's uniform `ARM8BIAS` sweep saw a false "rphd-512 weld"**).
-- `render.n_sprites`, `render.win_active`/`win_stalled`, `eff.scx`/`eff.wx`, `projected_flip_dot()` — the live render state at the read.
+- `render.n_sprites`, `eff.scx`/`eff.wx`, `projected_flip_dot()` — the live render state at the read.
 
 **CRITICAL:** if a prior verdict claimed two ROMs are "welded at identical rphd/dot", TRACE BOTH and check EVERY render-FSM + read-context field — the "identical" claim is often factually wrong (#11eg claimed rphd 512 for a ROM actually reading 504) or ignores a differing state term (`read_carried`, `n_sprites`). A genuine weld requires bit-identical render-FSM state AND read context AND opposite wants — verify all of it before believing it.
 
 ### 4. Recalibrate the threshold arm consuming the latch, for the eager frame
 The eager cc+0 write records the latch ~1 M-cycle (**+4 dots single speed, +4 hd / half-dot at double speed**) BEFORE the tier2 cc+4 read the whole-dot threshold was tuned against. So the arm's constant is off by that debt. Fix pattern:
 ```rust
-// arm consuming `abd` (win_predraw_abort_dot):
+// arm consuming a write-dot latch `abd`:
 let extend = abd + if self.eager_value { 4 } else { 3 } >= wxm && ...;
 //                  ^^^^^^^^^^^^^^^^^^^^^^^^^ +1 (the cc+0→cc+4 read-debt), eager-scoped
 ```

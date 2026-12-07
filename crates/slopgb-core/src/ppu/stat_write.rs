@@ -160,6 +160,13 @@ impl Ppu {
     }
 
     /// STAT reads mode 2 or 3 on this visible line.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "rederive: ppu-window, read once the entry points are implemented"
+        )
+    )]
     pub(super) fn scanning_or_drawing(&self) -> bool {
         if !self.enabled {
             return false;

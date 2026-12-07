@@ -40,6 +40,11 @@ transfer_dest
 
 # Test-ROM names the shape rule in doc_symbols.rs does not catch
 _ds_lcdoffset1
+m3_lcdc_win_en_change_multiple
+wxA6_weoff_at_xposA6
+wxA6_wy01_weoff_ly02_weon_ly60
+bgtiledata_spx09
+bgtilemap_spx09
 ch2_init_env_counter_timing
 channel_4_align
 channel_4_freq_change
@@ -105,7 +110,6 @@ halt.md
 halt_ly_phase
 m0_access_edge
 m0_halt_hold
-wy2_delay
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
 # the theme loader refuses, the deleted port tooling)

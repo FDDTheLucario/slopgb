@@ -257,8 +257,8 @@ fn eager_halt_wake_passes() {
 /// WINDOW mode-0 STAT-IF read-frame deliver. With a window active the mode-0
 /// STAT source rises 2 dots (half an M-cycle) before the window-elevated
 /// mode-0 flip R; a single-speed FF0F read landing in the `[R-2, R)` gap must
-/// fold the bit ([`Ppu::ff0f_stat_peek`], `win_active`-gated) so
-/// `m2int_wxA5/A6_m0irq_2` (read R-1) deliver 2/E2. The `win_active` gate is
+/// fold the bit ([`Ppu::ff0f_stat_peek`], gated on a window-extended flip) so
+/// `m2int_wxA5/A6_m0irq_2` (read R-1) deliver 2/E2. That gate is
 /// the discriminator: non-window `m0irq` rows keep R at the rise, so their
 /// `_1` polls (`m2int_m0irq_1`, `m2int_wxA6_m0irq_1`, want 0) must NOT deliver.
 /// DS takes the same peek arm.
@@ -272,7 +272,7 @@ fn eager_window_m0irq_deliver_passes() {
         return;
     };
     // (rel, expect, is_cgb). The `_2` targets DELIVER; the `_1`/non-window
-    // guards must stay CLEAR (the win_active + [R-2, R) scope).
+    // guards must stay CLEAR (the window-flip + [R-2, R) scope).
     let rows = [
         // Targets — the window `m0irq` reads land in the [R-2, R) deliver gap.
         (
@@ -296,7 +296,7 @@ fn eager_window_m0irq_deliver_passes() {
             false,
         ),
         // Scope guards (want 0): a window `_1` poll (below R-2) and a
-        // non-window poll (win_active off) must NOT deliver.
+        // non-window poll must NOT deliver.
         (
             "gambatte/window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc",
             "0",
@@ -450,7 +450,7 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/window/arg/late_wy_FFto2_ly2_wx0f_3_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // Mechanism 3: the cross-line/head-write `wy_xline_trig` re-classify.
+        // Mechanism 3: the cross-line/head-write window-Y re-classify.
         (
             "gambatte/window/arg/late_wy_FFto0_ly2_3_dmg08_cgb04c_out0.gbc",
             "0",

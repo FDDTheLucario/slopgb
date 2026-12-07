@@ -378,7 +378,7 @@ fn mealybug_eager_dmg_m3_scx_high_writecommit_passes() {
 /// (discard 0), so the write is a pure coarse shift — an un-shifted cc+0 commit
 /// lands ~3 dots early and RE-OPENS the comparator (re-match dot 91, discard 2
 /// → 320px). The `6` offset lands the commit at dot 90 (comparator stays
-/// locked). `!wy_trig_sb`/`!glitch_line` excludes the window/glitch length
+/// locked). `!window_y_latched`/`!glitch_line` excludes the window/glitch length
 /// rows; the m2int_scxN rows are post-match.
 #[test]
 fn mealybug_eager_dmg_m3_scx_low_writecommit_passes() {

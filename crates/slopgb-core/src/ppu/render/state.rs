@@ -3,7 +3,8 @@
 
 //! The fetch pipeline's save state (see `crate::state`), the fields of
 //! [`Render`] in declaration order, the pipeline's portion in one block
-//! ([`Render::write_pipeline_state`]). An older stream's fields are read when its
+//! ([`Render::write_pipeline_state`]). The window machine's fields are
+//! `Ppu::write_window_state`'s. An older stream's fields are read when its
 //! version has them (`lib/savestate.rs`).
 
 use super::*;
@@ -85,8 +86,6 @@ impl Render {
         w.u8(self.bg_count);
         w.u8(self.phase.to_u8());
         w.u8(self.fetch_x);
-        w.bool(self.win_mode);
-        w.bool(self.win_end_pending);
         w.bool(self.first_discard);
         w.u8(self.t_no);
         w.u8(self.t_attr);
@@ -102,17 +101,7 @@ impl Render {
         for p in &self.sp_fifo {
             p.write_state(w);
         }
-        w.bool(self.win_active);
-        w.bool(self.win_stalled);
-        w.bool(self.win_aborted);
-        w.bool(self.win_predraw_abort);
-        w.u16(self.win_reenable_dot);
-        w.bool(self.win_disabled_line);
-        w.u16(self.wx_write_dot);
         w.u16(self.scx_write_dot);
-        w.bool(self.win_match_prev);
-        w.u16(self.wx_match_dot);
-        w.u16(self.win_pending_until);
         self.write_pipeline_state(w);
     }
 
@@ -147,10 +136,7 @@ impl Render {
         self.bg_count = r.u8()?;
         self.phase = FetchPhase::from_u8(r.u8()?)?;
         self.fetch_x = r.u8()?;
-        self.win_mode = r.bool()?;
-        if v >= 25 {
-            self.win_end_pending = r.bool()?;
-        }
+        r.skip(if v >= 25 { 2 } else { 1 })?; // the earlier window flags
         self.first_discard = r.bool()?;
         self.t_no = r.u8()?;
         self.t_attr = r.u8()?;
@@ -177,39 +163,22 @@ impl Render {
         for p in &mut self.sp_fifo {
             p.read_state(r)?;
         }
-        self.win_active = r.bool()?;
-        self.win_stalled = r.bool()?;
-        self.win_aborted = r.bool()?;
-        if v >= 2 {
-            self.win_predraw_abort = r.bool()?;
-            if v < 36 {
-                r.skip(2)?; // retired: `win_predraw_abort_dot`
-            }
-            self.win_reenable_dot = r.u16()?;
-        }
-        if v >= 15 {
-            self.win_disabled_line = r.bool()?;
-        }
-        if v >= 2 {
-            if v < 36 {
-                r.skip(2)?; // retired: `win_enable_dot`
-            }
-            self.wx_write_dot = r.u16()?;
-            self.scx_write_dot = r.u16()?;
-        }
-        self.win_match_prev = r.bool()?;
+        // The earlier window fields, `scx_write_dot` among them.
+        r.skip(match v {
+            1 => 4,
+            2..=14 => 15,
+            15..=35 => 16,
+            _ => 12,
+        })?;
         if interleaved {
             self.read_interleaved_pipeline_state(r, InterleavedPart::Window, cgb)?;
         }
-        if v >= 2 {
-            self.wx_match_dot = r.u16()?;
-            if v < 36 {
-                r.skip(1)?; // retired: `wx_match_scx`
-            }
-        }
-        if v >= 14 {
-            self.win_pending_until = r.u16()?;
-        }
+        r.skip(match v {
+            1 => 0,
+            2..=13 => 3,
+            14..=35 => 5,
+            _ => 4,
+        })?;
         if !interleaved {
             self.read_pipeline_state(r, cgb)?;
         }

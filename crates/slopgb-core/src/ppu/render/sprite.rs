@@ -37,6 +37,10 @@ impl Ppu {
     /// regardless of LCDC.1, so it keeps the selection. With power-on OAM in
     /// place, a selection-only count would time every DMG OBJ-off line as if
     /// its garbage objects were fetched.
+    #[expect(
+        dead_code,
+        reason = "rederive: ppu-window, read once the entry points are implemented"
+    )]
     pub(in crate::ppu) fn line_fetches_objects(&self) -> bool {
         self.render.has_line_objects() && self.obj_fetch_enabled()
     }
@@ -191,33 +195,14 @@ impl Ppu {
 
     /// The fetcher-grid position the OBJ alignment penalty is measured from.
     /// The penalty is the fetcher finishing its current tile row, so it runs off
-    /// whichever grid the fetcher is on: normally the BG's, but a
-    /// WX 0-7 window owns the fetcher from before the first pixel pops, so its
-    /// own column (origin `WX - 7`) sets the tile phase for the whole line. The
-    /// `+255` keeps that form non-negative without disturbing the low three bits
-    /// or the tile key.
-    ///
-    /// A window start restarts the fetcher, so from there the phase is
-    /// the window's ([`WINDOW_GRID`]) and an object on the window's first
-    /// pixel waits out a whole tile fetch. `sprites/space/1pos8_8pos9_wx08_
-    /// m3stat_ds_{1,2}` [cgb04c] (one object on pixel 0, eight on pixel 1 where
-    /// a WX 8 window starts) read mode 3 at `p = 323` and mode 0 at 325,
-    /// against 319 / 321 for `9pos8_wx08_m3stat_ds_{1,2}` (all nine on
-    /// pixel 0): the line is 3 to 5 dots longer, the 5 of a phase-0 fetch.
-    /// `window/m2int_wxA6_spxA7_m3stat_{4,5}` [cgb04c] (a WX 166 window and
-    /// an object both on pixel 159) read mode 3 at `p = 270` and mode 0 at
-    /// 274: 16 to 19 dots over the bare line, 6 for the window, 6 for the
-    /// object and 5 for its alignment. A DMG WX 166 window never starts in
-    /// its own line, and `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (mode 3 at
-    /// 258, mode 0 at 262) leave room for the object's 6 dots only.
+    /// whichever grid the fetcher is on: normally the BG's, or the window's
+    /// when it owns the fetcher ([`Self::window_penalty_pos`]).
     ///
     /// With no window on the fetcher the BG's grid applies
     /// ([`Ppu::bg_penalty_pos`]).
     pub(super) fn penalty_pos(&self, x: u8) -> u16 {
-        if self.render.win_mode
-            && (self.eff.wx <= 7 || self.render.penalty_tiles & WINDOW_GRID != 0)
-        {
-            u16::from(x) + 255 - u16::from(self.eff.wx)
+        if let Some(pos) = self.window_penalty_pos(x) {
+            pos
         } else {
             self.bg_penalty_pos(x)
         }

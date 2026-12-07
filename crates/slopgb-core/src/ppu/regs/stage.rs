@@ -50,12 +50,10 @@ impl Ppu {
             // production frame; each register carries its own commit offset.
             3
         } else if addr == 0xFF4B && !self.glitch_active() {
-            // WX (FF4B) render-VIEW defer: `eff.wx` (the window activation
-            // comparator) survives the arch write and strobe-commits at the
-            // production frame — leading+2 at BOTH speeds. stage_write adds the
-            // FF4B +1 (WX one dot later than the palette class) → final 2 ==
-            // leading+2. The WX un-catch (`wx_write_dot`, read by
-            // `window_wx_uncatch`) keeps its cc+0 input in regs.rs (the split).
+            // WX (FF4B) render-VIEW defer: `eff.wx` survives the arch write and
+            // strobe-commits at the production frame — leading+2 at BOTH
+            // speeds. stage_write adds the FF4B +1 (WX one dot later than the
+            // palette class) → final 2 == leading+2.
             0
         } else if double_speed {
             1
@@ -81,12 +79,7 @@ impl Ppu {
         }
         // WX reaches the pixel pipeline one dot later than the palette
         // class — at the architectural tick's strobe point rather than
-        // mid-cycle. Pinned by the mealybug m3_wx_4/5/6_change triple:
-        // their shared WX=LY rewrite lands exactly between the WX=5 and
-        // WX=6 prefill comparator dots (the WX=5 line still triggers,
-        // the WX=6 line does not), which only the +1 commit satisfies
-        // (gambatte wxChange likewise updates wx one cycle later than
-        // the dmg palette path).
+        // mid-cycle (mealybug m3_wx_4/5/6_change).
         let dots = if addr == 0xFF4B { dots + 1 } else { dots };
         // The write strobe advances per half-dot ([`Ppu::tick_half`]), so the
         // staged commit debt is measured in 8-MHz half-dots — double the
@@ -96,7 +89,7 @@ impl Ppu {
             // The write commit must land in the SAME cc+4 frame the FF41/
             // accessibility reads observe the mode-3 length in (they sample after
             // the M-cycle's ticks: +8hd SS / +4hd DS from its start): the render
-            // latches (`wx_match_dot`/`scx_write_dot`/…) are recorded at the render
+            // latches (`scx_write_dot`/…) are recorded at the render
             // dot (cc+0), but the reads sample the length that much later, so add
             // the same debt to separate the render-length pairs. The DMG window/palette render lengths (the fetch
             // phase + the palette pop-grid) are calibrated one fetch-step ahead
@@ -107,18 +100,15 @@ impl Ppu {
                 // A CGB LCDC write reaches every consumer
                 // from the architectural write at the M-cycle's end
                 // (`Ppu::write`); the stage only marks it as on the bus, its
-                // count the half-dots to that end
-                // (`Ppu::window_start_called_off`).
+                // count the half-dots to that end.
                 let mcycle = if self.ds { 4 } else { 8 };
                 mcycle - i32::from(dots) * 2
             } else if !self.model.is_cgb() {
                 // DMG: give the mid-mode-3 render registers the render-frame debt
                 // so their commit lands at the render position instead of ~4 dots
-                // (8hd SS) early. The debt shifts only the pixel-view `eff` commit;
-                // the WX un-catch's `wx_write_dot` is recorded at the write in
-                // `Ppu::write` (the split), so this is render-only. FF40 (LCDC) stays
-                // at ZERO debt: it drives the window bit5 abort/reenable at the
-                // control commit, and a debt there breaks the
+                // (8hd SS) early. The debt shifts only the pixel-view `eff` commit.
+                // FF40 (LCDC) stays at ZERO debt: it drives the window bit5
+                // abort/reenable at the control commit, and a debt there breaks the
                 // `late_enable_afterVblank` gambatte set. SCX (FF43) also stays
                 // zero-debt — its render IS the length (below).
                 match addr {
@@ -141,10 +131,8 @@ impl Ppu {
                     // WX SS: the render stage is the smallest (dots=0, +1 in
                     // `stage_write` for the FF4B palette-class offset), so it needs
                     // the largest frame debt (12hd) to reach the ~14hd absolute
-                    // render-commit the WX activation comparator wants (pins
-                    // m3_wx_4/5/6_change + _sprites). The un-catch's
-                    // `wx_write_dot` is recorded at the write in `Ppu::write` (not
-                    // `commit_eff`), so the debt shifts only the render view.
+                    // render-commit the window start reads WX at (pins
+                    // m3_wx_4/5/6_change + _sprites; `ppu/render/window.rs`).
                     0xFF4B if !self.ds => 12,
                     // SCX (FF43) after this line's fine scroll locked: the
                     // discard is fixed, so the change is a pure coarse/pixel
@@ -168,7 +156,7 @@ impl Ppu {
                         if !self.ds
                             && !self.fine_scroll_locked()
                             && !self.glitch_line
-                            && !self.wy_triggered =>
+                            && !self.window_y_latched() =>
                     {
                         6
                     }
@@ -195,9 +183,8 @@ impl Ppu {
                 self.cgb_pipeline_write_debt(addr, dots)
             } else {
                 // CGB single speed, the rest. WX (FF4B): its render stage is the
-                // smallest, so it needs the largest debt to reach the WX
-                // activation comparator. 12 recovers m3_window_timing (+_wx_0)
-                // + m3_wx_4_change_sprites (comparator slack 10-16, no drops).
+                // smallest, so it needs the largest debt to reach the window
+                // start (m3_window_timing, m3_wx_4_change_sprites).
                 match addr {
                     0xFF4B => 12,
                     // The LCD-on line: SCX reaches the
@@ -246,44 +233,7 @@ impl Ppu {
                     self.eff.render_lcdc = value;
                     self.render_lcdc_pending = None;
                 }
-                // LCDC.5 cleared while the window machine is drawing:
-                // the window aborts at the pipeline view's commit point
-                // (the tile data already latched still ships — see
-                // `window_abort`).
-                // Any LCDC.5 clear on a live line arms the re-enable redraw
-                // deadline (`window_trigger_step`): a window re-enabled after
-                // being switched off has to catch its own redraw start, where a
-                // first enable starts freely.
-                if old & LCDC_WIN_ENABLE != 0
-                    && value & LCDC_WIN_ENABLE == 0
-                    && self.line < 144
-                    && (self.render.active || self.scanning_or_drawing())
-                {
-                    self.render.win_disabled_line = true;
-                }
-                if old & LCDC_WIN_ENABLE != 0 && value & LCDC_WIN_ENABLE == 0 && self.render.active
-                {
-                    // A mid-mode-3 LCDC.5 clear: the FLAG half
-                    // (`window_abort_flags`) fires here, at the commit.
-                    self.window_abort_flags();
-                    // The RENDER re-anchor (drawn-window end + BG-fetch tile-
-                    // boundary) defers to the `render_lcdc` bit5 1→0 catch-up
-                    // (`ppu/mod.rs`), so the window stops at the render frame
-                    // (`m3_lcdc_win_en_change_multiple`: a synchronous clear ended
-                    // it 2 dots early). Glitch lines (no `render_lcdc` defer) run it
-                    // synchronously.
-                    if self.glitch_line {
-                        self.window_abort_render();
-                    }
-                }
-                // Latch a mid-mode-3 LCDC.5 RE-enable dot: a window disabled
-                // then re-enabled mid-line (`late_reenable`) redraws only if
-                // the re-enable beats the redraw deadline
-                // (`window_trigger_step`).
-                if old & LCDC_WIN_ENABLE == 0 && value & LCDC_WIN_ENABLE != 0 && self.render.active
-                {
-                    self.render.win_reenable_dot = self.dot;
-                }
+                self.window_lcdc_commit(old, value);
             }
             0xFF42 => self.eff.scy = value,
             0xFF43 => {

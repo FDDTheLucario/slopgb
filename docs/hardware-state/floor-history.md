@@ -312,20 +312,20 @@ only a reference implementation, so the ROM was right. The CGB line-0
 window-Y compare dot recovered them. The rest followed once the compare and
 the activation instant were pinned properly:
   * the window-Y compare runs one dot earlier in double speed on EVERY line
-    (`Ppu::wy_check`, dot 8 on CGB line 0 / 4 elsewhere, minus one in double
+    (`Ppu::window_y_compare`, dot 8 on CGB line 0 / 4 elsewhere, minus one in double
     speed), not just on line 0 — `late_wy_1toFF_ds_lcdoffset1_2`;
   * a WX < 7 window's `7 - WX` cut columns eat that much of the discard the
     activation waits out, so its lead is not a flat SCX&7
-    (`Ppu::win_activation_lead`) — `late_scx_late_wy_FFto4_ly4_wx00_2`;
+    — `late_scx_late_wy_FFto4_ly4_wx00_2`;
   * a mid-line SCX rewrite the fine-scroll hunt never absorbed leaves the
     window's screen position ahead of slopgb's WX match, so a compare firing
-    inside that gap arrived after the real instant (`Ppu::wy_trig_dot`) —
+    inside that gap arrived after the real instant —
     `late_scx_late_wy_FFto4_ly4_wx20_2`.
 The last two are CGB-scoped: the same correction on DMG un-triggers those
 rows' DMG siblings, which pass today. Moving the WX >= 8 MATCH by the skew
 instead of the instant is REFUTED — it costs 3 other rows.
 Class W2: the window line now pays the SCX fine-scroll discard it activates
-into (see docs/hardware-state/ppu-window-wy.md), which moves these `scx5_ds`
+into (see docs/rederivation/ppu-window.md), which moves these `scx5_ds`
 pairs one rung. `late_disable_scx5_ds_1` is SameBoy-FAIL (sb=3, want=0) —
 Re-measured with failures and recoveries separated (two earlier verdicts this
 session were misread counts). These hold: extending the DMG re-enable pending
@@ -343,7 +343,7 @@ m0irq rows plus m0enable/enable_wxA6_2x_spxA7_ds_{1..4}. `spxA7_m3stat_4`
 below does NOT follow — it reads a STAT mode, not the flag.
 `late_disable_late_scx03_wx0f_2` [Cgb] lifted: a clear sampled up to four
 dots past the stop cut-off calls a decided window start off
-(`Ppu::window_start_called_off`).
+(the window rederivation's).
 
 --- mode-3 write-effect wave swaps -------------------------------------
 These entries regressed when the mode-3 write strobe, the SCX position-

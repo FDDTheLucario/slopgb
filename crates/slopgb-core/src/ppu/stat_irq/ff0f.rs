@@ -26,29 +26,19 @@ impl Ppu {
         if !self.enabled || self.glitch_line || self.stat_update.line() {
             return 0;
         }
-        // The single-speed WINDOW mode-0 STAT-IF DELIVER window
-        // (CGB + DMG). When a window is active the mode-0 flip R is
-        // window-elevated (`flip_projection` adds the window start cost), but
-        // SameBoy rises the mode-0 STAT source exactly 2 dots (half an M-cycle)
-        // EARLIER, at R-2 (measured m0rise: wxA5 261→259, wxA6 257→255). So a
-        // cc+0 FF0F read landing in that 2-dot gap `[R-2, R)` observes clear
-        // where SameBoy's events-first cc+4 frame has already delivered the bit
-        // (`m2int_wxA5/A6_m0irq_2`: read R-1, want E2, E0 without this arm). NON-window
-        // rows keep R == SameBoy's rise (no back-date), so the gap is empty and
-        // the plain `m0irq_1`/`scx2_1` reads (which want CLEAR) never trip this
-        // arm — the `win_active` gate is the discriminator. The `_1` window
-        // siblings read one M-cycle earlier (below R-2) and also stay clear.
+        // The single-speed mode-0 STAT-IF rise on a line whose flip carries a
+        // window's start cost: a cc+0 FF0F read landing in the 2 dots
+        // `[R-2, R)` before the flip R observes the bit
+        // (`m2int_wxA5/A6_m0irq_2`). Lines without a window keep the rise at R.
         // Verdict-only (`intf`/dispatch untouched; the rise still folds at R);
         // SS-scoped.
         if !self.ds
-            && self.render.win_active
-            // (A DMG WX 166 line is a bare line, with a bare line's rise —
-            // `window/m2int_wxA6_m0irq{,2}_{1,2}`.)
-            && !(!self.model.is_cgb() && self.eff.wx == 166)
+            && self.window_flip_extended()
             && self.eng_stat & STAT_SRC_HBLANK != 0
             && (1..=143).contains(&self.line)
             && let Some(r) = self.m0_flip_dot()
-                && self.dot + 2 >= r && self.dot < r
+            && self.dot + 2 >= r
+            && self.dot < r
         {
             return IF_STAT;
         }

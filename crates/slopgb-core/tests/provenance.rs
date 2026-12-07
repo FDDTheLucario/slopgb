@@ -410,7 +410,7 @@ fn markers_fit_names_not_neighbours() {
     assert!(!occurs("(l.memory.h / lh)", "memory.h", Whole));
     assert!(!occurs("video.html", "video.h", Whole));
     assert!(occurs("fn wy_check(&mut self)", "wy_check", Whole));
-    assert!(!occurs("self.wy_check_in", "wy_check", Whole));
+    assert!(!occurs("self.wy_check_lag", "wy_check", Whole));
     assert!(!occurs(
         "channel_1_restart_nrx2_glitch.gb",
         "nrx2_glitch",

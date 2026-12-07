@@ -242,6 +242,10 @@ pub(crate) fn dmg_palette_blend_lag() -> u8 {
 /// compare on dot 98 is too late at SCX 2 and 3, the one on 94 in time) and
 /// `..._wx00` (86 in time, 90 too late) need the activation to follow by the
 /// same two dots.
+#[expect(
+    dead_code,
+    reason = "rederive: ppu-window, read once the entry points are implemented"
+)]
 pub(crate) const WY_LATCH_LAG: u16 = 2;
 
 /// Half-dots from the end of a CGB write M-cycle to the dot after the one
@@ -255,6 +259,13 @@ pub(crate) const WY_LATCH_LAG: u16 = 2;
 /// clears the SCX-3 flag (`(257, 258]`) and not the SCX-4 one
 /// (`m2int_m0irq/m2int_m0irq_scx{3,4}_ifw_ds_{1,2}`). Both put the write
 /// between the event one dot after its sample and the next.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "rederive: ppu-window, read once the entry points are implemented"
+    )
+)]
 pub(crate) fn cgb_write_lag_hd(ds: bool) -> u8 {
     if ds { 3 } else { 5 }
 }

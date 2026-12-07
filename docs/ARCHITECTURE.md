@@ -78,13 +78,12 @@ source.
 |---|---|---|
 | STAT IRQ engine: one level line, IF on its rising edge | SameBoy `GB_STAT_update` | `stat_update.rs`, `ppu/stat_irq/reclock.rs` |
 | APU: noise LFSR, channel-1 sweep, envelope write glitch, power-on DIV-event skip | SameBoy `apu.c` | `apu/noise.rs`, `apu/pulse.rs`, `apu/envelope.rs`, `apu/mod.rs` |
-| Window-Y latch (its compare instants are derived: `line_clock::wy_compare_dot`) | SameBoy `wy_check` | `Ppu::wy_check` (`ppu/engine.rs`) |
+| Window-Y latch (its compare instants are derived: `line_clock::wy_compare_dot`) | SameBoy | `ppu/render/window.rs` |
 | SGB command packets and screen composite (HLE) | SameBoy `Core/sgb.c` | `ppu/sgb.rs` |
 | SGB multiplayer joypad (MLT_REQ) | SameBoy | `joypad.rs` |
 | OAM DMA engine and its bus conflicts | gambatte `memory.cpp` `oamDma*` | `interconnect/oam_dma.rs` |
 | CGB VRAM DMA engine (entry points only, being re-derived) | gambatte `memory.cpp` `dma()` | `interconnect/hdma.rs` |
 | Interrupt acknowledge, HALT wake and entry, STOP and the speed switch (being re-derived) | the boundary only | `interconnect/speed.rs` |
-| Window line counter | gambatte `winYPos` | `ppu/line_setup.rs`, `ppu/engine.rs` |
 
 The full inventory and the per-subsystem plans to replace the ported pieces
 are in [`rederivation/README.md`](rederivation/README.md).
@@ -131,19 +130,9 @@ are in [`rederivation/README.md`](rederivation/README.md).
   `Ppu::write` after the tick, so nothing mooneye observes moves.
   Calibrated against the mealybug `m3_*` reference photographs and
   gambatte `dmgpalette_during_m3`/`scx_during_m3`/`scy`.
-- **Window machine**: the WX comparator runs every mode-3 dot including
-  the 8-dot prefill, edge-triggered, against the pause-aware position
-  counter (sprite stalls freeze it, so a WX 0-7 match shifts later by
-  the stall instead of being skipped), and a match sharing a dot with a
-  sprite trigger starts the window first; the window line counter
-  resets to 0xFF per frame and increments per activation; LCDC.5
-  mid-line disables abort the window at the pipeline-view commit with
-  the BG resuming on a live-computed tile column (mattcurrie
-  comprehensive-ppu-doc §WIN_EN); the WY condition is sampled at
-  discrete dots with a live comparison against a delayed WY copy. WX
-  writes commit to the pipeline one dot later than the
-  palette class. DMG WX=166 matches carry a window-start request into
-  the next line.
+- **Window machine**: being re-derived (docs/rederivation/ppu-window.md);
+  the entry points are in `ppu/render/window.rs`. WX writes commit to the
+  pipeline one dot later than the palette class.
 - **BG/window fetch grid** (mealybug fetch cluster): the register
   sampling instants of the fetch steps, the object fetch and the
   fine-scroll discard are being re-derived
@@ -194,7 +183,7 @@ are in [`rederivation/README.md`](rederivation/README.md).
   fetch on every model — see `OBJ_FETCH_DOTS`),
   sprite-laden lines flip at pipe end −3, keeping every sprite-laden
   flip on its mooneye-frozen dot while bare lines flip 2 dots earlier
-  (double speed: −1; DMG window-aborted lines: −0 — `m0_flip_events`).
+  (double speed: −1; lines with a window: less — `m0_flip_events`).
   The rise is fully visible to the running
   CPU's interrupt sample in its own M-cycle (no dispatch law). The LCD-enable
   glitch line starts its pipe at dot 82 (blocking still at 78), putting
@@ -460,7 +449,7 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `ppu/line_setup.rs` | per-line setup at a line boundary (`start_line`) |
 | | `ppu/render.rs` | mode-3 pipeline driver (struct + `render_step`) |
 | | `ppu/render/sprite.rs` | OAM scan + OBJ fetch/mix |
-| | `ppu/render/window.rs` | window machine |
+| | `ppu/render/window.rs` | window machine (entry points only; being re-derived) |
 | | `ppu/render/mode0.rs` | BG fetcher + mode-0/IRQ end-of-line grid |
 | | `ppu/state.rs` | save-state (de)serialization |
 

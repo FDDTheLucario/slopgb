@@ -9,23 +9,10 @@ use super::*;
 
 impl Ppu {
     pub(super) fn start_line(&mut self) {
-        // A latch carried into this line is no longer young.
-        self.wy_trig_dot = 0;
+        self.window_start_line();
         match self.line {
             0 => {
                 self.ly = 0;
-                // The WY latch is *assigned* at line 0 dot 2 (see
-                // `step_dot`) — that sample is the frame reset.
-                // The window row counter resets to 0xFF — the first
-                // activation of the frame increments it to row 0.
-                self.win_line = 0xFF;
-                // `wy_triggered` clears at the VBlank exit
-                // — BEFORE line 0's own compares, including
-                // the one a line-boundary WY/LCDC write scheduled. Clearing it
-                // later would wipe that write's latch and leave the whole frame
-                // windowless (`window/late_disable_*`, which re-enable LCDC.5
-                // per line and rely on the line-0 write's compare).
-                self.wy_triggered = false;
                 self.clear_line_flip_state();
             }
             1..=143 => {

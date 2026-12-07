@@ -16,7 +16,7 @@ functions and the core lib / savestate_migration / `doc_symbols` /
 
 - `eng_mfi_prev` (item 7): it is read by `stat_write.rs` and
   `stat_irq/reclock.rs`; only `m0_rise_dot`, `mfi_m0_prev`, `staged_ds`,
-  `wx_match_scx` and the constant slots went.
+  one window latch and the constant slots went.
 - `Ppu::ly` (item 10): only its line-153 writes went; it still drives the
   render on lines 0-143.
 - `EdgeKind` and `event_phase`: only the PalAccess kind went; the HBlank-DMA
@@ -54,7 +54,7 @@ were not repeated.
 | 4 | Line-0 pulse read mask: ly0_pulse_age, ff0f_ly0_pulse_mask | `ppu/stat_irq/ff0f.rs:73-100`; `ppu/stat_irq/reclock.rs:80-87`; `ppu/mod.rs:300-307`; `ppu/engine.rs:197` | SameBoy trace | executed (*review*); the writer needs `line 0, dot 4, mode-for-interrupt 2`, which holds only at dots 2-3 |
 | 5 | PPU-side acknowledge squash: ack_squash_ppu, ack_squash_ppu_mask | `ppu/mod.rs:287-299`; `ppu/engine.rs:160-161, 196, 396-403`; `ppu/stat_irq/reclock.rs:67-78` | SameBoy trace | static: no writer stores a non-zero value (only `= 0`, `saturating_sub`, state load). Confirm by deleting and running the gate |
 | 6 | Seven always-zero `Interconnect` fields and the write-only hdma_opcode_fetch | `interconnect.rs:213, 255-258, 264, 297, 354-357` | earlier model | static: declaration, initialiser and serializer are the only uses |
-| 7 | Never-read PPU fields: `m0_rise_dot`, `mfi_m0_prev`, `eng_mfi_prev`, `staged_ds`, `wx_match_scx`; about 45 retired slots written as constants | `ppu/mod.rs`, `ppu/render.rs:299-305`, `ppu/state.rs:78-194` | earlier model | static |
+| 7 | Never-read PPU fields: `m0_rise_dot`, `mfi_m0_prev`, `eng_mfi_prev`, `staged_ds`, one window latch; about 45 retired slots written as constants | `ppu/mod.rs`, `ppu/render.rs:299-305`, `ppu/state.rs:78-194` | earlier model | static |
 | 8 | Test-only mode oracle | mode_timeline.rs (128 lines, `cfg(test)` at `lib.rs:28-29`), mode_timeline_tests.rs, its users `ppu/mod_tests/stat.rs:118, 178` | SameBoy 1.0.2 `display.c` line numbers (port) | not compiled into the library; its tests assert the emulator against SameBoy's instants, which is the wrong oracle |
 | 9 | An unreachable arm | `ppu/render/window.rs:509-516` | n/a | its condition contradicts the enclosing `else if` |
 | 10 | The early `LY = 153` load and the line-153 wrap written to `Ppu::ly` | `ppu/engine.rs:365-387` | SameBoy `display.c` | FF44 reads `derived_ly`; `Ppu::ly` is read only on lines 0-143. The early load: executed 2026-12-07 (census, golden, mooneye unchanged). The wrap write: static; confirm by deleting it and running the gate |

@@ -118,12 +118,8 @@ impl Ppu {
         w.bool(self.render_finished);
         w.u16(self.pal_open_dot);
 
-        w.bool(self.wy_triggered);
-        w.u16(self.wy_trig_dot);
-        w.u8(self.wy_check_in);
+        self.write_window_state(w);
         w.bool(self.ds);
-        w.u8(self.win_line);
-        w.bool(self.win_start_pending);
 
         self.eff.write_state(w);
         match &self.staged {
@@ -299,13 +295,12 @@ impl Ppu {
             self.pal_open_dot = r.u16()?;
         }
 
-        self.read_window_y(r)?;
+        self.read_window_state(r)?;
+        self.skip_retired_stop_fields(r)?;
         if r.version() < 36 {
             r.skip(1)?; // retired: `staged_ds`
         }
         self.ds = r.bool()?;
-        self.win_line = r.u8()?;
-        self.win_start_pending = r.bool()?;
 
         self.eff.read_state(r)?;
         self.staged = if r.bool()? {
@@ -378,22 +373,10 @@ impl Ppu {
         Ok(())
     }
 
-    /// The window-Y condition and the STOP / VRAM-write fields between its
-    /// parts. v14 replaced the sampled latches (`wy_latch`, the lagged `wy2`
-    /// copy and its shadows) with the `wy_check` latch; nothing converts
-    /// between the two, so an older state's are dropped and the new latch
-    /// keeps the fresh value until the next frame sets it.
-    fn read_window_y(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+    /// The retired STOP / VRAM-write fields that older streams carry after
+    /// the window machine's portion.
+    fn skip_retired_stop_fields(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let v = r.version();
-        if v >= 14 {
-            self.wy_triggered = r.bool()?;
-            if v >= 16 {
-                self.wy_trig_dot = r.u16()?;
-            }
-            self.wy_check_in = r.u8()?;
-        } else {
-            r.skip(if v >= 2 { 7 } else { 3 })?;
-        }
         if (2..36).contains(&v) {
             // retired: `stop_anchor_set`, `stop_anchor_midframe`,
             // `stop_leave_lcd_on`, `stop_leave_k`, `lcd_enable_in_ds`

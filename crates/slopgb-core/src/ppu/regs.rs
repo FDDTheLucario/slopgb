@@ -108,17 +108,7 @@ impl Ppu {
             0xFF43 => self.scx = value,
             0xFF44 => {} // LY is read-only.
             0xFF4A => {
-                // The window-Y compare (`line_clock::wy_compare_dot`) sees
-                // the new WY, so a mid-line write can still trigger — or
-                // un-trigger — this line's window.
-                if self.model.is_cgb() && self.enabled {
-                    // CGB: effective two dots on (FF4A reads the old value
-                    // until then — no read can land inside).
-                    self.wy_check_in = engine::WY_LAG | line_clock::cgb_write_lag_hd(self.ds);
-                } else {
-                    // DMG: effective at once; the next compare dot sees it.
-                    self.wy = value;
-                }
+                self.window_wy_write(value);
             }
             // CGB: LYC takes effect two dots after the write's
             // sample, with no write-time trigger — the dot-clocked compare
@@ -135,16 +125,7 @@ impl Ppu {
             0xFF48 => self.obp0 = value,
             0xFF49 => self.obp1 = value,
             0xFF4B => {
-                // Latch a mid-line WX rewrite for the un-catch (see
-                // `Render::wx_write_dot`; DMG too) at the cc+0 write dot HERE, NOT
-                // in `commit_eff`: the render-VIEW `eff.wx` defers to the strobe
-                // dot (a WX survive-stage for the window activation comparator —
-                // `late_wx_ds`, m3_wx_*), while the un-catch is calibrated to the
-                // write's cc+0 dot, so its input stays here.
-                if self.render.active {
-                    self.render.wx_write_dot = self.dot;
-                }
-                self.window_wx_uncatch();
+                self.window_wx_write(value);
                 self.wx = value;
             }
             0xFF4F if self.model.is_cgb() => self.vbk = value & 1,
@@ -176,16 +157,9 @@ impl Ppu {
 
     fn write_lcdc(&mut self, value: u8) {
         let was_on = self.lcdc & LCDC_ENABLE != 0;
-        let win_on = self.lcdc & LCDC_WIN_ENABLE == 0 && value & LCDC_WIN_ENABLE != 0;
+        let old = self.lcdc;
         self.lcdc = value;
-        // Enabling the window mid-line lets the window-Y compare catch this
-        // line, like a WY write.
-        if self.model.is_cgb() && win_on && was_on {
-            // CGB: the window-Y compare sees LCDC.5 two dots
-            // on, like a WY write (`late_enable_afterVblank_{1,2,3}`: an
-            // enable at the line's dot 448 arms it, at 452 only on DMG).
-            self.wy_check_in = engine::WIN_EN_LAG | line_clock::cgb_write_lag_hd(self.ds);
-        }
+        self.window_lcdc_write(old, value);
         let now_on = value & LCDC_ENABLE != 0;
         if was_on && !now_on {
             let held = self.derived_lcd_off_match();
@@ -207,8 +181,7 @@ impl Ppu {
             self.m0_src = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;
-            self.render.win_active = false;
-            self.win_start_pending = false;
+            self.window_lcd_switch(false);
             let white = self.white();
             self.front.fill(white);
             self.derived_lcd_off(held);
@@ -232,10 +205,7 @@ impl Ppu {
             self.m0_src = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;
-            self.wy_triggered = false;
-            self.wy_check_in = 0;
-            self.win_line = 0xFF;
-            self.win_start_pending = false;
+            self.window_lcd_switch(true);
             self.derived_lcd_on();
         }
     }

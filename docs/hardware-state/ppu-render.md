@@ -33,44 +33,8 @@ The cgb04c-only late_sp rows run on the post-boot LCDC `$91` (objects off) and s
 
 ## Window machine
 
-`ppu/render/window.rs`.
-
-- **A mid-line LCDC.5 clear ends the window on the next fetch's first dot.**
-  SameBoy decides window-or-BG on the fetch's first dot, so a fetch already past
-  its first dot when the render view takes the clear still draws the window
-  (`Render::win_end_pending`; traced on gambatte `on_screen/wx17_weoff_wxA5_weon`
-  [Cgb] line 16: the clear lands on cfl 200, the fetch whose first dot was 199
-  is a window tile, x 104-111). Lifted that row (+1/−0). The arms that abandon
-  a window fetch which has not put out a pixel yet stay: SameBoy keeps that
-  fetch too and so reads mode 3 on `late_disable_scx{2,3,5}_1` and
-  `late_disable_{,scx5_}ds_1` [Cgb], where the CGB captures want mode 0 — the
-  early-abort behaviour is hardware, not SameBoy.
-
-- WX comparator runs every dot, including the 8-dot prefill. Match position by WX value:
-
-  | WX value | Match dot/column |
-  |---|---|
-  | WX 0-7 | pause-aware dot `WX+6` (sprite stalls shift it via `pos_dot`) |
-  | WX >= 8 | `lx == WX-7` |
-  | WX <= 166 | (upper bound; above this never matches) |
-
-- Rising-edge only (`win_match_prev`); checked **before** the same-dot sprite trigger (window start wins).
-- `win_line` is the window's row counter (`0xFF` at frame start, `++` per activation, so same-line retriggers draw the next row).
-- LCDC.5 off mid-line aborts at the eff commit, with the BG resuming on the live column `(scx+x+1-cgb)/8` (`window_abort_render`; `window_abort_flags` carries the pre-draw / DMG-abort classification).
-- A pre-draw abort needs a window armed for the line (`wy_triggered`): with WY never matched an LCDC.5 clear changes nothing. Without that guard the CGB pre-draw arm skipped `SCX&7` pixels on unarmed lines — cgb-acid-hell line 71 (6 of its 8 px).
-- WX=166 on DMG never starts in-line — instead a 2-dot freeze + carryover into the next line's mode-3 start (`win_start_pending`, window drawn from col 1).
-- A WX match while drawing injects one color-0 pixel when it lands on a window tile boundary (mealybug "reactivation").
-- WX=0 start adds `SCX&7+1` discards.
-
-### WY sampling
-
-- The window-Y latch is SameBoy's frame-sticky `wy_triggered`, set by
-  `Ppu::wy_check` when the window is enabled and WY equals the line. The
-  compare runs every fourth dot from the LY change
-  (`line_clock::wy_compare_dot`; CGB skips line 0's first), so a mid-line WY
-  write still reaches this line's window; a CGB WY write or LCDC.5 enable
-  lands two dots after its M-cycle ends (`Ppu::wy_check_scheduled_tick`).
-  Rules and evidence in [`ppu-window-wy.md`](ppu-window-wy.md).
+Being re-derived (docs/rederivation/ppu-window.md); the boundary entry points
+are in `ppu/render/window.rs`. Its state is described by the rederivation.
 
 ### Mid-mode-3 palette writes
 
@@ -92,8 +56,8 @@ their entry points are in `ppu/render/pipeline.rs`. What stays as built:
   (m3_lcdc_obj_en_change).
 - **DMG with LCDC.1 clear: the line times bare.** The OAM scan still selects
   objects, but none is fetched, so every object-keyed rule asks whether
-  objects are *fetched*, not merely selected: `Ppu::line_fetches_objects`
-  (the late-WX un-catch in `window.rs`). CGB keeps the selection, since it
+  objects are *fetched*, not merely selected: `Ppu::line_fetches_objects`.
+  CGB keeps the selection, since it
   fetches regardless of LCDC.1. Invisible while OAM powered up zeroed; real
   DMG OAM powers up as noise ([power-on-ram.md](power-on-ram.md)), and the
   gambatte `scx_during_m3` and `window/late_wx_scx{3_2,5_1}` [dmg08]
@@ -107,12 +71,10 @@ their entry points are in `ppu/render/pipeline.rs`. What stays as built:
   `sprites/enable/late_disable_ds_{3,4}` (cleared a line earlier), and the
   `oamdma/late_sp*` rows, which never set it (LCDC stays the boot `$91`).
 - The OBJ **alignment** penalty is measured off whichever tile grid the fetcher
-  is on (`Ppu::penalty_pos`). A **WX 0-7** window owns the fetcher from before
-  the first pixel pops, so its own column (origin `WX - 7`) sets the tile phase
-  for the whole line. Pinned by the gambatte `space/10spritesPrLine_wx{0..7}_m3stat_ds`
-  ladder: ten sprites one tile apart shed exactly 10 dots per step of WX.
-  Unit test: `obj_alignment_follows_a_left_edge_window_grid`. A mid-line
-  window start moves objects onto the window's grid; evidence table in
+  is on (`Ppu::penalty_pos`): normally the BG's (`Ppu::bg_penalty_pos`). Where
+  a window owns the fetcher's tile phase is the window rederivation's
+  (`Ppu::window_penalty_pos`; unit test
+  `obj_alignment_follows_a_left_edge_window_grid`); evidence table in
   [`line-start-timeline.md`](line-start-timeline.md) ("Mode-3 exit on object
   and window lines"). Unit tests: `ppu/render_tests/derived_exit.rs`.
 - The BG fetcher free-runs through every sprite stall (prefill included), with

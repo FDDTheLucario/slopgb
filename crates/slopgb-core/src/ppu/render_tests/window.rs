@@ -97,8 +97,7 @@ fn wx_prefill_trigger_survives_midline_wx_rewrites() {
 /// the clear while the window tile covering pixels 24-31 pops and the fetch
 /// for 32-39 is past its first dot. That fetch still draws the window; the
 /// next fetch's first dot ends it and forms the BG column from the output
-/// position (`(SCX + position + 8 - cgb) / 8`), without re-showing the columns
-/// the window covered.
+/// position, without re-showing the columns the window covered.
 #[test]
 fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
     let mut p = dmg_on(0xF1); // win map 9C00, win on, data 8000, bg map 9800
@@ -127,14 +126,13 @@ fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
     assert_eq!(px(&p, 2, 39), BLACK);
     assert_eq!(px(&p, 2, 40), DARK, "BG col 5 follows: columns 0-4 skipped");
     assert_eq!(px(&p, 2, 48), LIGHT, "then col 6");
-    // DMG aborted-window line: the flip lead drops to 0 (end 262).
+    // DMG line whose window is cleared mid-fetch: the flip lead is 0 (end 262).
     assert_eq!(v0, 262, "the 6-dot window penalty is not refunded");
 }
 
 /// After a mid-line disable, re-enabling WIN_EN with WX pointing at a
 /// not-yet-drawn pixel retriggers the window — drawing the *next*
-/// window row on the same scanline (doc §WIN_EN; every activation
-/// increments the window line counter).
+/// window row on the same scanline.
 #[test]
 fn win_en_reenable_same_line_draws_next_window_row() {
     let mut p = dmg_on(0xF1);
@@ -162,40 +160,30 @@ fn win_en_reenable_same_line_draws_next_window_row() {
         "second segment retriggers at the new WX with the next row (3)"
     );
     assert_eq!(px(&p, 2, 108), DARK, "window column advances normally");
-    assert_eq!(p.win_line, 3, "retrigger advanced the line counter");
-    // Re-enabled same line: aborted + restarted, DMG lead 0 (end 268).
+    // Window cleared and re-enabled on the same line, DMG lead 0 (end 268).
     assert_eq!(v0, 268, "two window starts: 256 + 6 + 6");
 }
 
-/// The window line counter increments at each activation (starting from
-/// 0xFF at frame start), not at line end:
-/// WX=166 activates every line — advancing the counter — even though
-/// at most the last pixel can show window output.
+/// A CGB WX=166 start stalls the line end 6 dots, even though at most the
+/// last pixel can show window output.
 #[test]
-fn wx_166_advances_window_line_counter_every_line() {
-    let mut p = cgb_on(0xB1); // native CGB: no DMG carryover quirk
+fn cgb_wx_166_start_stalls_the_line_end() {
+    let mut p = cgb_on(0xB1); // native CGB
     p.write(0xFF4A, 0); // WY=0
     p.write(0xFF4B, 166);
     render_line(&mut p, 0);
-    assert_eq!(p.win_line, 0, "line 0 activation: 0xFF + 1");
     let v0 = render_line(&mut p, 1);
-    assert_eq!(p.win_line, 1);
     assert_eq!(v0, 261, "CGB: the WX=166 start stalls the line end 6 dots");
     p.write(0xFF4B, 15); // normal WX on line 2
     render_line(&mut p, 2);
-    assert_eq!(p.win_line, 2, "line 2 draws window row 2: rows 0-1 skipped");
 }
 
-/// DMG WX=166 quirk: the start request raised at the match cannot be
-/// consumed before the pipeline ends (requests at x >= 167 are honored
-/// only on CGB), so the match line
-/// shows no window pixel and is a bare line's length (m2int_wxA6_scx{2,3}_m3stat_{1,2} [dmg08]). The request survives to
-/// the next line, which starts with the window drawing from the
-/// left edge (gambatte on_screen/wxA6_wy00), re-arms
-/// itself at its own match, and the chain repeats — one window row
-/// per line.
+/// DMG WX=166: the match line shows no window pixel and is a bare line's
+/// length (m2int_wxA6_scx{2,3}_m3stat_{1,2} [dmg08]). The next line starts
+/// with the window drawing from the left edge (on_screen/wxA6_wy00) and the
+/// chain repeats.
 #[test]
-fn dmg_wx_166_no_window_pixels_counter_advances() {
+fn dmg_wx_166_draws_no_window_pixels_on_the_match_line() {
     let mut p = dmg_on(0xF1);
     p.write(0xFF4A, 1); // WY=1: line 0 (the LCD-enable glitch line) is clean
     p.write(0xFF4B, 166);
@@ -208,17 +196,12 @@ fn dmg_wx_166_no_window_pixels_counter_advances() {
     let v0 = render_line(&mut p, 1);
     assert_eq!(v0, 254, "DMG: the match holds nothing up");
     assert_eq!(px(&p, 1, 159), WHITE, "no window pixel on the match line");
-    assert_eq!(p.win_line, 0, "the activation still counted a row");
     let v0 = render_line(&mut p, 2);
-    assert_eq!(px(&p, 2, 0), BLACK, "carryover: window from the left edge");
+    assert_eq!(px(&p, 2, 0), BLACK, "the window shows from the left edge");
     assert_eq!(px(&p, 2, 159), BLACK);
-    assert_eq!(p.win_line, 1, "mode-3 start consumed the request: ++row");
-    assert_eq!(v0, 254, "the re-armed match holds nothing up either");
-    // The carried-over activation suppresses the line's own match
-    // increment but re-arms the request: one row per line.
+    assert_eq!(v0, 254, "the next line's match holds nothing up either");
     render_line(&mut p, 3);
     assert_eq!(px(&p, 3, 0), BLACK);
-    assert_eq!(p.win_line, 2);
 }
 
 /// The window-Y compare runs every fourth dot (`line_clock::wy_compare_dot`),
@@ -247,7 +230,7 @@ fn mid_line_wy_write_arms_the_frame_latch_at_the_next_compare() {
     assert_eq!(v0, 261, "the next compare armed the frame latch");
 }
 
-/// The compare has to land before the window's WX comparator match to catch
+/// The compare has to land before the window's WX match to catch
 /// that line: a WY write whose next compare falls past the match leaves the
 /// line bare, and the window only draws from the next line on.
 #[test]
@@ -326,17 +309,15 @@ fn window_reactivation_zero_pixel_on_tile_boundary() {
 }
 
 /// LCDC.0 does not gate the window *machine* on DMG: with BG/window
-/// display disabled the pixels blank, but the fetch stall and the
-/// line-counter advance still happen (the window enable checks only
-/// LCDC.5; the BG-enable bit masks pixels at output).
+/// display disabled the pixels blank, but the fetch stall still happens
+/// (the bgen bit masks pixels at output).
 #[test]
-fn dmg_lcdc0_off_window_still_stalls_and_counts() {
+fn dmg_lcdc0_off_window_still_stalls() {
     let mut p = dmg_on(0xB0); // window on, BG/window display off
     p.write(0xFF4A, 0);
     p.write(0xFF4B, 87); // window from pixel 80
     let v0 = render_line(&mut p, 2);
     assert_eq!(v0, 261, "window penalty applies with LCDC.0 clear");
-    assert_eq!(p.win_line, 2, "line counter advances (lines 0-2)");
     assert_eq!(px(&p, 2, 80), WHITE, "pixels blank through LCDC.0");
 }
 
@@ -344,15 +325,14 @@ fn dmg_lcdc0_off_window_still_stalls_and_counts() {
 fn cgb_dmg_compat_lcdc0_gates_window() {
     // DMG compatibility mode: LCDC.0 clear blanks BG *and* window
     // pixels (Pan Docs "LCDC.0 — BG and Window enable/priority"), but
-    // the window *machine* — trigger, 6-dot stall, line counter — only
-    // looks at LCDC.5, exactly as on DMG.
+    // the window *machine* — trigger, 6-dot stall — only looks at
+    // LCDC.5, exactly as on DMG.
     let mut p = cgb_on(0xB0); // LCD on, window on, LCDC.0 = 0
     p.set_dmg_compat(true);
     p.write(0xFF4A, 0); // WY = 0
     p.write(0xFF4B, 87); // WX: window from pixel 80
     let v0 = render_line(&mut p, 2);
     assert_eq!(v0, 261, "window stall applies in compat mode, LCDC.0=0");
-    assert_eq!(p.win_line, 2, "line counter advances (lines 0-2)");
     assert_eq!(px(&p, 2, 80), CGB_WHITE, "pixels blank through LCDC.0");
 
     // Native CGB mode: LCDC.0 is only priority — window unaffected.
@@ -361,7 +341,6 @@ fn cgb_dmg_compat_lcdc0_gates_window() {
     p.write(0xFF4B, 87);
     let v0 = render_line(&mut p, 2);
     assert_eq!(v0, 261, "native CGB: window triggers despite LCDC.0=0");
-    assert_eq!(p.win_line, 2, "lines 0, 1 and 2 advanced the counter");
 }
 
 #[test]
@@ -403,8 +382,8 @@ fn window_start_preempts_same_dot_sprite_trigger() {
 fn wx7_window_trigger_survives_prefill_sprite_stall() {
     // LCD + WIN (map $9C00) + unsigned tiles + OBJ + BG.
     let mut p = dmg_on(0xF3);
-    // Window line counter reaches 2 on line 2 (one activation per
-    // line from line 0): the window fetch reads tile row 2.
+    // On line 2 the window has drawn on lines 0 and 1, so its fetch reads
+    // tile row 2.
     set_tile_row(&mut p, 0, 0, 2, 0xFF, 0xFF); // tile 0: black (window)
     for col in 0..32 {
         set_map(&mut p, 0x1800, 0, col, 1); // BG: tile 1 = white
@@ -424,8 +403,7 @@ fn wx7_window_trigger_survives_prefill_sprite_stall() {
 }
 
 /// Clearing LCDC.5 on a line the window is not armed for (WY never matched)
-/// has nothing to abort: the line renders exactly as without the write
-/// (WIN_EN only matters for a window whose WY has triggered).
+/// has nothing to abort: the line renders exactly as without the write.
 /// Pins cgb-acid-hell line 71, whose LCDC.5 toggles land on such a line.
 #[test]
 fn lcdc5_clear_without_an_armed_window_changes_nothing() {
@@ -450,7 +428,7 @@ fn lcdc5_clear_without_an_armed_window_changes_nothing() {
 }
 
 /// The flip projection a mode-3 read takes before a late window has started
-/// must land on the line's real flip: the WX comparator fires the dot AFTER
+/// must land on the line's real flip: the window start lands the dot AFTER
 /// the pixel at `WX - 7` pops, so a pending start costs that dot on top of the
 /// 6-dot fetch restart (age stat-mode-window WX 162-166: the read before the
 /// start projected one dot short of the flip the render then took).
@@ -475,40 +453,6 @@ fn pending_window_projection_lands_on_the_flip() {
             );
         }
     }
-}
-
-/// An LCDC.5 clear reaching a window fetch past its first dot leaves that
-/// fetch drawing the window; the window ends on the next fetch's first dot
-/// (the fetch's first dot checks LCDC.5). gambatte `on_screen/wx17_weoff_wxA5_weon` [Cgb].
-#[test]
-fn window_clear_after_a_fetchs_first_dot_keeps_that_tile() {
-    let mut p = cgb_on(0xF1); // window map 9C00, window on, BG map 9800
-    p.write(0xFF4A, 0);
-    p.write(0xFF4B, 23); // window from pixel 16
-    for row in 0..8 {
-        set_tile_row(&mut p, 0, 2, row, 0xFF, 0xFF);
-    }
-    for col in 0..32 {
-        set_map(&mut p, 0x1C00, 0, col, 2);
-    }
-    run_to(&mut p, 2, 84);
-    while !(p.render.win_mode
-        && p.render.lx >= 40
-        && p.render.phase_of() == super::super::FetchPhase::TileNo)
-    {
-        p.tick();
-    }
-    let tile = usize::from(p.render.lx) + usize::from(p.render.bg_count);
-    p.eff.render_lcdc &= !0x20;
-    p.window_abort_render();
-    finish_line(&mut p);
-    assert_eq!(
-        px(&p, 2, tile),
-        BLACK,
-        "the in-flight fetch draws the window"
-    );
-    assert_eq!(px(&p, 2, tile + 7), BLACK);
-    assert_eq!(px(&p, 2, tile + 8), CGB_WHITE, "the next fetch is BG");
 }
 
 /// The DMG takes LCDC.5 on a window tile-number read's own dot, as it takes

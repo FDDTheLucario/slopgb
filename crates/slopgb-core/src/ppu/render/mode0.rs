@@ -24,8 +24,7 @@ impl Ppu {
     /// mode-3 dot (after the dot's render step). Both land on the same
     /// dot, leading the pipe end *including every late stall* by 2 dots
     /// on a bare line — 254 + SCX%8 + penalties — 1 dot in double speed
-    /// or after a window start, 0 after a DMG window abort (the `lead`
-    /// computation below).
+    /// or on a line with a window (the `lead` computation below).
     /// The pins: the gbmicrotest hblank_int_scx0-7 dispatch
     /// grid and hblank_int_scx*_if_b/c FF0F-vs-dispatch races (IRQ),
     /// the wilbertpol intr_2_mode0_scx*_nops STAT polls and mooneye's
@@ -37,10 +36,7 @@ impl Ppu {
     /// while the FIFO drains its last pixels, a combinational condition
     /// — modelled here as a projection over the renderer's committed
     /// state: the line ends in `stall + refill + pixels-left` dots once
-    /// no sprite fetch or window start can intervene. The projection is
-    /// exact for every pinned case; window starts inside the final tile
-    /// (WX 164-166) can land it ±1 dot (the gambatte wx_166 rows judge
-    /// those).
+    /// no sprite fetch or window start can intervene.
     ///
     /// `m0_src` also takes over the OAM blocking level gaplessly so an
     /// enabled mode-2 source still blocks the edge (gambatte
@@ -50,7 +46,7 @@ impl Ppu {
             return;
         }
         let (proj, lead) = self.flip_projection();
-        if !self.irq_done && self.render.win_active && self.eff.wx >= 0xA6 && self.line < 144 {
+        if !self.irq_done && self.window_draws_nothing() && self.line < 144 {
             self.wx166_irq_latch();
         }
         // Double speed: the mode-0 interrupt rises at
@@ -153,39 +149,24 @@ impl Ppu {
                 }
             }
         }
-        // A window start still ahead: 6 dots (FIFO restart) plus the dot the
-        // WX comparator takes to see the pixel at `WX - 7` pop (it fires the
-        // dot after); a DMG WX 166 match holds nothing up
-        // (`Ppu::window_trigger_step`). A reactivation zero pixel (±1 dot,
-        // boundary-dependent) is not projected.
-        let wx = self.eff.wx;
-        if self.eff.lcdc & LCDC_WIN_ENABLE != 0
-            && self.wy_triggered
-            && (7..=166).contains(&wx)
-            && wx - 7 >= r.lx
-        {
-            let dmg_166 = !self.model.is_cgb() && wx == 166;
-            if !r.win_active && !dmg_166 {
-                proj += 7;
-            }
-        }
+        // A window start still ahead.
+        proj += self.window_flip_projection_dots();
         // Sprite-laden lines flip 3 dots before the pipe end: the 6-dot
         // object fetch (`OBJ_FETCH_DOTS`) puts the pixels a dot later than
         // the mode-0 flip the mooneye/gbmicrotest IRQ grids hold (the
         // photographs move the pixels, the IRQ grids hold the flip).
         let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds))
-            .saturating_sub(u16::from(r.win_stalled) + u16::from(r.win_aborted));
+            .saturating_sub(self.window_flip_lead_cut());
         (proj, lead)
     }
 
     /// A stall source engaged after the mode-0 flip already fired (a
-    /// late WY/WX/LCDC write armed a window start or sprite fetch inside
-    /// the final tile): the flip is a combinational level on hardware —
-    /// the fetcher waking back up drops STAT back to mode 3, re-blocks
-    /// OAM/VRAM and lowers the IRQ source until the projection re-fires
-    /// (gambatte window/late_wy_* and late_disable_* m3stat rows pin the
-    /// drop; an IF bit already latched stays latched, matching the
-    /// edge-pulse the hardware line produced).
+    /// late write armed a window start or sprite fetch inside the final
+    /// tile): the flip is a combinational level on hardware — the fetcher
+    /// waking back up drops STAT back to mode 3, re-blocks OAM/VRAM and
+    /// lowers the IRQ source until the projection re-fires (an IF bit
+    /// already latched stays latched, matching the edge-pulse the hardware
+    /// line produced).
     pub(super) fn m0_unflip(&mut self) {
         if self.m0_src && self.render.active {
             self.m0_src = false;
@@ -196,11 +177,7 @@ impl Ppu {
     }
 
     pub(super) fn fetcher_step(&mut self) {
-        if self.render.phase == FetchPhase::TileNoWait
-            && std::mem::take(&mut self.render.win_end_pending)
-        {
-            self.window_abort_render();
-        }
+        self.window_fetch_begin();
         let FetchSamples {
             map_lcdc,
             data_lcdc,
@@ -213,8 +190,12 @@ impl Ppu {
                 // Tile number (+ attributes on CGB) from the tile map. The
                 // row is sampled from SCY here for the *map* address only;
                 // the data reads re-sample it (see `bg_tile_addr`).
-                let (map_bit, row, col) = if self.render.win_mode {
-                    (LCDC_WIN_MAP, self.win_line >> 3, self.render.fetch_x & 31)
+                let (map_bit, row, col) = if self.window_fetch_active() {
+                    (
+                        LCDC_WIN_MAP,
+                        self.window_row() >> 3,
+                        self.render.fetch_x & 31,
+                    )
                 } else {
                     (LCDC_BG_MAP, self.ly.wrapping_add(scy) >> 3, map_col)
                 };
@@ -318,12 +299,10 @@ impl Ppu {
     /// stall whose free-running fetch completes early still pops pixel 0
     /// exactly `stall` dots late (the mooneye X=0 cost-10 anchor and the
     /// hblank_ly_scx grids). Mid-line pushes are never gated (pos_dot is
-    /// past 12 from the first shipped pixel on), and a window start
-    /// replaces the walk with its own 6-dot restart — its push ships at
-    /// trigger+6 even when the trigger sits inside the startup window
-    /// (m3_window_timing/m3_window_timing_wx_0: pixel 0 at dot 103).
+    /// past 12 from the first shipped pixel on), and a window fetch
+    /// replaces the walk with its own restart.
     fn push_allowed(&self) -> bool {
-        self.render.win_mode || self.render.pos_dot >= 12
+        self.window_fetch_active() || self.render.pos_dot >= 12
     }
 
     fn push_bg_row(&mut self) {
@@ -353,8 +332,8 @@ impl Ppu {
     /// `fetcher_step`).
     fn bg_tile_addr(&self, lcdc: u8, scy: u8) -> usize {
         let r = &self.render;
-        let fine = if r.win_mode {
-            self.win_line & 7
+        let fine = if self.window_fetch_active() {
+            self.window_row() & 7
         } else {
             self.ly.wrapping_add(scy) & 7
         };

@@ -124,7 +124,7 @@ mod state;
 use crate::SCREEN_PIXELS;
 use crate::model::Model;
 
-use render::Render;
+use render::{Render, Window};
 use sgb::SgbView;
 
 // `OamBugKind` is referenced crate-wide as `crate::ppu::OamBugKind`; the
@@ -147,6 +147,10 @@ const LCDC_ENABLE: u8 = 0x80;
 /// LCDC bit 6: window tile map area (0 = 9800, 1 = 9C00).
 const LCDC_WIN_MAP: u8 = 0x40;
 /// LCDC bit 5: window enable.
+#[expect(
+    dead_code,
+    reason = "rederive: ppu-window, read once the entry points are implemented"
+)]
 const LCDC_WIN_ENABLE: u8 = 0x20;
 /// LCDC bit 4: BG/window tile data area (1 = unsigned 8000 addressing).
 const LCDC_TILE_DATA: u8 = 0x10;
@@ -209,8 +213,7 @@ struct PipeRegs {
     /// enables at the mixer. Tracks `lcdc` in lockstep outside a render; a
     /// mid-mode-3 write lands in it on one dot
     /// ([`line_clock::lcdc_pipe_lag`], through `render_lcdc_pending`), and
-    /// each consumer takes it at its own step. The window enable test reads
-    /// `lcdc` above.
+    /// each consumer takes it at its own step.
     render_lcdc: u8,
     scy: u8,
     scx: u8,
@@ -336,7 +339,8 @@ pub struct Ppu {
     /// a late write arms a new stall (`m0_unflip`).
     line_render_done: bool,
     /// The IRQ-side companion of [`Self::line_render_done`]. They move together
-    /// except on a WX = 0xA6 line (`Ppu::wx166_irq_latch`).
+    /// except on a line whose window renders nothing
+    /// ([`Self::window_draws_nothing`], `Ppu::wx166_irq_latch`).
     irq_done: bool,
     /// The dot `line_render_done` fired on this line (0 =
     /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths
@@ -346,7 +350,7 @@ pub struct Ppu {
     flip_dot: u16,
     /// The mode-0 STAT IRQ source level: rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
-    /// speed and on window-stalled lines, 0 on DMG window-aborted lines
+    /// speed and on lines with a window
     /// (see `m0_flip_events` in render/mode0.rs) — taking over the OAM
     /// blocking level gaplessly, and drops at dot 4 of the next line
     /// when the mode-2 window becomes visible.
@@ -391,42 +395,18 @@ pub struct Ppu {
     /// probe); reset per line.
     pal_open_dot: u16,
 
-    // Window state.
-    /// The frame-sticky window-Y condition (`wy_triggered`): set whenever the window is enabled and WY
-    /// equals the PPU's comparison line, cleared at the frame top and at LCD
-    /// off. Every window activation gates on it (`window_trigger_step`,
-    /// `flip_projection`), so the mode-3 length it produces is the render's
-    /// own — there is no separate read-time shadow.
-    ///
-    /// The compare runs every fourth dot from the LY change
-    /// (`line_clock::wy_compare_dot`), so a mid-line WY write still reaches
-    /// this line's window.
-    wy_triggered: bool,
-    /// The dot [`Self::wy_triggered`] was latched on. A window activation whose
-    /// screen position runs ahead of slopgb's WX match (a mid-line SCX rewrite
-    /// the locked fine scroll never absorbed) needs to know whether the compare
-    /// beat the real instant or only the match.
-    wy_trig_dot: u16,
-    /// A CGB WY write or LCDC.5 enable on its way to the window-Y compare,
-    /// 0 = none: `engine::WY_LAG` / `engine::WIN_EN_LAG` plus the half-dots
-    /// left (`line_clock::cgb_write_lag_hd`).
-    wy_check_in: u8,
     /// CGB double speed is engaged (set by the interconnect at the STOP
     /// speed switch): the CPU's bus-access offset halves, so the mode-0
     /// flip/IRQ lead over the pipe end is 1 dot instead of 2 (see
     /// `m0_flip_events`; the gambatte *_ds STAT rows pin the halved
     /// lead the same way the write strobe's 1-dot staging is pinned).
     ds: bool,
-    /// Window internal line counter: initialized to
-    /// 0xFF at frame start and incremented at each window *activation*,
-    /// so a same-line retrigger
-    /// draws the next row (mattcurrie comprehensive-ppu-doc §WIN_EN).
-    win_line: u8,
-    /// DMG: a WX=166 match leaves its window-start request unconsumed past
-    /// the last pipeline dot (CGB only honors such requests at
-    /// xpos >= 167); the request survives to the next
-    /// line's mode-3 start, which begins with the window already drawing.
-    win_start_pending: bool,
+    /// The window machine's state (see `window.rs`).
+    #[expect(
+        dead_code,
+        reason = "rederive: ppu-window, read once the entry points are implemented"
+    )]
+    window: Window,
 
     /// Pipeline-view rendering registers (see [`PipeRegs`]).
     eff: PipeRegs,
