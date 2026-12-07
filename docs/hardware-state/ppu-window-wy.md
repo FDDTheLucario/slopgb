@@ -36,6 +36,14 @@ speed, `ly_for_comparison` on DMG and in double speed. Every window activation
 gates on it (`check_window`, `display.c:1315`), so the mode-3 length it produces
 is the render's own.
 
+A game depends on the enable condition. Warriors of Might and Magic sets WY=0,
+WX=0 with the window disabled in VBlank and enables it only at line 121 for its
+status bar, so the latch never sets and the garbage in the window map stays
+hidden (gambatte `late_enable_afterVblank_*` pin the rule on DMG-08 and CGB).
+WX=0 is not what hides it, as the gbdev wiki says: mealybug's CPU CGB C capture
+of `m3_window_timing_wx_0` shows a WX=0 window (`tests/game_quirks.rs`
+`warriors_status_bar_split_and_unarmed_window`).
+
 The compare is **not** continuous, and it is **not** at fixed line dots. It runs:
 
 1. at the line's start, before mode 2 (`display.c:1755`);
