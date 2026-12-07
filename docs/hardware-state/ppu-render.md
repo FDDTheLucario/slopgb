@@ -262,9 +262,9 @@ white. Traced through the mixer, the pipeline is right and the palette is not:
 
 The palette RAM is what differs. The reference pixel is the 15-bit word
 `$4261`, which appears NOWHERE in our palette RAM: the ROM's only palette writes
-are at line 144 and line 0 dot 0 (traced, none blocked), and they set BG palette
-0 to `0000 5294 2108 FFFF` and one OBJ byte — exactly the `cgb_boot.bin`
-hand-off this port already reproduces (see "Frame skip and CGB boot palettes").
+are at line 0 dot 0 with the LCD off (traced, none blocked), and they set BG
+palette 0 to `0000 5294 2108 FFFF`; the boot ROM's own hand-off leaves every BG
+palette white and one OBJ byte cleared (see "Frame skip and CGB boot palettes").
 OBJ palette 0 colour 2 is never written by the boot ROM or the ROM, so it holds
 **power-on** contents: `$FFFF` here, `$4261` on the CGB that was captured.
 
@@ -609,7 +609,7 @@ needs is under "Not derived in this pass" there.
   - **Logo map** (`$05F5`): a Nintendo cart whose checksum is `$58` or `$43` also gets the DMG logo's tile map (`$03DA`: tiles `$01-$0C` at `$9904`, `$0D-$18` at `$9924`, `$19` at `$9910`), and hands off with HL `$991A`. B holds the checksum for any Nintendo cart (`$00` otherwise); the AGB's `inc b` adds 1 and sets Z/H from it.
   - The choice runs for every cart before the LCD is on and its tail after the last frame wait, so it moves the hand-off: [`ppu-timing.md`](ppu-timing.md), "The palette choice".
   - Left unmodelled: HRAM `$FF80-$FFAF` (the boot ROM's copy of the cart logo) and WRAM bank 2 (its scratch: a DMG cart cannot select bank 2).
-- Hand-off palette RAM splits on the **cart's** CGB flag, not the hardware (`apply_post_boot_state`). A DMG-flagged cart takes the compatibility palettes and leaves BCPS `$C8` / OCPS `$D0`; a CGB-flagged cart never reaches that code and inherits the boot logo's own state — BG palette 0 = `0000 5294 2108 FFFF`, BG 1-7 white, one OBJ byte cleared (`FF00` in palette 0 colour 0), BCPS `$C8` / OCPS `$C1`. Both arms are byte-for-byte what `bootroms/cgb_boot.bin` (also `cgbE`/`cgb0`) hands off, and `misc/boot_hwio-C` is itself DMG-flagged so it pins only the compat arm. Pinned by `cgb_flagged_cart_keeps_the_boot_logo_palettes`.
+- Hand-off palette RAM splits on the **cart's** CGB flag, not the hardware (`apply_post_boot_state`). A DMG-flagged cart takes the compatibility palettes and leaves BCPS `$C8` / OCPS `$D0`; a CGB-flagged cart never reaches that code and inherits the logo's last frame (`$0262` in the fade at `$031C`, in vblank): every BG palette white, BCPS wrapped to `$C0` by its 64 writes, one OBJ byte cleared (`FF00` in palette 0 colour 0), OCPS `$C1`. `misc/boot_hwio-C` is itself DMG-flagged, so it pins only the compat arm; `tests/bootrom.rs` holds both to the dumped boot ROMs, and `cgb_flagged_cart_keeps_the_boot_logo_palettes` to the values. (A CGB cart's BG palette 0 had been `0000 5294 2108 FFFF`, BCPS `$C8`: what the gambatte ROMs write themselves at line 0 dot 0, not the hand-off.)
 - `tests/bootrom.rs` (`cgb_boot_rom_hands_off_like_the_direct_install`) runs the dumped CGB, CGB E and AGB boot ROMs from power-on over a cart down each path above, and on the CGB over every palette ID and held combination, and holds the post-boot install to their hand-off: registers, LCD position, DIV, I/O, VRAM, OAM and palette RAM. Pan Docs' "If the ID is either $43 or $58" is the title checksum (`$D000`), not the ID.
 
 ## PPU interrupt raising

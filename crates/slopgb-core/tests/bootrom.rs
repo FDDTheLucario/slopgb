@@ -207,9 +207,7 @@ fn div_counter(gb: &GameBoy) -> u16 {
 
 /// What the boot ROM leaves that the post-boot install models. Left out:
 /// HRAM and WRAM bank 2, which hold the boot ROM's logo copy and scratch
-/// (a DMG cart cannot map bank 2), and, on a CGB-flagged cart, palette RAM
-/// and BCPS (see "Frame skip and CGB boot palettes" in
-/// `docs/hardware-state/ppu-render.md`).
+/// (a DMG cart cannot map bank 2).
 #[derive(Debug, PartialEq)]
 struct HandOff {
     regs: [u16; 6],
@@ -221,7 +219,7 @@ struct HandOff {
     palettes: Vec<u8>,
 }
 
-fn hand_off(gb: &GameBoy, cgb_cart: bool) -> HandOff {
+fn hand_off(gb: &GameBoy) -> HandOff {
     let r = gb.cpu_regs();
     let (bg, obj) = gb.cgb_palette_ram();
     HandOff {
@@ -229,16 +227,12 @@ fn hand_off(gb: &GameBoy, cgb_cart: bool) -> HandOff {
         lcd: gb.ppu_scan_pos(),
         div: div_counter(gb),
         io: (0xFF00..0xFF80)
-            .filter(|&a| a != 0xFF04 && !(cgb_cart && a == 0xFF68))
+            .filter(|&a| a != 0xFF04)
             .map(|a| (a, gb.debug_read(a)))
             .collect(),
         vram: gb.vram().to_vec(),
         oam: gb.oam().to_vec(),
-        palettes: if cgb_cart {
-            Vec::new()
-        } else {
-            [&bg[..], &obj[..]].concat()
-        },
+        palettes: [&bg[..], &obj[..]].concat(),
     }
 }
 
@@ -407,7 +401,6 @@ fn every_palette_case(boot: &[u8]) -> Vec<Case> {
 /// Run `case` through `boot` from power-on and through the post-boot
 /// install; the differences between the two hand-offs.
 fn compare_hand_off(model: Model, boot: &[u8], case: &Case) -> Vec<String> {
-    let cgb_cart = case.rom[0x0143] & 0x80 != 0;
     let mut booted = GameBoy::new_with_boot(model, case.rom.clone(), boot.to_vec()).unwrap();
     for &b in &case.held {
         booted.press(b);
@@ -420,11 +413,11 @@ fn compare_hand_off(model: Model, boot: &[u8], case: &Case) -> Vec<String> {
         booted.release(b);
     }
     let direct = GameBoy::new_holding(model, case.rom.clone(), &case.held).unwrap();
-    let mut b = hand_off(&booted, cgb_cart);
+    let mut b = hand_off(&booted);
     // This core starts the boot ROM with DIV at 0, one M-cycle behind the
     // hardware's power-on phase, so the booted counter trails by 4.
     b.div = b.div.wrapping_add(4);
-    hand_off_diff(&b, &hand_off(&direct, cgb_cart))
+    hand_off_diff(&b, &hand_off(&direct))
 }
 
 /// The real CGB / AGB boot ROM, run from power-on, hands each cart off in

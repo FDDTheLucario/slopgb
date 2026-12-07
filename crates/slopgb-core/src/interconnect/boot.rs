@@ -238,37 +238,32 @@ impl Interconnect {
 
 impl Interconnect {
     /// CGB palette RAM as the boot ROM leaves it, written through BCPS/BCPD
-    /// before the DMG-compat lock would block them. Every BG palette ends
-    /// white from the logo's fade (`$031C`). A DMG cart then gets `choice`'s
-    /// palettes (`$05E6`: OBJ 0-1 then BG 0, leaving BCPS $C8 / OCPS $D0,
-    /// mooneye misc/boot_hwio-C) and DMG-style OBJ priority (OPRI $01, FF6C
-    /// reads $FF).
-    ///
-    /// A CGB-flagged cart skips that and keeps the logo's palette RAM. Measured
-    /// by handing this same cart off through `bootroms/cgb_boot.bin` (also
-    /// cgbE/cgb0, identical): BG palette 0 keeps the logo's four colours, BG
-    /// 1-7 are white, exactly one OBJ byte is cleared, and the index registers
-    /// stop at BCPS $C8 / OCPS $C1. Every other OBJ entry keeps its power-on
-    /// contents, which real silicon leaves undefined and this core fills with
-    /// $FF (see `Ppu::new`).
+    /// before the DMG-compat lock would block them. The logo's last frame
+    /// (`$0262` in the fade at `$031C`) writes one OBJ byte ($00 at OBJ
+    /// palette 0 colour 0) and then all 64 BG bytes, faded to white, in
+    /// vblank: BCPS wraps to $C0, OCPS stops at $C1. A CGB-flagged cart is
+    /// handed off so; the OBJ entries the boot ROM never writes keep their
+    /// power-on contents. A DMG cart then gets `choice`'s palettes (`$05E6`:
+    /// OBJ 0-1 then BG 0, leaving BCPS $C8 / OCPS $D0, mooneye
+    /// misc/boot_hwio-C) and DMG-style OBJ priority (OPRI $01, FF6C reads
+    /// $FF).
     fn install_cgb_palettes(&mut self, choice: &palettes::Choice) {
-        let bg = |ppu: &mut Ppu, index: u8, colours: &[u16]| {
-            ppu.write(0xFF68, index);
+        let bg = |ppu: &mut Ppu, colours: &[u16]| {
+            ppu.write(0xFF68, 0x80);
             for c in colours {
                 ppu.write(0xFF69, *c as u8);
                 ppu.write(0xFF69, (c >> 8) as u8);
             }
         };
-        bg(&mut self.ppu, 0x88, &[0x7FFF; 7 * 4]);
+        bg(&mut self.ppu, &[0x7FFF; 8 * 4]);
         if self.cgb_mode {
-            bg(&mut self.ppu, 0x80, &CGB_BOOT_LOGO_BG_PALETTE);
             self.ppu.write(0xFF6A, 0x80);
             self.ppu.write(0xFF6B, 0x00);
             self.ppu.write(0xFF6C, 0);
             return;
         }
         let [bg0, obj0, obj1] = choice.palettes();
-        bg(&mut self.ppu, 0x80, &bg0);
+        bg(&mut self.ppu, &bg0);
         self.ppu.write(0xFF6A, 0x80);
         for c in obj0.into_iter().chain(obj1) {
             self.ppu.write(0xFF6B, c as u8);
