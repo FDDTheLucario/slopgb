@@ -617,10 +617,14 @@ const EXEMPT: &[&str] = &[
 mod dmg_palette;
 
 // ---- pinned-behavior tests relocated to child modules (pure code motion) ----
+mod agreement;
 mod eager_web;
 mod misc;
 mod oam_vram;
+mod plan;
 mod plan_pin;
+mod reference_unit;
+mod verdict;
 mod window;
 
 #[test]
