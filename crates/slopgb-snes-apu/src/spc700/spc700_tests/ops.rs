@@ -231,7 +231,7 @@ fn mul_ya_high_byte_flags() {
     assert!(s.psw.n, "N from Y (0xFE)");
 }
 
-// -- DIV YA,X quirk (anomie SPC700 doc) --------------
+// -- DIV YA,X quirk (anomie SPC700 doc) ----------
 
 #[test]
 fn div_ordinary() {
@@ -250,7 +250,7 @@ fn div_ordinary() {
 #[test]
 fn div_overflow_quirk() {
     // YA = 0x1100 (4352), X = 2. True quotient 2176 > 255 → overflow. The S-SMP
-    // produces A=0xF2, Y=0x1C via its non-restoring divider (bsnes formula).
+    // produces A=0xF2, Y=0x1C via its non-restoring divider.
     let (s, _) = run1(&[0x9E], |s| {
         s.y = 0x11;
         s.a = 0x00;
@@ -297,7 +297,7 @@ fn div_by_zero_does_not_panic() {
     assert!(s.psw.v && s.psw.h);
 }
 
-// -- DAA / DAS (bsnes decimal-adjust) -------------------------------------
+// -- DAA / DAS (decimal adjust) -------------------------------------
 
 #[test]
 fn daa_boundaries() {

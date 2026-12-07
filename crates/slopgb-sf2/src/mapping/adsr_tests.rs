@@ -19,10 +19,7 @@ fn adsr_round_trips_through_rate_indices() {
     let adsr2 = (5 << 5) | 12;
     let env = adsr_to_vol_env(adsr1, adsr2);
     let (back1, back2) = vol_env_to_adsr(&env);
-    assert_eq!(
-        back1, adsr1,
-        "attack/decay rate must round-trip exactly (exact rate table hit)"
-    );
+    assert_eq!(back1, adsr1, "attack/decay rate must round-trip exactly");
     assert_eq!(back2, adsr2, "sustain level/rate must round-trip exactly");
 }
 

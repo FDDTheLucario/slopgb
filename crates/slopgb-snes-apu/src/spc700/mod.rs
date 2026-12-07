@@ -23,15 +23,15 @@
 //!
 //! The SPC700 runs at 1.024 MHz. [`Spc700::step`] executes one instruction and
 //! returns the cycles it consumed, matching the documented per-opcode table
-//! (fullsnes / anomie's SPC700 doc / bsnes `spc700`). The timers are advanced
+//! (fullsnes / anomie's SPC700 doc). The timers are advanced
 //! from those cycles.
 //!
 //! # Sources
 //!
 //! Behaviour and cycle counts are from nocash **fullsnes** ("SNES APU / SPC700"),
-//! anomie's **SPC700 doc**, and **bsnes** (`processor/spc700`) for the awkward
-//! corners (`DIV` overflow quirk, `DAA`/`DAS`, `ADDW`/`SUBW` half-carry). Each is
-//! cited at the implementation site. Every opcode is validated against the
+//! anomie's **SPC700 doc**. The awkward corners (`DIV` overflow quirk,
+//! `DAA`/`DAS`, `ADDW`/`SUBW` half-carry, `BRK`) are defined by the rederivation
+//! (`docs/rederivation/snes-audio.md`). Every opcode is validated against the
 //! `SingleStepTests/spc700` suite (see `spc700_tests/`).
 
 mod ops_alu;
@@ -187,9 +187,8 @@ impl Spc700 {
     }
 
     /// Reset: IPL ROM enabled, `PC` from the reset vector at `$FFFE/$FFFF`
-    /// (which is `$FFC0` while the IPL is mapped), registers cleared.
-    /// The IPL itself sets `SP`/`X` immediately, so their reset
-    /// values are irrelevant.
+    /// (which is `$FFC0` while the IPL is mapped), registers cleared. The IPL itself sets `SP`/`X`
+    /// immediately, so their reset values are irrelevant.
     pub fn reset(&mut self) {
         self.control = 0x80; // IPL ROM enabled (bit 7); timers disabled.
         self.a = 0;

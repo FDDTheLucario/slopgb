@@ -142,17 +142,11 @@ milestones, smallest-first:
 
 ## Sources
 
-Every table and quirk is a verbatim port of a cited reference:
-
-- **Blargg `snes_spc/SPC_DSP.cpp`** — the reference S-DSP used by higan/bsnes/
-  snes9x. Source of the BRR decode + predictor forms, the 512-entry Gaussian
-  table + interpolation, the ADSR/GAIN per-step arithmetic, and the
-  rate-counter tables. snes_spc 0.9.0, Copyright (C) 2007 Shay Green,
-  LGPL-2.1-or-later, used under GPL-2.0 (`THIRD_PARTY_LICENSES.md`).
-- **nocash fullsnes** ("SNES APU DSP …") — register map, BRR block layout, the
-  shift ≥ 13 quirk, echo buffer addressing, and the SGB command packet formats.
-- **bsnes** `dsp` — echo FIR + feedback path. bsnes is GPL-3.0-or-later; its
-  `sfc/dsp` today is the same snes_spc file (`THIRD_PARTY_LICENSES.md`).
+The S-DSP is defined by the rederivation
+([`docs/rederivation/snes-audio.md`](../rederivation/snes-audio.md)) from nocash
+**fullsnes** ("SNES APU DSP …": register map, BRR block layout, Gauss table,
+ADSR/GAIN, echo) and anomie's S-DSP document. The SGB command packet formats are
+from fullsnes.
 
 ## Clocking (SPC700 ↔ DSP ↔ Game Boy)
 
@@ -189,48 +183,10 @@ Globals: `MVOLL 0C` `MVOLR 1C` `EVOLL 2C` `EVOLR 3C` `KON 4C` `KOF 5C`
 
 ## Models
 
-### BRR decode (`dsp/brr.rs`)
-
-9-byte blocks: header `SSSS FF LE` (shift, filter, loop, end) + 16 signed 4-bit
-nibbles. Ported verbatim from Blargg (half-scale internal arithmetic, stored at
-full 16-bit): nibble → `(n<<shift)>>1` (shift ≥ 13 → sign only, the fullsnes
-quirk) → one of four linear predictors → clamp-16 → `*2` wrap to 15-bit. The four
-predictors are the documented coefficients (filter 1 ≈ 0.9375·p1; filter 2 ≈
-1.906·p1 − 0.9375·p2; filter 3 ≈ 1.797·p1 − 0.8125·p2). Loop/end drive `ENDX`;
-end-without-loop mutes the voice.
-
-### Gaussian interpolation (`dsp/gaussian.rs`)
-
-The 512-entry SNES Gaussian table (max 1305, byte-identical to the DSP mask ROM /
-higan `gauss[512]`). The pitch counter's fraction (bits 4-11) is the 8-bit index
-`i`; four taps `gauss[255-i] gauss[511-i] gauss[256+i] gauss[i]` weight the four
-newest samples, `>> 11` each, with an intermediate 16-bit wrap after the first
-three taps, a final clamp, and the low bit cleared (the output is always even).
-The coefficients sum to ≈ 2048 → unity gain.
-
-### Envelope: ADSR + GAIN (`dsp/envelope.rs`)
-
-11-bit envelope. **ADSR** (`ADSR1` bit 7): attack `+0x20`/step (`+0x400` at the
-max rate), exponential decay/sustain (`env -= 1 + (env>>8)`), release `-8`/step.
-**GAIN**: direct (`env = (gain&0x7F)<<4`), linear ±`0x20`, exponential decrease,
-and bent increase (`+0x20` below `0x600`, else `+0x8`). Every step is gated by a
-global rate counter (period `0x7800`) via `(counter + OFFSET[rate]) % RATE[rate]
-== 0`; rate 0 is frozen. `RATE`/`OFFSET` are Blargg's rate and offset
-tables.
-
-### Echo (`dsp/echo.rs`)
-
-Ring buffer in APU RAM at `ESA<<8`, length `(EDL&0xF)*2 KiB` (latched at the ring
-start). Each sample: read one stereo slot, push through the 8-tap `FIR0-7` (÷128),
-add scaled by `EVOL(L/R)` to the master mix, and — unless `FLG` bit 5 (ECEN)
-disables writes — write `echo_bus + FIR*EFB/128` back.
-
-### Noise / pitch-mod / key-on
-
-`FLG` bits 0-4 clock a 15-bit noise LFSR; a voice with its `NON` bit reads noise
-instead of BRR. `PMON` modulates a voice's pitch by the previous voice's output.
-`KON` is edge-triggered (0→1) with a **1-sample latch delay**; `KOF` is
-level-sensitive (release). `FLG` bit 6 mutes, bit 7 soft-resets.
+The S-DSP's synthesis stages (BRR decode, Gaussian interpolation, ADSR/GAIN
+envelope, echo, noise / pitch modulation / key-on sequencing) are being
+rederived: `slopgb-snes-apu`'s `dsp/` keeps only the `SDsp` entry points
+(`todo!("rederive: snes-audio")`). This section is rewritten when they land.
 
 ## SGB command routing (`slopgb-sgb-coprocessor/src/commands.rs`)
 
@@ -501,23 +457,10 @@ SGB-view flag, and a v4-v9 SNES-APU tail dropped —
 
 ## What's tested
 
-- **BRR** (`brr_tests.rs`): silence, shift-only decode, sign extension, the
-  filter-1 predictor slope vs the float coefficient, end/loop parse, predictor
-  threading.
-- **Envelope** (`envelope_tests.rs`): rate-counter firing, attack ramp +
-  attack→decay, slow-rate stepping, release floor, all GAIN modes, ENVX.
-- **Gaussian** (`gaussian_tests.rs`): table endpoints, the **unity-gain
-  property at every index**, constant-input passthrough, even output.
-- **Echo** (`echo_tests.rs`): silence, FIR/EVOL passthrough, ECEN write-disable,
-  ring wrap at the EDL length.
-- **Voice** (`voice_tests.rs`): key-on playback, envelope gating, startup delay,
-  pitch-zero hold, end-without-loop → ENDX + mute, noise override.
-- **DSP** (`dsp_tests.rs`): register R/W + mirror, live ENVX/OUTX/ENDX, key-on →
-  audio end-to-end, FLG mute, save-state round-trip.
-- **Oracle differential** (`tests/dsp_oracle.rs`, ignored): seeded write
-  streams through `SDsp` and a frozen `dsp_trace` build, every sample's
-  stereo output, ENVX, OUTX, ENDX and the final RAM compared
-  (`docs/rederivation/snes-audio/oracle-traces/README.md`).
+- **DSP** (`dsp_tests.rs`): register R/W + mirror, key-on -> audio end-to-end,
+  FLG mute, save-state round-trip. The per-stage tests (BRR, envelope,
+  Gaussian, echo, voice) were removed with the mechanism and are rewritten by
+  the rederivation.
 - **The empty slot** (`lib_tests/sgb.rs`): SOUND/SOU_TRN/DATA_SND/JUMP are
   consumed cleanly with no coprocessor (bounded queues, colorization and the
   latched JUMP still live), and Game Boy audio with SGB SOUND commands is
@@ -530,10 +473,8 @@ SGB-view flag, and a v4-v9 SNES-APU tail dropped —
 ## What's unverified / parked
 
 - **No hardware capture in this environment.** The BRR/Gaussian/envelope/echo
-  math is a verbatim port of Blargg's reference and is validated by
-  self-consistency + the unity-gain and coefficient-slope properties, **not**
-  against real DSP output vectors. If a canned bsnes/higan trace becomes
-  available, add it as a golden vector.
+  math has no real DSP output vectors to check against. If a canned trace
+  becomes available, add it as a golden vector.
 - **SOUND ($08) → comm-port encoding.** For the ROM's resident engine the layout
   is reverse-engineered from a real `program.rom` (`$00:C554`, see the resident
   section) — not guessed, but not publicly documented either. Off that path
@@ -664,8 +605,7 @@ side and still linked natively for the exporter (below) and the frontend's `.smp
 (de)serialize:
 - Takes a standard RIFF SF2 file (INFO/sdta/pdta chunks), parses it, and produces
   the three N-SPC memory regions.
-- Resamples PCM to the SPC700's rate, BRR-encodes each sample (9-byte blocks,
-  brute-force filter×shift per block, minimum error, predictor state threaded).
+- Resamples PCM to the SPC700's rate, BRR-encodes each sample (9-byte blocks).
 - Builds the sample directory at `$4B00` (64 entries × 4 bytes: start_lo, start_hi,
   loop_lo, loop_hi, absolute APU addresses) and the instrument table at `$4C30`
   (64 entries × 6 bytes: SRCN, ADSR1, ADSR2, GAIN, base16_hi, base16_lo — base16

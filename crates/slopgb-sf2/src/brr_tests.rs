@@ -6,8 +6,8 @@ use super::*;
 /// The clean-room coprocessor's built-in square-wave BRR block
 /// (`crates/slopgb-sgb-coprocessor/src/lib.rs`, `spc_firmware`): header
 /// `0x93` = shift 9, filter 0, loop + end set; eight `+7` nibbles then eight
-/// `-8` nibbles. Filter 0 / shift 9 decodes each nibble to `(nib << 9) >> 1 =
-/// nib << 8`, doubled at the end: `+7 -> 3584`, `-8 -> -4096`.
+/// `-8` nibbles. Expected PCM: eight samples of `3584` then eight of `-4096`,
+/// with the loop flag reported.
 #[test]
 fn decodes_known_square_block() {
     let brr = [0x93u8, 0x77, 0x77, 0x77, 0x77, 0x88, 0x88, 0x88, 0x88];
@@ -19,8 +19,7 @@ fn decodes_known_square_block() {
 }
 
 /// A silent (all-zero) block round-trips exactly with zero error, and the
-/// encoder must pick shift 0 / filter 0 (the only combination that can
-/// reproduce silence exactly at any shift, and the cheapest).
+/// encoded header must carry shift 0 and filter 0.
 #[test]
 fn silent_block_round_trips_exactly() {
     let pcm = [0i16; 16];
@@ -34,10 +33,8 @@ fn silent_block_round_trips_exactly() {
 }
 
 /// A constant DC block (not just zero) also round-trips exactly, for a
-/// value the 4-bit-mantissa BRR format can represent exactly (a power of
-/// two — `nib=1` at some shift decodes to exactly `2^shift`). An arbitrary
-/// DC value (e.g. 1000) is NOT guaranteed exact: BRR's 16 discrete mantissa
-/// steps per shift cannot hit every integer.
+/// value (1024) that the BRR format is expected to reproduce exactly. An
+/// arbitrary DC value (e.g. 1000) is not guaranteed exact, so it is not tested.
 #[test]
 fn dc_block_round_trips_exactly() {
     let pcm = [1024i16; 16];

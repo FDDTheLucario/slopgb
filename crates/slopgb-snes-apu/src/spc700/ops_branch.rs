@@ -59,17 +59,10 @@ impl Spc700 {
         self.pc = self.pull16();
     }
 
-    /// `BRK` (`0F`): push PC and PSW, jump to `[$FFDE]`, set B, clear I. The
-    /// pushed PSW holds the pre-BRK flags (B set only afterwards).
+    /// `BRK` (`0F`). Called by the opcode dispatch; takes the software interrupt through the
+    /// vector at `$FFDE`, saving PC and PSW on the stack.
     pub(super) fn brk(&mut self) {
-        let vector = self.read16(0xFFDE);
-        let pc = self.pc;
-        self.push16(pc);
-        let p = self.psw.to_byte();
-        self.push(p);
-        self.psw.b = true;
-        self.psw.i = false;
-        self.pc = vector;
+        todo!("rederive: snes-audio")
     }
 
     /// `CBNE dp,rel` / `CBNE dp+X,rel`: branch if `[dp(+X)] != A`. No flags.

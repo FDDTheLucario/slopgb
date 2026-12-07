@@ -178,34 +178,16 @@ impl Spc700 {
 
     // -- 16-bit word ops (operand = a dp byte; word at dp / dp+1) ----------
 
-    /// `ADDW YA, dp`. Two 8-bit adds so `H`/`V` come from the *high* byte add
-    /// (H = carry out of bit 11), C = carry out of bit 15, N = bit 15, Z = whole
-    /// 16-bit == 0.
+    /// `ADDW YA, dp`. Called by the opcode dispatch (`7A`); fetches the dp operand,
+    /// adds the word at dp/dp+1 to YA and sets the flags the instruction defines.
     pub(super) fn op_addw(&mut self) {
-        let off = self.fetch();
-        let m = self.read_word_dp(off);
-        let ya = (self.y as u16) << 8 | self.a as u16;
-        self.psw.c = false;
-        let lo = self.adc8(ya as u8, m as u8);
-        let hi = self.adc8((ya >> 8) as u8, (m >> 8) as u8);
-        let r = (hi as u16) << 8 | lo as u16;
-        self.psw.z = r == 0;
-        self.a = lo;
-        self.y = hi;
+        todo!("rederive: snes-audio")
     }
 
-    /// `SUBW YA, dp`. Two 8-bit subtracts; flags mirror `ADDW` (C=1 → no borrow).
+    /// `SUBW YA, dp`. Called by the opcode dispatch (`9A`); fetches the dp operand,
+    /// subtracts the word at dp/dp+1 from YA and sets the flags the instruction defines.
     pub(super) fn op_subw(&mut self) {
-        let off = self.fetch();
-        let m = self.read_word_dp(off);
-        let ya = (self.y as u16) << 8 | self.a as u16;
-        self.psw.c = true;
-        let lo = self.sbc8(ya as u8, m as u8);
-        let hi = self.sbc8((ya >> 8) as u8, (m >> 8) as u8);
-        let r = (hi as u16) << 8 | lo as u16;
-        self.psw.z = r == 0;
-        self.a = lo;
-        self.y = hi;
+        todo!("rederive: snes-audio")
     }
 
     /// `CMPW YA, dp`: 16-bit compare, sets N Z C only.
@@ -265,56 +247,20 @@ impl Spc700 {
         self.set_nz(y);
     }
 
-    /// `DIV YA, X`: `A = YA / X`, `Y = YA % X`, with the S-SMP's documented
-    /// overflow quirk. `V` set when the quotient won't fit in 8 bits; `H` set
-    /// when `(Y & 15) >= (X & 15)`; N,Z from the final `A` even on overflow.
-    /// Reproduces the hardware's non-restoring-divider behaviour in the
-    /// overflow case. Never divides by
-    /// zero: `X == 0` routes to the `else` branch (divisor `256 - X = 256`).
+    /// `DIV YA, X`. Called by the opcode dispatch (`9E`); divides YA by X into A (quotient)
+    /// and Y (remainder), including the documented overflow and `X == 0` results, and sets the flags.
     pub(super) fn op_div(&mut self) {
-        let ya = (self.y as u16) << 8 | self.a as u16;
-        let xw = self.x as u16;
-        self.psw.v = self.y >= self.x;
-        self.psw.h = (self.y & 0x0F) >= (self.x & 0x0F);
-        if (self.y as u16) < (xw << 1) {
-            // Quotient fits: ordinary division (x != 0 here, since y < 2x ⇒ x≥1).
-            self.a = (ya / xw) as u8;
-            self.y = (ya % xw) as u8;
-        } else {
-            // Overflow case: emulate the divider's wrap. Divisor is 256 - x ≥ 1.
-            let ya = ya as i32;
-            let x = xw as i32;
-            self.a = (255 - (ya - (x << 9)) / (256 - x)) as u8;
-            self.y = (x + (ya - (x << 9)) % (256 - x)) as u8;
-        }
-        let a = self.a;
-        self.set_nz(a);
+        todo!("rederive: snes-audio")
     }
 
-    /// `DAA`: decimal adjust after addition.
+    /// `DAA`. Called by the opcode dispatch (`DF`); decimal-adjusts A after an addition and sets the flags.
     pub(super) fn op_daa(&mut self) {
-        if self.psw.c || self.a > 0x99 {
-            self.a = self.a.wrapping_add(0x60);
-            self.psw.c = true;
-        }
-        if self.psw.h || (self.a & 0x0F) > 0x09 {
-            self.a = self.a.wrapping_add(0x06);
-        }
-        let a = self.a;
-        self.set_nz(a);
+        todo!("rederive: snes-audio")
     }
 
-    /// `DAS`: decimal adjust after subtraction.
+    /// `DAS`. Called by the opcode dispatch (`BE`); decimal-adjusts A after a subtraction and sets the flags.
     pub(super) fn op_das(&mut self) {
-        if !self.psw.c || self.a > 0x99 {
-            self.a = self.a.wrapping_sub(0x60);
-            self.psw.c = false;
-        }
-        if !self.psw.h || (self.a & 0x0F) > 0x09 {
-            self.a = self.a.wrapping_sub(0x06);
-        }
-        let a = self.a;
-        self.set_nz(a);
+        todo!("rederive: snes-audio")
     }
 
     /// `XCN A`: exchange the nibbles of A (a rotate by 4). N,Z from the result.

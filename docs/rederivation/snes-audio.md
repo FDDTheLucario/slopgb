@@ -11,9 +11,9 @@ comments say otherwise. Shared rules: [README](README.md).
 | Mechanism | Where | From | Class |
 |---|---|---|---|
 | BRR block decode: four predictor filters, the shift ≥ 13 case, half-scale arithmetic | `crates/slopgb-snes-apu/src/dsp/brr.rs:13-18, 36-93` | "a **verbatim port** of Blargg's `SPC_DSP.cpp` decode loop" | port |
-| Gaussian interpolation and its 512-entry table | `crates/slopgb-snes-apu/src/dsp/gaussian.rs:14-72` | "verbatim port" of `gauss[512]` + `SPC_DSP::interpolate`; the table is the DSP's mask-ROM data | port + data |
+| Gaussian interpolation and its 512-entry table | crates/slopgb-snes-apu/src/dsp/gaussian.rs:14-72 | "verbatim port" of `gauss[512]` + SPC_DSP::interpolate; the table is the DSP's mask-ROM data | port + data |
 | Envelope rate/offset tables and the ADSR/GAIN step arithmetic | `crates/slopgb-snes-apu/src/dsp/envelope.rs:13-41, 116-186` | Blargg `counter_rates` / `counter_offsets` | data + port |
-| Key-on re-arm, pitch counter, loop/end flags | `crates/slopgb-snes-apu/src/dsp/voice.rs:13-15`; `dsp/mod.rs:24-25, 134-140` | Blargg (`new_kon`) with fullsnes | derived |
+| Key-on re-arm, pitch counter, loop/end flags | crates/slopgb-snes-apu/src/dsp/voice.rs:13-15; `dsp/mod.rs:24-25, 134-140` | Blargg (`new_kon`) with fullsnes | derived |
 | Echo FIR and feedback | `crates/slopgb-snes-apu/src/dsp/echo.rs:15-17, 87-144` | bsnes `dsp` with fullsnes | derived |
 | SPC700 ADDW/SUBW flags, DIV overflow, DAA/DAS, BRK, reset state | `crates/slopgb-snes-apu/src/spc700/ops_alu.rs:181-212, 269-319`; `ops_branch.rs:62-74`; `mod.rs:189-191` | "Faithful to bsnes `instructionDivide`" and siblings | derived (DIV borders on port) |
 | BRR decode and rate table in the SoundFont codec | `crates/slopgb-sf2/src/brr.rs:12-62`; `src/mapping/adsr.rs:11-23` | copies of the two above | port (second hand) |
