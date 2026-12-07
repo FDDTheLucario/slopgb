@@ -47,7 +47,8 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
    externalized as a file grows.
 6. **The golden-safe law.** Every core hook added for the UI is either read-only
    `&self` introspection or a default-off mutating hook (watchpoints, exception
-   mask, profiler, CDL, link, channel mute, boot ROM, Game Genie) that
+   mask, profiler, CDL, link, channel mute, boot ROM, Game Genie, the
+   per-M-cycle trace behind the rederivation oracle) that
    never perturbs emulation when disarmed — so the debugger/viewers stay
    byte-identical to the golden. A third class — explicit user-initiated mutations
    (`debug_set_reg`, `debug_write`, load-state) — changes state only on a direct

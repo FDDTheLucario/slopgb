@@ -47,9 +47,12 @@ m3_scy_change2
 m3stat_count
 
 # Files and symbols inside the external ROM bundles or test-ROM sources
+INSTALL.md
 build.sh
 compact_results
 game-boy-test-roms-howto.md
+run_acceptance_tests.sh
+test/qdgbas.py
 tests.md
 
 # The Pan Docs clone, gitignored and re-cloned per docs/reference/README.md
@@ -93,9 +96,10 @@ m0_halt_hold
 wy2_delay
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
-# the theme loader refuses)
+# the theme loader refuses, the deleted port tooling)
 bevel_dark
 bevel_light
+docs/sameboy-port/tools
 needs_more
 
 # Other external names (a boot-ROM disassembly label, a bgb.ini key, a macOS
@@ -105,4 +109,5 @@ NSCameraUsageDescription
 RemoteJoy
 camera_capture
 foo.rs
+sameboy_tester
 ssh_askpass

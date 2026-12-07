@@ -107,10 +107,10 @@ ROM bundles present. All of it, for every step that lands:
 | G2 | Census identical | sort both TSVs and `diff` them | empty; 7199 `pass` rows, 0 baselined (the four `baselines/*.txt` and the in-source lists stay empty) |
 | G3 | Golden byte-identical | `golden_fingerprint` (in G1) and `git diff --exit-code <base> -- crates/slopgb-core/tests/gbtr/golden/fingerprint.txt` | passes; the 9020-line file is untouched |
 | G4 | mooneye | `SLOPGB_REQUIRE_ROMS=1 cargo test -p slopgb-core --test mooneye` | 94 functions (559 ROM × model) |
-| G5 | Everything else | `cargo test --workspace` | every test green: core lib, `tests/game_quirks.rs`, `tests/savestate_migration.rs`, `tests/fuzz.rs`, `tests/line_clock.rs`, `tests/doc_symbols.rs`, `tests/source_size.rs`, frontend |
+| G5 | Everything else | `cargo test --workspace` | every test green: core lib, `tests/game_quirks.rs`, `tests/savestate_migration.rs`, `tests/fuzz.rs`, `tests/line_clock.rs`, `tests/doc_symbols.rs`, `tests/source_size.rs`, `tests/provenance.rs` (with the plan's entries removed from `tests/provenance.allow`), frontend |
 | G6 | Tests removed or rewritten | listed in the commit message with the row or test that now covers each | none dropped without a named replacement |
 | G7 | Save states | `tests/savestate_migration.rs` with the retired version's fixture added; the cross-version check below | every older version loads and runs on; cross-version divergence only at instants the plan lists |
-| G8 | Oracle differential | the plan's corpus and fuzzer ([The oracle](#the-oracle)) | zero divergence (not applicable to phase 0, which precedes the oracle) |
+| G8 | Oracle differential | `SLOPGB_ORACLE=<repo>/target/oracle/debug/examples/obs_trace cargo test -p slopgb-core --test oracle -- --ignored`, plus the plan's corpus and fuzzer ([The oracle](#the-oracle)) | zero divergence (not applicable to phase 0, which precedes the oracle) |
 | G9 | Seed sweep | `cargo test -p slopgb-core --test gbtr golden_seed_sweep -- --ignored --nocapture` before and after | same report |
 | G10 | Lint | the pre-commit hook (fmt, clippy `-D warnings`) | clean |
 
@@ -123,32 +123,64 @@ and fails G8 is not accepted; the difference is recorded as a finding
 
 The existing implementation, used as a black box.
 
-- **What it is.** The build of the commit tagged `rederive-oracle`: the
-  first commit after [inert-deletion](inert-deletion.md) that also carries
-  the trace example below. It is built once into `target/oracle/` and never
-  rebuilt from a later tree.
-- **What it emits.** A new example, working name obs-trace, that runs a ROM
-  on a model with the harness's pinned power-on RAM and prints, per frame,
-  hashes of the observables: per M-cycle the CPU registers, IME and halt
-  state, IF, IE, the bus access of that cycle (address, value, direction)
-  and a fixed set of register reads through the `&self` debug path (DIV,
-  TIMA, FF41, FF44, FF55, NR52, PCM12/PCM34); per frame the framebuffer and
-  per-line framebuffer hashes, the raw audio stream, and VRAM/OAM/WRAM/HRAM/
-  cart-RAM hashes. With a frame number it prints that frame's M-cycles in
-  full, to locate a divergence. Each plan adds the observables it names.
-- **How it is compared.** A test in the new tree (ignored unless
-  `SLOPGB_ORACLE=<binary>` is set) runs the same ROM in process
-  and through the binary and compares the hashes: over the plan's corpus,
-  and over the plan's fuzzer (seeded xorshift programs, as `tests/fuzz.rs`
-  does), which writes the subsystem's registers at random M-cycle offsets.
-- **Cross-version save states.** The oracle binary can save a state at a
-  seeded instant. The new build loads it and must then stay identical to
-  the oracle continuing from the same instant for 30 frames. This is the
-  definition of "save-state compatibility preserved" used here; the fixture
-  test alone covers one program at one instant.
+- **What it is.** The `obs_trace` example built from the commit tagged
+  `rederive-oracle` (step 0b), once, into `target/oracle/`, and never rebuilt
+  from a later tree. A plan that adds observables changes only
+  `crates/slopgb-core/tests/oracle/trace.rs`, on a branch from the tag, and
+  builds that into `target/oracle-<plan>/`: the emulator stays the tag's.
+- **What it emits** (`tests/oracle/trace.rs`). It runs a ROM on a model
+  with the harness's pinned power-on RAM and prints a header naming the
+  format, then one line per frame (a frame as `GameBoy::run_frame` ends it)
+  with the frame count, the T-cycle count and hashes of: every instruction
+  step's CPU state (registers, IME and the EI delay, HALT and STOP, double
+  speed, T-cycle count); every M-cycle's record (`GameBoy::set_mcycle_trace`:
+  DIV, TIMA, IF, FF41, FF44, FF55, NR52, PCM12, PCM34 and IE read through the
+  `&self` debug path once the cycle's peripherals have advanced, then the
+  CPU's access that cycle, read or write, address and value); the
+  framebuffer and each of its 144 lines; the raw audio stream; VRAM, OAM,
+  WRAM, HRAM, cart RAM, the I/O page with IE, and CGB palette RAM. CPU
+  registers are taken per instruction, not per M-cycle: mid-instruction
+  values are not architectural state. `--dump <frame>` prints that frame's
+  steps and M-cycles in full, to locate a divergence.
+- **How it is compared.** `crates/slopgb-core/tests/oracle.rs`, ignored
+  unless run with `SLOPGB_ORACLE=<binary>`, runs each case in process and
+  through the binary and compares the traces line for line, on all eight
+  models: `oracle_corpus` (cgb-acid2, dmg-acid2 and ten gambatte ROMs, 60
+  frames) and `oracle_fuzz` (seeded xorshift programs, as `tests/fuzz.rs`
+  does, writing random values to random I/O registers at random M-cycle
+  offsets; a plan's fuzzer calls `fuzz_rom` with its subsystem's registers).
+  On the first differing frame both sides run again with that frame dumped,
+  and the failure names the first differing step or M-cycle.
+- **Cross-version save states.** `--save-at <cycles> <file>` saves the
+  state at the first step boundary at or past that T-cycle and traces on
+  from there. The new build loads it and must then stay identical to the
+  oracle continuing from the same instant for 30 frames (`oracle_save_state`,
+  one seeded instant per corpus ROM and model). This is the definition of
+  "save-state compatibility preserved" used here; the fixture test alone
+  covers one program at one instant.
 - **What it is not.** It is not evidence about hardware. A behaviour known
   only from the oracle is reproduced (the gate requires it) and entered
   under [Open evidence](#open-evidence).
+
+Building it (once, from the main checkout) and running G8:
+
+```sh
+git worktree add --detach /tmp/rederive-oracle rederive-oracle
+cd /tmp/rederive-oracle
+CARGO_TARGET_DIR=<repo>/target/oracle cargo build -p slopgb-core --example obs_trace
+cd <repo> && git worktree remove /tmp/rederive-oracle
+
+# G8, from the tree under test (about a minute)
+SLOPGB_REQUIRE_ROMS=1 SLOPGB_ORACLE=<repo>/target/oracle/debug/examples/obs_trace \
+  cargo test -p slopgb-core --test oracle -- --ignored
+
+# one trace by hand
+<repo>/target/oracle/debug/examples/obs_trace <rom> <model> <frames> \
+  [--dump <frame>] [--save-at <cycles> <state-file>]
+```
+
+The build is the default profile (slopgb-core is optimised there), so an
+overflow in the old code panics instead of wrapping.
 
 ## Clean-room procedure
 
@@ -219,7 +251,7 @@ SameBoy-derived and the rest. Arrows are hard dependencies.
 | Step | Plan | Size | Depends on | Gates the relicense |
 |---|---|---|---|---|
 | 0a | [inert-deletion](inert-deletion.md) (done: the inventory rows are removed) | M | none | its gambatte-framed stamp and the tooling: yes |
-| 0b | the oracle, the provenance and SPDX checks (tasks below) | S | 0a | enables everything |
+| 0b | the oracle, the provenance and SPDX checks (done: [as built](#step-0b-as-built); task 4 is a proposal) | S | 0a | enables everything |
 | 1a | [gambatte-suite-harness](gambatte-suite-harness.md) | S | none (tests only) | yes |
 | 1b | [oam-dma](oam-dma.md) | M | 0b | yes |
 | 1c | [vram-dma](vram-dma.md) | M | 1b | yes |
@@ -269,6 +301,133 @@ Step 0b:
 </plan>
 ```
 
+### Step 0b as built
+
+**The oracle** (task 1). Tag `rederive-oracle` = `9badec49`. The core gained
+a default-off hook, `GameBoy::set_mcycle_trace` / `take_mcycle_trace` (armed
+in `armed_debug_hooks_do_not_perturb_emulation`, layout pinned by
+`mcycle_trace_records_each_cycle_and_its_access`), and the read-only
+`GameBoy::cpu_sleep`; the rest is `examples/obs_trace.rs`,
+`tests/oracle/trace.rs` and `tests/oracle.rs`. Check at the tag: the tag's
+binary against its own tree reports every corpus, fuzz and save-state case
+identical (96 + 64 + 96 cases, about a minute). A scratch copy whose OAM
+DMA start delay was 2 M-cycles instead of 1 (`interconnect/memory.rs`)
+differed in 8 corpus cases (the `oamdma` ROM on every model, first at the
+step after the transfer's first CPU read: A = `$C0` against the oracle's
+`$C3`), 32 fuzz cases and 3 save-state cases.
+
+**Provenance** (task 2). `tests/provenance.rs` `provenance_allowlist_is_exact`
+against `tests/provenance.allow` (`<path> <upstreams> <plans>`, one file per
+line; 119 files today: 89 name SameBoy, 50 gambatte, 11 `snes_spc`, 6 bsnes,
+1 mooneye-gb). The markers (`MARKERS` there): the gambatte set is the relicense search below; SameBoy's
+are its function names (`GB_` and a lowercase letter), its `GB_MODEL_` /
+`GB_CONFLICT_` / `GB_IO_` / `GB_FETCHER_` / `GB_FRAMESKIP_` / `GB_SQUARE_`
+families and a few other macros, its `Core/` file names, and the private
+names the plans list (`mode_for_interrupt`, `wy_check`, `pcm_mask`, ...);
+bsnes `instruction`/`algorithm` method names and `SMP::`; `snes_spc`
+`SPC_DSP`, `counter_rates`, `counter_offsets`, `new_kon`; mooneye-gb
+`prefetch_next`. Emulator names and test-ROM names are not markers, so the
+mooneye-gb multicart heuristic ([small-items](small-items.md) item 9) and
+the "no emulator name" check of [snes-audio](snes-audio.md) stay those
+plans' own checks. The search below was tightened to match: as first
+written, `[oO]amDma[A-Z_]` also caught this project's `OamDmaRun` and
+`BreakOamDmaBad`, and `memory\.h\b` the field path `l.memory.h`.
+
+**SPDX** (task 3). `spdx_headers_are_uniform` (same file): every Rust file
+starts with `// SPDX-License-Identifier: GPL-2.0-only` and every shell script
+has `# SPDX-License-Identifier: GPL-2.0-only` after its `#!` line (the three
+scripts that had none got it). The one exception is a skill's reference
+snippet (`SPDX_EXCEPTIONS`). Assembly, Python, TOML and Markdown carry no
+header and are not checked. The value is the `LICENSE` constant.
+
+**Clone reduction and permission denials** (task 4): a proposal, not
+applied. Nothing under `~/.cache` has been changed.
+
+The test-source clones in `~/.cache/slopgb-test-rom-src/` are depth-1 git
+clones, so each `.git/` holds the whole cloned tree too:
+
+| Clone | Keep | Remove or move aside |
+|---|---|---|
+| `gambatte/` (gambatte-core) | `test/hwtests/`, `COPYING`, `README.md` | `libgambatte/` (the emulator), `common/`, `scripts/`, `test/testrunner.cpp`, `test/SConstruct`, `test/qdgbas.py`, `test/scripts/`, `changelog`, `INSTALL.md`, `README`, `.github/`, `.git/` |
+| `mooneye-gb/` (wilbertpol fork) | `tests/`, `LICENSE`, `README.markdown` | `src/` (the emulator), `Cargo.toml`, `Cargo.lock`, `build_win.bat`, `run_acceptance_tests.sh`, `roms/`, `docs/`, `.travis.yml`, `.git/` |
+| `age-test-roms/`, `gbmicrotest/`, `mealybug-tearoom-tests/`, `mooneye-test-suite/`, `SameSuite/` | all | nothing: test sources only |
+
+Elsewhere on disk: `~/.cache/sbbuild/` holds the SameBoy 1.0.2 source
+(`SameBoy-1.0.2/`, with this project's harness programs `mooneyerun.c`,
+`ftrun.c`, `hramdump.c`, `sbaudio.c` at its root and its `make tester`
+build in `build/`) and the same source as `sb.tgz`; `~/.cache/yay/sameboy/`
+holds the AUR package's SameBoy 1.0.1-1.0.3 source tarballs. No bsnes or
+`snes_spc` source was found under the home directory. Proposed: move the
+removed parts and both SameBoy caches into one quarantine directory,
+`~/.cache/rederive-quarantine/`, which the denials cover (or delete them:
+all of it is re-downloadable), keeping only `build/bin/tester/sameboy_tester`
+and `build/bin/BootROMs/` copied to `~/.cache/sameboy-bin/` for the audit role.
+
+The specification and implementation roles would run with this in the
+session's settings. The sandbox is what makes the `Read` denials hold for
+Bash as well as for the Read, Grep and Glob tools; Bash rules match
+command text and are easy to get around, so the history rules are a
+convenience, and the enforcement for history is that the implementer works
+in a shallow clone (`git clone --depth 1 file://<repo> --branch
+<preparation branch>`) whose only commit is the preparation commit with the
+ported ranges removed, outside the main checkout, with its own
+`test-roms/download.sh` run and the oracle binary copied to
+`~/.cache/slopgb-oracle/` (a sandbox read denial also stops a binary from
+being executed, so it cannot stay under the denied checkout):
+
+```json
+{
+  "sandbox": { "enabled": true },
+  "permissions": {
+    "deny": [
+      "Read(~/personal_repos/slopgb/**)",
+      "Read(~/.cache/rederive-quarantine/**)",
+      "Read(~/.cache/sameboy-bin/**)",
+      "Read(~/.cache/sbbuild/**)",
+      "Read(~/.cache/yay/sameboy/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/libgambatte/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/common/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/test/testrunner.cpp)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/.git/**)",
+      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/src/**)",
+      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/.git/**)",
+      "Bash(git show *)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(git blame *)",
+      "Bash(git cat-file *)",
+      "Bash(git fetch *)",
+      "Bash(git worktree *)",
+      "WebFetch",
+      "WebSearch"
+    ]
+  }
+}
+```
+
+The `~/.cache/sbbuild` and `~/.cache/yay/sameboy` entries stay even after the
+move, in case either is recreated. What this breaks for those roles:
+
+- The SameBoy tester (`sameboy_tester`), which
+  `.claude/skills/rom-diff-weld/SKILL.md` uses to classify rows
+  SameBoy-pass, and the SameBoy trace diffs that skill's method relies on:
+  audit role only.
+- `mooneyerun` and the other harness programs: their sources left the
+  repository with `docs/sameboy-port/tools` in `8fa4703b` and survive only
+  as copies inside the SameBoy tree, no binary of them is cached, and a
+  build links SameBoy's `Core` objects. The CPU CGB C SameSuite verdicts
+  cited in `tests/gbtr/same_suite.rs` and `docs/hardware-state/apu.md`
+  cannot be re-derived in those roles.
+- `docs/hardware-state/hardware-pass-plan.md`'s clone table and its
+  "re-clone with `git clone --depth 1`" instruction: a re-clone brings the
+  emulators back, so it becomes "re-clone, then strip as above", and the
+  wilbertpol row's sources are `tests/` only (they already are).
+- Web access: Pan Docs is vendored (`docs/reference/`), the ROM bundles are
+  local; gbctr and datasheets must be fetched before the session starts.
+- The main checkout, its history and `target/oracle*` are out of reach;
+  the parent session fetches the implementer's commits from the shallow
+  clone.
+
 ## Relicense
 
 The last step, one commit, after every row marked "yes" above has landed.
@@ -282,8 +441,9 @@ The last step, one commit, after every row marked "yes" above has landed.
    allowlist, and this search prints nothing:
 
    ```sh
-   git grep -nIE 'ioamhram_|[oO]amDma[A-Z_]|lOamDmaUpdate|dmaSource_|dmaDestination_|gdmaReqFlagged|memevent_|intevent_|intreq_|lcd_\.|psg_\.|flag[HG]dmaReq|hdmaIsEnabled|(enable|disable)Hdma|lcdcChange|haltHdmaState_|hdma_requested|ackDmaReq|rdisabledRam|OamReader|agbFlag_|Memory::(stop|halt|event|ackIrq)|nontrivial_|updateTimaIrq|updateSerial|predictedNextM0Time|m0Time|cgbpAccessible|isHdmaPeriod|plotPixel|M3Start|M2_Ly0|winYPos|lcdcWinEn|handleWinDrawStartReq|win_draw_start|LoadSprites|mstat_irq|LycIrq|PSG::|cgbObjpDump|setInitial(AgbWram|Vram)|gbcToRgb32|tileFromChar|testrunner|memptrs|initstate|mem_dumps|next_m0_time|sprite_mapper|(memory|video|ppu|sound)\.(cpp|h)\b' \
-     -- crates xtask boot roms docs ':!docs/rederivation' ':!THIRD_PARTY_LICENSES.md'
+   git grep -nIE 'ioamhram_|oamDma|OamDma(Src|ConflictMap|Update)|dmaSource_|dmaDestination_|gdmaReqFlagged|memevent_|intevent_|intreq_|lcd_\.|psg_\.|flag[HG]dmaReq|hdmaIsEnabled|(enable|disable)Hdma|lcdcChange|haltHdmaState_|hdma_requested|ackDmaReq|rdisabledRam|OamReader|agbFlag_|Memory::(stop|halt|event|ackIrq)|nontrivial_|updateTimaIrq|updateSerial|predictedNextM0Time|m0Time|cgbpAccessible|isHdmaPeriod|plotPixel|M3Start|M2_Ly0|winYPos|lcdcWinEn|handleWinDrawStartReq|win_draw_start|LoadSprites|mstat_irq|LycIrq|PSG::|cgbObjpDump|setInitial(AgbWram|Vram)|gbcToRgb32|tileFromChar|testrunner|memptrs|initstate|mem_dumps|next_m0_time|sprite_mapper|(^|[^.[:alnum:]_])(memory|video|ppu|sound)\.(cpp|h)\b' \
+     -- crates xtask boot roms docs ':!docs/rederivation' ':!THIRD_PARTY_LICENSES.md' \
+     ':!crates/slopgb-core/tests/provenance.rs'
    ```
 
    Test-ROM names (`gambatte/window/late_wx_1`) and the suite's name are
@@ -311,11 +471,11 @@ The last step, one commit, after every row marked "yes" above has landed.
   with the licence string: update it.
 - `LICENSE`: the preamble (version 2, "as published", the FSF postal
   address) and the GPLv2 text → GPLv3.
-- SPDX headers: 579 Rust files and one shell script carry
-  `SPDX-License-Identifier: GPL-2.0-only`; change the value everywhere with
-  the check from step 0b guarding it. Files with no header today (assembly,
-  Python, C, TOML, the headless example script) get one or are listed as
-  exceptions.
+- SPDX headers: every Rust file and shell script carries
+  `SPDX-License-Identifier: GPL-2.0-only`; change the value everywhere and
+  the `LICENSE` constant of `tests/provenance.rs` (`spdx_headers_are_uniform`)
+  with it. Files with no header today (assembly, Python, C, TOML, the
+  headless example script) get one or are listed as exceptions.
 - Dependency rules: `CLAUDE.md` (the GPL-2.0 compatibility rule and its
   Apache-2.0 exception note), `crates/slopgb/CLAUDE.md`,
   `crates/slopcam/CLAUDE.md`, the comments in `crates/slopgb/Cargo.toml` and
