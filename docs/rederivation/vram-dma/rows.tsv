@@ -1,0 +1,236 @@
+row (gambatte/dma unless prefixed)	expected	class	FF55 writes (value@p/line)	blocks (M-cycles@p/line, after the step-first M-cycle at p)	result read (value@p/line)	specification
+dma_dst_wrap_1_cgb04c_out1	1	running	01@150/153	17@158/153 (fetch 154)	8000=01@226/153	replayed
+dma_dst_wrap_2_cgb04c_out0	0	running	01@150/153	9@158/153 (fetch 154)	8000=00@194/153	replayed
+dma_hiram_read_cgb04c_out7	7	running	00@?	9@? (fetch -7306)	8007=FF@?	replayed
+dma_hiram_read_result_cgb04c_out1	1	running	00@?	9@? (fetch -7266)	8007=FF@?	replayed
+dma_oam_read_cgb04c_out7	7	running	00@?	9@? (fetch -7306)	8007=FF@?	replayed
+dma_src_wrap_cgb04c_out1	1	running	01@150/153	17@158/153 (fetch 154)	8000=01@226/153	replayed
+dma_vram_read_cgb04c_out7	7	running	00@?	9@? (fetch -7306)	9007=08@?	replayed
+ff51_bits_cgb04c_outFF	FF	running			FF51=FF@310/1	replayed
+ff52_bits_cgb04c_outFF	FF	running			FF52=FF@310/1	replayed
+ff53_bits_cgb04c_outFF	FF	running			FF53=FF@318/1	replayed
+ff54_bits_cgb04c_outFF	FF	running			FF54=FF@318/1	replayed
+gdma_cycles_2xshort_ds_1_cgb04c_out3	3	running	00@35/153 00@75/153	17@39/153 (fetch 37); 17@79/153 (fetch 77)	FF41=C3@253/0	replayed
+gdma_cycles_2xshort_ds_2_cgb04c_out0	0	running	00@35/153 00@75/153	17@39/153 (fetch 37); 17@79/153 (fetch 77)	FF41=C0@255/0	replayed
+gdma_cycles_2xshort_scx5_ds_1_cgb04c_out3	3	running	00@35/153 00@75/153	17@39/153 (fetch 37); 17@79/153 (fetch 77)	FF41=C3@259/0	replayed
+gdma_cycles_2xshort_scx5_ds_2_cgb04c_out0	0	running	00@35/153 00@75/153	17@39/153 (fetch 37); 17@79/153 (fetch 77)	FF41=C0@261/0	replayed
+gdma_cycles_long_1_cgb04c_out3	3	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C3@254/0	replayed
+gdma_cycles_long_2_cgb04c_out0	0	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C0@258/0	replayed
+gdma_cycles_long_ds_1_cgb04c_out3	3	running	7F@35/144	2049@39/144 (fetch 37)	FF41=C3@253/1	replayed
+gdma_cycles_long_ds_2_cgb04c_out0	0	running	7F@35/144	2049@39/144 (fetch 37)	FF41=C0@255/1	replayed
+gdma_cycles_long_scx2_1_cgb04c_out3	3	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C3@254/0	replayed
+gdma_cycles_long_scx2_2_cgb04c_out0	0	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C0@258/0	replayed
+gdma_cycles_long_scx3_1_cgb04c_out3	3	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C3@254/0	replayed
+gdma_cycles_long_scx3_2_cgb04c_out0	0	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C0@258/0	replayed
+gdma_cycles_long_scx5_1_cgb04c_out3	3	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C3@258/0	replayed
+gdma_cycles_long_scx5_2_cgb04c_out0	0	running	7F@70/144	1025@78/144 (fetch 74)	FF41=C0@262/0	replayed
+gdma_cycles_long_scx5_ds_1_cgb04c_out3	3	running	7F@35/144	2049@39/144 (fetch 37)	FF41=C3@259/1	replayed
+gdma_cycles_long_scx5_ds_2_cgb04c_out0	0	running	7F@35/144	2049@39/144 (fetch 37)	FF41=C0@261/1	replayed
+gdma_cycles_short_1_cgb04c_out3	3	running	00@70/153	9@78/153 (fetch 74)	FF41=C3@254/0	replayed
+gdma_cycles_short_2_cgb04c_out0	0	running	00@70/153	9@78/153 (fetch 74)	FF41=C0@258/0	replayed
+gdma_cycles_short_ds_1_cgb04c_out3	3	running	00@35/153	17@39/153 (fetch 37)	FF41=C3@253/0	replayed
+gdma_cycles_short_ds_2_cgb04c_out0	0	running	00@35/153	17@39/153 (fetch 37)	FF41=C0@255/0	replayed
+gdma_cycles_short_scx2_1_cgb04c_out3	3	running	00@70/153	9@78/153 (fetch 74)	FF41=C3@254/0	replayed
+gdma_cycles_short_scx2_2_cgb04c_out0	0	running	00@70/153	9@78/153 (fetch 74)	FF41=C0@258/0	replayed
+gdma_cycles_short_scx3_1_cgb04c_out3	3	running	00@70/153	9@78/153 (fetch 74)	FF41=C3@254/0	replayed
+gdma_cycles_short_scx3_2_cgb04c_out0	0	running	00@70/153	9@78/153 (fetch 74)	FF41=C0@258/0	replayed
+gdma_cycles_short_scx5_1_cgb04c_out3	3	running	00@70/153	9@78/153 (fetch 74)	FF41=C3@258/0	replayed
+gdma_cycles_short_scx5_2_cgb04c_out0	0	running	00@70/153	9@78/153 (fetch 74)	FF41=C0@262/0	replayed
+gdma_cycles_short_scx5_ds_1_cgb04c_out3	3	running	00@35/153	17@39/153 (fetch 37)	FF41=C3@259/0	replayed
+gdma_cycles_short_scx5_ds_2_cgb04c_out0	0	running	00@35/153	17@39/153 (fetch 37)	FF41=C0@261/0	replayed
+gdma_start_1_cgb04c_out1	1	running	00@70/153	9@78/153 (fetch 74)	8000=01@114/153	replayed
+gdma_weird_1_cgb04c_out3	3	running	00@70/153	9@78/153 (fetch 74)	FF41=C3@254/0	replayed
+gdma_weird_2_cgb04c_out0	0	running	00@70/153	9@78/153 (fetch 74)	FF41=C0@258/0	replayed
+hdma_cycles_1_cgb04c_out3	3	running	80@62/1	9@262/1 (fetch 258)	FF41=C3@254/2	replayed
+hdma_cycles_2_cgb04c_out0	0	running	80@62/1	9@262/1 (fetch 258)	FF41=C0@258/2	replayed
+hdma_cycles_ds_1_cgb04c_out3	3	running	80@31/1	17@259/1 (fetch 257)	FF41=C3@253/2	replayed
+hdma_cycles_ds_2_cgb04c_out0	0	running	80@31/1	17@259/1 (fetch 257)	FF41=C0@255/2	replayed
+hdma_cycles_scx2_1_cgb04c_out3	3	running	80@62/1	9@266/1 (fetch 262)	FF41=C3@254/2	replayed
+hdma_cycles_scx2_2_cgb04c_out0	0	running	80@62/1	9@266/1 (fetch 262)	FF41=C0@258/2	replayed
+hdma_cycles_scx3_1_cgb04c_out3	3	running	80@62/1	9@266/1 (fetch 262)	FF41=C3@254/2	replayed
+hdma_cycles_scx3_2_cgb04c_out0	0	running	80@62/1	9@266/1 (fetch 262)	FF41=C0@258/2	replayed
+hdma_cycles_scx5_1_cgb04c_out3	3	running	80@62/1	9@266/1 (fetch 262)	FF41=C3@258/2	replayed
+hdma_cycles_scx5_2_cgb04c_out0	0	running	80@62/1	9@266/1 (fetch 262)	FF41=C0@262/2	replayed
+hdma_cycles_scx5_ds_1_cgb04c_out3	3	running	80@31/1	17@263/1 (fetch 261)	FF41=C3@259/2	replayed
+hdma_cycles_scx5_ds_2_cgb04c_out0	0	running	80@31/1	17@263/1 (fetch 261)	FF41=C0@261/2	replayed
+hdma_disable_display_1_cgb04c_out1	1	lcd-off	80@70/153	9@94/153 (fetch 90)	8000=01@130/153	replayed
+hdma_disable_display_2_cgb04c_out0	0	lcd-off	81@70/153	9@94/153 (fetch 90)	8000=00@318/0	replayed to the result read; after it the oracle diverges from the rule (LCD on after an LCD-off block: oracle only)
+hdma_disabled_display_1_cgb04c_out1	1	lcd-off	80@86/153	9@94/153 (fetch 90)	8000=01@130/153	replayed
+hdma_disabled_display_2_cgb04c_out0	0	lcd-off	81@86/153	9@94/153 (fetch 90)	8000=00@318/0	replayed to the result read; after it the oracle diverges from the rule (LCD on after an LCD-off block: oracle only)
+hdma_ei_m3halt_m0unhalt_ly_1_cgb04c_out02	02	halt/stop				open: task 2
+hdma_ei_m3halt_m0unhalt_ly_2_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_destl_1_cgb04c_out0	0	running	80@62/1	9@270/1 (fetch 266)	8000=00@54/2	replayed
+hdma_late_destl_2_cgb04c_out1	1	running	80@62/1	9@262/1 (fetch 258)	8000=01@54/2	replayed
+hdma_late_disable_1_cgb04c_out0	0	running	80@62/1 00@254/1		8000=00@18/2	replayed
+hdma_late_disable_2_cgb04c_out1	1	running	80@62/1 00@258/1	9@266/1 (fetch 262)	8000=01@54/2	replayed
+hdma_late_disable_ds_1_cgb04c_out0	0	running	80@31/1 00@255/1		8000=00@37/2	replayed
+hdma_late_disable_ds_2_cgb04c_out1	1	running	80@31/1 00@257/1	17@261/1 (fetch 259)	8000=01@71/2	replayed
+hdma_late_disable_scx2_1_cgb04c_out0	0	running	80@62/1 00@258/1		8000=00@18/2	replayed
+hdma_late_disable_scx2_2_cgb04c_out1	1	running	80@62/1 00@262/1	9@270/1 (fetch 266)	8000=01@54/2	replayed
+hdma_late_disable_scx3_1_cgb04c_out0	0	running	80@62/1 00@258/1		8000=00@18/2	replayed
+hdma_late_disable_scx3_2_cgb04c_out1	1	running	80@62/1 00@262/1	9@270/1 (fetch 266)	8000=01@54/2	replayed
+hdma_late_disable_scx5_1_cgb04c_out0	0	running	80@62/1 00@258/1		8000=00@18/2	replayed
+hdma_late_disable_scx5_2_cgb04c_out1	1	running	80@62/1 00@262/1	9@270/1 (fetch 266)	8000=01@54/2	replayed
+hdma_late_disable_scx5_ds_1_cgb04c_out0	0	running	80@31/1 00@259/1		8000=00@37/2	replayed
+hdma_late_disable_scx5_ds_2_cgb04c_out1	1	running	80@31/1 00@261/1	17@265/1 (fetch 263)	8000=01@71/2	replayed
+hdma_late_ei_m3halt_m2unhalt_ly_scx1_1_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_ly_scx1_2_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_ly_scx1_3_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_ly_scx1_5_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_ly_scx1_6_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_pc_scx1_1_cgb04c_outAC	AC	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_pc_scx1_2_cgb04c_outAD	AD	halt/stop				open: task 2
+hdma_late_ei_m3halt_m2unhalt_pc_scx1_3_cgb04c_outAE	AE	halt/stop				open: task 2
+hdma_late_enable_1_cgb04c_out1	1	running	80@454/1	9@6/2 (fetch 2)	8000=01@82/2	replayed
+hdma_late_enable_2_cgb04c_out0	0	running	80@2/2		8000=00@46/2	replayed
+hdma_late_enable_ds_1_cgb04c_out1	1	running	80@455/1	17@3/2 (fetch 1)	8000=01@77/2	replayed
+hdma_late_enable_ds_2_cgb04c_out0	0	running	80@1/2		8000=00@43/2	replayed
+hdma_late_enable_ds_lcdoffset1_1_cgb04c_out1	1	running	80@454/1	17@2/2 (fetch 0)	8000=01@78/2	replayed
+hdma_late_enable_ds_lcdoffset1_2_cgb04c_out0	0	running	80@0/2		8000=00@44/2	replayed
+hdma_late_enable_lcdoffset3_1_cgb04c_out1	1	running	80@451/1	9@3/2 (fetch 455)	8000=01@83/2	replayed
+hdma_late_enable_lcdoffset3_2_cgb04c_out0	0	running	80@455/1		8000=00@47/2	replayed
+hdma_late_if_and_ie_halt_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_if_and_ie_halt_2_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_length_1_cgb04c_out0	0	running	81@62/1 80@262/1	9@270/1 (fetch 266)	8000=00@374/2	replayed
+hdma_late_length_2_cgb04c_out1	1	running	81@62/1 80@302/1	9@262/1 (fetch 258); 9@262/2 (fetch 258)	8000=01@410/2	replayed
+hdma_late_m0halt_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m0halt_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m0halt_ds_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m0halt_ds_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m0halt_ds_lcdoffset1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m0halt_ds_lcdoffset1_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m0halt_lcdoffset3_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m0halt_lcdoffset3_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m0unhalt_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m0unhalt_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m0unhalt_ds_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m0unhalt_ds_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx1_1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx1_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx1_3_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx1_4_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx2_1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx2_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx2_3_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m0unhalt_scx2_4_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_inc_scx1_1_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_inc_scx1_2_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_inc_scx1_3_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_inc_scx2_1_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_inc_scx2_2_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_inc_scx2_3_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx1_1_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx1_2_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx1_3_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx1_4_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx1_5_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx1_6_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx2_1_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx2_2_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx2_3_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx2_4_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx2_5_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_ly_scx2_6_cgb04c_out03	03	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_scx1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_scx1_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_scx2_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3halt_m2unhalt_scx2_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx1_2_cgb04c_out80	80	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx1_3_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx1_ds_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx1_ds_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx2_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx2_2_cgb04c_out80	80	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx2_3_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx2_ds_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_hdma5_scx2_ds_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_late_m3speedchange_inc_scx1_1_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_m3speedchange_inc_scx1_2_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_m3speedchange_inc_scx1_3_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_m3speedchange_ly_scx1_1_cgb04c_out92	92	halt/stop				open: task 2
+hdma_late_m3speedchange_ly_scx1_2_cgb04c_out93	93	halt/stop				open: task 2
+hdma_late_m3speedchange_ly_scx1_3_cgb04c_out92	92	halt/stop				open: task 2
+hdma_late_m3speedchange_ly_scx1_4_cgb04c_out93	93	halt/stop				open: task 2
+hdma_late_m3speedchange_ly_scx1_5_cgb04c_out92	92	halt/stop				open: task 2
+hdma_late_m3speedchange_ly_scx1_6_cgb04c_out93	93	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx1_2_cgb04c_out9F	9F	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx1_ds_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx1_ds_2_cgb04c_out9F	9F	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx2_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx2_2_cgb04c_out9F	9F	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx2_ds_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_late_m3speedchange_read_hdmadst00_scx2_ds_2_cgb04c_out9F	9F	halt/stop				open: task 2
+hdma_late_m3speedchange_tima_scx1_ds_1_cgb04c_outF3	F3	halt/stop				open: task 2
+hdma_late_m3speedchange_tima_scx1_ds_2_cgb04c_outF4	F4	halt/stop				open: task 2
+hdma_late_m3speedchange_tima_scx1_ds_3_cgb04c_outF6	F6	halt/stop				open: task 2
+hdma_late_m3speedchange_tima_scx1_ds_4_cgb04c_outF7	F7	halt/stop				open: task 2
+hdma_late_m3speedchange_tima_scx1_ds_5_cgb04c_outF8	F8	halt/stop				open: task 2
+hdma_late_m3speedchange_tima_scx1_ds_6_cgb04c_outF9	F9	halt/stop				open: task 2
+hdma_late_speedchange_inc_scx1_ds_1_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_speedchange_inc_scx1_ds_2_cgb04c_out02	02	halt/stop				open: task 2
+hdma_late_speedchange_inc_scx1_ds_3_cgb04c_out01	01	halt/stop				open: task 2
+hdma_late_wrambank_1_cgb04c_out0	0	running	80@62/1	9@270/1 (fetch 266)	8000=00@54/2	replayed
+hdma_late_wrambank_2_cgb04c_out1	1	running	80@62/1	9@262/1 (fetch 258)	8000=01@54/2	replayed
+hdma_m0halt_late_m3unhalt_scx1_1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_m0halt_late_m3unhalt_scx1_2_cgb04c_out00	00	halt/stop				open: task 2
+hdma_m0speedchange_late_m3wakeup_scx1_1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_m0speedchange_late_m3wakeup_scx1_2_cgb04c_out00	00	halt/stop				open: task 2
+hdma_m0speedchange_late_m3wakeup_scx2_1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_m0speedchange_late_m3wakeup_scx2_2_cgb04c_out00	00	halt/stop				open: task 2
+hdma_m1halt_m0unhalt_hdma5_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_m2halt_m0unhalt_hdma5_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_m3halt_m0unhalt_ly_1_cgb04c_out02	02	halt/stop				open: task 2
+hdma_m3halt_m0unhalt_ly_2_cgb04c_out03	03	halt/stop				open: task 2
+hdma_m3halt_m1unhalt_hdma5_cgb04c_out00	00	halt/stop				open: task 2
+hdma_m3speedchange_late_m0wakeup_1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_m3speedchange_late_m0wakeup_2_cgb04c_out00	00	halt/stop				open: task 2
+hdma_pc_7ffe_cgb04c_out02	02	running	80@266/1	9@274/1 (fetch 270)	8003=FF@322/1	replayed
+hdma_start_1_cgb04c_out0	0	running	80@62/1	9@266/1 (fetch 262)	8000=00@258/1	replayed
+hdma_start_2_cgb04c_out1	1	running	80@62/1	9@262/1 (fetch 258)	8000=01@298/1	replayed
+hdma_start_ds_1_cgb04c_out0	0	running	80@31/1	17@261/1 (fetch 259)	8000=00@257/1	replayed
+hdma_start_ds_2_cgb04c_out1	1	running	80@31/1	17@259/1 (fetch 257)	8000=01@293/1	replayed
+hdma_start_ly0_1_cgb04c_out0	0	running	80@62/153	9@266/0 (fetch 262)	8000=00@258/0	replayed
+hdma_start_ly0_2_cgb04c_out1	1	running	80@62/153	9@262/0 (fetch 258)	8000=01@298/0	replayed
+hdma_start_scx2_1_cgb04c_out0	0	running	80@62/1	9@270/1 (fetch 266)	8000=00@262/1	replayed
+hdma_start_scx2_2_cgb04c_out1	1	running	80@62/1	9@266/1 (fetch 262)	8000=01@302/1	replayed
+hdma_start_scx3_1_cgb04c_out0	0	running	80@62/1	9@270/1 (fetch 266)	8000=00@262/1	replayed
+hdma_start_scx3_2_cgb04c_out1	1	running	80@62/1	9@266/1 (fetch 262)	8000=01@302/1	replayed
+hdma_start_scx5_1_cgb04c_out0	0	running	80@62/1	9@270/1 (fetch 266)	8000=00@262/1	replayed
+hdma_start_scx5_2_cgb04c_out1	1	running	80@62/1	9@266/1 (fetch 262)	8000=01@302/1	replayed
+hdma_start_scx5_ds_1_cgb04c_out0	0	running	80@31/1	17@265/1 (fetch 263)	8000=00@261/1	replayed
+hdma_start_scx5_ds_2_cgb04c_out1	1	running	80@31/1	17@263/1 (fetch 261)	8000=01@297/1	replayed
+hdma_transition_7fffhalt_inc_m3unhalt_cgb04c_out01	01	halt/stop				open: task 2
+hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02	02	halt/stop				open: task 2
+hdma_transition_ei_halt_late_unhalt_scx1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_transition_ei_halt_late_unhalt_scx1_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_transition_halt_hdmadst_unhalt_cgb04c_out01	01	halt/stop				open: task 2
+hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_2_cgb04c_out02	02	halt/stop				open: task 2
+hdma_transition_halt_late_unhalt_scx1_1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_transition_halt_late_unhalt_scx1_2_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_transition_halt_m0unhalt_ldaaimm_scx1_cgb04c_out02	02	halt/stop				open: task 2
+hdma_transition_oamdma_1_cgb04c_out509E529C	509E529C	halt/stop				open: task 2
+hdma_transition_oamdma_2_cgb04c_out67	67	halt/stop				open: task 2
+hdma_transition_speedchange_7fffstop_inc_cgb04c_out02	02	halt/stop				open: task 2
+hdma_transition_speedchange_hdmalen00_hdma5_scx1_cgb04c_out80	80	halt/stop				open: task 2
+hdma_transition_speedchange_hdmalen01_hdma5_scx1_cgb04c_out81	81	halt/stop				open: task 2
+hdma_transition_speedchange_hdmalen01_hdmadst10_scx1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_transition_speedchange_hdmalen7f_hdma5_scx1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_transition_speedchange_hdmalen7f_hdmadst10_scx1_cgb04c_out00	00	halt/stop				open: task 2
+hdma_transition_speedchange_ldaaimm_scx1_cgb04c_outFF	FF	halt/stop				open: task 2
+hdma_transition_speedchange_ldaaimm_scx1_ds_cgb04c_out03	03	halt/stop				open: task 2
+hdma_transition_speedchange_oamdma_cgb04c_out71	71	halt/stop				open: task 2
+hdma_vs_m0int_pc_scx1_1_cgb04c_out1033	1033	running	80@106/1	11@262/1 (fetch 258)	FF41=88@338/1	replayed
+hdma_vs_m0int_pc_scx1_2_cgb04c_out1033	1033	running			FF41=88@302/1	replayed
+late_gdma_pc_7ffe_1_cgb04c_out02	02	running	00@78/1	9@86/1 (fetch 82)	8003=FF@134/1	replayed
+late_gdma_pc_7ffe_2_cgb04c_out00	00	running	00@82/1	10@90/1 (fetch 86)	8000=FF@86/1	replayed
+same-suite/dma/hdma_lcd_off	$02 then $80	lcd-off	83 (LCD off), 00	9 after the next opcode fetch	FF55=02, then FF55=80	replayed
+same-suite/dma/hdma_mode0	$02 then $80	running	83@302/0, 00@378/0	9 after the next opcode fetch	FF55=02@358/0, FF55=80@386/0	replayed
+same-suite/dma/gbc_dma_cont	tiles 0-1 copied, rest 0	lcd-off	00, 00 (two general-purpose transfers)	9; 9	VRAM compare	replayed
+same-suite/dma/gdma_addr_mask	tile 0 copied, rest 0	lcd-off	83 (LCD off; FF53=$68, FF54/FF52 low nibble $F)	9 after the next opcode fetch	VRAM compare	replayed to the result; after the LCD-on the oracle resumes the transfer (oracle only)
+mealybug/dma/hdma_timing-C	48 bytes (see mealybug-hdma_timing.tsv)	running	see mealybug-hdma_timing.tsv	see mealybug-hdma_timing.tsv	see mealybug-hdma_timing.tsv	replayed (56 blocks)
+mealybug/dma/hdma_during_halt-C	photo / reference image	halt/stop				open: task 2
