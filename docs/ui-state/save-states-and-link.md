@@ -346,8 +346,8 @@ one, whose old SNES tail is dropped unchecked, may load wrong.
 **Fixtures:** `crates/slopgb-core/tests/savestate_fixtures/` holds a real state
 recorded by each version's own code (`regen.sh` extracts each commit above with
 `git archive`, builds `mkstate.rs` against it and runs the fixture ROM in
-`fixture.rs` to a mid-line save point) for v1-v31, both v2 layouts, DMG and CGB,
-plus SGB for v4, v7, v9 and v10: 68 states, packed by `mkstate.rs` to ~230 KB in
+`fixture.rs` to a mid-line save point) for v1-v32, both v2 layouts, DMG and CGB,
+plus SGB for v4, v7, v9 and v10: 70 states, packed by `mkstate.rs` to ~240 KB in
 all. `tests/savestate_migration.rs` loads each, checks it restores the recorded
 machine (counters, registers, frame, every RAM, the plain IO registers) and runs
 it 30 frames to the same frame, registers and cycle count as the newest

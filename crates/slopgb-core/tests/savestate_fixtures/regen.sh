@@ -54,6 +54,7 @@ v28  26e38286~1 dmg cgb
 v29  02e99331~1 dmg cgb
 v30  fd9483d4~1 dmg cgb
 v31  2c4a54af~1 dmg cgb
+v32  48898c65~1 dmg cgb
 EOF
 )
 
