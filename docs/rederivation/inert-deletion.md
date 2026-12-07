@@ -19,8 +19,8 @@ functions and the core lib / savestate_migration / `doc_symbols` /
   `wx_match_scx` and the constant slots went.
 - `Ppu::ly` (item 10): only its line-153 writes went; it still drives the
   render on lines 0-143.
-- `EdgeKind` and `event_phase`: only the PalAccess kind went; `M0Rise` and
-  `HdmaTrigger` are live.
+- `EdgeKind` and `event_phase`: only the PalAccess kind went; `M0Rise` is
+  live; the HBlank-DMA kind went with the VRAM DMA preparation.
 - Item 6 also held `dot_phase` (a written-only field), which went with it.
 - Tests removed with no replacement because they pinned only the removed
   code: cgb_palette_read_mid_override_returns_ff (it set the unread

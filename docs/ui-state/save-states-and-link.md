@@ -301,7 +301,7 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 22 | `3906dc69^` | Noise: four counter flags become SameBoy 1.0.2's `delta`. Pulse: the trigger `delay`. |
 | 23 | `e50f5360^` | Render: the CGB fetch address latches. |
 | 24 | `36c0e5e6^` | Render: `sel_glitch_data` (the double-speed `tile_sel` glitch's data byte). |
-| 25 | `b48c24f2^` | Render: `win_end_pending`. Late in v25 the IC's `m0_halt_hold` / `halt_ly_phase` bytes were re-meant in place as `halt_entry_if` / `halt_exit_gate`. |
+| 25 | `b48c24f2^` | Render: `win_end_pending`. Late in v25 the IC's `m0_halt_hold` / `halt_ly_phase` bytes were re-meant in place as `halt_entry_if` / the HALT-exit window byte. |
 | 26 | `8e2a4698^` | No layout change: the derived line clock became the default (the clock is not serialized). |
 | 27 | `6c266f90^` | CPU: the HALT prefetch latch `halt_ir`. |
 | 28 | `26e38286^` | IC: `stop_div_reset_in` (a pending-IRQ speed switch's DIV reset). |
@@ -312,7 +312,7 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 33 | `163f0fea` | Cart: the MBC7 (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch, busy timer), HuC3 (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and HuC1 (IR mode, banks) mappers. Those carts were rejected before, so no older state holds them. |
 | 34 | `6c9febf1` | Cart: the MMM01 (its four registers) and TAMA5 (register select, ROM bank, data in, command high nybble, data out, the clock block of the battery image) mappers. Those carts were rejected before, so no older state holds them. |
 | 35 | `ae416de7` | Cart: TAMA5 appends the TAMA6 minute/hour buffer and event table (18 bytes) to its clock block; an older stream leaves them fresh. |
-| 36 | 1cd500b3 | Stops writing retired fields (older streams carry them and the reader skips them). Interconnect: dot_phase, ack_squash_deadline_t, wake_skew, machine_now, vram_dma_req_pre, stat_vis_from_t, deferred_squash, pal_access_edge, and two retired stamps, and the deferred-commit cycle clock (u64 + u32). PPU: vis_early, vis_hold_until, pal_access_flip, ack_squash_ppu, ack_squash_ppu_mask, ly0_pulse_age, m0_rise_dot, mfi_m0_prev, staged_ds, wx_match_scx, and the retired constant slots (lcd_phase_hd, lcd_shift_dots, cmp, stat_line, stat_rise_*, read_carried, halt_refetch, lyc_*, stat_ev*, m0sh_*, ff41_ds_drop, stop_*, vram_wr_*, obj_en_lag, win_predraw_abort_dot, win_enable_dot, and others). |
+| 36 | 1cd500b3 | Stops writing retired fields (older streams carry them and the reader skips them). Interconnect: dot_phase, ack_squash_deadline_t, wake_skew, machine_now, a VRAM-DMA request copy, stat_vis_from_t, deferred_squash, pal_access_edge, and two retired stamps, and the deferred-commit cycle clock (u64 + u32). PPU: vis_early, vis_hold_until, pal_access_flip, ack_squash_ppu, ack_squash_ppu_mask, ly0_pulse_age, m0_rise_dot, mfi_m0_prev, staged_ds, wx_match_scx, and the retired constant slots (lcd_phase_hd, lcd_shift_dots, cmp, stat_line, stat_rise_*, read_carried, halt_refetch, lyc_*, stat_ev*, m0sh_*, ff41_ds_drop, stop_*, vram_wr_*, obj_en_lag, win_predraw_abort_dot, win_enable_dot, and others). |
 | 37 | `cd4beeb4` | IC: the OAM DMA portion takes the bus-ownership controller's own fields (FF46, `cpu_halted`, the restart latch, the next index, the byte in flight, the byte on the source bus, the extra OAM RAM). The PPU's OAM DMA byte (the scan cut-off) keeps its slot and meaning. |
 | 38 | current | Render: the pixel pipeline's fields (the fine scroll, the fetch steps' register samples, the object fetch queue) follow the block as one portion; up to v37 they sat after `pos_dot`, after `t_hi`, after `fetched` and before `wx_match_dot`. |
 
@@ -327,7 +327,7 @@ fresh machine's value):
 | the SNES tail | 4-9 (SGB) | Dropped: today's coprocessor cannot read that block. An installed coprocessor keeps running from where it is. |
 | WY latches | 1-13 | Dropped: the sampled latches do not convert to `wy_check`'s; the new latch is set again at the next frame. |
 | noise counter flags | 1-21 | Dropped: none of the four maps onto 1.0.2's `delta`. |
-| `halt_entry_if`, `halt_exit_gate` | 2-25 | Dropped: up to v25 the bytes may hold the HALT state they replaced. |
+| `halt_entry_if`, the HALT-exit window byte | 2-25 | Dropped: up to v25 the bytes may hold the HALT state they replaced. |
 | line clock | 1-25 | Loads on the derived clock as saved: a state taken within the 2-4 dots where the earlier clock's line-start events (VBlank IF, the LYC and OAM rises, the LY change) differ loses or repeats that one event. |
 | `lyc_interrupt_line`, STAT line | 1-28 | Converted (LCD off, derived clock): both take the comparator result `cmp` held. |
 | the object plane dots | 21-30 | Converted (CGB, derived clock): one dot earlier, the address dot. |

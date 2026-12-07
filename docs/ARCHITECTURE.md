@@ -82,7 +82,7 @@ source.
 | SGB command packets and screen composite (HLE) | SameBoy `Core/sgb.c` | `ppu/sgb.rs` |
 | SGB multiplayer joypad (MLT_REQ) | SameBoy | `joypad.rs` |
 | OAM DMA engine and its bus conflicts | gambatte `memory.cpp` `oamDma*` | `interconnect/oam_dma.rs` |
-| CGB VRAM DMA request engine | gambatte `memory.cpp` `dma()` | `interconnect/hdma.rs` |
+| CGB VRAM DMA engine (entry points only, being re-derived) | gambatte `memory.cpp` `dma()` | `interconnect/hdma.rs` |
 | Interrupt-acknowledge windows, STOP and the speed switch | gambatte `Memory::ackIrq`, `Memory::stop` | `interconnect/speed.rs` |
 | Window line counter | gambatte `winYPos` | `ppu/line_setup.rs`, `ppu/engine.rs` |
 
@@ -195,7 +195,7 @@ are in [`rederivation/README.md`](rederivation/README.md).
   anchor** (formerly parked) is re-derived jointly: the visible flip
   (STAT mode bits, OAM/VRAM unblock) and the mode-0 IRQ source rise
   together **2 dots before the pipe end** — 254+SCX%8 on a bare line,
-  with the pipe-end anchors (HBlank-DMA trigger, palette blocking)
+  with the pipe-end anchor (palette blocking)
   unmoved at 256+SCX%8. With the fetch grid's OBJ cost (6 dots per
   fetch on every model — see `OBJ_FETCH_DOTS`),
   sprite-laden lines flip at pipe end −3, keeping every sprite-laden
@@ -213,19 +213,11 @@ are in [`rederivation/README.md`](rederivation/README.md).
   SCX=0).
 - OAM DMA (FF46) is an interconnect engine being re-derived
   (`docs/rederivation/oam-dma.md`).
-- CGB VRAM DMA (FF51-FF55) is a *request* engine mirroring gambatte-core:
-  the dot-exact mode-0 entry (led by one dot, `Ppu::hdma_trigger_level`)
-  or an FF55 write flags a request, which steals the bus at the head of
-  the CPU's next bus operation — an in-flight write commits first, a read
-  in the trigger cycle yields — copying 2 bytes per stolen M-cycle (1 in
-  double speed) plus one teardown M-cycle. FF55 is the live register; the
-  full 16-bit destination counter terminates at the 0x10000 crossing.
-  Blocks never run while the core clock is gated: HALT/STOP defer a
-  pending block and the wake re-fires it (gambatte `haltHdmaState_`); the
-  STOP speed switch aborts it entering double speed and defers it
-  leaving. The STOP tail itself (skipped-byte read cycle, DIV-reset cell,
+- CGB VRAM DMA (FF51-FF55) is being re-derived
+  (`docs/rederivation/vram-dma.md`); `interconnect/hdma.rs` holds only its
+  entry points. The STOP tail itself (skipped-byte read cycle, DIV-reset cell,
   the ~0x8000-M-cycle pause on the new clock) lives in `Bus::stop`
-  (gambatte `Memory::stop`; `dma/` + `speedchange/` are the oracle).
+  (`dma/` + `speedchange/` are the oracle).
 
 ## Memory map routing (interconnect)
 
@@ -458,7 +450,7 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `interconnect/phase.rs` | the eighth-grid sub-cc phase model (`EdgeKind`, the edge-stamp helpers) |
 | | `interconnect/speed.rs` | STOP / speed switch, halt-wake samplers, IF ack, halt-entry view |
 | | `interconnect/oam_dma.rs` | OAM DMA engine + bus conflicts |
-| | `interconnect/hdma.rs` | CGB VRAM (HBlank/General) DMA request engine |
+| | `interconnect/hdma.rs` | CGB VRAM (HBlank/General) DMA entry points (being re-derived) |
 | | `interconnect/memory.rs` | memory-map routing + IO register read/write |
 | | `interconnect/tick.rs` | per-M-cycle machine advance + HALT/STOP gate |
 | | `interconnect/state.rs` | save-state (de)serialization |
@@ -471,7 +463,7 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, the `GB_STAT_update` port) |
 | | `ppu/stat_irq/ff0f.rs` | the FF0F read-view / squash family |
 | | `ppu/blocking.rs` | mode/DMA access-block predicates |
-| | `ppu/access.rs` | accessibility queries + the HDMA trigger level |
+| | `ppu/access.rs` | accessibility queries |
 | | `ppu/oam_bug.rs` | the DMG OAM-corruption patterns (free fns, not an `impl` block) |
 | | `ppu/regs.rs` | FF40-FF4B read/write |
 | | `ppu/regs/stage.rs` | mode-3 write strobe (`stage_write`/`commit_eff`/`strobe_tick`) |

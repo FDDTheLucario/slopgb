@@ -21,17 +21,11 @@ impl Interconnect {
         }
     }
 
-    /// Clear the per-M-cycle accessibility/STAT edge stamps at the
-    /// M-cycle head (called by `tick_machine`).
-    fn reset_mcycle_edges(&mut self) {
-        self.hdma_trigger_edge = None;
-    }
-
     /// Advance the whole machine by one CPU M-cycle (docs/ARCHITECTURE.md
     /// §Timing: timer, OAM DMA engine, PPU dots, APU, serial, joypad; IF bits
-    /// OR-ed in as produced). VRAM DMA is *not* serviced here — it is driven
-    /// from the access sites in `Bus::read`/`write` (`service_vram_dma`), since
-    /// a block steals cycles around the CPU's own bus access.
+    /// OR-ed in as produced). VRAM DMA is *not* serviced here: `Bus::run_dma`
+    /// drives it (`service_vram_dma`), since a block steals cycles around
+    /// the CPU's own bus access.
     pub(super) fn tick_machine(&mut self) {
         self.tick_machine_ppu_held(0);
     }
@@ -60,7 +54,7 @@ impl Interconnect {
         self.intf |= t_iff;
         self.if_late = if t.late { t_iff } else { 0 };
         self.oam_dma_tick();
-        self.reset_mcycle_edges();
+        self.vram_dma_mcycle_head();
         // Advance the M-cycle one CPU cc at a time (cc=1..=4), advancing the
         // PPU per 8-MHz half-dot (2 per dot SS, 1 DS) and folding on the
         // dot-completing half. Each event edge is stamped with its dot's
@@ -88,7 +82,7 @@ impl Interconnect {
                 }
             }
         }
-        self.halt_exit_gate = self.halt_exit_gate.saturating_sub(1);
+        self.vram_dma_mcycle_tail();
         let div = self.timer.div_counter();
         self.apu.tick(div, self.double_speed);
         self.intf |= self.serial.tick(div) & IF_MASK & !tick_squash;
@@ -103,7 +97,7 @@ impl Interconnect {
     }
 
     /// Fold a completed PPU dot's IF bits, halt-late masks, accessibility/STAT
-    /// edge stamps and the HBlank-DMA level detector into the machine state for
+    /// edge stamps and the VRAM DMA hooks into the machine state for
     /// cc `cc` (1..=4). `ppu_if` is the raw IF the PPU tick returned. Called by
     /// the half-dot loop in `tick_machine` (once per completed PPU dot).
     pub(super) fn fold_ppu_events(&mut self, ppu_if: u8, cc: u8) {
@@ -161,35 +155,7 @@ impl Interconnect {
                     self.if_late |= IF_STAT_BIT;
                 }
             }
-            // Dot-exact mode-0 entry: each visible line's hblank start
-            // requests one HBlank DMA block, serviced after the CPU's next
-            // opcode fetch or ahead of its next data read. The flag is suppressed while
-            // the core clock is gated and while a block is copying (the
-            // block's end eats a trigger raised under it); the level detector keeps tracking so a
-            // wake never sees a stale edge.
-            let hb = self.ppu.hdma_trigger_level();
-            if hb
-                && !self.hdma_prev_hblank
-                && self.hdma_mode == HdmaMode::ArmedLcdOn
-                && !self.cpu_halted
-                // A HALT that did not hold still gates the
-                // trigger off for the M-cycle after its prefetch.
-                // `dma/hdma_late_if_and_ie_halt_{1,2}` execute HALT with
-                // IE & IF set and IME clear around the mode-0 start (SCX 1,
-                // `p (255, 256]`): with the prefetch sampling at 258 the
-                // block runs before the next instruction's read (`02`), with
-                // it sampling at 254 — the HBlank starting one M-cycle
-                // after it — the read still finds `00`.
-                && self.halt_exit_gate != 1
-                && !self.vram_dma_owns_bus
-            {
-                self.vram_dma_req = Some(VramDmaReq::Hblank);
-                // Stamp the trigger's sub-M-cycle position: a read in this
-                // same cycle samples before the block takes the bus, and a
-                // speed-switch STOP keeps a block its own cycle flagged.
-                self.hdma_trigger_edge = Some(event_phase(EdgeKind::HdmaTrigger, cc, 0));
-            }
-            self.hdma_prev_hblank = hb;
+            self.vram_dma_hblank_level(cc);
         }
     }
 
@@ -209,35 +175,20 @@ impl Interconnect {
             if !self.model.is_cgb() {
                 self.halt_entry_if = 0x80 | (self.intf & IF_MASK);
             }
-            // A flagged-but-unserviced block
-            // request is deferred and re-flagged at
-            // wake — HBlank DMA never proceeds while the core clock is
-            // gated; otherwise remember whether the hblank window was
-            // already active so the same hblank cannot retrigger at wake.
-            // The window trails the line wrap by two dots here
-            // ([`Ppu::hdma_period_halt`]).
-            self.halt_hdma = if self.vram_dma_req.take().is_some() {
-                HaltHdmaState::Requested
-            } else if self.hdma_mode == HdmaMode::ArmedLcdOn && self.ppu.hdma_period_halt() {
-                HaltHdmaState::High
-            } else {
-                HaltHdmaState::Low
-            };
+            self.vram_dma_halt_enter();
         }
         self.engage_halt_gate(halted);
         if !halted {
             self.halt_entry_if = 0;
             self.oam_dma_wake();
             self.vram_dma_unhalt(true);
-            self.halt_pc_held = false;
         }
     }
 
     /// The raw core-clock gate: freezes the OAM DMA controller and hands
     /// the frozen access to the PPU (see [`Self::set_cpu_halted`] for the
-    /// HBlank-DMA bookkeeping layered on top; `Interconnect::stop` drives
-    /// this directly because the speed-switch pause sequences the HDMA
-    /// state itself).
+    /// VRAM-DMA hooks layered on top; `Interconnect::stop` drives this
+    /// directly because the speed-switch pause sequences them itself).
     pub(super) fn engage_halt_gate(&mut self, halted: bool) {
         self.cpu_halted = halted;
         let freeze = if halted {

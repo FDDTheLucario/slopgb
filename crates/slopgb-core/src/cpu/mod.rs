@@ -150,12 +150,12 @@ pub trait Bus {
         false
     }
     /// The running CPU's interrupt dispatch sequence has started (`true`) or
-    /// finished (`false`). A flagged VRAM DMA block is serviced only after an
-    /// opcode fetch — never inside the dispatch sequence — so a block flagged while the dispatch is pushing PC
-    /// waits for the handler's first opcode fetch (gambatte
+    /// finished (`false`). A flagged VRAM DMA block is not served inside the
+    /// dispatch, so a block flagged while the dispatch is pushing PC waits for
+    /// the handler's first opcode fetch (gambatte
     /// irq_precedence/late_hdma_vs_{ei,ie,tima}). The halt-wake dispatch is
-    /// deliberately NOT wrapped: its block is already serviced at the wake
-    /// (`vram_dma_unhalt`), which is where the `*_halt` rows of that family
+    /// deliberately NOT wrapped: the wake itself services the block
+    /// ([`Bus::run_dma`]), which is where the `*_halt` rows of that family
     /// want it. Takes no time; default no-op.
     fn set_dispatching(&mut self, _on: bool) {}
     /// Service any flagged VRAM-DMA block, right after an opcode fetch, so the
@@ -164,19 +164,17 @@ pub trait Bus {
     /// cycles do. Default no-op.
     fn run_dma(&mut self) {}
     /// An opcode fetch. It samples before any flagged VRAM-DMA block takes
-    /// the bus (the opcode is read first, then the block runs), so the block lands after it ([`Bus::run_dma`]).
+    /// the bus, so the block lands after it ([`Bus::run_dma`]).
     /// Defaults to a plain read.
     fn fetch(&mut self, addr: u16) -> u8 {
         self.read(addr)
     }
     /// Re-sample an opcode already fetched this M-cycle, without spending
     /// another one. The halt wake folds the resumed fetch into the idle cycle
-    /// that observed the wake, but the unhalt's VRAM-DMA block reaches the bus
-    /// first, so a block copying
-    /// over the resume address changes the byte the CPU runs
-    /// (`hdma_transition_halt_hdmadst_unhalt` halts at `$7FFF` and resumes at
-    /// `$8000`, inside the block's destination; that row's wake is a held
-    /// prefetch, which does not re-sample — see
+    /// that observed the wake and calls this after [`Bus::run_dma`], so the
+    /// byte the CPU runs is the one at `addr` once the wake's VRAM DMA service
+    /// has run (`hdma_transition_halt_hdmadst_unhalt` resumes at `$8000`; that
+    /// row's wake is a held prefetch, which does not re-sample — see
     /// [`halt_prefetch_held`](Bus::halt_prefetch_held)). Default keeps
     /// `current`.
     fn refetch(&mut self, _addr: u16, current: u8) -> u8 {
@@ -200,7 +198,7 @@ pub trait Bus {
     /// switch happens with no pause (age caution/spsw-interrupts), after one M-cycle
     /// on CPU CGB E.
     fn stop(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool;
-    /// Whether the halt about to end took an HBlank-DMA request in the
+    /// Whether the halt about to end took a VRAM DMA request in the
     /// M-cycle after the HALT opcode (its prefetch): the prefetched byte
     /// then runs as read, with PC still on it, and the opcode fetch that
     /// follows — run again, or aborted by a dispatch — reads the same
@@ -210,7 +208,7 @@ pub trait Bus {
         false
     }
     /// The operand byte of the [`stop`](Bus::stop) just performed, if it is
-    /// to run as an opcode instead of being skipped (an HBlank-DMA request
+    /// to run as an opcode instead of being skipped (a VRAM DMA request
     /// met the operand's M-cycle; see `Interconnect::stop_impl`). One-shot;
     /// takes no time.
     fn stop_operand_kept(&mut self) -> Option<u8> {

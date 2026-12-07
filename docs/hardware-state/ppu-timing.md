@@ -327,7 +327,7 @@ found while implementing").
 ## Mode-0 end-of-line event grid
 
 - The visible flip **AND** the mode-0 IRQ source rise together, via a stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`).
-- `pipe end = 256 + SCX%8 + penalties` stays the HDMA/palette anchor.
+- `pipe end = 256 + SCX%8 + penalties` stays the palette anchor.
 
 ### Flip / m0-IRQ-rise offset from pipe end
 

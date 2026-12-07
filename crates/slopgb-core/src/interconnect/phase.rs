@@ -62,9 +62,6 @@ pub(super) fn obs_pre_edge(obs: u8, edge: u8) -> bool {
 pub(super) enum EdgeKind {
     /// The mode-0 STAT IRQ rise (consumed by the halt-exit sampler, not stamped).
     M0Rise,
-    /// The HBlank-DMA block request's trigger (`hdma_trigger_edge`), at its
-    /// dot-END eighth.
-    HdmaTrigger,
 }
 
 /// The commit phase (eighths of an M-cycle) of boundary event `kind` on the
@@ -80,7 +77,7 @@ pub(super) enum EdgeKind {
 pub(super) fn event_phase(kind: EdgeKind, cc: u8, lead_eighths: i8) -> u8 {
     // Every event commits at its dot-END eighth.
     let base = match kind {
-        EdgeKind::M0Rise | EdgeKind::HdmaTrigger => cc_eighth(cc),
+        EdgeKind::M0Rise => cc_eighth(cc),
     };
     (i16::from(base) + i16::from(lead_eighths)).clamp(0, i16::from(END_PHASE)) as u8
 }

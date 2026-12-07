@@ -56,7 +56,6 @@ impl Ppu {
             irq_done: true,
             flip_dot: 0,
             render_finished: true,
-            hdma_lead: false,
             pal_open_dot: 0,
             wy_triggered: false,
             wy_trig_dot: 0,

@@ -167,14 +167,12 @@ H. One-dot conflicts / sub-dot event phase under the whole-dot
      floor by 13 — reverted (hold-floor policy). RE-PROBED 2026-06 with
      a single-speed + no-HDMA gate (excludes the 9 ds) + a g-anchor
      attempt: the 4 single-speed seam rows STILL regress and CANNOT be
-     gated — they have hdma_mode=Disabled/hdma5=$FF at the wake (the
+     gated — they have no HBlank transfer armed at the wake (the
      HDMA is armed by POST-wake handler code: LY=152→LYC1 STAT wake→
      ldff(55),$80→a late FF54/55/70 write racing line 1's mode-0 dot,
-     a fixed PPU-anchored seam). The halt-HDMA re-fire (vram_dma_unhalt)
-     already re-samples hdma_period at the shifted wake and is a no-op
-     here, so NO re-fire/g-anchor patch can move them (verified against
-     the reference's wake path). The reference's CGB wake is +1
-     M-cycle unconditionally yet renders out0;
+     a fixed PPU-anchored seam). A g-anchor patch
+     cannot move them: the halt-wake VRAM DMA service is a no-op here. The
+     reference's CGB wake is +1 M-cycle unconditionally yet renders out0;
      our whole-M-cycle AXIS-1 +1 lands the post-wake stream at out1 —
      same +1, different seam sub-phase. CORRECTED DIAGNOSIS 2026-06
      (workflow wcwot9hvs, measure→derive→verify, instrumented vs the
@@ -363,8 +361,7 @@ models; documented as swaps rather than reverted.
 
 Speed-switch / HDMA rework residuals (documented strictly-more-accurate
 swaps): the STOP pause (gambatte cc+0x20000+4), the gambatte-shaped
-HBlank-DMA engine (M-cycle bus steal, halt deferral, 16-bit dest
-counter) and the DIV-reset cell flipped 101 rows green in this file
+VRAM DMA engine and the DIV-reset cell flipped 101 rows green in this file
 (plus age spsw-stop-prefetch, mealybug hdma_during_halt-C, same-suite
 gdma_addr_mask/hdma_lcd_off) at the cost of the rows below, all
 adjacent-cycle (_1/_2/_3 or a/b) siblings of rows that now pass. A/B
@@ -382,10 +379,8 @@ speed M-cycle), unrepresentable under the whole-dot timing contract.
   the interrupt dispatch sample (traded for the hdma_start_2 family).
 * lcd_offset/offset3_lyc99int_m0stat_count_scx1_2: traded for its
   offset1_*_scx2_2 sibling.
-(2026-12-06: no dma/ row is left here. The HBlank-DMA request meeting the
-M-cycle after a HALT or STOP opcode, the opcode-fetch-only block seam and
-the first M-cycle after the pause are derived in docs/hardware-state/dma.md,
-"An HBlank request in the M-cycle after HALT or STOP".)
+(2026-12-06: no dma/ row was left here; the VRAM DMA engine is since
+removed for rederivation, docs/rederivation/vram-dma.md.)
 
 --- window-machine wave swaps ------------------------------------------
 These entries regressed when the window machine landed (WX

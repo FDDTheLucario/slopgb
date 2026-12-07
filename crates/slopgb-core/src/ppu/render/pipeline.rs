@@ -394,13 +394,9 @@ impl Ppu {
     /// Called by `render_step` and by the window start that skips pixels.
     /// On the 160th pixel the render ends (`render.active` false,
     /// `render_finished`, `pal_open_dot`, and the mode-0 flip if the
-    /// projection has not already fired it); the pixel before it raises
-    /// `hdma_lead`.
+    /// projection has not already fired it).
     pub(super) fn advance_lx(&mut self) {
         self.render.lx = self.render.lx.saturating_add(1);
-        if self.render.lx == 159 {
-            self.hdma_lead = true;
-        }
         if self.render.lx < 160 {
             return;
         }

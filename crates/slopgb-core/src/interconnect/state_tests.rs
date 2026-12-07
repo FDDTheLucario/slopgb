@@ -45,14 +45,13 @@ fn halt_latches_before_v26_keep_the_fresh_values() {
     let fresh = machine();
     let ic = read_as(25);
     assert_eq!(ic.halt_entry_if, fresh.halt_entry_if);
-    assert_eq!(ic.halt_exit_gate, fresh.halt_exit_gate);
     assert_eq!(ic.stop_div_reset_in, fresh.stop_div_reset_in);
 }
 
 #[test]
 fn halt_latches_from_v26_and_the_stop_countdown_from_v28_are_read() {
     let ic = read_as(26);
-    assert_eq!((ic.halt_entry_if, ic.halt_exit_gate), (0x55, 0x66));
+    assert_eq!(ic.halt_entry_if, 0x55);
     assert_eq!(ic.stop_div_reset_in, machine().stop_div_reset_in);
     assert_eq!(read_as(28).stop_div_reset_in, 7);
 }
@@ -60,9 +59,9 @@ fn halt_latches_from_v26_and_the_stop_countdown_from_v28_are_read() {
 #[test]
 fn state_v35_with_nonzero_dropped_fields_loads() {
     let (old, new) = (read_as(35), read_as(36));
-    assert_eq!((old.halt_entry_if, old.halt_exit_gate), (0x55, 0x66));
+    assert_eq!(old.halt_entry_if, 0x55);
     assert_eq!(old.stop_div_reset_in, new.stop_div_reset_in);
-    assert_eq!((new.halt_entry_if, new.halt_exit_gate), (0x55, 0x66));
+    assert_eq!(new.halt_entry_if, 0x55);
 }
 
 /// A v36 OAM DMA portion: FF46 $10; the running count (source address,

@@ -516,10 +516,9 @@ fn eager_dispatch_samples_if_after_the_low_push() {
 
 /// The dispatch's VRAM-DMA hold (`Bus::set_dispatching`).
 ///
-/// A VRAM-DMA block runs only after an opcode fetch — never inside the
-/// interrupt-dispatch sequence — so an HBlank
-/// block flagged while the dispatch is pushing PC waits for the handler's first
-/// opcode fetch and copies the *pushed* bytes.
+/// A block is served after an opcode fetch, never inside the interrupt
+/// dispatch, so an HBlank block flagged while the dispatch is pushing PC
+/// waits for the handler's first opcode fetch and copies the *pushed* bytes.
 ///
 /// The `late_hdma_vs_{ei,ie,tima}` kernels point HDMA1/2 at the stack slot the
 /// dispatch pushes into: `_scx1_1` prints the pushed 0x102E instead of the

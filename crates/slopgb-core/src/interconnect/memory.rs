@@ -274,10 +274,7 @@ impl Interconnect {
             }
             // VBK reads $FE|bank on CGB even in DMG mode (boot_hwio-C).
             0xFF4F => self.ppu.read(addr),
-            // FF55 reads the live register verbatim: remaining blocks - 1
-            // while a HBlank transfer runs, bit 7 set when none is
-            // registered.
-            0xFF55 if self.cgb_mode => self.hdma5,
+            0xFF55 if self.cgb_mode => self.vram_dma_read_ff55(),
             // RP: bits 2-5 unimplemented (1, except bit 4, which reads 0 on
             // CPU CGB E), bit 1 = received signal, active low — no peer, so
             // never receiving. The bit 4 revision split is oracle-only: no
@@ -362,44 +359,12 @@ impl Interconnect {
                 let was_on = self.ppu.lcd_enabled();
                 self.intf |= self.ppu.write(addr, value) & IF_MASK;
                 let now_on = self.ppu.lcd_enabled();
-                if was_on && !now_on && self.hdma_mode == HdmaMode::ArmedLcdOn {
-                    // Display disabled while HBlank DMA is armed: the
-                    // arming dies with the LCD — FF55 keeps reading
-                    // "active" but no further block ever copies until
-                    // FF55 is rewritten.
-                    self.hdma_mode = HdmaMode::Disabled;
-                    self.vram_dma_req = Some(VramDmaReq::Hblank);
-                } else if !was_on && now_on && self.hdma_mode == HdmaMode::ArmedLcdOff {
-                    // HBlank DMA armed while the LCD was off resumes at
-                    // the new frame's mode-0 entries.
-                    self.hdma_mode = HdmaMode::ArmedLcdOn;
-                }
+                self.vram_dma_lcd_change(was_on, now_on);
             }
             0xFF41..=0xFF45 | 0xFF47..=0xFF4B => self.intf |= self.ppu.write(addr, value) & IF_MASK,
             0xFF4D if self.cgb_mode => self.key1_armed = value & 1 != 0,
             0xFF4F if self.cgb_mode => self.intf |= self.ppu.write(addr, value) & IF_MASK,
-            // FF51-FF54 are the *live* DMA address counters, not start
-            // latches: `hdma_src`/`hdma_dst` advance as blocks copy, and a
-            // register write merges into the current counter value
-            // (hardware behaviour). The high-byte writes keep the counter's full low
-            // byte and apply no destination mask — the dest counter is a
-            // full 16-bit register, masked only at the VRAM write
-            // (`hdma_partial_src_rewrite_blends_live_counter`,
-            // `gdma_continues_from_incremented_addresses`,
-            // `gdma_terminates_at_dest_0x10000_crossing`).
-            0xFF51 if self.cgb_mode => {
-                self.hdma_src = (self.hdma_src & 0x00FF) | (u16::from(value) << 8)
-            }
-            0xFF52 if self.cgb_mode => {
-                self.hdma_src = (self.hdma_src & 0xFF00) | u16::from(value & 0xF0)
-            }
-            0xFF53 if self.cgb_mode => {
-                self.hdma_dst = (self.hdma_dst & 0x00FF) | (u16::from(value) << 8)
-            }
-            0xFF54 if self.cgb_mode => {
-                self.hdma_dst = (self.hdma_dst & 0xFF00) | u16::from(value & 0xF0)
-            }
-            0xFF55 if self.cgb_mode => self.hdma5_write(value),
+            0xFF51..=0xFF55 if self.cgb_mode => self.vram_dma_write(addr, value),
             0xFF56 if self.cgb_mode => self.rp = value & 0xC1,
             0xFF68 | 0xFF6A => self.intf |= self.ppu.write(addr, value) & IF_MASK,
             0xFF69 | 0xFF6B if self.cgb_mode => self.intf |= self.ppu.write(addr, value) & IF_MASK,

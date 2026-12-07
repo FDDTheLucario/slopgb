@@ -124,13 +124,12 @@ fn eighth_grid_predicate_matches_half_split() {
 
 /// `event_phase` generalizes `edge_eighth` over an [`EdgeKind`] so one
 /// boundary event can take its own sub-dot offset. The halt-exit mode-0 rise
-/// (`M0Rise`) and the HBlank-DMA trigger (`HdmaTrigger`) ride the dot-END
-/// commit eighth, for both speeds and every dot.
+/// (`M0Rise`) rides the dot-END commit eighth, for both speeds and every dot.
 #[test]
 fn event_phase_commits_at_the_dot_end() {
     // The dot-clocked kinds commit at their cc's `cc_eighth` for every cc on
     // the 1..=4 grid (there is no `i`/`dots` parameter).
-    for kind in [EdgeKind::M0Rise, EdgeKind::HdmaTrigger] {
+    for kind in [EdgeKind::M0Rise] {
         for cc in 1..=4u8 {
             assert_eq!(
                 event_phase(kind, cc, 0),

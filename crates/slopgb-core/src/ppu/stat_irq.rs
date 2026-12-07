@@ -45,34 +45,6 @@ impl Ppu {
             && self.projected_flip_dot() <= self.dot + dots
     }
 
-    /// Whether `self.dot` sits in the M-cycle that contains the current line's
-    /// mode-0 (HBlank) STAT flip — a pure dot-space peek robust after the render
-    /// completes (unlike [`Self::stat_m0_rise_within`], which needs
-    /// `!line_render_done`). The whole-M-cycle wake commits the mode-0 IF at the
-    /// END of the M-cycle containing the flip, so two lines whose flips differ
-    /// by <4 dots (an SCX&7 delta) wake at the same boundary; this recovers the
-    /// flip's own dot (`flip_dot` once recorded, else the projection) and
-    /// confines the wake peek to the flip's own M-cycle `[flip, flip+4)`
-    /// (single-speed) so the wake lands at the sub-M-cycle wake instant instead
-    /// of the whole-M-cycle IF commit — and does NOT re-fire on the stale,
-    /// already-passed flip after a halt rewind.
-    pub(crate) fn m0_stat_flip_reached(&self) -> bool {
-        if self.eng_stat & STAT_SRC_HBLANK == 0 || self.line > 143 {
-            return false;
-        }
-        let flip = if self.line_render_done {
-            if self.flip_dot == 0 {
-                return false;
-            }
-            self.flip_dot
-        } else if self.render.active {
-            self.projected_flip_dot()
-        } else {
-            return false;
-        };
-        flip <= self.dot && self.dot < flip + 4
-    }
-
     /// Whether the STAT IF bit handed out by the last [`Self::tick`] came
     /// from the mode-0 source rise (`m0_flip_events`). The interconnect
     /// drains this and, when the rise landed in the second half of the

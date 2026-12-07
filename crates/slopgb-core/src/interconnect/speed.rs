@@ -4,8 +4,7 @@
 //! CGB speed-switch / halt-wake / dispatch engine bodies (the `Bus` trait
 //! impl in the parent delegates here — a trait impl cannot split across
 //! files; CLAUDE.md <1000-line cap). Holds `stop` (the STOP dance: the
-//! speed toggle around the pause, the DIV reset and the HBlank-DMA
-//! hand-over), the halt-wake samplers, the IF ack (per-source ack windows)
+//! speed toggle, the DIV reset and the VRAM DMA hooks), the halt-wake samplers, the IF ack (per-source ack windows)
 //! and the halt-entry view with its IME=1 rewind.
 
 use super::*;
@@ -85,44 +84,13 @@ impl Interconnect {
         }
     }
 
-    /// STOP's operand M-cycle: the read of the byte after the opcode. Returns
-    /// the HBlank-DMA request that cycle took, if the switch keeps it.
-    fn stop_operand_cycle(
-        &mut self,
-        skipped_addr: u16,
-        switching: bool,
-        entering_ds: bool,
-    ) -> Option<VramDmaReq> {
+    /// STOP's operand M-cycle: the read of the byte after the opcode, at the
+    /// old speed.
+    fn stop_operand_cycle(&mut self, skipped_addr: u16, switching: bool, entering_ds: bool) {
         self.tick_machine();
         self.maybe_oam_bug(skipped_addr, OamBugKind::Read);
         let operand = self.read_no_tick(skipped_addr);
-        // A block flagged by this M-cycle is pending at the STOP and
-        // survives the pause, while one flagged a cycle later is suppressed.
-        // The cycle runs at the OLD speed, so leaving double speed it is only
-        // the first half of this (already single-speed) read; its end is
-        // inclusive (`hdma_late_m3speedchange_*_scx1_2` trigger on it and
-        // want the block).
-        let stop_cycle_end = if entering_ds { END_PHASE } else { MID_PHASE };
-        if !switching || !self.hdma_trigger_edge.is_some_and(|e| e <= stop_cycle_end) {
-            return None;
-        }
-        let own = self.vram_dma_req.take();
-        // With an HBlank-DMA request meeting the operand's
-        // M-cycle, the operand is not skipped: it runs as an opcode after
-        // the pause, as read here. `dma/hdma_late_m3speedchange_inc_scx1_
-        // {1,2,3}` (`stop` with operand `inc a`, the STOP one M-cycle later
-        // per rung) leave A = 1, 2, 1, and `hdma_late_speedchange_inc_scx1_
-        // ds_{1,2,3}` the same leaving double speed. It costs an M-cycle:
-        // `hdma_late_m3speedchange_ly_scx1_{3,4}` see LY change one M-cycle
-        // of post-switch stream earlier than the neighbouring rungs' spacing
-        // gives, and `hdma_transition_speedchange_oamdma` finds a running
-        // OAM DMA one byte further on. The value is this cycle's:
-        // `hdma_transition_speedchange_7fffstop_inc` runs the `inc a` at
-        // $8000 although VRAM reads $FF (mode 3) when the pause ends.
-        if own.is_some() {
-            self.stop_operand_kept = Some(operand);
-        }
-        own
+        self.vram_dma_stop_operand(operand, switching, entering_ds);
     }
 
     /// How far the carry has come when STOP's reset lands on the divider's
@@ -189,16 +157,7 @@ impl Interconnect {
     pub(super) fn stop_impl(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool {
         let switching = self.cgb_mode && self.key1_armed;
         let entering_ds = switching && !self.double_speed;
-        // The HDMA situation is snapshotted before the operand read: a
-        // block request still pending when STOP executes
-        // (flagged mid-instruction — no boundary came) is deferred when
-        // leaving double speed but stays flagged when entering it, firing *inside*
-        // the pause where the gated core clock aborts the HBlank transfer
-        // with the count latched (the halted abort; pinned by
-        // hdma_transition_speedchange_hdmalen*_hdma5 → $80|len vs
-        // hdma_late_m3speedchange_hdma5_*_ds_1 → still active).
-        let in_window = self.hdma_mode == HdmaMode::ArmedLcdOn && self.ppu.hdma_period();
-        let mut pending_req = self.vram_dma_req.take();
+        self.vram_dma_stop_begin();
         if switching && !entering_ds {
             // Leaving double speed: the PPU/APU re-pace from the cycle
             // right after the STOP opcode fetch (offset 0
@@ -217,8 +176,7 @@ impl Interconnect {
             // The skipped byte costs one real read M-cycle (gated on no pending
             // interrupt). The value is discarded; the address still
             // drives the bus (OAM bug).
-            let own = self.stop_operand_cycle(skipped_addr, switching, entering_ds);
-            pending_req = pending_req.or(own);
+            self.stop_operand_cycle(skipped_addr, switching, entering_ds);
         }
         if switching && interrupt_pending {
             // No operand read and no pause; the DIV reset keeps its instant, two M-cycles on (`stop_div_reset_step`).
@@ -227,10 +185,8 @@ impl Interconnect {
             self.stop_div_reset(switching && !entering_ds);
         }
         if !switching {
-            // Deep stop: hand a still-pending block request back — the
-            // CPU's stop idle engages the halt gate, which defers it
-            // (a non-switch stop behaves as a halt).
-            self.vram_dma_req = pending_req.or(self.vram_dma_req);
+            // Deep stop: the CPU's stop idle engages the halt gate.
+            self.vram_dma_stop_unswitched();
             return false;
         }
         self.key1_armed = false;
@@ -241,23 +197,14 @@ impl Interconnect {
                 self.double_speed = true;
                 self.ppu.set_double_speed(true);
             }
-            self.vram_dma_req = pending_req.or(self.vram_dma_req);
+            self.vram_dma_stop_no_pause();
             if self.ppu.later_revision() {
                 // CPU CGB E goes on one M-cycle later (`stop_div_reset_step`).
                 self.tick_machine();
             }
             return true;
         }
-        // The core clock stops after the read cycle; the halt-hdma
-        // snapshot below is installed first so the wake path can
-        // re-evaluate it.
-        self.halt_hdma = if pending_req.is_some() && !entering_ds {
-            HaltHdmaState::Requested
-        } else if in_window {
-            HaltHdmaState::High
-        } else {
-            HaltHdmaState::Low
-        };
+        // The core clock stops after the read cycle.
         self.engage_halt_gate(true);
         // One internal M-cycle before the pause (the operand read plus
         // one cycle), still at the old PPU/APU pace when entering double speed.
@@ -270,10 +217,7 @@ impl Interconnect {
             // single speed (`Apu::set_double_speed_lag`).
             self.apu.set_double_speed_lag(true);
         }
-        // Mode-0 entries seen by the two cycles above never flag a block:
-        // all LCD events defer into the pause, where the halted
-        // gate suppresses the flag; the live window is re-checked at wake.
-        self.vram_dma_req = None;
+        self.vram_dma_stop_pause(entering_ds);
         // The pause: the CPU sleeps for 0x7FFF more M-cycles on the *new*
         // clock — with the read + internal cycles that totals 0x8001
         // M-cycles (0x20000 + 4 counted at 4 per M-cycle at either speed) —
@@ -285,13 +229,6 @@ impl Interconnect {
         // the k = 2 advance below.
         let dots_per_m: u64 = if self.double_speed { 2 } else { 4 };
         let target = self.cycles + 0x7FFF * dots_per_m;
-        if entering_ds && pending_req.is_some() {
-            // The surviving block request fires at the first event check
-            // inside the pause: the halted service aborts the transfer
-            // (see run_vram_dma). Its stall counts toward the pause.
-            self.vram_dma_req = pending_req;
-            self.run_vram_dma();
-        }
         // A negative advance is the PPU standing still at the start of the
         // pause. A pause that never ticks (IE & IF already raised at the
         // STOP) drops that hold: the PPU grid of a switch with an interrupt
@@ -335,14 +272,6 @@ impl Interconnect {
         }
         self.engage_halt_gate(false);
         self.vram_dma_unhalt(false);
-        // An HBlank starting in the first M-cycle after the pause starts no
-        // block. `dma/hdma_m0speedchange_late_m3wakeup_scx{1,2}_{1,2}` end
-        // the pause around the mode-0 start with two blocks armed and read
-        // FF55 three M-cycles on: `_1` reads $FF at both SCX (the HBlank is
-        // at least one M-cycle after the pause, and its block ran), `_2`,
-        // four dots later, $00 at both — at SCX 1 the HBlank began under the
-        // pause, at SCX 2 one dot later, inside this M-cycle.
-        self.halt_exit_gate = 1;
         true
     }
 

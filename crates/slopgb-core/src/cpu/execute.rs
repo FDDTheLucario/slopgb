@@ -37,8 +37,8 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // is modelled as an opcode fetch (bus reads have no side effects;
         // only the M-cycle of time matters) that is rolled back while the
         // wake condition stays false. Like any opcode fetch it never yields
-        // to a VRAM-DMA block: a
-        // block flagged during it is deferred to the wake.
+        // to a VRAM-DMA block: a block flagged during it is deferred to the
+        // wake.
         let pc_before = cpu.regs.pc;
         let opcode = fetch_opcode(cpu, bus);
         // The wake check uses the halt-exit sampling point, which sits
@@ -71,10 +71,9 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // within the waking cycle is not pinned by any test ROM.
         bus.set_halted(false);
         cpu.halted = false;
-        // The wake's own cycle is the block's seam: `vram_dma_unhalt` re-flags
-        // a block deferred by the halt and it takes the bus there, ahead of any
-        // dispatch (`irq_precedence/late_hdma_vs_*_halt_1` read back the stack
-        // slot as it was BEFORE the dispatch pushed PC over it).
+        // The wake's own cycle services a pending VRAM DMA (`Bus::run_dma`)
+        // before any dispatch (`irq_precedence/late_hdma_vs_*_halt_1` read back
+        // the stack slot as it was BEFORE the dispatch pushed PC over it).
         bus.run_dma();
         if cpu.ime {
             // The observing cycle is the aborted prefetch of the dispatch
@@ -84,11 +83,9 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
             cpu.regs.pc = pc_before;
             if held {
                 // The held byte runs before the dispatch, its operands read
-                // from where PC stayed. `dma/hdma_transition_ei_halt_late_
+                // from where PC stayed (`dma/hdma_transition_ei_halt_late_
                 // unhalt_ldaaimm_hdma_scx1_{1,2}` follow `ei; halt` with
-                // `EA 80 00`: the handler finds the $00 that `ld ($80EA),a`
-                // stored (`_1`), or the HBlank block that came after the
-                // store and before the pushes (`_2`).
+                // `EA 80 00`).
                 // The dispatch then aborts the fetch that follows.
                 let byte = prefetched.unwrap_or(opcode);
                 bus.profile_pc(pc_before);
@@ -107,21 +104,18 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
             // IME=0: the observing cycle already was the next instruction's
             // opcode fetch (acceptance/halt_ime0_nointr_timing: "halt +
             // nops 6" measures the same DIV delta as dispatch + jp hl).
-            // The block above may have copied over the resume address, and
-            // this path runs the prefetched byte: re-sample it after the copy
-            // (see [`Bus::refetch`]). The IME=1 branch discards it for the
-            // vector fetch, so it must not re-read there.
+            // This path runs the prefetched byte, re-sampled through
+            // [`Bus::refetch`] after `Bus::run_dma`. The IME=1 branch discards
+            // it for the vector fetch, so it must not re-read there.
             let opcode = if held {
                 // The byte runs as the prefetch read it, with PC still on
                 // it, so it is fetched and run again afterwards
                 // (`dma/hdma_late_m3halt_m2unhalt_inc_scx{1,2}_{1,2,3}`:
                 // `halt; inc a` leaves A = 1, 2, 1 with the HALT one M-cycle
-                // later per rung). `hdma_transition_halt_hdmadst_unhalt`
-                // has the block rewrite that byte from `nop` to `inc a`
-                // between the two runs and ends with A = 1;
-                // `hdma_transition_7fffhalt_inc_m3unhalt` wakes in mode 3,
-                // where the `inc a` in VRAM reads $FF, and still runs it
-                // once.
+                // later per rung; `hdma_transition_halt_hdmadst_unhalt` ends
+                // with A = 1 and `hdma_transition_7fffhalt_inc_m3unhalt`
+                // wakes in mode 3, where the `inc a` in VRAM reads $FF, and
+                // still runs it once).
                 cpu.regs.pc = pc_before;
                 prefetched.unwrap_or(opcode)
             } else {

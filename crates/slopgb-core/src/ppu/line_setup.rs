@@ -75,7 +75,6 @@ impl Ppu {
         self.irq_done = false;
         self.flip_dot = 0;
         self.render_finished = false;
-        self.hdma_lead = false;
         self.pal_open_dot = 0;
         self.render.active = false;
     }

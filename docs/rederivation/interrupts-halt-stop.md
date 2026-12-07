@@ -116,7 +116,7 @@ One time base, one comparison.
    `SLOPGB_IRQ=port`, each landing only when the differential is clean:
    acknowledge, write commit, halt sampler, halt entry, STOP.
 4. Save states: `ack_squash_*`, `if_late`, `halt_entry_if`,
-   `eager_wr_borrow`, `halt_exit_gate` and the alignment shadow are replaced
+   `eager_wr_borrow`, the HALT-exit window byte and the alignment shadow are replaced
    by set-instant stamps. A v35 state carries flags, not instants; the
    translation is exact only when no flag is mid-window. The specification
    lists the windows (a few T-cycles after an acknowledge or a late commit),

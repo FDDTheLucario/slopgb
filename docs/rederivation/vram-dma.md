@@ -13,7 +13,7 @@ HDMA state).
 
 | Mechanism | Where | From | Class |
 |---|---|---|---|
-| Arming, request and halt-state types: `HdmaMode`, `VramDmaReq`, `HaltHdmaState {Low, High, Requested}`, live source/destination counters | `interconnect.rs:112-155, 326-342` | "mirroring gambatte-core's `memevent_hdma` time encoding"; `memory.h` `HdmaState` | port |
+| Arming, request and halt-state types, live source/destination counters | `interconnect.rs:112-155, 326-342` | "mirroring gambatte-core's `memevent_hdma` time encoding"; `memory.h` `HdmaState` | port |
 | The copy: 2 bytes per stolen M-cycle (1 in double speed), one trailing M-cycle, stop at the `0x10000` crossing, abort when serviced under a gated clock, disarm on bit 7 | `interconnect/hdma.rs:21-101` | `dma()`, six expressions quoted | port |
 | FF55 write: cancel latches the written length, arm, immediate block with the LCD off or inside the window, general-purpose request; FF55 readback | `interconnect/hdma.rs:177-213`; `interconnect/memory.rs:343-346` | `nontrivial_ff_write` case `0x55`, `enableHdma` | port |
 | FF51-FF54 merge into the live counters | `interconnect/memory.rs:463-485` | cases `0x51-0x54` | derived |
@@ -24,8 +24,32 @@ HDMA state).
 | Service only after an opcode fetch, held off during dispatch; invalid sources copy `$FF` | `interconnect/hdma.rs:9-19, 159-175`; `interconnect/bus.rs:205-222`; `cpu/mod.rs:163-185` | SameBoy `GB_cpu_run` / `GB_hdma_run` (Expat) | derived |
 
 Clean already: the arm window's instants (`ppu/access.rs:180-201` body), the
-halt view of the window (`:203-230`), the held-prefetch block
-(`VramDmaReq::HblankHeld`), all cited to `dma/hdma_late_*` rungs.
+halt view of the window (`:203-230`), the held-prefetch block, all cited to
+`dma/hdma_late_*` rungs. In the preparation commit the two window bodies could
+not stand (they were written over the removed trigger level and margin) and the
+held block's request kind is gone. The window instants survive as the `p`
+tables of
+[line-start-timeline.md](../hardware-state/line-start-timeline.md) (the halt
+view and the arm window, single and double speed) with their rungs; the CPU's
+held-prefetch handling survives in `cpu/execute.rs`, reached through the
+`Bus::halt_prefetch_held` and `Bus::stop_operand_kept` entries.
+
+## The preparation base
+
+`interconnect/hdma.rs` holds the entry points only, each with its contract and
+a `todo!("rederive: vram-dma")` body, plus the opaque `VramDma` state type the
+`Interconnect` holds. Entries: `service_vram_dma`, `vram_dma_set_dispatching`,
+`vram_dma_has_bus` (read by the OAM DMA tick), `vram_dma_read_ff55`,
+`vram_dma_write` (FF51-FF55), `vram_dma_lcd_change`, `vram_dma_mcycle_head`,
+`vram_dma_mcycle_tail`, `vram_dma_hblank_level`, `vram_dma_halt_enter`,
+`vram_dma_halt_not_taken`, `vram_dma_unhalt`, `vram_dma_halt_prefetch_held`,
+`vram_dma_stop_operand_kept`, and the STOP sequence's `vram_dma_stop_begin`,
+`vram_dma_stop_operand`, `vram_dma_stop_unswitched`, `vram_dma_stop_no_pause`,
+`vram_dma_stop_pause`. The block's stolen M-cycles call
+`Interconnect::oam_dma_bus_capture`. The PPU keeps no VRAM-DMA query. The
+interconnect and PPU save-state streams keep a `write_vram_dma_state` /
+`read_vram_dma_state` hole each, and the interconnect's HALT latch group a
+`write_vram_dma_halt_state` / `read_vram_dma_halt_state` hole.
 
 Live: all of it, on CGB. Probed 2026-12-07: removing the window's 3-dot
 margin fails 5 census rows (README, probe table).
@@ -73,7 +97,7 @@ Rows are under `gambatte/dma/` unless prefixed.
 | HALT: no request while halted; wake inside or outside the HBlank | `hdma_late_m0halt*`, `hdma_late_m0unhalt{,_ds}_{1,2}`, `dma/hdma_late_m3halt_m0unhalt` (8), `dma/hdma_m0halt_late_m3unhalt`, mealybug `hdma_during_halt-C` | pinned two-sided |
 | A block that meets the M-cycle after HALT | `hdma_late_m3halt_m2unhalt_{ly,inc}` (18), `hdma_late_ei_m3halt_m2unhalt_{ly,pc}` (9) | pinned |
 | STOP and the speed-switch pause | `hdma_late_m3speedchange_*` (33), `hdma_transition_speedchange_*` (9), `dma/hdma_m0speedchange_late_m3wakeup`, `dma/hdma_m3speedchange_late_m0wakeup` | pinned |
-| The 3-dot margin before the line end in the halt and STOP views | by probe: `hdma_late_enable_lcdoffset3_2`, `hdma_late_m3speedchange_{hdma5,read_hdmadst00}_scx1_ds_1`, `hdma_late_m3speedchange_tima_scx1_ds_{1,2}` | pinned (5 rows); cite them at the code |
+| The 3-dot margin before the line end in the halt and STOP views | by probe: `hdma_late_enable_lcdoffset3_2`, `hdma_late_m3speedchange_hdma5_scx1_ds_1`, `hdma_late_m3speedchange_read_hdmadst00_scx1_ds_1`, `hdma_late_m3speedchange_tima_scx1_ds_{1,2}` | pinned (5 rows); cite them at the code |
 | Invalid sources copy `$FF` | unit test only; the comment notes gambatte behaves differently | **gap** |
 
 ## Design
@@ -106,9 +130,10 @@ the counter-example and the specification records the extra state it needs.
 1. Mutation census, fuzzer, oracle hook.
 2. Specification; implementation in a new module beside `interconnect/hdma.rs`, behind
    `SLOPGB_VRAMDMA=port`; differential clean; default flipped; port deleted.
-3. Save states: `hdma_mode` and `halt_hdma` are replaced by the latch and the
-   armed bit. Translation from v35 is exact by construction of the mapping
-   (`ArmedLcdOn/Off` → armed; `High` → latch 1; `Requested` → pending
+3. Save states: the VRAM DMA state of the old streams is replaced by the
+   latch and the armed bit. Translation from v35 is exact by construction
+   of the mapping (armed with the LCD on or off → armed; a halt that began
+   inside the window → latch 1; a request the halt deferred → pending
    request); the cross-version check proves it on states saved inside halts
    and blocks. One `STATE_VERSION` bump.
 

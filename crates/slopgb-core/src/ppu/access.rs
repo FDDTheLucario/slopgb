@@ -76,7 +76,7 @@ impl Ppu {
         (&self.bg_pal_ram, &self.obj_pal_ram)
     }
 
-    /// VRAM read for CGB HDMA (no mode blocking — the engine is responsible
+    /// VRAM read for CGB VRAM DMA (no mode blocking — the engine is responsible
     /// for scheduling). Doubles as the active-bank view for the
     /// interconnect's side-effect-free `peek`.
     pub fn vram_read_raw(&self, addr: u16) -> u8 {
@@ -119,7 +119,8 @@ impl Ppu {
         (&self.bg_pal_ram, &self.obj_pal_ram)
     }
 
-    /// VRAM write for CGB HDMA.
+    /// Raw VRAM store into the current bank, ignoring the mode locks; used by
+    /// the boot-ROM logo/tile seeding and the VRAM DMA entry points.
     pub fn vram_write_raw(&mut self, addr: u16, value: u8) {
         let i = self.vram_index(addr);
         self.vram[i] = value;
@@ -134,20 +135,8 @@ impl Ppu {
 
     /// True while the PPU is in a real hblank (mode 3 finished on a visible
     /// line); the visible STAT mode-0 window at line starts is excluded.
-    /// The HBlank DMA engine edge-detects [`Self::hdma_trigger_level`]
-    /// (this level led by one dot) instead.
     pub fn hblank_active(&self) -> bool {
         self.enabled && self.line <= 143 && self.render_finished
-    }
-
-    /// The HBlank DMA trigger level: the real hblank of a visible line,
-    /// led by one dot (see [`Self::hdma_lead`]). The interconnect's
-    /// per-dot edge detector flags one block request per rising edge.
-    /// Anchored at the render end (dot D−1 via the lead), independent of
-    /// the visible mode-0 read flip at D−3 (the dma/hdma_start `_1`/`_2`
-    /// pairs pin it there).
-    pub(crate) fn hdma_trigger_level(&self) -> bool {
-        self.enabled && self.line <= 143 && (self.render_finished || self.hdma_lead)
     }
 
     /// This line's dot length: 452 on the LCD-enable glitch line, else 456.
@@ -158,67 +147,6 @@ impl Ppu {
         } else {
             LINE_DOTS
         }
-    }
-
-    /// The HBlank DMA trigger window: inside a visible line's hblank (as
-    /// [`Self::hdma_trigger_level`] sees it), ending 3 dots before the
-    /// line ends (the margin is 3 dots at either speed, and the hblank start
-    /// is the same led anchor). The interconnect
-    /// consults this when a halt/stop entry or wake re-evaluates a pending
-    /// block.
-    pub(crate) fn hdma_period(&self) -> bool {
-        let len = self.line_len();
-        self.hdma_trigger_level() && self.dot + 3 < len
-    }
-
-    /// Whether an HBlank arm (FF55 bit 7) fires its first block at once.
-    /// The STAT register still reads mode 0 through the line wrap, and
-    /// only the line-start dot before mode 2 is excluded. Traced
-    /// against our frame that dot is the last one before our wrap, so the
-    /// window runs to dot `len - 2` on the live (raw) position:
-    /// `dma/hdma_late_enable_ds_1` arms at dot 454 and gets its block,
-    /// `_ds_2` arms at the wrap and `_ds_lcdoffset1_2` at raw dot 455, and
-    /// neither does.
-    pub(crate) fn hdma_arm_window(&self) -> bool {
-        // The arming write's sample has to fall before
-        // `p (-2, -1]` — `dma/hdma_late_enable_{1,2}` arm at `p = -2` (block)
-        // and 2 (none), `hdma_late_enable_lcdoffset3_{1,2}` at -5 (block)
-        // and -1 (none).
-        // In double speed the window runs to `p (-1, 0]`, which is the
-        // expression below (`hdma_late_enable_ds_{1,2}`: `p = -1` block,
-        // 1 none; `hdma_late_enable_ds_lcdoffset1_{1,2}`: -2 and 0).
-        if !self.ds {
-            return self.hdma_period();
-        }
-        self.hdma_trigger_level() && self.dot + 1 < self.line_len()
-    }
-
-    /// The halt view of [`Self::hdma_period`]: the same window with the
-    /// line wrap lagged 2 dots, because the hblank a line just left stays open
-    /// for two dots past the wrap. Read at the halt entry that means the block
-    /// already went (no wake re-trigger); read at the halt wake it means one
-    /// still fires (`Interconnect::vram_dma_unhalt`, halt wake only).
-    ///
-    /// The four `hdma_late_m0halt*` `_1`/`_2` pairs pin the two-dot boundary at
-    /// both speeds and under an LCD-enable shift: `_1` halts at dot 0 (`_1`,
-    /// `_ds_1`), dot 1 (`_ds_lcdoffset1_1`) or the previous line's dot 455
-    /// (`_lcdoffset3_1`, already inside the un-shifted window) and defers its
-    /// second block a whole line, while `_2` halts at dot 2 (`_ds_2`), 3
-    /// (`_ds_lcdoffset1_2`, `_lcdoffset3_2`) or 4 (`_2`) and takes it at the
-    /// wake.
-    ///
-    /// Latching the STAT *register*'s mode bits here instead would hold mode 0
-    /// for a whole M-cycle past the wrap and so suppress
-    /// `_ds_lcdoffset1_2`, `_lcdoffset3_2` and
-    /// `hdma_late_m3halt_m0unhalt_scx2_2` — three rows the two-dot window
-    /// gets right.
-    pub(crate) fn hdma_period_halt(&self) -> bool {
-        // The halt sees the hblank for as long as STAT reads mode 0, to
-        // `p (2, 3]` of the next line. `hdma_late_m0halt_{1,2}` halt at `p` =
-        // 2 (deferred) and 6 (taken), `_lcdoffset3_{1,2}` at -1 and 3. Line
-        // 0 follows the vblank, so there is no hblank to carry over.
-        self.hdma_trigger_level()
-            || (self.enabled && self.dot < line_clock::MODE2_DOT && (1..=144).contains(&self.line))
     }
 
     /// LCDC bit 7 as committed (architectural view).

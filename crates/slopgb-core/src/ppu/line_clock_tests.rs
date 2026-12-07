@@ -248,22 +248,6 @@ fn cgb_locks_under_the_derived_clock() {
         (ppu.line, ppu.dot) = at(1, p);
         assert_eq!(ppu.vram_write_blocked(), blocked, "p = {p}");
     }
-    // hdma_late_m0halt_lcdoffset3_{1,2}: a halt at p = -1 sees the hblank,
-    // one at p = 3 does not; hdma_late_m0halt_1 at p = 2 still does.
-    for (p, hblank) in [(-1, true), (2, true), (3, false)] {
-        let (l, d) = at(2, p);
-        (ppu.line, ppu.dot) = (l, d);
-        ppu.render_finished = l == 1;
-        assert_eq!(ppu.hdma_period_halt(), hblank, "p = {p}");
-    }
-    // hdma_late_enable_{1,2}: an arm sampled at p = -2 gets its block, at
-    // 2 none; hdma_late_enable_lcdoffset3_{1,2}: -5 does, -1 does not.
-    for (p, block) in [(-5, true), (-2, true), (-1, false), (2, false)] {
-        let (l, d) = at(2, p);
-        (ppu.line, ppu.dot) = (l, d);
-        ppu.render_finished = l == 1;
-        assert_eq!(ppu.hdma_arm_window(), block, "p = {p}");
-    }
 }
 
 /// `(line, dot)` a double-speed sample at `p` of `line` sees: one dot
@@ -374,12 +358,4 @@ fn double_speed_locks_under_the_derived_clock() {
     assert!(ppu.vram_write_blocked());
     ppu.line_render_done = true;
     assert!(!ppu.vram_read_blocked() && !ppu.vram_write_blocked());
-    // hdma_late_enable_ds_{1,2}: an arm sampled at p = -1 gets its block,
-    // at 1 none; ..._ds_lcdoffset1_{1,2}: -2 and 0.
-    for (p, block) in [(-2, true), (-1, true), (0, false), (1, false)] {
-        let (l, d) = at_ds(2, p);
-        (ppu.line, ppu.dot) = (l, d);
-        ppu.render_finished = l == 1;
-        assert_eq!(ppu.hdma_arm_window(), block, "p = {p}");
-    }
 }

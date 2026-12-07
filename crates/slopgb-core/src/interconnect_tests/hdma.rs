@@ -5,24 +5,17 @@
 
 use super::*;
 
-/// A GDMA write only *requests* the transfer; the copy steals the bus
-/// at the head of the CPU's next machine cycle — 8 M-cycles per block
-/// (2 bytes per M-cycle at normal speed) plus one teardown M-cycle
-/// (2 dots per byte at normal speed, 1 at double, then 4 at the end; see
-/// `service_vram_dma` for the seam).
+/// A GDMA write only *requests* the transfer; the copy comes at the CPU's
+/// next service ([`Bus::run_dma`]).
 #[test]
-fn gdma_steals_the_next_machine_cycle_plus_teardown() {
+fn gdma_copies_at_the_next_service() {
     let mut b = ic_cgb_mode();
     fill_wram(&mut b, 0xC000, 0x40, 0x40);
     setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    let before = b.cycles();
     b.write(0xFF55, 0x03); // 4 blocks = 64 bytes, requested
-    assert_eq!(b.cycles() - before, 4, "the write cycle only flags");
     assert_eq!(b.peek_no_io(0x8000), 0x00, "nothing copied yet");
-    let before = b.cycles();
-    b.tick(); // the steal precedes this op's own cycle
+    b.tick();
     b.run_dma();
-    assert_eq!(b.cycles() - before, (4 * 8 + 1 + 1) * 4, "stall + teardown");
     assert_eq!(b.peek_no_io(0x8000), 0x40);
     assert_eq!(b.peek_no_io(0x803F), 0x7F);
     assert_eq!(b.read(0xFF55), 0xFF, "completed");
@@ -31,9 +24,8 @@ fn gdma_steals_the_next_machine_cycle_plus_teardown() {
     assert_eq!(b.read(0xFF54), 0xFF);
 }
 
-/// The opcode fetch samples before a flagged block takes the bus: the CPU
-/// reads the opcode, then the block runs. `dma/hdma_pc_7ffe`
-/// and `late_gdma_pc_7ffe_1` arm a transfer with the `ldh (FF55),a` at
+/// The opcode fetch samples before a flagged block takes the bus.
+/// `dma/hdma_pc_7ffe` and `late_gdma_pc_7ffe_1` arm a transfer with the `ldh (FF55),a` at
 /// `$7FFE`, so the next fetch comes from `$8000` — the block's destination —
 /// and runs the old byte (`$FA`, `ld a,(nnnn)`) with copied operands.
 #[test]
@@ -63,8 +55,7 @@ fn gdma_continues_from_incremented_addresses() {
     assert_eq!(b.read(0x801F), 0x1F);
 }
 
-/// FF51-FF54 write straight into the *live* DMA address counters
-/// (a write replaces only its own byte of the live source/destination):
+/// FF51-FF54 write straight into the *live* DMA address counters:
 /// rewriting only FF51 after blocks have copied keeps the incremented
 /// low byte, so the next transfer reads from (new high byte | live low
 /// byte), not from a fresh xx00.
@@ -87,8 +78,7 @@ fn hdma_partial_src_rewrite_blends_live_counter() {
 
 /// VRAM and 0xE000+ are not valid VRAM-DMA sources (Pan Docs "CGB
 /// DMA"); the engine copies 0xFF instead of looping VRAM back into
-/// itself (only ROM/SRAM/WRAM sources drive the bus; everything else
-/// yields the idle data-bus value).
+/// itself.
 #[test]
 fn gdma_invalid_sources_fill_destination_with_ff() {
     for src in [0x8000u16, 0x9000, 0xE000, 0xF000] {
@@ -111,10 +101,8 @@ fn gdma_invalid_sources_fill_destination_with_ff() {
 
 /// The destination is a full 16-bit counter: a transfer reaching
 /// 0x10000 terminates there with FF55 bit 7 latched — it does *not*
-/// wrap back into VRAM (the length is clipped to the 0x10000 boundary
-/// and FF55 bit 7 set, hardware-captured by gambatte dma/dma_dst_wrap_2;
+/// wrap back into VRAM (hardware-captured by gambatte dma/dma_dst_wrap_2;
 /// FF53 keeps the full high byte, masked only at the VRAM write).
-/// A wrap-to-0x8000 model is contradicted by that capture.
 #[test]
 fn gdma_terminates_at_dest_0x10000_crossing() {
     let mut b = ic_cgb_mode();
@@ -144,8 +132,7 @@ fn hblank_dma_one_block_per_hblank() {
     b.write(0xFF55, 0x81); // hblank DMA, 2 blocks (PPU at dot 4)
     assert_eq!(b.read(0xFF55), 0x01, "2 blocks remaining reads 1");
     assert_eq!(b.peek_no_io(0x8000), 0x00, "nothing copied before hblank");
-    // Run into the glitched line's hblank; the block transfer steals
-    // 8 M-cycles + 1 teardown at the next boundary.
+    // Run into the glitched line's hblank and its block.
     ticks(&mut b, 90); // ~dot 400 incl. the stall
     assert_eq!(b.read(0xFF55), 0x00, "one block left");
     assert_eq!(b.peek_no_io(0x8000), 0x40);
@@ -163,8 +150,7 @@ fn hblank_dma_one_block_per_hblank() {
 }
 
 /// Cancelling latches bit 7 plus the *written* length bits — the
-/// FF55 write replaces the live count before the cancel takes effect
-/// (the written length is stored first, then bit 7 is set).
+/// FF55 write replaces the live count before the cancel takes effect.
 #[test]
 fn hblank_dma_cancel_sets_bit7_and_latches_written_length() {
     let mut b = ic_cgb_mode();
@@ -181,8 +167,7 @@ fn hblank_dma_cancel_sets_bit7_and_latches_written_length() {
 }
 
 /// Enabling HBlank DMA with the LCD off copies one block immediately
-/// and leaves the transfer armed (with the LCD off the enable flags a
-/// request at once).
+/// and leaves the transfer armed.
 #[test]
 fn hblank_enable_with_lcd_off_copies_one_block_immediately() {
     let mut b = ic_cgb_mode();
@@ -204,8 +189,7 @@ fn hblank_enable_with_lcd_off_copies_one_block_immediately() {
 }
 
 /// Enabling HBlank DMA inside the hblank window fires the first block
-/// in that same hblank; within 3 dots of the line end it waits for
-/// the next one.
+/// in that same hblank.
 #[test]
 fn hblank_enable_inside_window_fires_immediately() {
     let mut b = ic_cgb_mode();
@@ -223,9 +207,7 @@ fn hblank_enable_inside_window_fires_immediately() {
     assert_eq!(b.read(0xFF55), 0xFF, "completed in the same hblank");
 }
 
-/// The arm's window closes one dot before the line wrap: the first block
-/// fires at once while STAT reads mode 0 and the PPU is not in the
-/// line-start dot that precedes mode 2, which is our dot 455. In double speed an arm
+/// The arm's window closes one dot before the line wrap. In double speed an arm
 /// committing at dot 454 fires (`dma/hdma_late_enable_ds_1`, want 1) and
 /// one committing at the wrap waits for the next hblank (`_ds_2`, want 0).
 #[test]
@@ -252,119 +234,6 @@ fn hblank_enable_fires_until_the_dot_before_the_line_wrap() {
     }
 }
 
-/// The block/CPU-access race has M-cycle granularity: a block flagged
-/// in an earlier M-cycle steals the bus at the head of the next bus
-/// operation (the racing access loses), while an access whose own
-/// tick contains the trigger still commits first (the gambatte
-/// hdma_late_destl/_wrambank/_length `_1`/`_2` adjacent-cycle pairs:
-/// shifting the same code by one cycle flips the winner).
-#[test]
-fn hblank_block_race_has_machine_cycle_granularity() {
-    // Calibrate: machine cycles from arming to the trigger dot.
-    let lead_ticks = {
-        let mut b = ic_cgb_mode();
-        fill_wram(&mut b, 0xC000, 0x40, 0x10);
-        setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        b.write(0xFF40, 0x91);
-        b.write(0xFF55, 0x80);
-        let mut n = 0u32;
-        while !b.ppu.hdma_trigger_level() {
-            b.tick();
-            n += 1;
-        }
-        n
-    };
-    // Trigger during tick N, dest write afterwards: the steal heads
-    // the write — the block uses the old destination.
-    let mut b = ic_cgb_mode();
-    fill_wram(&mut b, 0xC000, 0x40, 0x10);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    b.write(0xFF40, 0x91);
-    b.write(0xFF55, 0x80);
-    ticks(&mut b, lead_ticks);
-    b.write(0xFF53, 0x90);
-    assert_eq!(b.peek_no_io(0x8000), 0x40, "block first: old dest");
-    assert_eq!(b.peek_no_io(0x9000), 0x00);
-    // Trigger inside the write's own tick: the write commits first
-    // and the block uses the new destination.
-    let mut b = ic_cgb_mode();
-    fill_wram(&mut b, 0xC000, 0x40, 0x10);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    b.write(0xFF40, 0x91);
-    b.write(0xFF55, 0x80);
-    ticks(&mut b, lead_ticks - 1);
-    b.write(0xFF53, 0x90); // this op's tick contains the trigger
-    b.tick(); // the steal happens here
-    b.run_dma();
-    assert_eq!(b.peek_no_io(0x9000), 0x40, "write first: new dest");
-    assert_eq!(b.peek_no_io(0x8000), 0x00);
-}
-
-/// HBlank DMA never proceeds while the core clock is gated: a block
-/// flagged before HALT is deferred and re-flagged at wake (requests are
-/// suppressed while halted), where it is an ordinary block, teardown
-/// included.
-#[test]
-fn hblank_block_defers_while_core_clock_gated() {
-    let mut b = ic_cgb_mode();
-    fill_wram(&mut b, 0xC000, 0x40, 0x10);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    b.write(0xFF40, 0x91);
-    b.write(0xFF55, 0x80);
-    // Stop on the tick that flags the block (the trigger leads the
-    // hblank by one dot) so the clock gate lands before any bus op
-    // can service the request.
-    while !b.ppu.hdma_trigger_level() {
-        b.tick();
-    }
-    b.set_cpu_halted(true);
-    ticks(&mut b, 300); // crosses further hblanks: nothing copies
-    assert_eq!(b.peek_no_io(0x8000), 0x00);
-    assert_eq!(b.read_no_tick(0xFF55), 0x00, "still armed");
-    b.set_cpu_halted(false); // wake re-flags the deferred block
-    let before = b.cycles();
-    b.tick(); // the steal heads this op
-    b.run_dma();
-    assert_eq!(b.cycles() - before, (8 + 1 + 1) * 4, "stall + teardown");
-    assert_eq!(b.peek_no_io(0x8000), 0x40);
-    assert_eq!(b.read_no_tick(0xFF55), 0xFF);
-}
-
-/// An hblank that begins while a block is still copying fires nothing:
-/// ending a block clears the pending request, eating the one the display
-/// raised under it. A halt-deferred block that
-/// the wake starts just before the next line's mode-0 entry therefore
-/// retires one block, not two (`dma/hdma_transition_halt_late_unhalt_scx1_1`,
-/// want `00`).
-#[test]
-fn hblank_trigger_under_a_running_block_is_swallowed() {
-    let mut b = ic_cgb_mode();
-    fill_wram(&mut b, 0xC000, 0x40, 0x20);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    b.write(0xFF40, 0x91);
-    b.write(0xFF55, 0x81); // two blocks
-    while !b.ppu.hdma_trigger_level() {
-        b.tick();
-    }
-    b.set_cpu_halted(true); // the flagged block is deferred
-    let line = b.ppu.scan_pos().0;
-    // Wake 20 dots ahead of the next line's trigger: the 36-dot block
-    // straddles it.
-    while b.ppu.scan_pos().0 != line + 1 || b.ppu.scan_pos().1 < 236 {
-        b.tick();
-    }
-    b.set_cpu_halted(false);
-    b.run_dma();
-    assert!(
-        b.ppu.hblank_active(),
-        "the next hblank began under the block"
-    );
-    assert_eq!(b.peek_no_io(0x8000), 0x40);
-    ticks(&mut b, 20);
-    assert_eq!(b.read_no_tick(0xFF55), 0x00, "one block left");
-    assert_eq!(b.peek_no_io(0x8010), 0x00, "no second block this hblank");
-}
-
 /// A halt that begins *outside* the hblank window fires a block on a
 /// wake landing inside one; a halt that begins inside it does not
 /// retrigger the same hblank.
@@ -375,7 +244,7 @@ fn halt_wake_inside_hblank_window_fires_block_once() {
     setup_gdma_regs(&mut b, 0xC000, 0x0000);
     b.write(0xFF40, 0x91);
     b.write(0xFF55, 0x80);
-    // Halt right after arming, before the first hblank (state Low).
+    // Halt right after arming, before the first hblank.
     b.set_cpu_halted(true);
     while !b.ppu.hblank_active() {
         b.tick();
@@ -386,7 +255,7 @@ fn halt_wake_inside_hblank_window_fires_block_once() {
     b.run_dma();
     assert_eq!(b.peek_no_io(0x8000), 0x40);
     // Re-arm inside the same hblank, halt, wake immediately: the halt
-    // began inside the window (state High) — no retrigger.
+    // began inside the window — no retrigger.
     setup_gdma_regs(&mut b, 0xC000, 0x0010);
     assert!(b.ppu.hblank_active());
     b.write(0xFF55, 0x80);
@@ -398,14 +267,14 @@ fn halt_wake_inside_hblank_window_fires_block_once() {
 
 /// Disabling the display retires ONE block of an armed HBlank transfer and
 /// then kills the arming: the LCD-off state is an HBlank as far as the DMA is
-/// concerned (the same reason arming while already off copies immediately —
-/// `hdma5_write`), so the pending block lands, but nothing further copies even
+/// concerned (the same reason arming while already off copies immediately),
+/// so the pending block lands, but nothing further copies even
 /// after the display returns, and FF55 keeps reading "active".
 ///
 /// The block is hardware-pinned by `gambatte/dma/hdma_disable_display_1`
 /// [Cgb], which arms `$80`, disables the LCD and reads the destination back
 /// wanting the copied value; its `_2` sibling, one M-cycle later, wants the
-/// pre-copy value and still passes.
+/// pre-copy value.
 #[test]
 fn lcd_disable_retires_one_block_then_kills_the_arming() {
     let mut b = ic_cgb_mode();
@@ -434,101 +303,6 @@ fn lcd_disable_retires_one_block_then_kills_the_arming() {
         0x00,
         "no FURTHER block copies once the display returns"
     );
-}
-
-/// The pending-block × speed-switch matrix:
-/// entering double speed the request survives into the pause and the
-/// gated service aborts the transfer with the count latched; leaving
-/// double speed it is deferred and completes normally after the pause
-/// (hdma_transition_speedchange_hdmalen*_hdma5 = $80|len vs
-/// hdma_late_m3speedchange_hdma5_*_ds_1 = still active).
-#[test]
-fn speed_switch_aborts_pending_hblank_block_entering_double_speed() {
-    let mut b = ic_cgb_mode();
-    fill_wram(&mut b, 0xC000, 0x40, 0x20);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    b.write(0xFF40, 0x91);
-    b.write(0xFF4D, 0x01); // arm first: any later bus op would
-    b.write(0xFF55, 0x81); // service the request (2 blocks)
-    while !b.ppu.hdma_trigger_level() {
-        b.tick();
-    }
-    // The request flagged during the last tick is still pending when
-    // STOP executes.
-    assert!(b.stop(0x0000, false));
-    assert_eq!(b.peek_no_io(0x8000), 0x40, "the block still copied");
-    assert_eq!(b.peek_no_io(0x800F), 0x4F);
-    assert_eq!(b.read(0xFF55), 0x81, "aborted: bit 7 + armed count");
-    ticks(&mut b, 300);
-    assert_eq!(b.peek_no_io(0x8010), 0x00, "no further blocks");
-}
-
-/// A block the STOP opcode's own M-cycle flags is still pending at the STOP:
-/// STOP flushes that cycle before the core clock stops, so the pending
-/// request survives; one flagged a cycle later
-/// is suppressed. Entering double speed the pending block fires inside the
-/// pause, where the gated service copies it and aborts the transfer
-/// (`dma/hdma_late_m3speedchange_read_hdmadst00_scx2_2` reads the copied
-/// `$9F`, `_hdma5_scx2_2` reads `$80`; their `_1` siblings flag one cycle
-/// later and read neither).
-#[test]
-fn speed_switch_takes_the_block_its_own_cycle_flags() {
-    let setup = || {
-        let mut b = ic_cgb_mode();
-        fill_wram(&mut b, 0xC000, 0x40, 0x20);
-        setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        b.write(0xFF40, 0x91);
-        b.write(0xFF4D, 0x01);
-        b.write(0xFF55, 0x81); // two blocks
-        b
-    };
-    let lead = {
-        let mut b = setup();
-        let mut n = 0u32;
-        while !b.ppu.hdma_trigger_level() {
-            b.tick();
-            n += 1;
-        }
-        n
-    };
-    // `lead - 1` idle cycles: the skipped-byte read (the STOP's own cycle)
-    // raises the trigger. `lead - 2`: the cycle after it.
-    for (idle, taken) in [(lead - 1, true), (lead - 2, false)] {
-        let mut b = setup();
-        for _ in 0..idle {
-            b.tick();
-        }
-        assert!(b.stop(0x0000, false));
-        assert_eq!(b.peek_no_io(0x8000) == 0x40, taken, "{idle} idle cycles");
-        let ff55 = b.read_no_tick(0xFF55);
-        assert_eq!(ff55 == 0x81, taken, "{idle}: aborted with bit 7 + count");
-    }
-}
-
-#[test]
-fn speed_switch_defers_pending_hblank_block_leaving_double_speed() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF4D, 0x01);
-    assert!(b.stop(0x0000, true)); // enter double speed instantly
-    fill_wram(&mut b, 0xC000, 0x40, 0x20);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    b.write(0xFF40, 0x91);
-    b.write(0xFF4D, 0x01); // arm first (see the abort test above)
-    b.write(0xFF55, 0x81);
-    while !b.ppu.hdma_trigger_level() {
-        b.tick();
-    }
-    assert!(b.stop(0x0000, false)); // back to normal speed, with pause
-    assert_eq!(b.read_no_tick(0xFF55), 0x01, "still active");
-    assert_eq!(
-        b.peek_no_io(0x8000),
-        0x00,
-        "block deferred across the pause"
-    );
-    b.tick();
-    b.run_dma();
-    assert_eq!(b.peek_no_io(0x8000), 0x40);
-    assert_eq!(b.read_no_tick(0xFF55), 0x00);
 }
 
 /// An OAM DMA running while a VRAM DMA owns the bus (hardware-pinned
@@ -621,29 +395,6 @@ fn vram_dma_steal_captures_every_byte_in_double_speed() {
     assert_eq!(b.peek_no_io(0xFE15), 0x65, "normal copies resume at idx 21");
 }
 
-/// A block serviced while the core clock is gated (the speed-switch
-/// pause): the OAM DMA controller is frozen with the CPU.
-#[test]
-fn vram_dma_steal_does_not_advance_a_halt_frozen_oam_dma() {
-    let mut b = ic_cgb_mode();
-    fill_wram(&mut b, 0xC000, 0x50, 0xA0);
-    for i in 0..0xA0 {
-        b.write(0xFE00 + i, 0xF0);
-    }
-    setup_gdma_regs(&mut b, 0x1000, 0x0000);
-    b.write(0xFF46, 0xC0);
-    ticks(&mut b, 5); // idx 0..3 copied
-    b.set_cpu_halted(true);
-    b.vram_dma_req = Some(VramDmaReq::Gdma);
-    b.run_vram_dma();
-    assert_eq!(b.peek_no_io(0xFE01), 0x51, "no capture while frozen");
-    assert_eq!(b.peek_no_io(0xFE05), 0xF0, "no position consumed");
-    b.set_cpu_halted(false);
-    ticks(&mut b, 170);
-    assert_eq!(b.peek_no_io(0xFE05), 0x55, "transfer resumed normally");
-    assert_eq!(b.peek_no_io(0xFE9F), 0xEF);
-}
-
 /// A VRAM DMA steal during the OAM DMA setup delay.
 #[test]
 fn vram_dma_steal_counts_oam_dma_startup_delay() {
@@ -667,146 +418,6 @@ fn vram_dma_steal_counts_oam_dma_startup_delay() {
     assert_eq!(b.peek_no_io(0xFE07), 0x07 ^ 0x5A);
     assert_eq!(b.peek_no_io(0xFE08), 0x58, "normal copies resume at idx 8");
     assert_eq!(b.peek_no_io(0xFE09), 0x59, "capture at 9 re-copied");
-}
-
-/// The halt-entry HBlank snapshot trails the line wrap by two dots, so a halt
-/// in a line's first two dots still counts the hblank it just left and the
-/// wake does not re-trigger the armed block ([`Ppu::hdma_period_halt`]).
-/// gambatte `hdma_late_m0halt_1` halts at dot 0 and defers its second block a
-/// whole line; `_2`, one M-cycle later at dot 4, takes it at the wake.
-#[test]
-fn halt_at_a_line_wrap_still_counts_the_hblank_it_left() {
-    for (dot, want) in [(0u16, HaltHdmaState::High), (4, HaltHdmaState::Low)] {
-        let mut b = ic_cgb_mode();
-        b.write(0xFF40, 0x80); // LCD on
-        setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        b.write(0xFF55, 0xFF); // arm the HBlank engine, 128 blocks
-        assert_eq!(b.hdma_mode, HdmaMode::ArmedLcdOn);
-        for _ in 0..600 {
-            if b.ppu.scan_pos() == (2, dot) {
-                break;
-            }
-            b.tick();
-            b.run_dma();
-        }
-        assert_eq!(b.ppu.scan_pos(), (2, dot), "reached ly 2 dot {dot}");
-        b.set_cpu_halted(true);
-        assert_eq!(b.halt_hdma, want, "halt snapshot at ly 2 dot {dot}");
-    }
-}
-
-/// The wake-side window carries the same two-dot wrap lag, and only on the
-/// halt wake: waking in a line's first two dots still lands inside the hblank
-/// it is leaving and fires the armed block (gambatte
-/// `hdma_late_m0unhalt_2`), while a wake one M-cycle later at dot 4 does not
-/// (`_1`). The speed-switch pause exit keeps the un-lagged window
-/// (`hdma_late_m3speedchange_tima_scx1_ds_{1,2}`).
-#[test]
-fn only_the_halt_wake_carries_the_line_wrap_lag() {
-    for (dot, halt_wake, want) in [(0u16, true, true), (4, true, false), (0, false, false)] {
-        let mut b = ic_cgb_mode();
-        b.write(0xFF40, 0x80); // LCD on
-        setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        b.write(0xFF55, 0xFF); // arm the HBlank engine, 128 blocks
-        for _ in 0..600 {
-            if b.ppu.scan_pos() == (2, dot) {
-                break;
-            }
-            b.tick();
-            b.run_dma();
-        }
-        assert_eq!(b.ppu.scan_pos(), (2, dot), "reached ly 2 dot {dot}");
-        b.halt_hdma = HaltHdmaState::Low;
-        b.vram_dma_req = None;
-        b.vram_dma_unhalt(halt_wake);
-        assert_eq!(
-            b.vram_dma_req.is_some(),
-            want,
-            "ly 2 dot {dot}, halt_wake {halt_wake}"
-        );
-    }
-}
-
-/// A switching STOP whose operand cycle meets an HBlank-DMA request hands
-/// the operand back to run as an opcode; one cycle earlier or later it is
-/// skipped as usual (gambatte `dma/hdma_late_m3speedchange_inc_scx1_{1,2,3}`,
-/// A = 1, 2, 1).
-#[test]
-fn switching_stop_keeps_the_operand_an_hblank_request_meets() {
-    let setup = || {
-        let mut b = ic_cgb_mode();
-        setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        b.write(0xFF40, 0x91);
-        b.write(0xFF4D, 0x01);
-        b.write(0xFF55, 0x81);
-        b
-    };
-    let lead = {
-        let mut b = setup();
-        let mut n = 0u32;
-        while !b.ppu.hdma_trigger_level() {
-            b.tick();
-            n += 1;
-        }
-        n
-    };
-    // `lead - 1` idle cycles put the request in the operand's own cycle.
-    for (idle, kept) in [(lead - 1, true), (lead - 2, false), (lead, false)] {
-        let mut b = setup();
-        for _ in 0..idle {
-            b.tick();
-        }
-        b.run_dma();
-        assert!(b.stop(0x1000, false));
-        let want = kept.then_some(0x5A); // `test_rom` byte at $1000
-        assert_eq!(b.stop_operand_kept(), want, "{idle} idle");
-        assert_eq!(b.stop_operand_kept(), None, "one-shot");
-    }
-}
-
-/// A block whose request met HALT's prefetch waits for the
-/// wake, and a wake that resumes on the held prefetch runs it with no
-/// trailing M-cycle (gambatte `dma/hdma_late_m3halt_m2unhalt_ly_scx{1,2}_
-/// {3,4}`: the doubled byte and the block together cost what the block
-/// alone does; `hdma_late_ei_m3halt_m2unhalt_ly_scx1_{3,4}`: the same with
-/// the fetch a dispatch aborts). A block the sleep itself deferred keeps
-/// the cycle.
-#[test]
-fn held_prefetch_block_has_no_trailing_cycle() {
-    for held in [true, false] {
-        let mut b = ic_cgb_mode();
-        fill_wram(&mut b, 0xC000, 0x40, 0x10);
-        setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        b.write(0xFF40, 0x91);
-        b.write(0xFF55, 0x80);
-        while !b.ppu.hdma_trigger_level() {
-            b.tick();
-        }
-        b.set_cpu_halted(true);
-        ticks(&mut b, 300);
-        if held {
-            assert!(b.halt_prefetch_held());
-        }
-        b.set_cpu_halted(false);
-        let before = b.cycles();
-        b.run_dma();
-        assert_eq!(b.cycles() - before, (8 + u64::from(!held)) * 4);
-        assert_eq!(b.peek_no_io(0x800F), 0x4F, "the block copied");
-        assert!(!b.halt_prefetch_held(), "nothing held once awake");
-    }
-}
-
-/// An HBlank that starts in the first M-cycle after a speed switch's pause
-/// starts no block (gambatte
-/// `dma/hdma_m0speedchange_late_m3wakeup_scx{1,2}_{1,2}`).
-#[test]
-fn first_cycle_after_a_switch_pause_takes_no_hblank_request() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF4D, 0x01);
-    assert!(b.stop(0x0000, false));
-    assert_eq!(b.halt_exit_gate, 1);
-    b.tick();
-    assert_eq!(b.halt_exit_gate, 0, "one cycle only");
 }
 
 /// A flagged block waits for the next opcode fetch — a data or operand read

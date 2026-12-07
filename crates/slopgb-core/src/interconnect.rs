@@ -46,6 +46,7 @@ mod tick;
 // as unqualified names.
 use phase::*;
 
+use hdma::VramDma;
 use oam_dma::OamDma;
 
 pub use debug::CdlRange;
@@ -64,48 +65,6 @@ const IF_STAT_BIT: u8 = 0x02;
 struct MCycleTrace {
     addrs: Vec<u16>,
     out: Vec<u8>,
-}
-
-/// HBlank DMA arming, encoded in the next-block time:
-/// `disabled_time` = off, `disabled_time - 1` = armed with the LCD off,
-/// a real mode-0 time = armed with the LCD on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HdmaMode {
-    Disabled,
-    ArmedLcdOff,
-    ArmedLcdOn,
-}
-
-/// A flagged VRAM-DMA request, serviced at the head of the CPU's next bus
-/// operation (see [`Interconnect::service_vram_dma`] for the exact seam the
-/// `_1`/`_2` ROM pairs pin).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VramDmaReq {
-    /// One 16-byte HBlank block.
-    Hblank,
-    /// One 16-byte HBlank block that met the M-cycle after a HALT or STOP
-    /// opcode and waited for the wake: it has no trailing M-cycle (see
-    /// [`Interconnect::vram_dma_unhalt`]).
-    HblankHeld,
-    /// The whole remaining length at once.
-    Gdma,
-}
-
-/// HBlank-DMA bookkeeping across a halt (HALT, deep STOP, or the
-/// speed-switch pause). While the core clock is gated the LCD's mode-0
-/// entries do not flag block requests; this
-/// records what the wake must re-evaluate.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HaltHdmaState {
-    /// Halt began outside the hblank window: a wake landing inside one
-    /// fires a block.
-    Low,
-    /// Halt began *inside* the hblank window: the same hblank must not
-    /// retrigger at wake.
-    High,
-    /// A flagged block request was deferred by the halt; the wake
-    /// re-flags it.
-    Requested,
 }
 
 /// How long the cartridge data bus holds an undriven byte, in normal-speed
@@ -177,20 +136,9 @@ pub struct Interconnect {
     /// that cycle's wake check takes no flag set inside it
     /// (`halt_wake_mid_impl`). 0 otherwise.
     halt_entry_if: u8,
-    /// CGB: M-cycles left of the window after a HALT that did
-    /// not hold (IME clear, an interrupt already pending). 2 while HALT's
-    /// prefetch is ahead, 1 for the M-cycle after it, in which an HBlank
-    /// starts no HBlank-DMA block (`fold_ppu_events`). Also 1 for the first
-    /// M-cycle after a speed switch's pause (`stop_impl`). 0 otherwise.
-    halt_exit_gate: u8,
     /// M-cycles until the DIV reset of a speed switch taken with an interrupt
     /// pending (`stop_div_reset_step`). 0 when none is in flight.
     stop_div_reset_in: u8,
-    /// The running CPU's interrupt dispatch is mid-sequence: a flagged VRAM
-    /// DMA block must not steal the bus until it finishes (a block starts only
-    /// after an opcode fetch). Set and cleared inside one
-    /// dispatch, so it is always false at an instruction boundary.
-    dma_dispatch_hold: bool,
     /// Dispatch-ack source sync-ahead: a dispatch's IF clear lands slightly
     /// *into* the low-push M-cycle, so it also consumes a re-set of the acked
     /// source just after the ack (serial 3 + CGB dots, timer 2 + CGB, LCD 2).
@@ -221,48 +169,12 @@ pub struct Interconnect {
     cpu_halted: bool,
 
     // CGB VRAM DMA (FF51-FF55).
-    /// Live source address counter as assembled from HDMA1/2 writes and
-    /// advanced by the engine.
-    hdma_src: u16,
-    /// Live destination counter, FULL 16 bits: only the VRAM write masks
-    /// it to 0x1FFF, and the transfer terminates when the counter crosses
-    /// 0x10000.
-    hdma_dst: u16,
-    /// FF55 as the live register: bits 0-6 =
-    /// remaining blocks - 1, bit 7 set = no HBlank transfer registered
-    /// (completion, cancel, or halted abort). Reads back verbatim.
-    hdma5: u8,
-    /// HBlank DMA arming (see [`HdmaMode`]).
-    hdma_mode: HdmaMode,
-    /// Flagged block/GDMA request awaiting the next bus operation.
-    vram_dma_req: Option<VramDmaReq>,
-    /// HBlank-DMA state across a core-clock gate (see [`HaltHdmaState`]).
-    halt_hdma: HaltHdmaState,
-    /// Previous `hblank_active` level for the per-dot mode-0 edge detector.
-    hdma_prev_hblank: bool,
-    /// This M-cycle's HBlank-DMA trigger phase (the dot-END eighth), or
-    /// `None` if the level did not cross here. A CPU read whose own cycle
-    /// flags the block samples before it (`hdma_start_1` reads its VRAM
-    /// destination in the trigger's own cycle and must see the untransferred
-    /// `$00`), and a switching STOP keeps a block its own cycle flagged
-    /// (`Interconnect::stop_impl`). Cleared per M-cycle by
-    /// `reset_mcycle_edges`, so it never outlives its own cycle and needs no
-    /// save-state slot.
-    hdma_trigger_edge: Option<u8>,
-    /// The operand byte the switching STOP in progress keeps (see
-    /// `stop_impl`). Set and taken inside one STOP instruction
-    /// ([`Bus::stop_operand_kept`]), so it takes no save-state slot.
-    stop_operand_kept: Option<u8>,
-    /// The halt wake in progress resumes on a held prefetch
-    /// ([`Bus::halt_prefetch_held`]). Set and cleared inside one CPU step,
-    /// so it takes no save-state slot.
-    halt_pc_held: bool,
-    /// Re-entrancy guard: a VRAM DMA transfer is stalling the CPU and
-    /// ticking the machine internally.
-    vram_dma_stall: bool,
-    /// Set for the stolen byte-copy M-cycles of a VRAM DMA service (not
-    /// the teardown cycle): the VRAM DMA owns the bus.
-    vram_dma_owns_bus: bool,
+    /// The CGB VRAM DMA engine ([`VramDma`]).
+    #[expect(
+        dead_code,
+        reason = "rederive: vram-dma, read once the entry points are implemented"
+    )]
+    vram_dma: VramDma,
 
     // CGB misc registers.
     /// FF56 RP bits 0/6/7 as written. No IR peer is modelled: bit 1
@@ -362,8 +274,6 @@ impl Interconnect {
             ie: 0,
             if_late: 0,
             halt_entry_if: 0,
-            dma_dispatch_hold: false,
-            halt_exit_gate: 0,
             stop_div_reset_in: 0,
             ack_squash_mask: 0,
             ack_squash_ticks: 0,
@@ -371,18 +281,7 @@ impl Interconnect {
             dma_reg: 0,
             oam_dma: OamDma::default(),
             cpu_halted: false,
-            hdma_src: 0,
-            hdma_dst: 0,
-            hdma5: 0xFF,
-            hdma_mode: HdmaMode::Disabled,
-            vram_dma_req: None,
-            halt_hdma: HaltHdmaState::Low,
-            hdma_prev_hblank: false,
-            hdma_trigger_edge: None,
-            stop_operand_kept: None,
-            halt_pc_held: false,
-            vram_dma_stall: false,
-            vram_dma_owns_bus: false,
+            vram_dma: VramDma::default(),
             rp: 0,
             ff72: 0,
             ff73: 0,

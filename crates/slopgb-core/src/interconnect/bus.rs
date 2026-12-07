@@ -12,16 +12,8 @@ use super::*;
 impl Bus for Interconnect {
     fn read(&mut self, addr: u16) -> u8 {
         self.tick_machine();
-        // An opcode fetch samples first and the block follows it in
-        // `Bus::run_dma` (see `Bus::fetch`). That is the only seam — a
-        // block waits for the instruction in progress, operand and data
-        // reads included. mealybug `dma/hdma_timing-C` reads FF55
-        // around the block (SCX 1 / SCX 2, both speeds): with the request
-        // in the `ldh a,(n)`'s operand cycle the read still finds the block
-        // pending; one `nop` later, the request in the opcode fetch, it
-        // finds it done. gambatte `hdma_transition_halt_late_unhalt_ldaaimm_
-        // hdma_scx1_1`: an `ld a,(nn)` whose first operand cycle takes the
-        // request reads its destination uncopied.
+        // An opcode fetch samples first and a VRAM-DMA block follows it in
+        // `Bus::run_dma` (see `Bus::fetch`).
         self.maybe_oam_bug(addr, OamBugKind::Read);
         self.check_access(addr, false);
         let value = self.read_no_tick(addr);
@@ -192,7 +184,7 @@ impl Bus for Interconnect {
     }
 
     fn set_dispatching(&mut self, on: bool) {
-        self.dma_dispatch_hold = on;
+        self.vram_dma_set_dispatching(on);
     }
 
     fn ack(&mut self, bit: u8) {
@@ -204,12 +196,11 @@ impl Bus for Interconnect {
     }
 
     fn halt_prefetch_held(&mut self) -> bool {
-        self.halt_pc_held = self.cpu_halted && self.halt_hdma == HaltHdmaState::Requested;
-        self.halt_pc_held
+        self.vram_dma_halt_prefetch_held()
     }
 
     fn stop_operand_kept(&mut self) -> Option<u8> {
-        self.stop_operand_kept.take()
+        self.vram_dma_stop_operand_kept()
     }
 
     fn set_halted(&mut self, halted: bool) {
@@ -219,7 +210,7 @@ impl Bus for Interconnect {
     fn pending_halt_entry(&mut self) -> u8 {
         let w = self.halt_entry_impl();
         if w != 0 && self.model.is_cgb() {
-            self.halt_exit_gate = 2;
+            self.vram_dma_halt_not_taken();
         }
         w
     }

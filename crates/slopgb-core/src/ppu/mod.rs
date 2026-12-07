@@ -26,7 +26,7 @@
 //! | 4            | STAT mode reads 2; OAM writes blocked; LYC compare valid (line 0's OAM pulse sits here, with its own dispatch-late/m1-blocked rules — see `stat_update_tick`) |
 //! | 80           | VRAM reads blocked (the serial scan's last entry latch sits at dot 81 — see §Dot-serial OAM scan) |
 //! | 84           | STAT mode reads 3; VRAM writes blocked |
-//! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden lines, whose OBJ fetches cost 6 dots each: the flip stays on its mooneye dot while the pixels shift — see `OBJ_FETCH_DOTS`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchors (HBlank-DMA trigger, CGB palette-RAM blocking) stay at P |
+//! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden lines, whose OBJ fetches cost 6 dots each: the flip stays on its mooneye dot while the pixels shift — see `OBJ_FETCH_DOTS`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchor (CGB palette-RAM blocking) stays at P |
 //!
 //! VBlank: line 144 dots 0-3 still read STAT mode 0 (the mode-0 IRQ source
 //! stays asserted, keeping the STAT line gapless for `stat_irq_blocking`);
@@ -355,8 +355,7 @@ pub struct Ppu {
     /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths
     /// (projection + the `advance_lx` pipe-end fallback); reset at line start,
     /// `m0_unflip`, and LCD transitions. Read by the FF0F peeks
-    /// (`stat_irq/ff0f.rs`) and the halt-wake flip peek
-    /// ([`Self::m0_stat_flip_reached`]).
+    /// (`stat_irq/ff0f.rs`).
     flip_dot: u16,
     /// The mode-0 STAT IRQ source level: rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
@@ -401,14 +400,9 @@ pub struct Ppu {
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).
     lyc_ev_m_staged: Option<(u8, u8)>,
     /// Mode 3 actually finished (pixel 160 shipped, dot D). This is the
-    /// anchor the HBlank-DMA machinery and CGB palette-RAM blocking were
-    /// calibrated against (gambatte dma/hdma_start `_1`/`_2` pairs); the
-    /// visible flip above leads it by 3 dots and must not retime them.
+    /// anchor CGB palette-RAM blocking was calibrated against; the visible
+    /// flip above leads it by 3 dots and must not retime it.
     render_finished: bool,
-    /// Pixel 159 shipped: the HBlank DMA trigger leads the mode-3 end by
-    /// one dot (the dma/hdma_start and hdma_late_* `_1`/`_2` adjacent-cycle
-    /// pairs pin the lead). See [`Self::hdma_trigger_level`].
-    hdma_lead: bool,
     /// The dot the render pipe ended this line (pixel 160
     /// shipped, `render_finished` rise; 0 = not yet this line). The CGB
     /// palette-RAM read/write unblock trails it by 1 dot at single speed and

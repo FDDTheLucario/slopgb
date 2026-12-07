@@ -4,7 +4,7 @@
 //! Interconnect save-state (de)serialization (a second `impl Interconnect`
 //! block; see `crate::state`). Delegates the peripherals to their own
 //! serializers and writes the interconnect's own volatile state (WRAM/HRAM, IF/
-//! IE, the STAT sub-dot edges, the OAM-DMA + HDMA
+//! IE, the STAT sub-dot edges, the OAM-DMA + VRAM-DMA
 //! engines, CGB misc regs).
 //!
 //! NOT serialized: `model`/`cgb_mode` (ROM-derived — a state loads into a
@@ -12,65 +12,13 @@
 //! attachment is machine *construction*, like the ROM itself — a state loads
 //! into a machine already built with the same boot-ROM-or-not configuration),
 //! and the debugger-only fields (watchpoints, profiler, exception mask) —
-//! those are live UI state, left untouched by a load; and `dma_dispatch_hold`
-//! `stop_operand_kept` and `halt_pc_held` (set and cleared inside a single
-//! interrupt dispatch / STOP instruction / halt wake, so always clear at the
-//! instruction boundary a state is taken on). Every other field is
-//! serialized. Fields that stopped being written (v36) are skipped when an
-//! older stream carries them.
+//! those are live UI state, left untouched by a load. Every other field is
+//! serialized (the VRAM-DMA engine's through `write_vram_dma_state`). Fields
+//! that stopped being written (v36) are skipped when an older stream carries
+//! them.
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
-
-impl HdmaMode {
-    fn tag(self) -> u8 {
-        match self {
-            HdmaMode::Disabled => 0,
-            HdmaMode::ArmedLcdOff => 1,
-            HdmaMode::ArmedLcdOn => 2,
-        }
-    }
-    fn from_tag(t: u8) -> Self {
-        match t {
-            0 => HdmaMode::Disabled,
-            1 => HdmaMode::ArmedLcdOff,
-            _ => HdmaMode::ArmedLcdOn,
-        }
-    }
-}
-impl VramDmaReq {
-    fn tag(self) -> u8 {
-        match self {
-            VramDmaReq::Hblank => 0,
-            VramDmaReq::HblankHeld => 1,
-            VramDmaReq::Gdma => 2,
-        }
-    }
-    fn from_tag(t: u8) -> Self {
-        match t {
-            // Tag 1 was a halt-deferred block, now an ordinary one.
-            0 => VramDmaReq::Hblank,
-            1 => VramDmaReq::HblankHeld,
-            _ => VramDmaReq::Gdma,
-        }
-    }
-}
-impl HaltHdmaState {
-    fn tag(self) -> u8 {
-        match self {
-            HaltHdmaState::Low => 0,
-            HaltHdmaState::High => 1,
-            HaltHdmaState::Requested => 2,
-        }
-    }
-    fn from_tag(t: u8) -> Self {
-        match t {
-            0 => HaltHdmaState::Low,
-            1 => HaltHdmaState::High,
-            _ => HaltHdmaState::Requested,
-        }
-    }
-}
 
 impl Interconnect {
     pub(crate) fn write_state(&self, w: &mut Writer) {
@@ -95,7 +43,7 @@ impl Interconnect {
         w.u8(self.ie);
         w.u8(self.if_late);
         w.u8(self.halt_entry_if);
-        w.u8(self.halt_exit_gate);
+        self.write_vram_dma_halt_state(w);
         w.u8(self.stop_div_reset_in);
         w.u8(self.ack_squash_mask);
         w.u8(self.ack_squash_ticks);
@@ -103,21 +51,7 @@ impl Interconnect {
 
         self.write_oam_dma_state(w);
 
-        w.u16(self.hdma_src);
-        w.u16(self.hdma_dst);
-        w.u8(self.hdma5);
-        w.u8(self.hdma_mode.tag());
-        match self.vram_dma_req {
-            Some(v) => {
-                w.bool(true);
-                w.u8(v.tag());
-            }
-            None => w.bool(false),
-        }
-        w.u8(self.halt_hdma.tag());
-        w.bool(self.hdma_prev_hblank);
-        w.bool(self.vram_dma_stall);
-        w.bool(self.vram_dma_owns_bus);
+        self.write_vram_dma_state(w);
 
         w.u8(self.rp);
         w.u8(self.ff72);
@@ -188,19 +122,7 @@ impl Interconnect {
 
         self.read_oam_dma_state(r)?;
 
-        self.hdma_src = r.u16()?;
-        self.hdma_dst = r.u16()?;
-        self.hdma5 = r.u8()?;
-        self.hdma_mode = HdmaMode::from_tag(r.u8()?);
-        self.vram_dma_req = if r.bool()? {
-            Some(VramDmaReq::from_tag(r.u8()?))
-        } else {
-            None
-        };
-        self.halt_hdma = HaltHdmaState::from_tag(r.u8()?);
-        self.hdma_prev_hblank = r.bool()?;
-        self.vram_dma_stall = r.bool()?;
-        self.vram_dma_owns_bus = r.bool()?;
+        self.read_vram_dma_state(r)?;
 
         self.rp = r.u8()?;
         self.ff72 = r.u8()?;
@@ -210,7 +132,7 @@ impl Interconnect {
         Ok(())
     }
 
-    /// The HALT-entry IF latch, the HALT-exit HDMA gate and the fields around
+    /// The HALT-entry IF latch, the VRAM-DMA HALT state and the fields around
     /// them (v2 on). Both bytes held other HALT state until they were re-meant
     /// in place late in v25, so up to v25 they are dropped and keep the fresh
     /// value.
@@ -219,13 +141,12 @@ impl Interconnect {
         let halt_entry_if = r.u8()?;
         if r.version() < 36 {
             // retired: `ack_squash_deadline_t` (8), `wake_skew` (4),
-            // `machine_now` (8), `vram_dma_req_pre` (1), `stat_vis_from_t` (8)
+            // `machine_now` (8), a VRAM-DMA request copy (1), `stat_vis_from_t` (8)
             r.skip(29)?;
         }
-        let halt_exit_gate = r.u8()?;
+        self.read_vram_dma_halt_state(r, current)?;
         if current {
             self.halt_entry_if = halt_entry_if;
-            self.halt_exit_gate = halt_exit_gate;
         }
         if r.version() >= 28 {
             self.stop_div_reset_in = r.u8()?;

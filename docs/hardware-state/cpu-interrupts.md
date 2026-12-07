@@ -28,8 +28,8 @@
   (`late_if_via_sp_if_1`, outFD = pushed `$7F` less bit 1).
 - The acknowledge follows the low push. SameBoy clears IF two T-cycles into
   that M-cycle; the windows below are the remainder.
-- The whole dispatch holds any flagged VRAM-DMA block — see
-  [`dma.md`](dma.md).
+- The whole dispatch holds any flagged VRAM-DMA block (see
+  [`vram-dma.md`](../rederivation/vram-dma.md)).
 
 ### The LYC-anchor halt-wake dot (CGB single speed)
 
@@ -65,9 +65,9 @@ Giving a pure-LYC rise the same second-half law (a `lyc_rise` flag drained in
 cc, 0))`, scoped to CGB single speed) moves every anchor to dot 24 and scores
 **+13/−5** over the corpus. Not shipped: the five are currently green —
 `hdma_late_{destl,length,wrambank}_1`, `hdma_start_scx{2,3}_1` — and they lose
-because the +4 walks their observation into the HBlank-DMA service M-cycle, which
-is a second, independent offset (`dma.md`, "the HBlank service lag"). The two land
-together or not at all.
+because the +4 walks their observation into the VRAM DMA service M-cycle, which
+is a second, independent offset (the VRAM DMA rederivation,
+[`vram-dma.md`](../rederivation/vram-dma.md)). The two land together or not at all.
 
 ## Dispatch-ack source sync-ahead
 
@@ -110,12 +110,6 @@ raised inside that cycle wakes the CPU one M-cycle later
 (`halt/late_m0irq_halt_m0stat_scx3_{1b,1c}` against `_{2a,2b}`). CGB uses the
 plain `pending_halt_wake`.
 
-`Ppu::m0_stat_flip_reached` is a pure peek of whether the mode-0 flip falls in
-the current M-cycle (`[flip, flip+4)`, flip = `flip_dot` or
-`projected_flip_dot`). The halt wake's HBlank-DMA re-evaluation
-(`Interconnect::vram_dma_unhalt`) uses it, so a wake in the flip's own M-cycle
-counts as inside the hblank.
-
 ## HALT/STOP clock gating
 
 - HALT/STOP gate the CPU core clock via `Bus::set_halted`, engaging only *after* the post-HALT prefetch M-cycle; the OAM DMA engine freezes with it.
@@ -126,7 +120,7 @@ counts as inside the hblank.
 | MGB | PPU's OAM scan renders the glitch sprite (`test-roms-src/madness/mgb_oam_dma_halt_sprites.s`) |
 | Other models | unreferenced — they keep the $FF scan disconnect, which gambatte's dmg08-verified oamdma_late_halt_stat rows pin for selection |
 
-- HBlank DMA also never proceeds while the gate is on: a pending block defers (`Interconnect::halt_hdma`) and re-fires at the wake (derived line clock: see [`dma.md`](dma.md), "An HBlank request in the M-cycle after HALT or STOP", for the request that meets HALT's prefetch or STOP's operand).
+- VRAM DMA and the gate: see [`vram-dma.md`](../rederivation/vram-dma.md).
 
 ## CGB speed switch (STOP, KEY1 armed)
 
@@ -230,12 +224,8 @@ running timer on the DMG family (given B/C's carry), what CPU CGB E does in
 its extra M-cycle, and the PPU's pace through a switch taken with an interrupt
 pending.
 
-Pending HBlank block across the switch (`hdma_transition_speedchange` matrix):
-
-| Transition | Pending HBlank block |
-|---|---|
-| Entering DS | aborts the block (FF55 \|= $80, count latched) |
-| Leaving DS | defers it |
+A pending VRAM DMA request across the switch is part of the VRAM DMA
+rederivation ([`vram-dma.md`](../rederivation/vram-dma.md)).
 
 ### The pause matches SameBoy; the post-STOP read frame does not (2026-12-05)
 

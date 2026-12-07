@@ -122,7 +122,7 @@ impl Interconnect {
     /// Advance the controller by one M-cycle. Called by `tick_machine` at
     /// the head of every machine M-cycle, after the timer and before the
     /// cycle's PPU dots; also during HALT/STOP (`cpu_halted`) and during
-    /// the byte-copy M-cycles of a VRAM DMA (`vram_dma_owns_bus`).
+    /// the byte-copy M-cycles of a VRAM DMA ([`Self::vram_dma_has_bus`]).
     ///
     /// The head of the M-cycle stores the byte read in the last running one
     /// and clocks the PPU's cut-off from that cycle's ownership. A gated
@@ -168,7 +168,7 @@ impl Interconnect {
         self.oam_dma.bus = None;
         if let Some(k) = self.oam_dma.next {
             self.oam_dma.next = k.checked_add(1).filter(|&n| n < 0xA0);
-            if self.vram_dma_owns_bus {
+            if self.vram_dma_has_bus() {
                 // The VRAM DMA drives the data lines this M-cycle; the
                 // source is not read and `oam_dma_bus_capture` latches the
                 // VRAM DMA's byte. The CPU is stalled, so nothing reads this.
@@ -325,6 +325,10 @@ impl Interconnect {
     /// that byte's address low byte selects (spec item 9). Hand-checked rows:
     /// `oamdmasrcC000_hdmasrc0000` (OAM $0B = ROM $000B), `dma/
     /// hdma_transition_oamdma_1`.
+    #[expect(
+        dead_code,
+        reason = "rederive: vram-dma, called from the block's stolen M-cycles once implemented"
+    )]
     pub(super) fn oam_dma_bus_capture(&mut self, bus: &[(u16, u8)]) {
         if self.oam_dma.bus.is_none() || self.cpu_halted {
             return;

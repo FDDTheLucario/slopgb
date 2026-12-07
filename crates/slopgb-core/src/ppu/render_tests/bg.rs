@@ -267,7 +267,7 @@ fn mode3_length_scx() {
 /// The end-of-line event grid: the mode-0 STAT IRQ source and the
 /// externally visible mode-0 flip land together 2 dots before the
 /// pipe end — 254+SCX%8 on a bare line (see `m0_flip_events`); the
-/// pipe end (the HDMA/palette-blocking anchor, `render_finished`)
+/// pipe end (the palette-blocking anchor, `render_finished`)
 /// stays at 256+SCX%8.
 #[test]
 fn mode0_irq_flip_pipe_end_split() {

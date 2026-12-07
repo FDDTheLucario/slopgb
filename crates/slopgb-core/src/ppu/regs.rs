@@ -205,7 +205,6 @@ impl Ppu {
             self.flip_dot = 0;
             self.render_finished = true;
             self.m0_src = false;
-            self.hdma_lead = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;
             self.render.win_active = false;
@@ -232,7 +231,6 @@ impl Ppu {
             self.flip_dot = 0;
             self.render_finished = false;
             self.m0_src = false;
-            self.hdma_lead = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;
             self.wy_triggered = false;

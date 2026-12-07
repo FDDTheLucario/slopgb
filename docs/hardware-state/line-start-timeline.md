@@ -1242,8 +1242,8 @@ No row that passes with the flag off fails with it on.
 | CGB OAM read lock from `p (1, 2]`, no line-start window | `oam_access/preread_{1,2}`, `preread_lcdoffset1_{1,2}` | `Ppu::oam_lock_dot` |
 | CGB VRAM write lock with the read lock, `p (84, 85]` | `vram_m3/prewrite_lcdoffset2_{1,2}` (84 lands, 88 dropped), `prewrite_lcdoffset1_{1,2}` (81, 85); reads: `preread_lcdoffset2_1` open at 84, `preread_lcdoffset1_2` blocked at 85 | `Ppu::vram_lock_dot` |
 | CGB palette lock `p (85, 86]` | `cgbpal_m3/cgbpal_{read,write}_m3start_lcdoffset1_{1,2}` (85 open, 89 blocked), `..._m3start_{1,2}` (82, 86) | `Ppu::derived_pal_blocked` |
-| a halt sees the ending hblank for as long as STAT reads mode 0, to `p (2, 3]` | `dma/hdma_late_m0halt_{1,2}` (`p` = 2, 6), `hdma_late_m0halt_lcdoffset3_{1,2}` (-1, 3) | `Ppu::hdma_period_halt` |
-| an HBlank-DMA arm gets its block if sampled before `p (-2, -1]` | `dma/hdma_late_enable_{1,2}` (-2, 2), `hdma_late_enable_lcdoffset3_{1,2}` (-5, -1) | `Ppu::hdma_arm_window` |
+| a halt sees the ending hblank for as long as STAT reads mode 0, to `p (2, 3]` | `dma/hdma_late_m0halt_{1,2}` (`p` = 2, 6), `hdma_late_m0halt_lcdoffset3_{1,2}` (-1, 3) | the VRAM DMA rederivation |
+| an HBlank VRAM DMA enable gets its block if sampled before `p (-2, -1]` | `dma/hdma_late_enable_{1,2}` (-2, 2), `hdma_late_enable_lcdoffset3_{1,2}` (-5, -1) | the VRAM DMA rederivation |
 
 Population C's 25 rows lost before this stage, by what recovered them:
 
@@ -1277,7 +1277,7 @@ does not.
 | a late enable still meets: the mode-0 source to `p (1, 2]`, line 144's OAM pulse to `(2, 3]`, line 0's mode-1 source to `(2, 3]` | `m0enable/late_enable_ds{,_lcdoffset1}_{1,2}`; `m1/ly143_late_m2enable_ds{,_lcdoffset1}_{1,2}`; `m1/m1irq_late_enable_ds{,_lcdoffset1}_{1,2}`, `miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_{1,2}` | `Ppu::m0_source_tail`, `Ppu::line_144_oam_tail`, `stat_update_tick` |
 | the LYC compare holds from dot 455 at both speeds; the LYC=153 comparator ends on its single-speed dot although FF41 shows the flag two dots longer | `lycEnable/late_ff45_enable_ds{,_lcdoffset1}_{1,2}`, `ff45_enable_weirdpoint_ds{,_lcdoffset1}_{1..4}`; `lyc153_late_ff45_enable_ds_{5,6}` against `ly0/lycint152_lyc153flag_ds_{3,4}` | `line_clock::{lyc_compare_held, lyc_flag, LYC153_FLAG_END_DOT_DS}` |
 | a halted CGB wakes on a flag set a whole M-cycle (two dots) before the dispatch sample: no rise inside the cycle wakes it | `halt/m0int_m0stat_scx{2,3}_ds_{1,2}`, `halt/m0irq_m0stat_scx{2,3}_ds_{1,2}`; the halted LYC waits of `dma/gdma_cycles_*_ds_{1,2}`, `hdma_cycles*_ds_{1,2}`, `hdma_start*_ds_{1,2}` | `Interconnect::fold_ppu_events` |
-| locks: CGB OAM read from `p (1, 2]`, palettes from `(83, 84]`, the HBlank-DMA arm window to `(-1, 0]` | `oam_access/preread_ds{,_lcdoffset1}_{1,2}`; `cgbpal_m3/cgbpal_{read,write}_m3start_ds{,_lcdoffset1}_{1,2}`; `dma/hdma_late_enable_ds{,_lcdoffset1}_{1,2}` | `access_lock.rs`, `Ppu::hdma_arm_window` |
+| locks: CGB OAM read from `p (1, 2]`, palettes from `(83, 84]`, the HBlank VRAM DMA enable's sample limit to `(-1, 0]` | `oam_access/preread_ds{,_lcdoffset1}_{1,2}`; `cgbpal_m3/cgbpal_{read,write}_m3start_ds{,_lcdoffset1}_{1,2}`; `dma/hdma_late_enable_ds{,_lcdoffset1}_{1,2}` | `access_lock.rs`; the enable's limit: the VRAM DMA rederivation |
 | line 0's handler starts two dots after the other lines', so SCX defers on line 0 like everywhere | in each `scx_during_m3/scx_0060c0/scx_during_m3_ds_{1..8}` capture the first row shows what the next rung's other rows show | `Ppu::stage_write_dots` |
 | double-speed terms of the earlier clock deleted because the instant they stood in for is now modelled: the FF0F mode-0 look-ahead, the IF-write squash window, the mode-0 acknowledge windows, the mode-0 handler's read carry, the write-instant triggers the staged write replaces, the mode-0 access stamp, the shifted law frame | — | `ff0f.rs`, `reclock.rs`, `interconnect/speed.rs`, `engine.rs`, `stat_irq.rs`, `render/mode0.rs` |
 
@@ -1297,8 +1297,7 @@ fails now). Population B, 4:
 | `bgtiledata/bgtiledata_spx08_ds_4` | 1 | lifted: the LCDC.4 write lands on a tile-data read ([Render-register writes](#render-register-writes)) |
 
 Population C, 0: the eight `dma/hdma_*speedchange*` rows pass with the
-HBlank-DMA rules of [`dma.md`](dma.md), "An HBlank request in the M-cycle after
-HALT or STOP".
+VRAM DMA rules of [`vram-dma.md`](../rederivation/vram-dma.md).
 
 **Mode-3 exit on object and window lines (stage 7).** FF41 is read at the
 one sample instant on every line: mode 0 from three dots before the last
@@ -1326,10 +1325,6 @@ where the pipe itself was the wrong length:
   after the compare and before the mode-1 rise (`stat_update_tick`,
   `Ppu::line_144_compare`). `m1/lyc143_late_m0enable_lycdisable_ds_1` and
   `m1irq_m0disable_2` [cgb04c] are the two orders.
-- `Interconnect::halt_exit_gate` is set when HALT executes, which is after
-  the tick of HALT's own fetch; the next tick is the prefetch (gate 2, open)
-  and the one after it reads 1 (closed). The count matches its comments and
-  `dma/hdma_late_if_and_ie_halt_{1,2}`.
 
 **CGB E and the AGB.** Both run the derived clock with three per-revision
 terms; the evidence is in [CGB E and the AGB](#cgb-e-and-the-agb).
@@ -1394,8 +1389,8 @@ is unchanged.
 | line 0's mode-1 source is over for a CGB enable landing on the line's OAM dot | `m1/m1irq_late_enable_{1,2,3}` (sampled at `p = -2` fires; 2 and 6 do not; DMG fires at 2), `m1irq_late_enable_lcdoffset1_{1,2}` (1 fires, 5 not) | `stat_update_tick` (the staged write decides at either speed) |
 | double speed: the ending line's LYC match holds the STAT line for a write sampled at `p = 1`, not for one at 3 | `miscmstatirq/m1statwirq_trigger_ly94_lyc94_40_50_ds_{1,2}` | `stat_update_tick`: the match is held to the line's own compare |
 | the LCD-on line: FF41 reads mode 0 from `k = 251 + SCX` dots after the enabling M-cycle starts (single speed) and `252 + SCX` (double speed); the mode-0 interrupt is at `252 + SCX` at both speeds | age `stat-mode-dmgC-cgbBC` (first mode-0 read at `k` = 252 for SCX 0-1, 256 for SCX 2-5), `stat-mode-ds-cgbBCE` (252, 254, 254, 256, 256, 258, 258 for SCX 0-6); `enable_display/ly0_m0irq_scx{0,1}{,_ds}_{1,2}`; gbmicrotest `lcdon_to_stat0_{a,b}` | `Ppu::derived_lcd_on_stat` |
-| an HBlank-DMA request in the M-cycle after a HALT or STOP opcode: the byte read there runs once more than it would have (STOP's operand once, HALT's prefetched byte twice, or once ahead of a dispatch); a block starts only after an opcode fetch; the first M-cycle after a switch's pause takes no request | the tables of [`dma.md`](dma.md), "An HBlank request in the M-cycle after HALT or STOP": `dma/hdma_late_m3{halt_m2unhalt,speedchange}_inc_*_{1,2,3}`, the `hdma_transition_*` rows, mealybug `dma/hdma_timing-C` | `Bus::halt_prefetch_held`, `Bus::stop_operand_kept`, `Bus::run_dma`, `Interconnect::halt_exit_gate` |
-| a HALT that does not hold (IME clear, IE & IF set) still gates the HBlank-DMA trigger off for the M-cycle after its prefetch | `dma/hdma_late_if_and_ie_halt_{1,2}`: HALT around the mode-0 start (SCX 1, `p (255, 256]`), then `ld a,(nn)` run with its opcode read twice, reading the block's eleventh byte. Prefetch sampling at 258: copied (`02`); at 254, the HBlank starting one M-cycle after it: not (`00`) | `Interconnect::halt_exit_gate`, `fold_ppu_events` |
+| a VRAM DMA request in the M-cycle after a HALT or STOP opcode: the byte read there runs once more than it would have (STOP's operand once, HALT's prefetched byte twice, or once ahead of a dispatch); a block starts only after an opcode fetch; the first M-cycle after a switch's pause takes no request | `dma/hdma_late_m3{halt_m2unhalt,speedchange}_inc_*_{1,2,3}`, the `hdma_transition_*` rows, mealybug `dma/hdma_timing-C` | `Bus::halt_prefetch_held`, `Bus::stop_operand_kept`, `Bus::run_dma` |
+| a HALT that does not hold (IME clear, IE & IF set) does not let a VRAM DMA see the mode-0 start one M-cycle after its prefetch | `dma/hdma_late_if_and_ie_halt_{1,2}`: HALT around the mode-0 start (SCX 1, `p (255, 256]`), then `ld a,(nn)` run with its opcode read twice, reading the block's eleventh byte. Prefetch sampling at 258: copied (`02`); at 254, the HBlank starting one M-cycle after it: not (`00`) | the VRAM DMA rederivation |
 | single-speed CGB: the comparator takes a new LYC on its next dot, every fourth from the line's own compare (`p = 0 mod 4`, the window-Y compare's cadence), for a match ending and for one starting (D5: `lycEnable/lyc_ff45_trigger_delay_{1,2,3}`); the write is seen from three dots after its sample | `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1,2,3}` [Cgb], LYC=`FF` under a held match before the mode-0 rise at `p (255, 256] + SCX`: sampled at 246 the rise finds a gap at SCX 0; at 250 not at SCX 0 (the fall at 256 is the rise's dot) and at SCX 1, 2, 3 it does; at 254 at none. `dmg08` needs only (1, 2] dots (SCX 3: 254 gap, 258 none); `lycdisable_ff45{,_scx1}_ds_{1,2}` fit the same PPU dots (`p = 3 mod 4`) and pass unchanged | `Ppu::lyc_compare_waits`, `stat_update_tick` |
 | the LCD-on line: a CGB SCX write reaches the fine-scroll compare one dot after a DMG one | `enable_display/ly0_late_scx7_m3stat_scx{0,1,3}_*`: SCX=7 written 80 / 84 / 88 dots after the enable extends the line from SCX 0 at 84 on `dmg08` and only at 80 on `cgb04c`, from SCX 1 and 3 at 84 and not at 88 on both. With the compare `c + SCX` dots in, a DMG write effective `d` dots after its M-cycle starts and a CGB one `g` later: `84 + d < c <= 85 + d` from the SCX 0 and SCX 3 rows and `g = 1` from the SCX 0 and SCX 1 rows | `Ppu::stage_write` |
 
@@ -1410,7 +1405,7 @@ Rows these recovered: `halt/late_m0int_halt_m0stat_scx3_2b`,
 `stat-mode-dmgC-cgbBC` [Dmg], `stat-mode-ds-cgbBCE`;
 `dma/hdma_late_if_and_ie_halt_1`; `m0enable/lycdisable_ff45_2`,
 `lycdisable_ff45_scx2_2`, `lycdisable_ff45_scx3_2` [Cgb]; the fourteen
-`dma/hdma_*` rows and mealybug `dma/hdma_timing-C` listed in `dma.md`.
+`dma/hdma_*` rows and mealybug `dma/hdma_timing-C` listed in `docs/rederivation/vram-dma.md`.
 
 No interrupt-side row is left failing. Four ROMs that failed on both clocks
 for reasons other than timing are exempt, with the evidence at each list:
