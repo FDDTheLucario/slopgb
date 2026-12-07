@@ -74,35 +74,6 @@ fn vram_write_lands_by_the_m0_dispatch_mcycle() {
     }
 }
 
-/// The CGB FF69/FF6B palette read is held at the cc+2 MID phase: the
-/// pipe-end palette unblock commits at the M-cycle END (`PalAccess` =
-/// phase 8, the whole-M-cycle block), so the CPU read still returns $FF for
-/// the entire straddle M-cycle even though the PPU's own (end-view) palette
-/// RAM has unlocked. Pins gambatte `cgbpal_m3` (the pipe-end-anchored read).
-/// Anchored at `render_finished`, one dot after the m0 flip — see
-/// `Ppu::pal_access_flip`.
-#[test]
-fn cgb_palette_read_mid_override_returns_ff() {
-    let mut b = ic(Model::Cgb);
-    // The palette unblock commits at the M-cycle end (`END_PHASE` =
-    // `event_phase(PalAccess, ..)`), so a MID (cc+2) observer is blocked.
-    b.pal_access_edge = Some(END_PHASE);
-    assert_eq!(
-        b.read_no_tick(0xFF69),
-        0xFF,
-        "BG palette read locked at cc+2 MID"
-    );
-    assert_eq!(
-        b.read_no_tick(0xFF6B),
-        0xFF,
-        "OBJ palette read locked at cc+2 MID"
-    );
-    // The stamp is reset every machine tick (only the straddle M-cycle
-    // carries it); a normal read goes to the PPU.
-    b.tick();
-    assert_eq!(b.pal_access_edge, None, "stamp cleared by the next tick");
-}
-
 /// The debugger's FF41 view is the CPU's read: both come from
 /// `Ppu::derived_stat`, sampled after the M-cycle's ticks, so a debug peek
 /// taken right after a CPU read of FF41 shows the byte the CPU got, on every
@@ -154,10 +125,9 @@ fn eighth_grid_predicate_matches_half_split() {
 /// `event_phase` generalizes `edge_eighth` over an [`EdgeKind`] so one
 /// boundary event can take its own sub-dot offset. The halt-exit mode-0 rise
 /// (`M0Rise`) and the HBlank-DMA trigger (`HdmaTrigger`) ride the dot-END
-/// commit eighth, for both speeds and every dot. The calibrated `PalAccess`
-/// commits at the whole-M-cycle END phase instead.
+/// commit eighth, for both speeds and every dot.
 #[test]
-fn event_phase_net_zero_except_pal() {
+fn event_phase_commits_at_the_dot_end() {
     // The dot-clocked kinds commit at their cc's `cc_eighth` for every cc on
     // the 1..=4 grid (there is no `i`/`dots` parameter).
     for kind in [EdgeKind::M0Rise, EdgeKind::HdmaTrigger] {
@@ -169,14 +139,6 @@ fn event_phase_net_zero_except_pal() {
             );
         }
     }
-    // The calibrated whole-M-cycle block commits at END regardless of cc.
-    for cc in 1..=4u8 {
-        assert_eq!(
-            event_phase(EdgeKind::PalAccess, cc, 0),
-            END_PHASE,
-            "cc={cc}"
-        );
-    }
 }
 
 /// A non-zero `lead_eighths` shifts an event's commit phase by that many
@@ -184,7 +146,7 @@ fn event_phase_net_zero_except_pal() {
 /// later), clamped to `0..=END_PHASE`. This is the per-event sub-dot offset
 /// used (e.g. the per-SCX CGB palette unblock) WITHOUT moving the whole-dot
 /// pixel pipe; `lead_eighths == 0` is the identity already pinned by
-/// `event_phase_net_zero_except_pal`. The clamp keeps the result a valid
+/// `event_phase_commits_at_the_dot_end`. The clamp keeps the result a valid
 /// phase: `0` never blocks a [`MID_PHASE`] observer, `END_PHASE` blocks the
 /// whole straddle M-cycle (the stamp resets each tick, so a larger lead is
 /// indistinguishable from `END_PHASE`).
@@ -196,9 +158,7 @@ fn event_phase_lead_shifts_and_clamps() {
     assert_eq!(event_phase(EdgeKind::M0Rise, 4, -4), 4);
     // Clamp below 0 (cc_eighth(1) == 2; 2 - 8 -> 0) and above END (8 + 4 -> 8).
     assert_eq!(event_phase(EdgeKind::M0Rise, 1, -8), 0);
-    assert_eq!(event_phase(EdgeKind::PalAccess, 1, 4), END_PHASE);
-    // A negative lead pulls the whole-M-cycle PalAccess off END.
-    assert_eq!(event_phase(EdgeKind::PalAccess, 1, -1), 7);
+    assert_eq!(event_phase(EdgeKind::M0Rise, 4, 4), END_PHASE);
 }
 
 // ---- deferred-commit CPU clock wiring ----------------------------------

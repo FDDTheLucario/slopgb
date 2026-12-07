@@ -283,27 +283,6 @@ pub struct Ppu {
     /// Previous engine tick's `mode_for_interrupt` (m0-flip detection for
     /// the fast-forward above).
     eng_mfi_prev: u8,
-    /// A PPU-side dispatch-ack squash: a rise of the acked bit landing within
-    /// the per-SOURCE window after the ack merges into the dispatch (SameBoy:
-    /// the rise fp at/before the SBACK fp was already in the sampled IF); past
-    /// it, it survives and re-sets IF (the six `late_*_retrigger` rows). Windows
-    /// in dots (SS, DS): mode-0 (0, 1) · mode-2 pulse (0, 0) · LYC / mode-1 /
-    /// vblank-IF (2, 0), armed to 2 at `ack`, decremented per dot, consumed as
-    /// `ctr >= 3 − W`. **Dead**: no call site ever arms `mask`/`ctr` to non-zero
-    /// (confirmed by an assert-on-read probe across the full gbtr battery — never
-    /// trips), so both fields always read 0 and the consumption sites (in
-    /// `reclock.rs`/`engine.rs`) are unreachable in practice. `mask` names the
-    /// acked bit.
-    ack_squash_ppu_mask: u8,
-    ack_squash_ppu: u8,
-    /// The read-view age of a line-0 OAM rise on dot 4: armed (2) when that
-    /// rise fires, decremented per dot. A deferred FF0F read landing on the
-    /// SAME dot masks the just-folded bit from its VERDICT (CPU-read-first at
-    /// the shared instant, SameBoy-measured: `lyc153int_m2irq_1` wants 0, its
-    /// `_2` sibling reads 4 dots later and sees it). Verdict-only; `intf`
-    /// keeps the bit. Line 0's OAM rise sits at `line_clock::LINE_IRQ_DOT`
-    /// (dot 2), so the dot-4 arm in `reclock.rs` never sets it.
-    ly0_pulse_age: u8,
     scy: u8,
     scx: u8,
     /// LY as read through FF44 (153-quirk aware).
@@ -460,14 +439,6 @@ pub struct Ppu {
     /// pulses' `stat_halt_late`). mooneye hblank_ly_scx_timing-GS and
     /// gbmicrotest int_hblank_halt_scx0-7 pin all eight SCX phases.
     m0_rise: bool,
-    /// The CGB palette-RAM unblock fired on the current dot
-    /// (`render_finished` set true at the pipe end, one dot after the
-    /// HDMA trigger `hdma_lead`) on a bare line: `Some(lead_eighths)`
-    /// (always `Some(0)`), else `None`. Drained via
-    /// [`Self::take_pal_access_flip`] into the interconnect's
-    /// `pal_access_edge` stamp, which no read consults: the FF69/FF6B lock
-    /// is [`Self::derived_pal_blocked`].
-    pal_access_flip: Option<i8>,
     /// A CGB FF45 write with the LCD on, on its way: `(value, dots)`, it
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).
     lyc_ev_m_staged: Option<(u8, u8)>,

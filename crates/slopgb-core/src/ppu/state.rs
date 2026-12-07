@@ -72,9 +72,6 @@ impl Ppu {
             w.u8(p.k);
         });
         w.u8(self.eng_mfi_prev);
-        w.u8(self.ack_squash_ppu_mask);
-        w.u8(self.ack_squash_ppu);
-        w.u8(self.ly0_pulse_age);
         w.u8(self.scy);
         w.u8(self.scx);
         w.u8(self.ly);
@@ -118,7 +115,6 @@ impl Ppu {
         self.stat_update.write_state(w);
         w.bool(self.lyc_interrupt_line);
         w.bool(self.m0_rise);
-        w.write_opt(&self.pal_access_flip, |w, &v| w.u8(v as u8));
         w.write_opt(&self.lyc_ev_m_staged, |w, &(a, b)| {
             w.u8(a);
             w.u8(b);
@@ -272,7 +268,9 @@ impl Ppu {
             if r.version() < 36 {
                 r.read_opt(Reader::u8)?; // retired: `m0_access_flip`
             }
-            self.pal_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
+            if r.version() < 36 {
+                r.read_opt(Reader::u8)?; // retired: `pal_access_flip`
+            }
             if r.version() < 36 {
                 r.read_opt(Reader::u8)?; // retired: `m0_stat_flip`
             }
@@ -365,9 +363,10 @@ impl Ppu {
             r.read_opt(|r| r.skip(3))?; // retired: `ff41_ds_drop`
             r.skip(1)?; // retired: `stat_if_squash`
         }
-        self.ack_squash_ppu_mask = r.u8()?;
-        self.ack_squash_ppu = r.u8()?;
-        self.ly0_pulse_age = r.u8()?;
+        if r.version() < 36 {
+            // retired: `ack_squash_ppu_mask`, `ack_squash_ppu`, `ly0_pulse_age`
+            r.skip(3)?;
+        }
         if r.version() < 36 {
             r.skip(3)?; // retired: `m0sh_age`, `m0sh_dot`
         }

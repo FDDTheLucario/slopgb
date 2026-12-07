@@ -61,31 +61,8 @@ impl Ppu {
             .stat_update
             .update(mfi, self.eng_stat, self.lyc_interrupt_line);
         if rose && !self.line_144_oam_bridge(mfi) {
-            // The dispatch-ack squash (see the `ack_squash_ppu` field doc): a
-            // rise of the just-acked STAT bit inside the window merges into
-            // the dispatch; past it, it survives and re-sets IF (the
-            // retrigger `_1` legs). Mode-0 rises, mode-2 pulses (both speeds)
-            // and every double-speed rise sit on the far side of the ack in
-            // SameBoy's frame.
-            let m0_rise = mfi == 0 && self.eng_stat & STAT_SRC_HBLANK != 0;
-            let m2_rise = mfi == 2 && self.eng_stat & STAT_SRC_OAM != 0;
-            let acked = self.ack_squash_ppu_mask & IF_STAT != 0 && !m0_rise && !m2_rise && !self.ds;
-            if acked && self.ack_squash_ppu >= 1 {
-                self.ack_squash_ppu = 0;
-            } else {
-                self.pending_if |= IF_STAT;
-                // Tag a line-0 OAM rise on dot 4 for the co-instant FF0F
-                // read-view mask (`ly0_pulse_age`). Line 0's OAM source rises
-                // at `line_clock::LINE_IRQ_DOT` (dot 2) and is NONE by dot 4,
-                // so this arm does not fire on the current timeline.
-                if self.line == 0 && self.dot == 4 && mfi == 2 {
-                    // 2: survives this tick's own end-of-tick decrement so
-                    // the post-advance deferred read on the same dot sees it
-                    // (the dot==4 gate keeps later dots out regardless).
-                    self.ly0_pulse_age = 2;
-                }
-                self.stat_update_halt_masks(mfi);
-            }
+            self.pending_if |= IF_STAT;
+            self.stat_update_halt_masks(mfi);
         }
         self.stat_update_vblank_oam_pulses();
     }

@@ -184,7 +184,7 @@ fn eager_ds_mode3_entry_passes() {
 ///
 /// The CGB LYC/STAT engine rise lands beyond the cc+0 FF0F read, so the raw
 /// `intf` misses the deterministically-imminent bit; the read ORs in
-/// `Ppu::ff0f_stat_peek() & !ff0f_ly0_pulse_mask()` — the same VALUE-at-cc+4
+/// `Ppu::ff0f_stat_peek()` — the same VALUE-at-cc+4
 /// shape as the halt-entry peek. Covers the CGB LYC/STAT rows plus their DMG
 /// legs.
 #[test]

@@ -14,9 +14,6 @@ impl Ppu {
             eng_stat: 0,
             eng_stat_pending: None,
             eng_mfi_prev: 0,
-            ack_squash_ppu_mask: 0,
-            ack_squash_ppu: 0,
-            ly0_pulse_age: 0,
             scy: 0,
             scx: 0,
             ly: 0,
@@ -53,7 +50,6 @@ impl Ppu {
             stat_update: crate::stat_update::StatUpdate::new(),
             lyc_interrupt_line: false,
             m0_rise: false,
-            pal_access_flip: None,
             lyc_ev_m_staged: None,
             stat_halt_late: false,
             line_render_done: true,
@@ -154,8 +150,6 @@ impl Ppu {
             // gap and apply at a stale tick after re-enable.
             self.eng_stat = self.stat_en;
             self.eng_stat_pending = None;
-            self.ack_squash_ppu = 0;
-            self.ack_squash_ppu_mask = 0;
             return std::mem::take(&mut self.pending_if);
         }
         // The SameBoy `double_speed_alignment` shadow (see `sb_dsa8`).
@@ -189,9 +183,6 @@ impl Ppu {
         // The SameBoy `GB_STAT_update` rising-edge engine (production STAT
         // dispatch), off the decoupled `mode_for_interrupt` + the LYC latch.
         self.stat_update_tick();
-        // Age the dispatch-ack squash window.
-        self.ack_squash_ppu = self.ack_squash_ppu.saturating_sub(1);
-        self.ly0_pulse_age = self.ly0_pulse_age.saturating_sub(1);
         std::mem::take(&mut self.pending_if)
     }
 
@@ -386,20 +377,10 @@ impl Ppu {
         if self.line == 144 && self.dot == line_clock::LINE_IRQ_DOT {
             // VBlank interrupt: 4 dots after LY becomes 144, together with the
             // visible mode 1 (TCAGBD; `vblank_stat_intr-GS`). A vblank-vector
-            // ack 1-2 dots earlier (SS) merges this raise into the dispatch it
-            // interrupted (`lycint_vblankirq_late_retrigger_2` want 0: ack
-            // 144:2, raise 144:4 consumed; the `_ds_1` ack at 144:3 DELIVERS —
-            // DS window 0).
-            let w = if self.ack_squash_ppu_mask & IF_VBLANK != 0 && !self.ds {
-                2
-            } else {
-                0
-            };
-            if w > 0 && self.ack_squash_ppu >= 3 - w {
-                self.ack_squash_ppu = 0;
-            } else {
-                self.pending_if |= IF_VBLANK;
-            }
+            // ack 1-2 dots earlier is merged by the interconnect's
+            // `ack_squash_dots` window, not here
+            // (`lycint_vblankirq_late_retrigger_2`).
+            self.pending_if |= IF_VBLANK;
         }
     }
 }

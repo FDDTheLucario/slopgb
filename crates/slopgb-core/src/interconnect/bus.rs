@@ -31,11 +31,11 @@ impl Bus for Interconnect {
         // FF0F read-frame peek: the CGB LYC/STAT engine rise lands beyond the
         // cc+0 read, so the raw `intf` misses the deterministically-imminent bit
         // SameBoy's events-first read frame has already folded. Fold it in as a
-        // verdict-only value peek (`Ppu::ff0f_stat_peek`, less the LY0 pulse the
-        // whole-dot frame set a dot early) — the same VALUE-at-cc+4 shape as the
-        // halt-entry peek. `intf` is untouched; the rise still folds at its own dot.
+        // verdict-only value peek (`Ppu::ff0f_stat_peek`) — the same
+        // VALUE-at-cc+4 shape as the halt-entry peek. `intf` is untouched; the
+        // rise still folds at its own dot.
         if addr == 0xFF0F {
-            (value | self.ppu.ff0f_stat_peek()) & !self.ppu.ff0f_ly0_pulse_mask()
+            value | self.ppu.ff0f_stat_peek()
         } else {
             value
         }

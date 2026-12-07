@@ -19,8 +19,7 @@ pub(super) const MID_PHASE: u8 = 4;
 /// The M-cycle END phase (cc+4 = 8 eighths) — [`edge_eighth`]'s last-dot value
 /// for both speeds. An event committing here is past every observer (it blocks
 /// the whole M-cycle and is visible only next M-cycle). Also the stop cycle's
-/// end when entering double speed (`stop_operand_cycle`) and the phase
-/// `event_phase(EdgeKind::PalAccess, ..)` stamps.
+/// end when entering double speed (`stop_operand_cycle`).
 pub(super) const END_PHASE: u8 = 8;
 
 /// The dot-END commit phase (in eighths of an M-cycle) of an event that
@@ -65,10 +64,6 @@ pub(super) fn obs_pre_edge(obs: u8, edge: u8) -> bool {
 pub(super) enum EdgeKind {
     /// The mode-0 STAT IRQ rise (consumed by the halt-exit sampler, not stamped).
     M0Rise,
-    /// The CGB palette-RAM pipe-end unblock, stamped into `pal_access_edge`.
-    /// No read consults that stamp: the FF69/FF6B lock is
-    /// `Ppu::derived_pal_blocked`.
-    PalAccess,
     /// The HBlank-DMA block request's trigger (`hdma_trigger_edge`), at its
     /// dot-END eighth.
     HdmaTrigger,
@@ -77,8 +72,7 @@ pub(super) enum EdgeKind {
 /// The commit phase (eighths of an M-cycle) of boundary event `kind` on the
 /// dot that ticks at cc `cc` (1..=4), shifted by a per-event `lead_eighths`
 /// sub-dot offset (signed; positive = commit later, negative = earlier). Most
-/// kinds commit at their dot-END eighth ([`cc_eighth`]); `PalAccess` at the
-/// M-cycle END. A non-zero `lead_eighths` lets one event carry its own
+/// kinds commit at their dot-END eighth ([`cc_eighth`]). A non-zero `lead_eighths` lets one event carry its own
 /// sub-dot commit position (e.g. the per-SCX CGB palette unblock) without moving
 /// the whole-dot pixel pipe. The result is clamped to `0..=END_PHASE`:
 /// `0` never blocks a [`MID_PHASE`] observer, `END_PHASE` blocks the whole
@@ -86,15 +80,9 @@ pub(super) enum EdgeKind {
 /// indistinguishable from `END_PHASE`).
 #[inline]
 pub(super) fn event_phase(kind: EdgeKind, cc: u8, lead_eighths: i8) -> u8 {
+    // Every event commits at its dot-END eighth.
     let base = match kind {
-        // The CGB palette-RAM unblock is stamped at the M-cycle END (phase 8 =
-        // cc+4): the palette unblock lags the pixel-pipe end (gambatte
-        // cgbpAccessible vs m0Time). Only `pal_access_edge` records it; the
-        // FF69/FF6B read lock itself is `Ppu::derived_pal_blocked`, which
-        // places the open dot per SCX (gambatte `cgbpal_m3end`).
-        EdgeKind::PalAccess => END_PHASE,
-        // Every other event commits at its dot-END eighth.
-        _ => cc_eighth(cc),
+        EdgeKind::M0Rise | EdgeKind::HdmaTrigger => cc_eighth(cc),
     };
     (i16::from(base) + i16::from(lead_eighths)).clamp(0, i16::from(END_PHASE)) as u8
 }

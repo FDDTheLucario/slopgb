@@ -575,7 +575,7 @@ directly. The compensating terms still in the code (see
 | code | what it stands in for |
 |---|---|
 | `Ppu::stat_update_halt_masks` (`stat_halt_late`, `m0_rise`), `Bus::pending_halt_wake`, `Interconnect::halt_wake_mid_impl` | one rule: wake iff the flag was set 2 (DMG) / 4 (CGB) dots before the dispatch sample |
-| `ff0f_stat_peek`, `ff0f_ly0_pulse_mask` (`ppu/stat_irq/ff0f.rs`) | the IF bit being set mid-M-cycle |
+| `ff0f_stat_peek` (`ppu/stat_irq/ff0f.rs`) | the IF bit being set mid-M-cycle |
 | `Ppu::sb_dsa8` | the real CPU grid phase after a speed switch with the LCD off |
 
 ## Render-register writes
@@ -1476,12 +1476,10 @@ the earlier model's code:
 | `vis_mode` (+ `vis_early`, `vis_hold_until`, `mode3_entry_dot`) through `Ppu::mode_bits` | the debugger's LCD-off-outside-VBlank exception (`Interconnect::check_exc_lcd`, default off) | mechanism: read `derived_stat`'s mode there; no evidence needed |
 | `Ppu::sb_dsa8` and the LCD-off leave advance (2 half-dots, 6 where the shadow reads 4) in `Interconnect::stop_impl` | a switching `stop` with the LCD off | mechanism: what a switch with the LCD off moves (the PPU's pending stages and the machine cycle count) |
 | the LCD-off arms of the write staging: `Ppu::stage_write_dots` (a double-speed SCX write defers nothing), the `stage_write` debts keyed on the LCD (CGB FF40, double-speed FF4B, CPU CGB E palettes), `Ppu::dmg_lcdc_write_conflict`'s early view, the single-speed-clear-only `tile_sel_glitch` | a render-register write with the LCD off | mechanism: whether a stage armed with the LCD off can reach a render at all |
-| `pal_access_flip` / `pal_access_edge` | set at the pipe's end on bare lines | never read: deletable with a `STATE_VERSION` bump (both are serialized) |
 | the DMG halves of `stat_update_halt_masks` (`stat_halt_late`, `m0_rise`) and `fold_ppu_events`' second-half test | a DMG rise inside a halted M-cycle | mechanism: D2's DMG rule (wake iff the flag stood two dots before the dispatch sample) written the way the CGB one is; the gbmicrotest `int_*_halt` and `halt/` ladders already bracket it |
 | `ff0f_stat_peek` | an FF0F read on a single-speed window line in the two dots before the mode-0 flip (`window/m2int_wxA5_m0irq_2`) | mechanism: the window line's mode-0 STAT rise on its own dot, two dots before the flip |
-| `ff0f_ly0_pulse_mask` (`ly0_pulse_age`) | every FF0F read; it masks only a line-0 OAM rise on dot 4 under LYC 153, which the derived clock does not produce, so it returns 0 | nothing: deletable with a `STATE_VERSION` bump (`ly0_pulse_age` is serialized) |
 
-The retired fields keep their save-state slots as constants
+Retired fields are no longer written; older streams are read and skipped
 ([`save-states-and-link.md`](../ui-state/save-states-and-link.md)).
 
 **Contradictions found while implementing.**

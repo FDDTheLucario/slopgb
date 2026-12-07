@@ -69,27 +69,4 @@ impl Ppu {
             None
         }
     }
-
-    /// The co-instant read-view mask for a line-0 OAM rise on dot 4 (see the
-    /// `ly0_pulse_age` field doc): an FF0F read landing on the rise's own dot
-    /// returns the bit CLEAR (CPU-read-first at the shared instant,
-    /// SameBoy-measured). Verdict-only. `ly0_pulse_age` is only armed by a
-    /// dot-4 rise, which the line-0 OAM source (rising at `LINE_IRQ_DOT`)
-    /// does not produce, so this returns 0.
-    pub(crate) fn ff0f_ly0_pulse_mask(&self) -> u8 {
-        // CGB only, and only under LYC=153: the LYC-153 ISR's read is the one
-        // that lands before the rise in SameBoy's frame (`lyc153int_m2irq_1`
-        // want 0); the LYC-152 ISR's `_2` read lands 4 dots after it and must
-        // see it (`lycint152_m2irq_2`/`_ds_2` want E2).
-        if self.model.is_cgb()
-            && self.ly0_pulse_age > 0
-            && self.line == 0
-            && self.dot == 4
-            && self.lyc == 153
-        {
-            IF_STAT
-        } else {
-            0
-        }
-    }
 }

@@ -4,8 +4,7 @@
 //! STAT-side views the IRQ engine (`stat_irq/reclock.rs`) and the
 //! interconnect consult: the leading-edge (cc+0) mode view for the debugger,
 //! the projected mode-0 flip and the halt-wake peeks built on it, and the
-//! per-tick drains (`take_stat_halt_late`, `take_m0_rise`,
-//! `take_pal_access_flip`). FF41/FF45 writes are `stat_write.rs`; the FF41
+//! per-tick drains (`take_stat_halt_late`, `take_m0_rise`). FF41/FF45 writes are `stat_write.rs`; the FF41
 //! read is `Ppu::derived_stat`.
 
 use super::*;
@@ -150,12 +149,5 @@ impl Ppu {
     /// M-cycle (see the `m0_rise` field docs).
     pub(crate) fn take_m0_rise(&mut self) -> bool {
         std::mem::take(&mut self.m0_rise)
-    }
-
-    /// The CGB palette-RAM unblock's `lead_eighths` `Some(_)` if it fired on
-    /// the dot just stepped, else `None` (see the `pal_access_flip` field
-    /// docs). The interconnect stamps it into `pal_access_edge`.
-    pub(crate) fn take_pal_access_flip(&mut self) -> Option<i8> {
-        self.pal_access_flip.take()
     }
 }

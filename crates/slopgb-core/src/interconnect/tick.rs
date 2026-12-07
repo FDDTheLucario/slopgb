@@ -24,7 +24,6 @@ impl Interconnect {
     /// Clear the per-M-cycle accessibility/STAT edge stamps at the
     /// M-cycle head (called by `tick_machine`).
     fn reset_mcycle_edges(&mut self) {
-        self.pal_access_edge = None;
         self.hdma_trigger_edge = None;
     }
 
@@ -160,12 +159,6 @@ impl Interconnect {
                     // eight SCX phases between them.
                     self.if_late |= IF_STAT_BIT;
                 }
-            }
-            if let Some(lead) = self.ppu.take_pal_access_flip() {
-                // Stamp the CGB palette-RAM unblock's commit phase (the
-                // M-cycle end, see [`event_phase`]). The FF69/FF6B lock does
-                // not read the stamp: it is `Ppu::derived_pal_blocked`.
-                self.pal_access_edge = Some(event_phase(EdgeKind::PalAccess, cc, lead));
             }
             // Dot-exact mode-0 entry: each visible line's hblank start
             // requests one HBlank DMA block, serviced after the CPU's next

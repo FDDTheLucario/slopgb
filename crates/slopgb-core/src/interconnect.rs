@@ -247,12 +247,6 @@ pub struct Interconnect {
     /// `GB_hdma_run` only after an opcode fetch). Set and cleared inside one
     /// dispatch, so it is always false at an instruction boundary.
     dma_dispatch_hold: bool,
-    /// The CGB palette-RAM unblock's commit phase for the current M-cycle
-    /// (anchored at the pipe end / `render_finished`; [`event_phase`] gives
-    /// `PalAccess` phase 8, the M-cycle end). Cleared every tick and saved in
-    /// states; no read consults it — the FF69/FF6B lock is
-    /// `Ppu::derived_pal_blocked`. See `Ppu::pal_access_flip`.
-    pal_access_edge: Option<u8>,
     /// Dispatch-ack source sync-ahead (gambatte-core memory.cpp
     /// `Memory::ackIrq`): a dispatch's IF clear lands slightly *into* the
     /// low-push M-cycle, so it also consumes a re-set of the acked source just
@@ -448,7 +442,6 @@ impl Interconnect {
             dma_dispatch_hold: false,
             halt_exit_gate: 0,
             stop_div_reset_in: 0,
-            pal_access_edge: None,
             ack_squash_mask: 0,
             ack_squash_ticks: 0,
             ack_squash_dots: 0,

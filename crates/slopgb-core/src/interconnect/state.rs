@@ -158,7 +158,6 @@ impl Interconnect {
         w.u8(self.halt_entry_if);
         w.u8(self.halt_exit_gate);
         w.u8(self.stop_div_reset_in);
-        w.write_opt(&self.pal_access_edge, |w, &v| w.u8(v));
         w.u8(self.ack_squash_mask);
         w.u8(self.ack_squash_ticks);
         w.u8(self.ack_squash_dots);
@@ -263,7 +262,9 @@ impl Interconnect {
         if r.version() < 36 {
             r.read_opt(Reader::u8)?; // retired: the OAM/VRAM unblock stamp
         }
-        self.pal_access_edge = r.read_opt(Reader::u8)?;
+        if r.version() < 36 {
+            r.read_opt(Reader::u8)?; // retired: the palette unblock stamp
+        }
         if r.version() < 36 {
             r.read_opt(Reader::u8)?; // retired: the FF41 mode-bit stamp
         }
