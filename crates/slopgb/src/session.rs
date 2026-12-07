@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use slopgb_core::{CLOCK_HZ, CartridgeError, DEFAULT_SAMPLE_RATE, GameBoy, Model, RamInit};
+use slopgb_core::{Button, CLOCK_HZ, CartridgeError, DEFAULT_SAMPLE_RATE, GameBoy, Model, RamInit};
 use slopgb_plugin_host::LoadedCoprocessor;
 use slopgb_sgb_coprocessor::{
     CPU_WASM, Engine, MSU_WASM, PPU_WASM, SPC_WASM, SampleRegions, SgbCoprocessor,
@@ -180,6 +180,7 @@ impl Session {
             model,
             rom_bytes.clone(),
             boot.resolve(model).as_deref(),
+            boot.held,
             sgb_border,
             ram_init,
         )
@@ -517,6 +518,7 @@ impl Session {
             self.model,
             self.rom_bytes.clone(),
             boot.as_deref(),
+            &self.boot.held,
             self.sgb_border,
             self.ram_init,
         ) {
@@ -549,6 +551,7 @@ impl Session {
             model,
             self.rom_bytes.clone(),
             boot.as_deref(),
+            &self.boot.held,
             sgb_border,
             self.ram_init,
         ) {
@@ -762,6 +765,10 @@ pub(crate) struct BootSpec<'a> {
     pub gbc: &'a str,
     pub sgb: &'a str,
     pub fallback: Option<&'a [u8]>,
+    /// Buttons held through the CGB boot logo when no boot ROM runs
+    /// (`--cgb-palette`; `GameBoy::new_holding`). With a boot ROM the player
+    /// holds them, as on hardware.
+    pub held: &'a [Button],
 }
 
 impl BootSpec<'_> {
@@ -772,6 +779,7 @@ impl BootSpec<'_> {
         gbc: "",
         sgb: "",
         fallback: None,
+        held: &[],
     };
 
     /// Only the `--boot`/`SLOPGB_BOOT` fallback (no Options paths) — for the
@@ -817,6 +825,7 @@ impl BootSpec<'_> {
             gbc: self.gbc.to_owned(),
             sgb: self.sgb.to_owned(),
             fallback: self.fallback.map(<[u8]>::to_vec),
+            held: self.held.to_vec(),
         }
     }
 }
@@ -831,6 +840,7 @@ pub(crate) struct OwnedBootSpec {
     gbc: String,
     sgb: String,
     fallback: Option<Vec<u8>>,
+    held: Vec<Button>,
 }
 
 impl OwnedBootSpec {
@@ -842,6 +852,7 @@ impl OwnedBootSpec {
             gbc: &self.gbc,
             sgb: &self.sgb,
             fallback: self.fallback.as_deref(),
+            held: &self.held,
         }
         .resolve(model)
     }
@@ -854,6 +865,7 @@ fn build_gb(
     model: Model,
     rom: Vec<u8>,
     boot: Option<&[u8]>,
+    held: &[Button],
     sgb_border: bool,
     ram_init: Option<RamInit>,
 ) -> Result<GameBoy, CartridgeError> {
@@ -876,9 +888,9 @@ fn build_gb(
                 "slopgb: ignoring boot ROM ({} bytes — {model:?} needs {needs}); booting post-boot",
                 b.len()
             );
-            GameBoy::new(model, rom)
+            GameBoy::new_holding(model, rom, held)
         }
-        None => GameBoy::new(model, rom),
+        None => GameBoy::new_holding(model, rom, held),
     };
     let mut gb = build()?;
     // Power-on RAM init (before any `.sav` load, which overwrites cart SRAM):

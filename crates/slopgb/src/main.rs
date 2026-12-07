@@ -153,7 +153,10 @@ fn main() {
         Some(rom) => match Session::load(
             rom,
             model_choice,
-            &session::BootSpec::cli(boot_rom.as_deref()),
+            &session::BootSpec {
+                held: &opts.cgb_palette,
+                ..session::BootSpec::cli(boot_rom.as_deref())
+            },
             ram_init,
         ) {
             Ok(s) => (s, true),
@@ -177,6 +180,7 @@ fn main() {
             session,
             syms: symbols::SymbolTable::default(),
             boot_rom: boot_rom.clone(),
+            held: opts.cgb_palette.clone(),
             sgb_bios: sgb_bios.clone(),
             plugins_dir: plugins_dir.clone(),
             ram_init,
@@ -819,6 +823,7 @@ impl App {
             gbc: &self.settings.bootrom_gbc,
             sgb: &self.settings.bootrom_sgb,
             fallback: self.boot_rom.as_deref(),
+            held: &self.opts.cgb_palette,
         }
     }
 

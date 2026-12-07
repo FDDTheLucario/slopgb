@@ -45,6 +45,8 @@ pub(crate) struct Machine {
     pub(crate) session: Session,
     pub(crate) syms: SymbolTable,
     pub(crate) boot_rom: Option<Vec<u8>>,
+    /// `--cgb-palette`: buttons held through the CGB boot logo.
+    pub(crate) held: Vec<slopgb_core::Button>,
     pub(crate) sgb_bios: Option<Vec<u8>>,
     pub(crate) plugins_dir: Option<PathBuf>,
     pub(crate) ram_init: Option<RamInit>,

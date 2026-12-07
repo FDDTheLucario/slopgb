@@ -65,7 +65,10 @@ fn load_rom(
         _ => return Err("expects (path) or (path, MODEL)".to_string()),
     };
     let mut m = mc.borrow_mut();
-    let boot = session::BootSpec::cli(m.boot_rom.as_deref());
+    let boot = session::BootSpec {
+        held: &m.held,
+        ..session::BootSpec::cli(m.boot_rom.as_deref())
+    };
     let mut new_session = Session::load_rom(Path::new(path), model, &boot, m.ram_init)?;
     new_session.set_sgb_bios(m.sgb_bios.clone());
     new_session.set_plugins_dir(m.plugins_dir.clone());

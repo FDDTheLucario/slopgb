@@ -22,6 +22,7 @@ fn blank_app() -> App {
         ram_init: None,
         camera_image: None,
         camera_device: None,
+        cgb_palette: Vec::new(),
         plugin_flags: Vec::new(),
         printer: None,
         headless: None,

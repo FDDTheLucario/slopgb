@@ -442,3 +442,35 @@ fn printer_flag_takes_an_optional_folder() {
     assert!(parse_run(&["--printers"]).is_err(), "not a prefix match");
     assert!(usage(&[]).contains("--printer[=DIR]"));
 }
+
+#[test]
+fn cgb_palette_parses_a_direction_and_an_optional_button() {
+    use slopgb_core::Button::{A, B, Left, Up};
+    assert!(
+        parse_run(&["g.gb"]).unwrap().cgb_palette.is_empty(),
+        "default: automatic"
+    );
+    assert_eq!(
+        parse_run(&["--cgb-palette", "up", "g.gb"])
+            .unwrap()
+            .cgb_palette,
+        [Up]
+    );
+    assert_eq!(
+        parse_run(&["--cgb-palette", "Left+B", "g.gb"])
+            .unwrap()
+            .cgb_palette,
+        [Left, B]
+    );
+    assert_eq!(
+        parse_run(&["--cgb-palette", "up+a"]).unwrap().cgb_palette,
+        [Up, A]
+    );
+    for bad in ["a", "up+start", "up+a+b", "north", "", "up+"] {
+        assert!(
+            parse_run(&["--cgb-palette", bad]).is_err(),
+            "'{bad}' is not one of the twelve combinations"
+        );
+    }
+    assert!(parse_run(&["--cgb-palette"]).is_err(), "needs a value");
+}

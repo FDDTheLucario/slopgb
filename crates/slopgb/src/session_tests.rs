@@ -47,6 +47,7 @@ fn boot_spec_resolves_by_model_and_falls_back() {
         gbc: "",
         sgb: "",
         fallback: Some(&fallback),
+        held: &[],
     };
     // Enabled + a size-valid DMG slot for a DMG model → those bytes.
     assert_eq!(spec.resolve(Model::Dmg).unwrap().len(), 0x100);
@@ -72,6 +73,7 @@ fn boot_spec_resolves_by_model_and_falls_back() {
         gbc: "",
         sgb: "",
         fallback: Some(&fallback),
+        held: &[],
     };
     assert_eq!(
         bad_size.resolve(Model::Dmg),
@@ -99,20 +101,21 @@ fn build_gb_executes_a_matching_boot_rom_else_falls_back() {
     let rom = vec![0u8; 0x8000];
     let dmg_boot = vec![0u8; 0x100]; // size-valid (contents irrelevant here)
     // Right size for the model → executes the boot ROM (boot_active).
-    let gb = build_gb(Model::Dmg, rom.clone(), Some(&dmg_boot), false, None).unwrap();
+    let gb = build_gb(Model::Dmg, rom.clone(), Some(&dmg_boot), &[], false, None).unwrap();
     assert!(gb.boot_active(), "matching boot ROM is executed");
     // Wrong size → falls back to the direct post-boot install (logged).
     let gb = build_gb(
         Model::Dmg,
         rom.clone(),
         Some(&vec![0u8; 0x900]),
+        &[],
         false,
         None,
     )
     .unwrap();
     assert!(!gb.boot_active(), "wrong-size boot ROM ignored");
     // None → no boot ROM (the default golden path).
-    let gb = build_gb(Model::Dmg, rom, None, false, None).unwrap();
+    let gb = build_gb(Model::Dmg, rom, None, &[], false, None).unwrap();
     assert!(!gb.boot_active());
 }
 
@@ -146,6 +149,37 @@ fn reset_reruns_the_configured_boot_rom() {
     assert!(
         s.gb.boot_active(),
         "reset re-runs the boot ROM (power-cycle), not the post-boot replay"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `--cgb-palette` reaches the machine on load and on every power-cycle: a DMG
+/// cart on a CGB holding Up+A gets that manual palette (BG palette 0
+/// `7FFF 421F 1CF2 0000`) instead of the automatic default (`7FFF 1BEF 6180
+/// 0000`).
+#[test]
+fn held_boot_buttons_pick_the_cgb_palette_on_load_and_reset() {
+    use slopgb_core::Button::{A, Up};
+    let dir = scratch("cgb-palette");
+    let path = dir.join("game.gb");
+    fs::write(&path, vec![0u8; 0x8000]).unwrap();
+    let bg0 = |s: &Session| {
+        let (bg, _) = s.gb.cgb_palette_ram();
+        [0, 1, 2, 3].map(|i| u16::from_le_bytes([bg[2 * i], bg[2 * i + 1]]))
+    };
+    let auto = Session::load(&path, ModelChoice::Cgb, &BootSpec::NONE, None).expect("load");
+    assert_eq!(bg0(&auto), [0x7FFF, 0x1BEF, 0x6180, 0x0000]);
+    let spec = BootSpec {
+        held: &[Up, A],
+        ..BootSpec::NONE
+    };
+    let mut s = Session::load(&path, ModelChoice::Cgb, &spec, None).expect("load");
+    assert_eq!(bg0(&s), [0x7FFF, 0x421F, 0x1CF2, 0x0000]);
+    s.reset();
+    assert_eq!(
+        bg0(&s),
+        [0x7FFF, 0x421F, 0x1CF2, 0x0000],
+        "kept across reset"
     );
     let _ = fs::remove_dir_all(&dir);
 }

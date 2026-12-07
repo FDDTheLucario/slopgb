@@ -59,6 +59,21 @@ every ROM load via `App.boot_rom`. `Session::reset`/`set_model` **re-run** the b
 ROM (re-resolve the per-model `OwnedBootSpec` through `build_gb`), so a power-cycle /
 model switch replays the logo+chime like bgb.
 
+### Manual CGB palette (`--cgb-palette`)
+
+`--cgb-palette <dir>[+a|+b]` (`cli::parse_cgb_palette`; `up`, `down`, `left`,
+`right`, optionally `+a` / `+b`, case-insensitive; anything else is a parse error)
+picks one of the CGB boot ROM's twelve manual compatibility palettes for a DMG cart
+on a CGB/AGB, as if the combination were held through the boot logo. Default: the
+boot ROM's automatic choice
+([`../hardware-state/ppu-render.md`](../hardware-state/ppu-render.md), "Frame skip and
+CGB boot palettes"). Plumbed as `BootSpec::held` / `OwnedBootSpec::held` →
+`build_gb` → `GameBoy::new_holding`, so it applies to the startup ROM, every
+interactive load, `reset` / `set_model`, and headless `gb:load_rom`
+(`headless::Machine::held`). A CLI flag only (no Options control, not persisted).
+With a boot ROM configured the flag is unused: hold the keys during the logo, as on
+hardware.
+
 ### Options System-tab bootrom UI (1:1 with `options-system.png`)
 
 DMG/GBC/SGB path fields + `...` browse buttons (`Field::PickBootrom`→

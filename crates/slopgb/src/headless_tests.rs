@@ -45,6 +45,7 @@ fn blank_machine() -> Machine {
         session: Session::blank(Model::Dmg),
         syms: SymbolTable::default(),
         boot_rom: None,
+        held: Vec::new(),
         sgb_bios: None,
         plugins_dir: None,
         ram_init: None,

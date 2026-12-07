@@ -14,7 +14,7 @@
 
 use std::path::PathBuf;
 
-use slopgb_core::{Model, RamInit};
+use slopgb_core::{Button, Model, RamInit};
 use slopgb_plugin_host::FlagContribution;
 
 const USAGE_HEAD: &str = "\
@@ -71,6 +71,11 @@ const USAGE_TAIL: &str =
                       real hardware (default, fixed seed); fill:HH one byte
                       everywhere (fill:00 zeroes); random[:seed] unstructured
                       noise. A .sav still overrides cart SRAM.
+    --cgb-palette <KEYS>
+                      Colour a DMG game on a CGB/AGB as if KEYS were held
+                      through the boot logo: up, down, left or right, alone or
+                      with +a or +b (one of the boot ROM's twelve manual
+                      palettes). Default: the boot ROM's automatic choice
     -h, --help        Print this help
 
 KEYS (Game Boy buttons are rebindable — Options -> Joypad; defaults shown):
@@ -193,6 +198,10 @@ pub(crate) struct Options {
     pub(crate) camera_image: Option<PathBuf>,
     /// Game Boy Camera live USB camera node (`--camera-device`).
     pub(crate) camera_device: Option<PathBuf>,
+    /// Buttons held through the CGB boot logo (`--cgb-palette`), picking a
+    /// manual compatibility palette for a DMG cart. Empty = the boot ROM's
+    /// automatic choice.
+    pub(crate) cgb_palette: Vec<Button>,
     /// Values for CLI flags a scanned plugin's manifest declared (present iff
     /// that plugin is in the resolved plugins dir — see the module doc), keyed
     /// by the flag's declared `name` (no dashes). The plugin consumes its own
@@ -244,6 +253,7 @@ impl Options {
         let mut ram_init = None;
         let mut camera_image = None;
         let mut camera_device = None;
+        let mut cgb_palette = Vec::new();
         let mut plugin_flags = Vec::new();
         let mut headless = None;
         let mut printer = None;
@@ -275,13 +285,10 @@ impl Options {
                     headless = Some(PathBuf::from(v));
                 }
                 s if s.starts_with("--printer") => printer = Some(printer_dir(s)?),
-                "--model" => {
-                    let v = args.next().ok_or("--model requires a value")?;
-                    model = Some(parse_model(&v)?);
-                }
-                "--ram-init" => {
-                    let v = args.next().ok_or("--ram-init requires a value")?;
-                    ram_init = Some(parse_ram_init(&v)?);
+                "--model" => model = Some(parse_model(&value(&mut args, "--model")?)?),
+                "--ram-init" => ram_init = Some(parse_ram_init(&value(&mut args, "--ram-init")?)?),
+                "--cgb-palette" => {
+                    cgb_palette = parse_cgb_palette(&value(&mut args, "--cgb-palette")?)?
                 }
                 "--scale" => {
                     let v = args.next().ok_or("--scale requires a value")?;
@@ -339,6 +346,7 @@ impl Options {
             ram_init,
             camera_image,
             camera_device,
+            cgb_palette,
             plugin_flags,
             printer,
             headless,
@@ -370,6 +378,12 @@ fn printer_dir(arg: &str) -> Result<Option<PathBuf>, String> {
             "unknown option '{arg}' (expected --printer or --printer=DIR)"
         )),
     }
+}
+
+/// The value after `flag`, or the "requires a value" error.
+fn value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {
+    args.next()
+        .ok_or_else(|| format!("{flag} requires a value"))
 }
 
 /// Default xorshift seed for a bare `--ram-init random` — a fixed value so
@@ -408,6 +422,34 @@ pub(crate) fn parse_ram_init(s: &str) -> Result<RamInit, String> {
         "random" => Ok(RamInit::Random(seed(DEFAULT_RAM_SEED)?)),
         _ => Err(format!(
             "unknown --ram-init '{s}' (expected poweron[:seed], fill:HH or random[:seed])"
+        )),
+    }
+}
+
+/// Parse `--cgb-palette`: a d-pad direction, optionally `+a` or `+b` — the
+/// twelve combinations the CGB boot ROM's manual palette choice reads.
+pub(crate) fn parse_cgb_palette(s: &str) -> Result<Vec<Button>, String> {
+    let lower = s.to_ascii_lowercase();
+    let (dir, button) = lower
+        .split_once('+')
+        .map_or((lower.as_str(), None), |(d, b)| (d, Some(b)));
+    let dir = match dir {
+        "up" => Button::Up,
+        "down" => Button::Down,
+        "left" => Button::Left,
+        "right" => Button::Right,
+        _ => {
+            return Err(format!(
+                "invalid --cgb-palette '{s}' (expected up, down, left or right, optionally +a or +b)"
+            ));
+        }
+    };
+    match button {
+        None => Ok(vec![dir]),
+        Some("a") => Ok(vec![dir, Button::A]),
+        Some("b") => Ok(vec![dir, Button::B]),
+        Some(_) => Err(format!(
+            "invalid --cgb-palette '{s}' (the button is +a or +b)"
         )),
     }
 }
