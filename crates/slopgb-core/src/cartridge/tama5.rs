@@ -9,8 +9,10 @@
 //! (topic 469: endrift's register map and command list, skaman's cart-reader
 //! RAM sequences, CasualPokePlayer's and Lesserkuma's findings) and
 //! tauwasser's board schematic (DMG-AOMJ-JPN): the TAMA5 sees only A15, A14,
-//! A0, /CS, /RD, /WR and D0-D3. Behaviour no written source describes is
-//! left out and listed in `docs/hardware-state/mappers.md` §TAMA5.
+//! A0, /CS, /RD, /WR and D0-D3. The game's own driver (bank 0, 1A16-1F1A,
+//! in Game de Hakken!! Tamagotchi) is the evidence for the command
+//! protocol the forum leaves open. Behaviour neither describes is left out
+//! and listed in `docs/hardware-state/mappers.md` §TAMA5.
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
@@ -19,7 +21,10 @@ use crate::state::{Reader, StateError, Writer};
 pub(super) const TAMA5_RAM_LEN: usize = 32;
 /// The clock block after the RAM in the battery image: the four pages'
 /// 52 nybbles, the PAGE enable bits, the sub-second dot counter (LE u32).
-pub(super) const TAMA5_SAVE_LEN: usize = 52 + 1 + 4;
+const CLOCK_LEN: usize = 52 + 1 + 4;
+/// The battery block: the clock, then the TAMA6's minute/hour buffer and
+/// its event table. Images from before the TAMA6 part end after the clock.
+pub(super) const TAMA5_SAVE_LEN: usize = CLOCK_LEN + 2 + 16;
 
 /// Wired bits of the TC8521AM's page 0 (timer) and page 1 (alarm)
 /// registers 0-C; unwired bits read 0. Pages 2-3 are free 4-bit RAM.
@@ -57,6 +62,10 @@ pub(super) struct Tama5 {
     cmd_hi: u8,
     /// Data out: register C (low nybble) and D (high).
     data_out: u8,
+    /// The TAMA6's minutes and hours (BCD, tens in the high nybble).
+    time: [u8; 2],
+    /// The TAMA6's event table: eight alarm times, minutes then hours.
+    events: [u8; 16],
     rtc: Tc8521,
 }
 
@@ -78,6 +87,8 @@ impl Tama5 {
             data_in: 0,
             cmd_hi: 0,
             data_out: 0,
+            time: [0; 2],
+            events: [0; 16],
             rtc: Tc8521 {
                 pages: [[0; 13]; 4],
                 enables: 0,
@@ -92,8 +103,10 @@ impl Tama5 {
 
     /// A000-BFFF, decoded on A0 alone: A001 selects a register, A000 reads
     /// it. Only D0-D3 are driven. Register A reads 1, "ready" (forum: $F1 /
-    /// $A1 with the high nybble open bus; commands finish at once here);
-    /// C and D read data out. Nothing describes the other reads.
+    /// $A1 with the high nybble open bus). The game waits for bits 0-1 = 01
+    /// before every exchange (00:1A7D) and reads results only after that
+    /// wait; commands finish at once here. C and D read data out. Nothing
+    /// describes the other reads, and the game makes none.
     pub(super) fn read(&self, addr: u16, open_bus: u8) -> (u8, bool) {
         let nybble = match (addr & 1, self.sel) {
             (0, 0xA) => 1,
@@ -124,34 +137,40 @@ impl Tama5 {
     }
 
     /// Forum command ranges: $00-$1F RAM write, $20-$3F RAM read, $4x/$5x
-    /// TAMA6 clock commands (BCD in: tens in $5, ones in $4), $80-$87
-    /// transparent RTC access (bit 0 read, bits 1-2 page, register number
-    /// in $4, value in $5). An RTC read lands in register C: MAME's TAMA5
-    /// notes trace the game reading $C after one. The get-time results'
-    /// place is not described; they mirror the BCD input (tens in D).
+    /// TAMA6 clock commands, $80-$87 transparent RTC access (bit 0 read,
+    /// bits 1-2 page, register number in $4, value in $5). The game's
+    /// driver pins the rest. An RTC read lands in C (00:1B56). Minutes and
+    /// hours pass through a TAMA6 buffer, BCD with tens in the high nybble:
+    /// $44/$45 fill it and $42 writes it to the clock (00:1CDF); $43 loads
+    /// it from the clock and $46/$47 read it (00:1D51). $60-$6F fill the
+    /// event table, $70-$7F read it back (00:1E51, 00:1EAF), and $52 counts
+    /// the events that fired (04:7419).
     fn execute(&mut self, cmd: u8, ram: &mut [u8]) {
-        let (lo, hi) = (self.data_in & 0x0F, self.data_in >> 4);
+        let (data, lo, hi) = (self.data_in, self.data_in & 0x0F, self.data_in >> 4);
         let rtc = &mut self.rtc;
         match cmd {
-            0x00..=0x1F => ram[usize::from(cmd)] = self.data_in,
+            0x00..=0x1F => ram[usize::from(cmd)] = data,
             0x20..=0x3F => self.data_out = ram[usize::from(cmd & 0x1F)],
             0x40 => rtc.enables &= !TIMER_ENABLE,
             0x41 => {
                 rtc.enables |= TIMER_ENABLE;
                 rtc.pages[0][SEC..SEC + 2].fill(0);
             }
-            0x44 | 0x45 => {
-                let at = if cmd == 0x44 { MIN } else { HOUR };
-                rtc.write(0, at, lo);
-                rtc.write(0, at + 1, hi);
+            0x42 => {
+                for (at, v) in [MIN, HOUR].into_iter().zip(self.time) {
+                    rtc.write(0, at, v & 0x0F);
+                    rtc.write(0, at + 1, v >> 4);
+                }
             }
-            0x46 | 0x47 => {
-                let t = &rtc.pages[0];
-                let at = if cmd == 0x46 { MIN } else { HOUR };
-                self.data_out = t[at + 1] << 4 | t[at];
-            }
+            0x43 => self.time = [MIN, HOUR].map(|at| rtc.pages[0][at + 1] << 4 | rtc.pages[0][at]),
+            0x44 | 0x45 => self.time[usize::from(cmd & 1)] = data,
+            0x46 | 0x47 => self.data_out = self.time[usize::from(cmd & 1)],
             0x50 => rtc.enables &= !ALARM_ENABLE,
             0x51 => rtc.enables |= ALARM_ENABLE,
+            // No event comparator or buzzer is modelled, so none fires.
+            0x52 => self.data_out = 0,
+            0x60..=0x6F => self.events[usize::from(cmd & 0x0F)] = data,
+            0x70..=0x7F => self.data_out = self.events[usize::from(cmd & 0x0F)],
             0x80..=0x87 => {
                 let (page, reg) = (usize::from(cmd >> 1 & 3), usize::from(lo));
                 if cmd & 1 == 0 {
@@ -160,7 +179,7 @@ impl Tama5 {
                     self.data_out = rtc.read(page, reg);
                 }
             }
-            // $43 (seen, effect unknown) and the rest: not described.
+            // $53, $54 (the game sends both) and the rest: effect unknown.
             _ => {}
         }
     }
@@ -175,22 +194,30 @@ impl Tama5 {
         let mut out = rtc.pages.concat();
         out.push(rtc.enables);
         out.extend_from_slice(&rtc.subsecond.to_le_bytes());
+        out.extend_from_slice(&self.time);
+        out.extend_from_slice(&self.events);
         out
     }
 
-    /// Restore a [`Self::save_block`]. Returns whether it was one.
+    /// Restore a [`Self::save_block`], or a clock block alone (the TAMA6
+    /// part keeps its values). Returns whether it was one.
     pub(super) fn load_block(&mut self, block: &[u8]) -> bool {
-        if block.len() != TAMA5_SAVE_LEN {
+        if block.len() != TAMA5_SAVE_LEN && block.len() != CLOCK_LEN {
             return false;
         }
+        let (clock, tama6) = block.split_at(CLOCK_LEN);
         let rtc = &mut self.rtc;
-        for (page, chunk) in (0..4).zip(block.chunks_exact(13)) {
+        for (page, chunk) in (0..4).zip(clock.chunks_exact(13)) {
             for (reg, &n) in chunk.iter().enumerate() {
                 rtc.write(page, reg, n);
             }
         }
-        rtc.enables = block[52] & (ALARM_ENABLE | TIMER_ENABLE);
-        rtc.subsecond = u32::from_le_bytes(block[53..].try_into().unwrap()) % CYCLES_PER_SECOND;
+        rtc.enables = clock[52] & (ALARM_ENABLE | TIMER_ENABLE);
+        rtc.subsecond = u32::from_le_bytes(clock[53..].try_into().unwrap()) % CYCLES_PER_SECOND;
+        if let Some((time, events)) = tama6.split_first_chunk() {
+            self.time = *time;
+            self.events.copy_from_slice(events);
+        }
         true
     }
 
@@ -213,9 +240,13 @@ impl Tama5 {
         self.data_in = r.u8()?;
         self.cmd_hi = r.u8()? & 0x0F;
         self.data_out = r.u8()?;
-        let mut block = [0; TAMA5_SAVE_LEN];
-        r.bytes_into(&mut block)?;
-        self.load_block(&block);
+        // Version 35 added the TAMA6 buffer and event table.
+        let len = if r.version() >= 35 {
+            TAMA5_SAVE_LEN
+        } else {
+            CLOCK_LEN
+        };
+        self.load_block(&r.bytes_vec(len)?);
         Ok(())
     }
 }

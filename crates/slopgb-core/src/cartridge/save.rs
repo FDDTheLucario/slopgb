@@ -48,7 +48,8 @@ impl Cartridge {
     /// address in the low half, mGBA's packing) and the sub-minute dot
     /// counter as LE u32. TAMA5 (32 bytes of RAM) appends its clock: the
     /// TC8521's four pages of 13 nybbles one per byte, the PAGE enable bits
-    /// and the sub-second dot counter as LE u32.
+    /// and the sub-second dot counter as LE u32, then the TAMA6's
+    /// minute/hour buffer and 16-byte event table.
     pub fn save_data(&self) -> Option<Vec<u8>> {
         if !self.has_battery {
             return None;

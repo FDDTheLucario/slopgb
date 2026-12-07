@@ -163,10 +163,11 @@ No Pan Docs page (neither the pinned copy nor upstream as of 2026-12-07).
 Sources: the gbdev forum thread "TAMA5 (WIP)" (topic 469: endrift's
 register map and command list, skaman's cart-reader RAM sequences,
 CasualPokePlayer's and Lesserkuma's findings), tauwasser's DMG-AOMJ-JPN
-schematic, gbhwdb (TAMA5 + TAMA6 + TC8521AM). Two facts come only from an
-emulator's comments: MAME's `tama5.cpp` header notes trace the game reading
-register $C after an RTC read, and sending command $52. Nothing was taken
-from emulator code.
+schematic, gbhwdb (TAMA5 + TAMA6 + TC8521AM), and the driver of the one
+TAMA5 game, Game de Hakken!! Tamagotchi - Osutchi to Mesutchi (Japan, CRC32
+9694D69D), disassembled. Addresses are bank:address in that ROM. The game
+was written against the hardware, so the protocol it relies on is evidence;
+what it never exercises stays unknown. Nothing was taken from emulator code.
 
 - **Board:** TAMA5 bus interface, TAMA6 (a Toshiba TMP47C243M 4-bit MCU
   with mask ROM: RAM, clock logic, buzzer), TC8521AM RTC, TAMA7 ROM; a CR2016
@@ -177,38 +178,99 @@ from emulator code.
   high nybble is open bus). Registers: 0 ROM bank RA14-17, 1 RA18 (bit 0),
   4/5 data in low/high, 6/7 command high/low (the register 7 write runs it),
   A status (reads 1, ready: the forum's $F1 / $A1), C/D data out low/high.
-  ROM-area writes do nothing; 0000-3FFF is bank 0.
+  ROM-area writes do nothing; 0000-3FFF is bank 0. The game waits for status
+  bits 0-1 = 01 before every exchange, bank switches included (00:1A7D:
+  select $A, read, `and $03`, `cp $01`), and reads C/D only after such a
+  wait. It masks every C/D read with $0F but one: 00:1A35 compares the whole
+  byte with $0F after a $52, which the open-bus high nybble ($A after
+  `ld a,($A000)`) never satisfies, so the register 8 writes behind it
+  (00:1A4C: 4, then 0) and the second $52 do not run on hardware.
+- **Driver (bank 0):**
+
+  | Routine | Exchange |
+  |---|---|
+  | 00:1A7D | wait for ready |
+  | 00:1A8C | ROM bank: $0 = bits 0-3, $1 = bit 4 |
+  | 00:1AAF / 00:1AEA | RAM write $00-$1F (data low in $4, high in $5) / read $20-$3F (D high, C low) |
+  | 00:1B23-00:1C7F | RTC page 0-3 write $80/$82/$84/$86 (register in $4, value in $5) / read $81/$83/$85/$87 (result in C) |
+  | 00:1CC7 / 00:1CAF | $40 / $41 |
+  | 00:1CDF | set time: $44 minutes, $45 hours (tens in $5, ones in $4), then $42 |
+  | 00:1D51 | get time: $43, then $46 and $47, each read as ones in C, tens in D |
+  | 00:1DE9 / 00:1DD1 | $50 / $51 |
+  | 00:1E01 | $50, $53, then $60-$6F with $FF |
+  | 00:1E51 / 00:1EAF | event n: write $60+2n (minutes) and $61+2n (hours) / read them back with $70+2n and $71+2n |
+  | 00:1A16 | $52 and the dead $0F compare above |
+
+  Callers: 0A:400D (and its copy 15:4620) initialises a cart: 1A16, $40,
+  $50, 1E01, TEST = 0, 24-hour mode, year 75 with leap counter 3, 01/01,
+  00:00 through 1CDF, seconds 00, timer left off. 04:5B46 sets the clock
+  from the time screen the same way with the player's date, then $41.
+  04:7419 runs on continue: $52; a count of 8 or more takes its own path,
+  1-7 reads that many events (1EAF) and sorts each by bits 2-3 of its
+  hour-tens nybble (table 04:7807). 0A:40A9 and 15:4CB5 send $54 with $5 =
+  0/4/8/C. The game reads the seconds through $81 every frame and does its
+  per-minute work when they read 00 (00:2A35), reads day and month through
+  $81 (00:2BC6-00:2BF9), and reads minutes and hours only through 1D51. It
+  writes the year and pages 2-3 but never reads them back.
 - **Commands:** $00-$1F write data in to RAM byte n, $20-$3F read RAM byte
-  n into data out (32 bytes; skaman's ranges, which his cart reader used).
-  $80-$87: transparent RTC access, bit 0 read, bits 1-2 page, register
-  number in $4, value in $5; a read lands in $C. TAMA6 commands, BCD with
-  tens in $5 and ones in $4: $40/$41 timer enable off/on ($41 also zeroes
-  the seconds), $44/$45 set minutes/hours, $46/$47 get them, $50/$51 alarm
-  enable off/on.
+  n into data out (32 bytes; skaman's ranges and the game's). $80-$87:
+  transparent RTC access, bit 0 read, bits 1-2 page, register number in $4,
+  value in $5; a read lands in C (00:1B56). TAMA6 commands: $40/$41 timer
+  enable off/on ($41 also zeroes the seconds, endrift); $44/$45 put minutes
+  /hours (BCD, tens in $5) in a TAMA6 buffer and $42 writes the buffer to
+  the clock; $43 loads the buffer from the clock and $46/$47 read it into
+  data out (tens in D). The game always brackets the buffer this way
+  (1CDF, 1D51), and endrift saw $46/$47 lag direct writes to the clock
+  ("the TAMA6 seems to cache the minutes and hours"). $50/$51 alarm enable
+  off/on. $60-$6F store data in to a 16-byte event table and $70-$7F read
+  it back (1E51 / 1EAF; 04:7419 acts on the value read). $52 puts the number
+  of events that fired in data out; no event comparator is modelled, so
+  it is always 0.
 - **TC8521AM:** four pages of registers 0-C. Page 0 is the clock (seconds,
   minutes, hours, day of week, day, month, year as BCD digits), page 1 the
   alarm (minutes to day, bit 0 of $A = 24-hour mode, $B the 2-bit leap-year
   counter, a leap year when 0), pages 2-3 free nybbles. Unwired bits read 0.
   The PAGE register ($D) reads the enable bits (2 alarm, 3 timer) over the
   page; TEST ($E) and RESET ($F) read 0. The TAMA6 filters writes to $D and
-  $F; a TEST write is dropped too. With the timer enabled the clock counts
-  whole seconds from `tick_time` dots: 59 s carries into the minute, then
-  the hour (00-23, or 12, 1-11 with bit 1 of the hour tens as PM), the day
-  of week (0-6) and the date (month lengths, February 29 days at leap
-  counter 0), the year carry stepping the leap counter.
-- **Battery image:** the 32 RAM bytes, then 57 bytes: the four pages' 52
+  $F; a TEST write is dropped too (the game writes only TEST = 0). With the
+  timer enabled the clock counts whole seconds from `tick_time` dots: 59 s
+  carries into the minute, then the hour (00-23, or 12, 1-11 with bit 1 of
+  the hour tens as PM), the day of week (0-6) and the date (month lengths,
+  February 29 days at leap counter 0), the year carry stepping the leap
+  counter. The game sets 24-hour mode; 12-hour mode is untested by it.
+- **Battery image:** the 32 RAM bytes, then 75 bytes: the four pages' 52
   nybbles one per byte, the PAGE enable bits, the sub-second dot counter (LE
-  u32). A 32-byte `.sav` loads its RAM alone. No other emulator's TAMA5
-  clock footer is read (none is described in writing).
-- **Unknown, so absent or guessed (marked):** the power-on ROM bank (0
-  here) and whether bank 0 maps at 4000; reads of registers other than A, C,
-  D and of A001 (open bus here); where $46/$47 put their result (here tens
-  in D, ones in C, mirroring the input); D after an RTC read (0 here);
-  $43, $48-$4F, $52-$7F and $88-$FF (nothing here; the game sends $43
-  and $52, effects unknown; $70-$7F may echo the command); the TAMA6's minute/hour caching; the alarm (it drives the MCU
-  and buzzer, not the Game Boy); command latency (the status always reads
-  ready); invalid BCD digits (they count on in binary; endrift's unconfirmed
-  probes show other carries) and Lesserkuma's year-digit and leap-flag
-  observations.
-- **Real games:** none run; Game de Hakken!! Tamagotchi - Osutchi to
-  Mesutchi is not in the test library.
+  u32), the TAMA6's minute/hour buffer and its 16-byte event table. A
+  32-byte `.sav` loads its RAM alone; an image that ends after the clock
+  (the first layout) leaves the TAMA6 part as it was. No other emulator's
+  TAMA5 clock footer is read (none is described in writing).
+- **Unknown, so absent or guessed (marked):**
+  - the power-on ROM bank (0 here) and whether bank 0 maps at 4000. The
+    game's first cartridge access is `ld a,($4000)` at 00:07E3 (its far
+    call saving the current bank; bank n holds n at $4000), which only
+    feeds the bank restored after a call into bank-0 code (from 00:01E1);
+    any power-on bank boots it;
+  - reads of registers other than A, C, D, and of A001 (open bus here): the
+    game makes none; D after an RTC read or $52 (the game reads only C);
+  - whether the TAMA6 refreshes its minute/hour buffer by itself (endrift:
+    it "will not update ... until it thinks they might have rolled over");
+  - the event comparator and buzzer: when an event fires, in which order,
+    what resets the count ($53, sent before the table is cleared, is the
+    candidate), the call tone. $52 reports 0;
+  - $70-$7F: endrift saw them "echo the address back"; the game's read-back
+    of what $60-$6F stored is modelled instead;
+  - $53, $54 and register 8 (the game sends them, effects unknown),
+    $48-$4F, $55-$5F, $88-$FF (never sent: nothing here);
+  - command latency: the game polls for ready, so a busy state exists, but
+    its length is not known (always ready here);
+  - invalid BCD digits (they count on in binary; endrift's unconfirmed
+    probes show other carries; the time screen wrote year tens $F for 1997,
+    04:5B67, but the game never reads the year) and Lesserkuma's
+    year-digit and leap-flag observations.
+- **Real game:** Game de Hakken!! Tamagotchi (DMG, headless): the intro and
+  title run; a new game picks real time, accepts 1997-01-01 0:00 (04:5B46),
+  hatches an egg and names the pet; the room clock advances with emulated
+  minutes and rolls 23:59 into 0:00 of the next day; the battery image
+  reloads with "continue" preselected and the clock running on from the
+  saved time. `tests/tama5_game.rs` (`--ignored`, ROM from
+  `SLOPGB_TAMA5_ROM`) replays this.

@@ -123,15 +123,35 @@ fn tama5_rtc_registers_keep_only_their_wired_bits() {
     assert_eq!(rtc_read(&mut c, 0, 0x0), 0, "no count with the timer off");
 }
 
+/// The game's set-time and get-time sequences (00:1CDF: $44, $45, $42;
+/// 00:1D51: $43, $46, $47): minutes and hours pass through a TAMA6 buffer.
 #[test]
-fn tama5_mcu_commands_set_and_get_the_time() {
+fn tama5_time_passes_through_the_tama6_buffer() {
     let mut c = tama5();
-    command(&mut c, 0x45, 0x23);
-    command(&mut c, 0x47, 0x00);
-    assert_eq!(out(&mut c), 0x23, "hours, BCD");
     command(&mut c, 0x44, 0x59);
+    command(&mut c, 0x45, 0x23);
+    assert_eq!(clock(&mut c)[2..6], [0; 4], "$44/$45 fill the buffer only");
+    command(&mut c, 0x42, 0x00);
+    assert_eq!(
+        clock(&mut c)[2..6],
+        [9, 5, 3, 2],
+        "$42 writes it to the clock"
+    );
+    rtc_write(&mut c, 0, 0x2, 0x4);
+    rtc_write(&mut c, 0, 0x4, 0x1);
+    rtc_write(&mut c, 0, 0x5, 0x1);
     command(&mut c, 0x46, 0x00);
-    assert_eq!(out(&mut c), 0x59, "minutes, BCD");
+    assert_eq!(out(&mut c), 0x59, "$46 reads the buffer, not the clock");
+    command(&mut c, 0x43, 0x00);
+    command(&mut c, 0x46, 0x00);
+    assert_eq!(out(&mut c), 0x54, "$43 refreshes it: minutes, tens in D");
+    command(&mut c, 0x47, 0x00);
+    assert_eq!(out(&mut c), 0x11, "hours");
+}
+
+#[test]
+fn tama5_mcu_commands_switch_the_timer_and_alarm() {
+    let mut c = tama5();
     rtc_write(&mut c, 0, 0x0, 0x7);
     command(&mut c, 0x41, 0x00);
     assert_eq!(rtc_read(&mut c, 0, 0xD) & 0x8, 0x8, "timer on");
@@ -145,6 +165,25 @@ fn tama5_mcu_commands_set_and_get_the_time() {
     assert_eq!(rtc_read(&mut c, 0, 0xD) & 0xC, 0x4, "alarm on");
     command(&mut c, 0x50, 0x00);
     assert_eq!(rtc_read(&mut c, 0, 0xD) & 0xC, 0x0);
+}
+
+/// 00:1E51 writes event n as $60+2n / $61+2n and 00:1EAF reads it back
+/// through $70+2n / $71+2n (low nybble in C, high in D); 04:7419 sends $52
+/// and reads the count of fired events from C.
+#[test]
+fn tama5_event_table_reads_back_and_reports_no_fired_events() {
+    let mut c = tama5();
+    command(&mut c, 0x60, 0x15);
+    command(&mut c, 0x6F, 0xFE);
+    command(&mut c, 0x7F, 0x00);
+    assert_eq!(out(&mut c), 0xFE);
+    command(&mut c, 0x70, 0x00);
+    assert_eq!(out(&mut c), 0x15);
+    command(&mut c, 0x6A, 0x77);
+    command(&mut c, 0x7A, 0x00);
+    assert_eq!(out(&mut c), 0x77);
+    command(&mut c, 0x52, 0x00);
+    assert_eq!(get(&mut c, 0xC), 0, "no alarm comparator: none fired");
 }
 
 #[test]
@@ -208,6 +247,9 @@ fn tama5_battery_image_and_save_state_round_trip() {
     let mut c = tama5();
     command(&mut c, 0x05, 0x77);
     command(&mut c, 0x45, 0x12);
+    command(&mut c, 0x42, 0x00);
+    command(&mut c, 0x44, 0x34); // left in the buffer
+    command(&mut c, 0x63, 0x9C);
     command(&mut c, 0x41, 0x00);
     c.tick_time(SECOND / 2);
     let img = c.save_data().unwrap();
@@ -217,6 +259,11 @@ fn tama5_battery_image_and_save_state_round_trip() {
     assert_eq!(out(&mut d), 0x77, "RAM restored");
     d.tick_time(SECOND / 2);
     assert_eq!(rtc_read(&mut d, 0, 0x0), 1, "clock and sub-second restored");
+    command(&mut d, 0x46, 0x00);
+    assert_eq!(out(&mut d), 0x34, "time buffer restored");
+    command(&mut d, 0x73, 0x00);
+    assert_eq!(out(&mut d), 0x9C, "event table restored");
+    command(&mut d, 0x43, 0x00);
     command(&mut d, 0x47, 0x00);
     assert_eq!(out(&mut d), 0x12);
     // An SRAM-only .sav restores the 32 bytes and leaves the clock alone.
@@ -224,6 +271,14 @@ fn tama5_battery_image_and_save_state_round_trip() {
     assert!(e.load_save_data(&img[..32]));
     command(&mut e, 0x25, 0x00);
     assert_eq!(out(&mut e), 0x77);
+    // The first TAMA5 images end after the clock block, without the TAMA6's.
+    let mut old = tama5();
+    assert!(old.load_save_data(&img[..32 + 57]));
+    command(&mut old, 0x43, 0x00);
+    command(&mut old, 0x47, 0x00);
+    assert_eq!(out(&mut old), 0x12, "clock restored");
+    command(&mut old, 0x73, 0x00);
+    assert_eq!(out(&mut old), 0x00, "event table left fresh");
     // A state taken between the data and the command writes.
     set(&mut c, 0x0, 0x9);
     set(&mut c, 0x4, 0x6);
@@ -242,4 +297,17 @@ fn tama5_battery_image_and_save_state_round_trip() {
     assert_eq!(out(&mut f), 0x46, "selection and data in kept");
     f.tick_time(SECOND / 2);
     assert_eq!(rtc_read(&mut f, 0, 0x0), 1, "sub-second kept");
+    command(&mut f, 0x73, 0x00);
+    assert_eq!(out(&mut f), 0x9C, "event table kept");
+    // A version 34 stream ends the mapper state after the clock block.
+    let mut v34 = bytes[..bytes.len() - 18].to_vec();
+    v34.push(0xEE);
+    let mut r = crate::state::Reader::new(&v34);
+    r.set_version(34);
+    let mut g = tama5();
+    g.read_state(&mut r).unwrap();
+    assert_eq!(r.u8().unwrap(), 0xEE, "the next field starts after it");
+    command(&mut g, 0x43, 0x00);
+    command(&mut g, 0x47, 0x00);
+    assert_eq!(out(&mut g), 0x12);
 }

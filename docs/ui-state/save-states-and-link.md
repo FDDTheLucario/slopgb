@@ -318,7 +318,8 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 31 | `2c4a54af^` | Pulse: `envelope_hold`. APU: `pulse_rise`; `lag` counted in dots. |
 | 32 | `48898c65^` | Cart: the Game Boy Camera mapper (Camera carts only). |
 | 33 | `163f0fea` | Cart: the MBC7 (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch, busy timer), HuC3 (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and HuC1 (IR mode, banks) mappers. Those carts were rejected before, so no older state holds them. |
-| 34 | current | Cart: the MMM01 (its four registers) and TAMA5 (register select, ROM bank, data in, command high nybble, data out, the clock block of the battery image) mappers. Those carts were rejected before, so no older state holds them. |
+| 34 | `6c9febf1` | Cart: the MMM01 (its four registers) and TAMA5 (register select, ROM bank, data in, command high nybble, data out, the clock block of the battery image) mappers. Those carts were rejected before, so no older state holds them. |
+| 35 | current | Cart: TAMA5 appends the TAMA6 minute/hour buffer and event table (18 bytes) to its clock block; an older stream leaves them fresh. |
 
 **Migrations that are not a plain default** (everything else absent takes the
 fresh machine's value):

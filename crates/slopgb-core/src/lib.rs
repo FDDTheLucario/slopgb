@@ -157,7 +157,7 @@ const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// still loads: a new field is read behind `if r.version() >= N` and keeps a
 /// fresh machine's value otherwise (`lib/savestate.rs`). History:
 /// docs/ui-state/save-states-and-link.md §Format versions.
-const STATE_VERSION: u16 = 34;
+const STATE_VERSION: u16 = 35;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/
