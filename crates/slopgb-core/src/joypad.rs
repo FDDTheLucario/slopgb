@@ -66,9 +66,7 @@ const SGB_COMMAND_MAX: usize = SGB_PACKET_BYTES * 7;
 const SGB_PACKET_QUEUE_CAP: usize = 16;
 
 /// ICD2-side state of the SGB: the command-packet receiver and the
-/// MLT_REQ multiplayer joypad multiplexer. Faithful port of SameBoy
-/// Core/sgb.c (`GB_sgb_write` / the `MLT_REQ` case of `command_ready`);
-/// only MLT_REQ is executed — every other SGB command affects the
+/// MLT_REQ multiplayer joypad multiplexer. Only MLT_REQ is executed — every other SGB command affects the
 /// SNES-side presentation (palettes, borders, sound) and has no effect
 /// observable from the Game Boy bus.
 #[derive(Clone)]
@@ -159,14 +157,12 @@ impl Sgb {
     fn joyp_write(&mut self, old: u8, new: u8) -> bool {
         // Pan Docs MLT_REQ: "The next joypad is automatically selected
         // when P15 goes from LOW (0) to HIGH (1)" — JOYP bit 5 rising.
-        // SameBoy gates the increment on an even player count (single
-        // player and the glitched 3-player mode never advance) and masks
-        // with count-1.
+        // The increment is gated on an even player count (single player and
+        // the glitched 3-player mode never advance) and masks with count-1.
         if new & 0x20 != 0 && old & 0x20 == 0 && self.player_count & 1 == 0 {
             self.current_player = (self.current_player + 1) & (self.player_count - 1);
         }
-        // Pulse decoding (Pan Docs "SGB Command Packet"; SameBoy
-        // GB_sgb_write): $00 = reset/start, $20 (P14 low) = "0" bit,
+        // Pulse decoding (Pan Docs "SGB Command Packet"): $00 = reset/start, $20 (P14 low) = "0" bit,
         // $10 (P15 low) = "1" bit, $30 = idle between pulses.
         match new >> 4 {
             0x3 => {
@@ -188,7 +184,7 @@ impl Sgb {
     /// Total bit length of the command being received, from the first
     /// header byte's 3-bit length field (0 acts as 1). The SGB boot ROM's
     /// $F1-family header commands are always a single packet despite their
-    /// length bits (SameBoy GB_sgb_write).
+    /// length bits.
     fn command_size_bits(&self) -> usize {
         if self.command[0] & 0xF1 == 0xF1 {
             return SGB_PACKET_BYTES * 8;
@@ -236,7 +232,7 @@ impl Sgb {
             return;
         }
         if self.ready_for_stop {
-            // Corrupt packet: dropped wholesale (SameBoy logs and resets).
+            // Corrupt packet: dropped wholesale.
             self.ready_for_pulse = false;
             self.ready_for_write = false;
             self.discard_command();

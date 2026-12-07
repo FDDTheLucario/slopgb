@@ -60,8 +60,7 @@ impl Spc700 {
     }
 
     /// `BRK` (`0F`): push PC and PSW, jump to `[$FFDE]`, set B, clear I. The
-    /// pushed PSW holds the pre-BRK flags (B set only afterwards). (bsnes
-    /// `instructionBRK`.)
+    /// pushed PSW holds the pre-BRK flags (B set only afterwards).
     pub(super) fn brk(&mut self) {
         let vector = self.read16(0xFFDE);
         let pc = self.pc;

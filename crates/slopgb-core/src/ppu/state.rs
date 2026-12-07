@@ -374,7 +374,7 @@ impl Ppu {
 
     /// The window-Y condition and the STOP / VRAM-write fields between its
     /// parts. v14 replaced the sampled latches (`wy_latch`, the lagged `wy2`
-    /// copy and its shadows) with SameBoy's `wy_check`; nothing converts
+    /// copy and its shadows) with the `wy_check` latch; nothing converts
     /// between the two, so an older state's are dropped and the new latch
     /// keeps the fresh value until the next frame sets it.
     fn read_window_y(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {

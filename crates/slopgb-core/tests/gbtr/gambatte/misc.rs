@@ -50,9 +50,8 @@ fn kernel_pair_matches_sameboy_target() {
 
 /// The IME=1 halt-entry rewind (`halt_entry_rewind_impl`).
 ///
-/// SameBoy's `halt()` (sm83_cpu.c:1043-1047) does not enter HALT when
-/// `IE & IF` is already nonzero at the entry view: it clears `halted` and
-/// decrements PC, so the dispatched ISR returns *into* the HALT and it
+/// HALT is not entered when `IE & IF` is already nonzero at the entry view:
+/// PC is decremented instead, so the dispatched ISR returns *into* the HALT and it
 /// re-executes with the IF bit consumed.
 ///
 /// `ifandie_ei_halt_sra` exercises it: `EI; HALT` with `IE & IF` already set,
@@ -79,7 +78,7 @@ fn eager_halt_entry_rewind_passes() {
 
 /// The halt-entry `t0+4` VALUE peek (`Ppu::stat_m0_rise_within`).
 ///
-/// SameBoy's `halt()` samples `IE & IF` *after* the prefetch `cycle_read` walked
+/// The halt samples `IE & IF` *after* the prefetch read walked
 /// the machine through the HALT fetch M-cycle (t0+4), so a mode-0 STAT rise
 /// landing inside the fetch must arm the rewind. Reconstructing the rise's
 /// VALUE at t0+4 rather than advancing the clock keeps machine time honest
@@ -468,8 +467,8 @@ fn eager_scy_during_m3_read_frame_passes() {
 
 /// The dispatch's IF sample position (`cpu/execute.rs` `dispatch_interrupt`).
 ///
-/// SameBoy latches IE right after the PC-high push but reads IF only after the
-/// PC-low push (sm83_cpu.c, the interrupt block), so a source raising its flag
+/// IE is latched right after the PC-high push but IF is read only after the
+/// PC-low push, so a source raising its flag
 /// inside the low-push M-cycle still wins the vector, and a low push landing on
 /// FF0F itself supplies the value the acknowledge then clears a bit out of.
 ///
@@ -519,8 +518,8 @@ fn eager_dispatch_samples_if_after_the_low_push() {
 
 /// The dispatch's VRAM-DMA hold (`Bus::set_dispatching`).
 ///
-/// SameBoy calls `GB_hdma_run` only from `GB_cpu_run`'s run branch, after an
-/// opcode fetch — never inside the interrupt-dispatch branch — so an HBlank
+/// A VRAM-DMA block runs only after an opcode fetch — never inside the
+/// interrupt-dispatch sequence — so an HBlank
 /// block flagged while the dispatch is pushing PC waits for the handler's first
 /// opcode fetch and copies the *pushed* bytes.
 ///

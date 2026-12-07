@@ -123,7 +123,6 @@ fn prohibited_area_dmg() {
 /// ARCHITECTURE §CGB revision policy): extra OAM RAM whose low address
 /// bits 3-4 don't decode, so each of the 24 cells is mirrored 4 times
 /// across the region (Pan Docs "FEA0-FEFF range", revisions 0-D;
-/// gambatte-core memory.cpp indexes `ioamhram_[(p - 0xFE00) & 0xE7]`;
 /// pinned by gambatte oamdma_srcXXXX_busypushFEA1/FF01 cgb04c rows,
 /// whose markers written there survive a dropped mid-DMA push).
 #[test]
@@ -142,8 +141,7 @@ fn prohibited_area_cgb_c_is_extra_ram_with_mirrors() {
 }
 
 /// The extra RAM sits behind the same OAM gating as FE00-FE9F: $FF /
-/// dropped while a DMA byte is in flight (gambatte memory.cpp:
-/// `oamDmaPos_ < oam_size` guards both paths).
+/// dropped while a DMA byte is in flight.
 #[test]
 fn cgb_extra_ram_blocked_during_oam_dma() {
     let mut b = ic(Model::Cgb);
@@ -158,8 +156,7 @@ fn cgb_extra_ram_blocked_during_oam_dma() {
 }
 
 /// AGB and CPU CGB E instead echo the high nibble of the low address byte
-/// twice and drop writes (Pan Docs "FEA0-FEFF range"; SameBoy `GB_read_oam` /
-/// `write_oam`, `CGB_E`/`AGB_A` cases).
+/// twice and drop writes (Pan Docs "FEA0-FEFF range").
 #[test]
 fn prohibited_area_agb_and_cgb_e_echo_high_nibble() {
     for model in [Model::Agb, Model::CgbE] {

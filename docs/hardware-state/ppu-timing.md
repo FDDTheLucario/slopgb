@@ -13,14 +13,14 @@
 
 ## SCX fine scroll & SCY sampling
 
-- SCX fine scroll is a **live position-comparator hunt** (`Render::hunt_idx`, SameBoy `render_pixel_if_possible` semantics incl. the −9→−16 wrap).
+- SCX fine scroll is a **live position-comparator hunt** (`Render::hunt_idx`, SameBoy-equivalent semantics incl. the −9→−16 wrap).
 - SCY is **re-sampled at each fetcher VRAM access** (`bg_tile_addr`).
 - The discard is **not** latched at mode-3 start — mid-hunt SCX writes change mode-3 length.
 
 ## STAT IRQs — one line, rising edge
 
 There is one STAT line with rising-edge detection (`Ppu::stat_update_tick` in
-`ppu/stat_irq/reclock.rs`, a port of SameBoy `GB_STAT_update`). Where its
+`ppu/stat_irq/reclock.rs`, a port of SameBoy's STAT-line logic). Where its
 sources rise and how a register write meets it are in
 [`line-start-timeline.md`](line-start-timeline.md) ("The timeline", "The CPU
 side" D3-D5).
@@ -63,7 +63,7 @@ both ways (wrap 8 +6/−18, wrap 12 +1/−19) against `age/ly-dmgC-cgbBC`,
 `ly-ncmBC` and the DMG wilbertpol `ly_lyc_0-GS` / `ly_new_frame-GS` matrix.
 
 `halt/m1int_ly_2` [Cgb] (want `91` where its [Dmg] leg wants `90`) is gambatte's
-`getLyReg` +1 window (video.h:124-146: a CGB LY read in the line's last cycles
+LY-read +1 window (a CGB LY read in the line's last cycles
 already reads the next line). Hardware gets it from the HALT wake instead: a
 halted CGB wakes a whole M-cycle after the flag it wakes on
 (`interconnect/tick.rs`, the CGB `if_late` mask), so its LY read lands after
@@ -91,7 +91,7 @@ the palette choice's tail for a DMG cart — "The palette choice" below):
 | Model, cart | Position | Pinned by |
 |---|---|---|
 | DMG / MGB / SGB | exactly **70164 dots** (60 before line-0 start) | gbmicrotest `poweron_stat`/`ly`/`oam`/`vram` tables, inside mooneye's `boot_hwio` window |
-| CGB, CGB-flagged cart | line 144 dot 164 | gambatte `initstate` videoCycles (its DMG value equals 70164 exactly, anchoring the unit conversion); the `display_startstate` cgb04c rows pin it |
+| CGB, CGB-flagged cart | line 144 dot 164 | gambatte's CGB power-on video position (its DMG value equals 70164 exactly, anchoring the unit conversion); the `display_startstate` cgb04c rows pin it |
 | AGB, CGB-flagged cart | line 144 dot 168 | same as CGB |
 | CGB, DMG cart (any but a Nintendo licensee) | line 148 dot 352 | the boot ROM (below); mooneye `ppu/stat_irq_blocking` [Cgb] |
 | AGB, DMG cart (any but a Nintendo licensee) | line 148 dot 356 | the AGS readings in the gbmicrotest sources (below); the AGB boot ROM |
@@ -292,14 +292,14 @@ Every age `oam/`, `vram/` and `stat-mode/` row passes. The locks are
 `ppu/access_lock.rs`: each is a first dot and the one release instant
 `Ppu::m3_over`, the dot FF41 starts reading mode 0, and the LCD-enable line
 releases the same way as lines 0-143. What a SameBoy CGB-C trace of the same
-ladders showed (`SBOAM` in `display.c`, on the mode-2 entry and mode-3 end):
+ladders showed (on the mode-2 entry and mode-3 end):
 
 - for every line >= 1 OAM reads release at `cfl=256` and writes at `cfl=257`,
   and both re-block at the next line's `cfl=0`; the release is
   **`256 + (SCX & 7)`**, which is why an age ladder that walks SCX looks
   unstable at a fixed dot;
-- CGB-C takes the early release (`display.c:2124`, `oam_read_blocked = model
-  >= GB_MODEL_CGB_D`), one cycle before CGB-E;
+- CGB-C takes the early release, one cycle before CGB-E (the late release is
+  CGB-D and later);
 - the line loop raises `oam_write_blocked` at every CGB line start, line 0
   included, so the next frame's line-0 line-start write is dropped;
 - `oam-write-dmgC` [Dmg] is not a timing row: SameBoy's line-start write also
@@ -314,7 +314,7 @@ through `(hl)`). Rungs decode from the two buffers.
 
 ## The CGB-C LYC invalid-gap (resolved by the derived timeline)
 
-SameBoy's `GB_STAT_update` clears STAT bit 2 for the invalid `-1` LY on CPU
+SameBoy clears STAT bit 2 for the invalid `-1` LY on CPU
 CGB C at single speed, a read-side gap the earlier read-law LYC table did not
 have; adding it there was a 4-for-8 trade and was not adopted. The derived timeline places the previous
 line's flag clear at `p (1, 2]` (`line_clock::lyc_flag`) and runs the

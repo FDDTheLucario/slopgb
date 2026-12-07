@@ -165,10 +165,9 @@ fn strobe_obp0_write_blend_pixel_dmg() {
 /// discard count: the comparator hunts through positions 0..7
 /// (hardware positions -16..-9) one per dot from mode-3 dot 5,
 /// re-reading SCX&7 each step, and the discard schedule is fixed only
-/// once it matches (SameBoy render_pixel_if_possible: `(position &
-/// 7) == (SCX & 7) -> position = -8`; gambatte scx_during_m3 offset
-/// sweeps). A write landing during the hunt changes how many pixels
-/// drop and thereby the line's phase and mode-3 length.
+/// once it matches (the discard stops when the position's low three bits
+/// equal SCX&7; gambatte scx_during_m3 offset sweeps). A write landing during
+/// the hunt changes how many pixels drop and thereby the line's phase and mode-3 length.
 #[test]
 fn strobe_scx_write_during_hunt_changes_discard_count() {
     let mut p = dmg_on(0x91);

@@ -46,8 +46,7 @@ impl SgbView {
 
     /// Install a BIOS-extracted title palette: select `table[checksum % len]`
     /// (four BGR555 colours) and apply it to all four SGB palettes — the
-    /// whole-screen colorization a non-SGB-aware cart receives (SameBoy
-    /// `GB_sgb_load_default_data` / `palette_assignments`). No-op on an empty
+    /// whole-screen colorization a non-SGB-aware cart receives. No-op on an empty
     /// table (keeps the neutral DMG default).
     fn apply_title_palette(&mut self, title: &[u8], table: &[[u16; 4]]) {
         if table.is_empty() {

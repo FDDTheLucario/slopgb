@@ -42,12 +42,11 @@ fn oam_dma_copies_all_160_bytes() {
 
 /// The PPU's OAM view disconnects while the OAM DMA controller owns
 /// OAM — for the dots of cycles W+3 .. W+162 around an FF46 write at
-/// cycle W: gambatte memory.cpp timestamps startOamDma at the byte-0
-/// copy step (the end of our W+2) and endOamDma one step past byte
-/// 159 (the end of our W+162), and the OamReader latches real OAM up
-/// to each timestamp. 160 disconnected M-cycles total; the gambatte
-/// oamdma/late_sp* `_1`/`_2` pairs pin both edges at M-cycle
-/// granularity per scanned sprite slot.
+/// cycle W: the disconnect starts at the byte-0 copy step (the end of
+/// our W+2) and ends one step past byte 159 (the end of our W+162), and
+/// the PPU's OAM view latches real OAM up to each edge. 160
+/// disconnected M-cycles total; the gambatte oamdma/late_sp* `_1`/`_2`
+/// pairs pin both edges at M-cycle granularity per scanned sprite slot.
 #[test]
 fn oam_dma_disconnects_ppu_scan_for_160_cycles() {
     let mut b = ic(Model::Dmg);
@@ -69,10 +68,9 @@ fn oam_dma_disconnects_ppu_scan_for_160_cycles() {
 }
 
 /// HALT gates the controller's clock mid-transfer: the disconnect
-/// level persists for the whole freeze (gambatte updateOamDma's
-/// halted() path advances no position and never reaches endOamDma —
-/// the OamReader source stays rdisabledRam; dmg08-verified by
-/// gambatte oamdma_late_halt_stat_1/_2).
+/// level persists for the whole freeze (a halted controller advances no
+/// position and never ends the transfer; dmg08-verified by gambatte
+/// oamdma_late_halt_stat_1/_2).
 #[test]
 fn oam_dma_disconnect_persists_through_halt_freeze() {
     let mut b = ic(Model::Dmg);
@@ -210,10 +208,8 @@ fn oam_dma_freezes_while_cpu_halted() {
 /// Releasing the core-clock gate advances a frozen OAM DMA by one
 /// catch-up M-cycle *at the release itself*, before the CPU's first
 /// post-wake cycle: the controller's clock restarts with the halt
-/// exit, one M-cycle ahead of the CPU pipeline (SameBoy sm83_cpu.c
-/// `GB_cpu_run` halt exit: `gb->dma_cycles = 4; GB_dma_run(gb)` on
-/// both the IME=0 resume and the dispatch path, while `GB_dma_run`
-/// itself returns early whenever `gb->halted`). Hardware-pinned by
+/// exit, one M-cycle ahead of the CPU pipeline (on both the IME=0
+/// resume and the dispatch path). Hardware-pinned by
 /// gambatte oamdma/oamdmasrc80_halt_lycirq_read8000 /
 /// _m2irq_read8000 (out81, both models), dma/hdma_transition_oamdma_2
 /// (out67) and dma/hdma_transition_speedchange_oamdma (out71), all of
@@ -243,9 +239,7 @@ fn halt_wake_advances_oam_dma_one_catchup_cycle() {
 /// performs *no* catch-up cycle: the next OAM DMA byte copies on the
 /// first machine cycle after the pause, not at the release (gambatte
 /// oamdma/oamdmasrcC0_speedchange_readC000 out11 pins the exact
-/// post-pause in-flight index, one position below a caught-up resume;
-/// SameBoy's `speed_switch_halt_countdown` expiry likewise just clears
-/// `halted` with no `GB_dma_run` call, unlike its halt-exit paths).
+/// post-pause in-flight index, one position below a caught-up resume).
 #[test]
 fn speed_switch_pause_exit_does_not_catch_up_oam_dma() {
     let mut b = ic_cgb_mode();
@@ -355,8 +349,7 @@ fn dmg_wram_source_write_conflict_is_wired_and() {
 /// CGB VRAM-source conflicts: a conflicted write puts $00 in the slot
 /// (oamdma_src8000_busypush8001_cgb04c_out00761234), and a conflicted
 /// read returns the in-flight byte but zeroes the OAM slot afterwards
-/// (gambatte memory.cpp nontrivial_read: `ioamhram_[oamDmaPos_] = 0`
-/// for vram sources). DMG keeps the pure CPU byte on writes
+/// (for VRAM sources). DMG keeps the pure CPU byte on writes
 /// (src8000_busypush8001_dmg08_out55761234).
 #[test]
 fn cgb_vram_source_conflicts_zero_oam() {
@@ -428,8 +421,7 @@ fn cgb_wram_source_wram_write_swallowed() {
 }
 
 /// CGB: FF46 ≥ $E0 is an invalid source — the engine reads $FF
-/// (gambatte memory.cpp oamDmaSrcPtr → rdisabledRam; every
-/// srcE000/EF00/F000/FE00/FF00 cgb04c expectation shows $FF OAM
+/// (every srcE000/EF00/F000/FE00/FF00 cgb04c expectation shows $FF OAM
 /// bytes) while conflicting like a ROM source
 /// (srcE000_busypush8001_cgb04c_outFFAA1255). DMG keeps the WRAM echo
 /// (mooneye sources-GS, `oam_dma_high_sources_read_wram_echo`).
@@ -450,9 +442,8 @@ fn cgb_high_sources_read_ff_and_conflict() {
 
 /// Restarting a transfer retargets the in-flight run immediately: the
 /// handover copies before the new transfer's byte 0 read from the NEW
-/// source at the old indices (gambatte memory.cpp FF46 handler updates
-/// ioamhram_[0x146] + oamDmaInitSetup before the next copy;
-/// hardware-pinned by oamdma_src8000_srcchange0000_busyread0000_1/2.
+/// source at the old indices (the FF46 write retargets the source before
+/// the next copy; hardware-pinned by oamdma_src8000_srcchange0000_busyread0000_1/2.
 /// mooneye oam_dma_restart restarts with the same page and cannot
 /// discriminate).
 #[test]

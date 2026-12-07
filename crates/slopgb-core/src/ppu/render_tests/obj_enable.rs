@@ -36,9 +36,8 @@ fn sprite_row_after_write(mut p: Ppu, x: u8, s: u16, value: u8) -> String {
     row(&p, 3, 0, 20)
 }
 
-/// The DMG object fetcher reads LCDC.1 once, on its trigger dot (SameBoy
-/// display.c:1986), and a clear reaching a fetch already running aborts it
-/// (memory.c, the `during_object_fetch` LCDC write) — the pipeline resumes on
+/// The DMG object fetcher reads LCDC.1 once, on its trigger dot, and a clear
+/// reaching a fetch already running aborts it — the pipeline resumes on
 /// the dot of the clear, having paid the dots spent so far. Only the fetch's
 /// last dot is past saving. One sprite at X=24: trigger dot 113, 6 + 5 dots.
 /// Pins gambatte `sprite_late_{enable,disable}_spx*` and
@@ -68,11 +67,10 @@ fn dmg_obj_fetch_reads_lcdc1_at_its_trigger_and_aborts_on_a_later_clear() {
     );
 }
 
-/// LCDC.1 gates object pixels as the pixel pops (SameBoy display.c:706), so a
+/// LCDC.1 gates object pixels as the pixel pops, so a
 /// clear blanks the sprite from the pixel popping on dot `s + 7` on. A clear
 /// landing while the next pixel out is pixel 0 reaches the mixer one dot
-/// sooner on the DMG — and not on the MGB (`GB_CONFLICT_DMG_LCDC`'s
-/// `position_in_line == 0` case). Pins mealybug `m3_lcdc_obj_en_change{,_variant}`
+/// sooner on the DMG — and not on the MGB. Pins mealybug `m3_lcdc_obj_en_change{,_variant}`
 /// [Dmg] (pixel-exact against the DMG-blob photos).
 #[test]
 fn dmg_obj_clear_gates_pixels_at_the_pop_and_reaches_pixel_0_a_dot_early() {

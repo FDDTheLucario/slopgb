@@ -14,7 +14,7 @@ impl Ppu {
         // The object-fetch marker counts down here; a DMG-family LCDC.1 clear
         // is applied where the write reaches the fetcher
         // (`Ppu::dmg_lcdc_write_conflict`). A CGB fetch, once started, always
-        // completes (SameBoy memory.c:1562 aborts on `!GB_is_cgb` only).
+        // completes (only the DMG family aborts).
         self.render.obj_abort = self.render.obj_abort.saturating_sub(1);
         self.sprite_plane_reads();
         self.render.stall -= 1;
@@ -24,14 +24,12 @@ impl Ppu {
         }
     }
 
-    /// The DMG-family LCDC write as the pixel pipeline sees it (SameBoy
-    /// `GB_CONFLICT_DMG_LCDC`, sm83_cpu.c): one dot before the pipeline view
+    /// The DMG-family LCDC write as the pixel pipeline sees it: one dot before the pipeline view
     /// takes the new value (`last`, the commit), an LCDC.1 clear already
     /// lands while an object fetch is running, or — DMG, not MGB — when the
     /// next pixel out is pixel 0. Either way, a clear reaching a running
-    /// object fetch aborts it (memory.c:1561, `during_object_fetch` LCDC
-    /// write). The SGB has no early bit: it writes the new value and the old
-    /// back on that dot, which only aborts (`GB_CONFLICT_SGB_LCDC`).
+    /// object fetch aborts it. The SGB has no early bit: it writes the new value and the old
+    /// back on that dot, which only aborts.
     ///
     /// LCD on: LCDC.2 lands on that early dot, in both directions (the
     /// object planes read it there, `sprite_row_addr`), and LCDC.0 does not:
@@ -70,8 +68,8 @@ impl Ppu {
     /// (SameBoy cuts the fetch's sleep short and pops at once), and neither it
     /// nor any later object queued at the same position reads its row — the
     /// later ones never start, LCDC.1 now being clear. The objects stay
-    /// marked fetched, as SameBoy keeps an aborted object in its list (the
-    /// jump to display.c:2061 skips its `n_visible_objs--`), so the line
+    /// marked fetched, as an aborted object stays in the line's list (the
+    /// count is not decremented), so the line
     /// keeps its object-fetch flip lead.
     fn dmg_abort_obj_fetch(&mut self) {
         let slot = usize::from(self.render.obj_abort_slot);
@@ -97,7 +95,7 @@ impl Ppu {
     ///   pipe end by one dot (see [`Ppu::hdma_lead`]).
     /// * lx 160 (xpos 168): the pipeline ends; `render_finished` anchors
     ///   the HBlank-DMA window and CGB palette-RAM blocking (gambatte
-    ///   hdma_start/cgbpAccessible calibration — must not move with the
+    ///   hdma_start calibration — must not move with the
     ///   visible flip, which leads it: see [`Ppu::m0_flip_events`]).
     pub(super) fn advance_lx(&mut self) {
         self.render.lx += 1;
@@ -158,8 +156,8 @@ impl Ppu {
         // A WX = 0xA6 window renders nothing, so the IRQ-side latch flips where
         // the line would have ended without it — the bare-line end, 254 + SCX&7
         // — while the CPU-visible mode bits (`Ppu::derived_stat`) follow the
-        // render's own flip. SameBoy's two-latch split
-        // (`mode_for_interrupt` against `STAT & 3`) in the one configuration
+        // render's own flip. the IRQ-facing mode
+        // against the STAT mode bits, split in the one configuration
         // where the two genuinely separate.
         // Pins gambatte/window/m2int_wxA6{,_spxA7}_m0irq*_2 and
         // m0enable/enable_wxA6_2x_spxA7_ds_{1..4}, whose STAT reads straddle the
@@ -329,11 +327,10 @@ impl Ppu {
         let lcdc = self.eff.render_lcdc;
         self.render.scy_ring[ri] = self.eff.scy;
         // CGB: each step forms its VRAM address on its first dot and reads on
-        // its second (SameBoy `GB_FETCHER_GET_TILE_T1` / `_DATA_LOWER_T1` /
-        // `_DATA_HIGH_T1`, display.c:945-1067): the map select and SCX are taken
+        // its second: the map select and SCX are taken
         // there at both speeds, SCY (`fetcher_y` afresh for every step on
-        // CGB-C) at single speed. The pipeline views land on SameBoy's write
-        // instants (`Ppu::stage_write`), so the fetch reads what SameBoy's does.
+        // CGB-C) at single speed. The pipeline views land on the hardware write
+        // instants (`Ppu::stage_write`), so the fetch reads the matching value.
         let t1_frame = self.model.is_cgb() && !self.ds;
         // The line's first visible tile is fetched two dots late on our grid
         // (see `map_scy_formed`), so its scroll comes from two dots back.
@@ -565,8 +562,8 @@ impl Ppu {
 
 /// BG tile-map column.
 ///
-/// SameBoy `display.c` `GB_FETCHER_GET_TILE_T1` forms it as
-/// `(SCX + position_in_line + 8 - (is_cgb && !during_object_fetch)) / 8`: SCX
+/// The hardware forms it as
+/// `(SCX + position_in_line + 8 - (cgb && !object_fetching)) / 8`: SCX
 /// summed with the pixel output position and divided **once**, so SCX's low
 /// bits carry into the tile index. Dividing the coarse part out first and
 /// counting tiles separately cannot express that carry, which is what the
@@ -583,13 +580,13 @@ fn bg_map_col(
     // The tile counter is exact unless the fine scroll has moved away from the
     // value that fixed this line's discard: `lx == 0` is the pre-output band,
     // `!lead` a running sprite stall (our BG fetcher free-runs there while the
-    // output position is frozen, where SameBoy parks its fetcher in `PUSH`).
+    // output position is frozen, where the hardware fetcher idles in its push state).
     if (lx == 0 && !hunted) || !lead || !fine_moved {
         return (scx >> 3).wrapping_add(fetch_x) & 31;
     }
     // `lx` is the output position; the anchor is 6 because our `lx` sits at
     // `8 * fetch_x - 6` at the tile-number read rather than a multiple of 8 —
-    // we re-fetch the discarded first tile where SameBoy pushes and pops it.
+    // we re-fetch the discarded first tile where the hardware pushes and pops it.
     // The DMG blob's pipeline runs a dot behind the CGB's (6-dot OBJ fetches
     // against the CGB's 5, mode-0 flip leading by 3 not 2), so its output
     // position anchors one higher.

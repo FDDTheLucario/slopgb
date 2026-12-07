@@ -15,12 +15,12 @@
 //! the Gaussian output is always even).
 //!
 //! The table and the interpolation are a **verbatim port of Blargg's
-//! `SPC_DSP.cpp`** (`gauss[512]` + `SPC_DSP::interpolate`); byte-identical to
+//! `SPC_DSP.cpp`** (table and interpolation); byte-identical to
 //! the higan/bsnes table and the SNES DSP mask ROM. Cited: Blargg
 //! `snes_spc/SPC_DSP.cpp`; nocash **fullsnes** ("SNES APU DSP Gauss Table").
 
 /// The 512-entry SNES Gaussian interpolation table (max 1305 = 0x519).
-/// Source: Blargg `SPC_DSP.cpp` `static short const gauss[512]`.
+/// Ported verbatim from Blargg's `SPC_DSP.cpp`.
 #[rustfmt::skip]
 pub(super) const GAUSS: [i32; 512] = [
        0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
@@ -61,7 +61,7 @@ pub(super) const GAUSS: [i32; 512] = [
 /// `frac` (the pitch counter; bits 4-11 form the 8-bit table index). Returns a
 /// signed 16-bit sample with its low bit cleared.
 ///
-/// Verbatim from Blargg `SPC_DSP::interpolate`.
+/// Ported verbatim from Blargg's `SPC_DSP.cpp`.
 #[inline]
 pub(super) fn interpolate(s: [i32; 4], frac: u16) -> i32 {
     let i = ((frac >> 4) & 0xFF) as usize;

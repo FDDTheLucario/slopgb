@@ -61,7 +61,7 @@ fn boot_hram_residue_matches_the_hardware_dumps() {
 
 /// WRAM bank 2 as the CGB and AGB boot ROMs leave it for a cart with palette
 /// ID 0, which the CGB (gambatte hwtests `wram_dumper_cgb.bin`) and AGB
-/// (gambatte-core `mem_dumps.h` `setInitialAgbWram`, a Game Boy Player)
+/// (a Game Boy Player dump)
 /// WRAM dumps both hold byte for byte: the set and bits at D008 / D00B, the
 /// faded-white buffer at D840, the shuffled offsets at D900 and their
 /// palettes from DA00, the last of them read past the colour table into the

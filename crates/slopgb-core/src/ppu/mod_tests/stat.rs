@@ -5,7 +5,7 @@
 
 use super::*;
 
-/// The interrupt-facing mode (`mode_for_interrupt`) on a steady visible line:
+/// The interrupt-facing mode (`MODE_FOR_INTERRUPT_*`) on a steady visible line:
 /// the OAM (mode-2) source is up at dot 3, a one-dot lead over the visible
 /// mode-2 byte, is NONE through the OAM-search body so a later LYC can
 /// re-fire, reads 3 in mode 3 and settles on 0 after the render ends. The
@@ -49,12 +49,11 @@ fn mode_for_interrupt_follows_the_irq_side_of_a_visible_line() {
 }
 
 /// On lines 1-143 the OAM (mode-2) IRQ source is carried across the
-/// *whole* line-start window (dots 0-3), not just pulsed at dot 3. SameBoy sets
-/// `mode_for_interrupt = 2` at the prior line's end (`display.c:2138`, skipped
-/// only for the last visible line `LINES-1`) and re-sets it at the line top
-/// (`display.c:1781`), so the source is high continuously from the prior line's
-/// HBlank exit through this line's OAM-search start — the "OAM int 1 T-cycle
-/// before STAT" lead (`display.c:1778`) seen as a sustained carryover rather
+/// *whole* line-start window (dots 0-3), not just pulsed at dot 3. The source
+/// is set at the prior line's end (skipped only after the last visible line)
+/// and again at the line top, so it is high continuously from the prior line's
+/// HBlank exit through this line's OAM-search start — the OAM interrupt's
+/// one-T-cycle lead over STAT seen as a sustained carryover rather
 /// than only the one-dot lead the first test pins at dot 3. (Line 0 is the
 /// exception — no prior-line carryover, see the line-0 test.)
 #[test]
@@ -71,7 +70,7 @@ fn mode_for_interrupt_holds_oam_source_across_line_start() {
         );
     }
     // Dot 4 (the visible mode→2 edge) drops the source to the OAM-search NONE
-    // body so a later LYC rise can re-fire (`display.c:1799`).
+    // body so a later LYC rise can re-fire.
     run_to(&mut p, 5, 4);
     assert_eq!(
         p.mode_for_interrupt(),
@@ -122,14 +121,14 @@ fn mode0_irq_at_254_plus_scx_fine() {
 /// speed, so the `!ds` gate is active here.)
 #[test]
 fn glitch_line_prefix_suppresses_m0_irq() {
-    // mode_for_interrupt across the glitch line with HBlank enabled (single speed).
+    // Interrupt-facing mode across the glitch line with HBlank enabled (single speed).
     let mut p = dmg();
     p.write(0xFF41, 0x08); // HBlank (mode-0) source only
     p.write(0xFF40, 0x81); // LCD off→on: line 0 is the glitch line
     assert!(p.glitch_line, "FF40 enable must arm the glitch line");
     let none = crate::stat_update::MODE_FOR_INTERRUPT_NONE;
     // Count the STAT IF emissions across the whole glitch line and record the
-    // prefix `mode_for_interrupt`.
+    // prefix interrupt-facing mode.
     let mut fires = 0u32;
     let mut prefix_mfi_seen_none = false;
     let mut prefix_mfi_seen_zero = false;

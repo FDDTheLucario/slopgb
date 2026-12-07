@@ -187,14 +187,13 @@ impl Interconnect {
     /// VRAM tile data as the boot ROM leaves it: the Nintendo logo
     /// decompressed into tiles $01-$18 and the (R) trademark tile at $19
     /// — even (low-bitplane) bytes only, the boot routine writes one
-    /// bitplane (DMG boot ROM "Graphic routine"; gambatte initstate.cpp
-    /// setInitialVram models the same bytes). mealybug m3_scx_low_3_bits
+    /// bitplane (DMG boot ROM "Graphic routine"). mealybug m3_scx_low_3_bits
     /// renders the leftover (R) tile straight out of this data.
     ///
     /// The boot ROM decompresses the logo from the cartridge header
     /// ([`Self::boot_logo`]): the standard image for every cart the DMG
     /// boot ROM accepts and for the gambatte test ROMs, whose headers carry
-    /// no logo at all (gambatte's initstate uses the same fixed dump); a
+    /// no logo at all; a
     /// CGB or SGB cart's own lower half, which those boot ROMs do not check.
     ///
     /// Deliberately NOT modelled: the DMG boot also leaves the logo's two

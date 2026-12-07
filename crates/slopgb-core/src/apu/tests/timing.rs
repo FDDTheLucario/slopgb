@@ -141,7 +141,7 @@ fn power_on_with_div_bit_low_keeps_plain_event_sequence() {
 #[test]
 fn power_on_skip_uses_bit_13_in_double_speed() {
     // Same glitch in double speed: the DIV-APU input is DIV bit 5,
-    // internal counter bit 13 (SameBoy apu.c: "or 5 in double speed").
+    // internal counter bit 13.
     let mut apu = Apu::new(Model::Cgb);
     let mut div = 0u16;
     let tick = |apu: &mut Apu, div: &mut u16, n: u32| {
@@ -541,7 +541,7 @@ fn envelope_ticks_quickly_when_triggered_just_before_divider_7() {
 
 #[test]
 fn envelope_lock_stops_at_15_until_retrigger() {
-    // SameBoy set_envelope_clock: arming with the volume already at the
+    // Arming with the volume already at the
     // add-mode rail (15) locks the envelope — no wrap-around — until a
     // trigger clears the lock.
     let mut h = H::dmg();
@@ -643,7 +643,7 @@ fn pulse_trigger_delay_lands_on_the_machine_grid() {
     // (lf_div = 1: the phase counter starts at 2 and advances 4 dots
     // per tick). Inactive trigger: countdown = (freq^0x7FF)*2 + 6 -
     // lf_div = 5 at freq 2047, and the expiry consumes countdown + 1 =
-    // 6 2 MHz cycles = 3 M-cycles (SameBoy apu.c square trigger).
+    // 6 2 MHz cycles = 3 M-cycles.
     let mut h = H::cgb();
     h.w(0xFF12, 0xF0);
     h.w(0xFF11, 0xC0); // duty 3: position 1 is the first high cell
@@ -697,7 +697,7 @@ fn sweep_overflow_on_trigger_clears_status_bit_after_the_delay() {
     h.w(0xFF13, 0x80);
     h.w(0xFF14, 0x87); // freq 0x780 = 1920: overflow check armed
     // The kill is a delayed calculation: reload 3 (2 + 1 inactive)
-    // plus shift 1 on the 1 MHz grid (SameBoy apu.c NR14 trigger).
+    // plus shift 1 on the 1 MHz grid.
     assert!(h.ch_on(1), "no instant kill at trigger");
     h.ticks(3);
     assert!(h.ch_on(1));
@@ -773,7 +773,7 @@ fn clearing_shift_after_a_fire_averts_the_pending_kill() {
     // clearing the shift bits pauses the armed calculation — the kill
     // never lands — and the negate-clear check sums exactly $7f0 +
     // $f + 0 = $7ff (CPU CGB E: the written old-negate bit; CPU CGB C
-    // forces it to 1 and kills here — SameBoy apu.c NR10).
+    // forces it to 1 and kills here).
     let mut h = H::cgb();
     h.w(0xFF10, 0x17); // period 1, shift 7
     h.w(0xFF12, 0x80);
@@ -791,7 +791,7 @@ fn div_write_sweep_fire_uses_lead_1() {
     // A 128 Hz fire raised by a DIV write (the reset is the falling
     // edge) arms the calculation with a 1-cycle lead instead of
     // 1 + lf_div: the write lands later in its M-cycle than a natural
-    // edge (SameBoy trigger_sweep_calculation, during_div_write).
+    // edge.
     let mut h = H::dmg();
     h.w(0xFF10, 0x17); // period 1, shift 7
     h.w(0xFF12, 0x80);
@@ -818,7 +818,7 @@ fn noise_length_works_via_nr44() {
 
 #[test]
 fn cgb_c_pcm_read_misses_a_rising_step_in_its_own_cycle() {
-    // CGB 0-C PCM read glitch (SameBoy apu.c/memory.c `pcm_mask`): a channel
+    // CGB 0-C PCM read glitch: a channel
     // whose duty step lands on the last 2 MHz cycle before a PCM12 read, from a
     // 0 sample, reads 0 for that nibble; the next machine cycle reads the new
     // sample. Same timeline as `pulse_trigger_delay_lands_on_the_machine_grid`:

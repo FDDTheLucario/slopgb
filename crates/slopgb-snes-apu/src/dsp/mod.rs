@@ -134,8 +134,8 @@ impl SDsp {
         self.regs[reg] = val;
         match reg {
             KON => {
-                // Every KON WRITE arms its set bits (Blargg SPC_DSP
-                // `new_kon`: each write re-arms; the check consumes) — a
+                // Every KON WRITE arms its set bits (each write
+                // re-arms; the key-on check consumes) — a
                 // driver re-keys a voice by writing the same mask again with
                 // no 0 write in between (Space Invaders' march re-KONs $10
                 // per note). Only the *held register level* does not

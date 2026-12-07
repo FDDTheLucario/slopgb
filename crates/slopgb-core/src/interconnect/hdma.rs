@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! CGB VRAM (HBlank/General) DMA request engine: bus-stealing service seam, 2-bytes/cycle (1 in double speed), teardown cycle, halt/stop deferral. gambatte memory.cpp Hdma. Oracle: gbtr hdma_*, same-suite hdma.
+//! CGB VRAM (HBlank/General) DMA request engine: bus-stealing service seam, 2-bytes/cycle (1 in double speed), teardown cycle, halt/stop deferral. Oracle: gbtr hdma_*, same-suite hdma.
 
 use super::*;
 
@@ -20,11 +20,9 @@ impl Interconnect {
 
     /// Service one flagged VRAM-DMA request, stalling the CPU while the
     /// rest of the machine keeps running. Pace: 2 bytes per stolen M-cycle
-    /// at normal speed, 1 in double speed (gambatte memory.cpp `dma()`:
-    /// `cc += 2 + 2 * doubleSpeed` per byte), plus one teardown M-cycle
-    /// per service (`cc += 4`). A block a halt deferred is no different:
-    /// SameBoy runs the same `GB_hdma_run` after the wake, trailing cycles
-    /// included (`hdma_late_m3halt_m2unhalt_ly_scx{1,2}_4`).
+    /// at normal speed, 1 in double speed ), plus one teardown M-cycle
+    /// per service. A block a halt deferred is no different: it runs the
+    /// same way after the wake, trailing cycles included (`hdma_late_m3halt_m2unhalt_ly_scx{1,2}_4`).
     pub(super) fn run_vram_dma(&mut self) {
         let Some(req) = self.vram_dma_req.take() else {
             return;
@@ -37,9 +35,7 @@ impl Interconnect {
             0x10
         };
         // The full 16-bit destination counter terminates the transfer at
-        // the 0x10000 crossing, latching FF55 bit 7 (gambatte dma():
-        // `if (dmaDest + length >= 0x10000) { length = 0x10000 - dmaDest;
-        // ioamhram_[0x155] |= 0x80; }`; hardware capture dma/dma_dst_wrap_2
+        // the 0x10000 crossing, latching FF55 bit 7 (hardware capture dma/dma_dst_wrap_2
         // — the transfer does NOT wrap back into VRAM).
         let to_wrap = 0x1_0000 - usize::from(self.hdma_dst);
         if length >= to_wrap {
@@ -47,9 +43,8 @@ impl Interconnect {
             self.hdma5 |= 0x80;
         }
         remaining -= length;
-        // A GDMA with the display off always retires its whole length
-        // (gambatte dma(): `if (!(lcdc & en) && gdmaReqFlagged) dmaLength
-        // = 0`), so a 0x10000-truncated copy still reads back $FF.
+        // A GDMA with the display off always retires its whole length,
+        // so a 0x10000-truncated copy still reads back $FF.
         if req == VramDmaReq::Gdma && !self.ppu.lcd_enabled() {
             remaining = 0;
         }
@@ -57,8 +52,7 @@ impl Interconnect {
         while length > 0 {
             // The byte-copy M-cycles own the bus: the OAM DMA controller's
             // own clocking is suppressed (the teardown cycle below is a
-            // plain machine cycle again — gambatte restores
-            // lastOamDmaUpdate_ before its `cc += 4`).
+            // plain machine cycle again).
             self.vram_dma_owns_bus = true;
             self.tick_machine();
             self.vram_dma_owns_bus = false;
@@ -78,14 +72,13 @@ impl Interconnect {
             }
         }
         if req != VramDmaReq::HblankHeld {
-            self.tick_machine(); // teardown (gambatte dma(): cc += 4)
+            self.tick_machine(); // teardown
         }
         if self.cpu_halted {
             // A block serviced while the core clock is gated — only the
             // speed-switch pause can do this (see `Interconnect::stop`) —
             // aborts the HBlank transfer: FF55 keeps its length bits and
-            // gains bit 7 (gambatte dma(): `ioamhram_[0x155] = halted() ?
-            // ioamhram_[0x155] | 0x80 : …`; pinned by
+            // gains bit 7 (pinned by
             // hdma_transition_speedchange_hdmalen*_hdma5).
             self.hdma5 |= 0x80;
         } else {
@@ -93,16 +86,13 @@ impl Interconnect {
         }
         if self.hdma5 & 0x80 != 0 {
             // Completion/termination/abort disarms the HBlank engine
-            // (gambatte dma(): `if ((FF55 & 0x80) && hdmaIsEnabled())
-            // lcd_.disableHdma(cc)`).
             self.hdma_mode = HdmaMode::Disabled;
         }
         self.vram_dma_stall = false;
     }
 
     /// Wake-side HBlank-DMA re-evaluation, shared by halt/stop wake and
-    /// the end of the speed-switch pause (gambatte Memory::event,
-    /// `intevent_unhalt` and the halted `intevent_interrupts` path): a
+    /// the end of the speed-switch pause: a
     /// deferred request re-flags (without the teardown cycle), and an
     /// armed transfer whose halt began outside the hblank window fires if
     /// the wake lands inside one.
@@ -157,11 +147,10 @@ impl Interconnect {
     }
 
     /// VRAM DMA source read. VRAM itself and the 0xE000+ region are not
-    /// valid sources (Pan Docs); they read as 0xFF here (SameBoy
-    /// Core/memory.c GB_hdma_run drives the bus only for ROM/SRAM/WRAM
-    /// sources and leaves the idle data-bus byte for everything else —
-    /// `gdma_invalid_sources_fill_destination_with_ff`; gambatte reads its
-    /// decaying cart-bus latch, unmodelled here).
+    /// valid sources (Pan Docs); they read as 0xFF here (only ROM/SRAM/WRAM
+    /// sources drive the bus; the rest leave the idle data-bus byte —
+    /// `gdma_invalid_sources_fill_destination_with_ff`; a decaying cart-bus
+    /// latch is unmodelled here).
     fn vram_dma_source_read(&mut self, addr: u16) -> u8 {
         match addr {
             0x0000..=0x7FFF => {
@@ -174,14 +163,12 @@ impl Interconnect {
         }
     }
 
-    /// FF55 write (gambatte memory.cpp nontrivial_ff_write case 0x55; the
-    /// `hdma_mode` branches mirror `lcd_.hdmaIsEnabled()`).
+    /// FF55 write (the `hdma_mode` branches distinguish an armed HBlank
+    /// transfer from an idle engine).
     pub(super) fn hdma5_write(&mut self, value: u8) {
         // The write always replaces the live length bits — cancelling
         // latches the *written* length with bit 7 set, not the old
-        // remaining count (gambatte: `ioamhram_[0x155] = data & 0x7F`
-        // before the cancel branch; SameBoy memory.c GB_IO_HDMA5 likewise
-        // sets hdma_steps_left first).
+        // remaining count.
         self.hdma5 = value & 0x7F;
         if self.hdma_mode != HdmaMode::Disabled {
             if value & 0x80 == 0 {
@@ -190,9 +177,7 @@ impl Interconnect {
             }
             // Bit 7 set while armed: only the length bits change.
         } else if value & 0x80 != 0 {
-            // gambatte video.cpp enableHdma: with the LCD off one block
-            // copies immediately (flagHdmaReq, SameBoy: `(STAT & 3) == 0
-            // && display_state != 7 → hdma_on = true`); with the LCD on a
+            // With the LCD off one block copies immediately; with the LCD on a
             // block fires at once only inside the arm window.
             if self.ppu.lcd_enabled() {
                 self.hdma_mode = HdmaMode::ArmedLcdOn;
@@ -205,9 +190,9 @@ impl Interconnect {
             }
         } else {
             // General-purpose DMA: requested now, serviced at the next
-            // instruction boundary (gambatte flagGdmaReq). Note a stale
+            // instruction boundary. Note a stale
             // active-looking FF55 (HBlank arming killed by an LCD
-            // disable) reaches this branch too, exactly like upstream.
+            // disable) reaches this branch too.
             self.vram_dma_req = Some(VramDmaReq::Gdma);
         }
     }

@@ -10,7 +10,7 @@ use super::*;
 /// end-of-fetch sampling), but the mid-cycle halt-exit sampling misses
 /// it until the next cycle, on every model (gambatte tima/tc*_irq_*
 /// dmg08+cgb04c shared expectations; wilbertpol timer_if rounds 5/6
-/// vs 3/4 on its full model matrix; SameBoy `GB_cpu_run`).
+/// vs 3/4 on its full model matrix).
 #[test]
 fn halt_wake_misses_late_timer_if_for_one_cycle() {
     for model in [Model::Dmg, Model::Cgb, Model::Agb] {
@@ -130,9 +130,8 @@ fn dmg_lyc_rise_is_never_halt_masked() {
 }
 
 /// The timer sync-ahead window measured from the acknowledge: zero machine
-/// ticks on the DMG family and one on CGB/AGB (gambatte ackIrq
-/// `updateTimaIrq(cc + 2 + isCgb())`, taken from the acknowledge's position
-/// two T-cycles into the PC-low push). A reload IF committing in the tick
+/// ticks on the DMG family and one on CGB/AGB (taken from the acknowledge's
+/// position two T-cycles into the PC-low push). A reload IF committing in the tick
 /// right after the acknowledge therefore survives on DMG and is consumed on
 /// CGB; two ticks out it survives everywhere. The TMA reload itself always
 /// happens — only the IF bit is consumed.
@@ -163,8 +162,8 @@ fn dispatch_ack_timer_window_is_zero_dmg_one_cgb() {
     }
 }
 
-/// Serial transfer-complete IF: the same windows as the timer via gambatte's
-/// `updateSerial(cc + 3 + isCgb())` — with the completion on the DIV-edge
+/// Serial transfer-complete IF: the same windows as the timer, one T-cycle
+/// later — with the completion on the DIV-edge
 /// boundary, CGB consumes the set due in the tick after the acknowledge and
 /// DMG consumes nothing (serial/start_wait_trigger_int8_read_if_2:
 /// dmg08_outE8 vs cgb04c_outE0).
@@ -193,8 +192,8 @@ fn dispatch_ack_consumes_serial_set_like_gambatte_ackirq() {
 }
 
 /// The ack only consumes the *acked* source: a timer ack does not
-/// swallow a serial set in the window (gambatte ackIrq clears one
-/// bit; the sync-ahead merely flags the others earlier).
+/// swallow a serial set in the window (the ack clears one bit; the
+/// sync-ahead merely flags the others earlier).
 #[test]
 fn dispatch_ack_squash_is_per_source() {
     let mut b = ic(Model::Cgb);

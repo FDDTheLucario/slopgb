@@ -144,31 +144,27 @@ pub trait Bus {
     }
     /// Whether HALT executed with IME set (or EI-pending) while
     /// IE & IF is already nonzero at the entry view should NOT halt and
-    /// instead rewind PC into the HALT (SameBoy `halt()`
-    /// sm83_cpu.c:1043-1047), so the dispatched ISR returns into the halt.
+    /// instead rewind PC into the HALT, so the dispatched ISR returns into the halt.
     /// Default false; the interconnect enables it.
     fn halt_entry_rewind(&mut self) -> bool {
         false
     }
     /// The running CPU's interrupt dispatch sequence has started (`true`) or
-    /// finished (`false`). SameBoy's `GB_cpu_run` services a flagged VRAM DMA
-    /// block only in its run branch, after an opcode fetch — never inside the
-    /// dispatch branch — so a block flagged while the dispatch is pushing PC
+    /// finished (`false`). A flagged VRAM DMA block is serviced only after an
+    /// opcode fetch — never inside the dispatch sequence — so a block flagged while the dispatch is pushing PC
     /// waits for the handler's first opcode fetch (gambatte
     /// irq_precedence/late_hdma_vs_{ei,ie,tima}). The halt-wake dispatch is
     /// deliberately NOT wrapped: its block is already serviced at the wake
     /// (`vram_dma_unhalt`), which is where the `*_halt` rows of that family
     /// want it. Takes no time; default no-op.
     fn set_dispatching(&mut self, _on: bool) {}
-    /// Service any flagged VRAM-DMA block. SameBoy calls `GB_hdma_run` only
-    /// from `GB_cpu_run`'s run branch, right after an opcode fetch, so the
+    /// Service any flagged VRAM-DMA block, right after an opcode fetch, so the
     /// copy is anchored to the instruction stream rather than to the bus
     /// cycle the trigger fired in. Takes no time itself; the block's stolen
     /// cycles do. Default no-op.
     fn run_dma(&mut self) {}
     /// An opcode fetch. It samples before any flagged VRAM-DMA block takes
-    /// the bus — SameBoy's `GB_cpu_run` reads the opcode and only then calls
-    /// `GB_hdma_run` — so the block lands after it ([`Bus::run_dma`]).
+    /// the bus (the opcode is read first, then the block runs), so the block lands after it ([`Bus::run_dma`]).
     /// Defaults to a plain read.
     fn fetch(&mut self, addr: u16) -> u8 {
         self.read(addr)
@@ -176,7 +172,7 @@ pub trait Bus {
     /// Re-sample an opcode already fetched this M-cycle, without spending
     /// another one. The halt wake folds the resumed fetch into the idle cycle
     /// that observed the wake, but the unhalt's VRAM-DMA block reaches the bus
-    /// first (gambatte `Memory::event` intevent_unhalt), so a block copying
+    /// first, so a block copying
     /// over the resume address changes the byte the CPU runs
     /// (`hdma_transition_halt_hdmadst_unhalt` halts at `$7FFF` and resumes at
     /// `$8000`, inside the block's destination; that row's wake is a held
@@ -197,14 +193,11 @@ pub trait Bus {
     /// machine cycles against the speed toggle. With `interrupt_pending`
     /// false (the caller's end-of-fetch [`pending`](Bus::pending) sample)
     /// the skipped byte at `skipped_addr` costs one real read M-cycle
-    /// (SameBoy sm83_cpu.c `stop()`: `cycle_read(gb, gb->pc++)` happens
-    /// only without a pending interrupt), and an armed switch then pauses
+    /// (only without a pending interrupt), and an armed switch then pauses
     /// the CPU for ~0x8000 M-cycles on the new clock while the rest of the
-    /// machine keeps running (gambatte-core memory.cpp `Memory::stop`:
-    /// `intreq_.setEventTime<intevent_unhalt>(cc + 0x20000 + 4)`). With
+    /// machine keeps running. With
     /// `interrupt_pending` true STOP stays a 1-byte opcode and an armed
-    /// switch happens with no pause (SameBoy gates both on
-    /// `!interrupt_pending`; age caution/spsw-interrupts), after one M-cycle
+    /// switch happens with no pause (age caution/spsw-interrupts), after one M-cycle
     /// on CPU CGB E.
     fn stop(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool;
     /// Whether the halt about to end took an HBlank-DMA request in the

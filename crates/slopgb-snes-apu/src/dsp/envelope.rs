@@ -29,7 +29,6 @@ pub(super) enum Phase {
 
 /// Number of samples between steps for each 5-bit rate (index 0 = "never").
 /// The global counter has period 0x7800, an exact multiple of every entry.
-/// Source: Blargg SPC_DSP `counter_rates`.
 pub(super) const RATE: [u16; 32] = [
     0x7800, // 0 — never fires (frozen)
     2048, 1536, 1280, 1024, 768, 640, 512, 384, 320, 256, 192, 160, 128, 96, 80, 64, 48, 40, 32,
@@ -37,7 +36,6 @@ pub(super) const RATE: [u16; 32] = [
 ];
 
 /// Phase offset added to the global counter before the modulo test, per rate.
-/// Source: Blargg SPC_DSP `counter_offsets`.
 pub(super) const OFFSET: [u16; 32] = [
     1, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040,
     536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 0, 0,

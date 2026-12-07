@@ -18,7 +18,7 @@ use super::*;
 /// The 64-byte SPC700 IPL boot ROM (`$FFC0-$FFFF`). This is the well-known,
 /// invariant SNES APU boot loader; the reset vector at `$FFFE/$FFFF` = `$FFC0`
 /// points at its start. Bytes verified against nocash **fullsnes** ("SNES APU
-/// I/O Ports — IPL Boot ROM") and bsnes `SMP::iplrom`.
+/// I/O Ports — IPL Boot ROM").
 pub(super) const IPL_ROM: [u8; 64] = [
     0xCD, 0xEF, 0xBD, 0xE8, 0x00, 0xC6, 0x1D, 0xD0, // FFC0
     0xFC, 0x8F, 0xAA, 0xF4, 0x8F, 0xBB, 0xF5, 0x78, // FFC8

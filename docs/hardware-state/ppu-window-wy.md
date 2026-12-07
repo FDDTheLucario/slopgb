@@ -10,9 +10,9 @@ The write instants the window ladders resolve are in `line-start-timeline.md`,
 ## The window-Y latch
 
 `Ppu::wy_triggered` is a frame-sticky latch, cleared at the frame top and set
-by `Ppu::wy_check` when the window is enabled and WY equals the line (SameBoy
-`wy_check`, `display.c:508`). Every window activation gates on it
-(`window_trigger_step`, SameBoy `check_window`, `display.c:1315`), so the
+by `Ppu::wy_check` when the window is enabled and WY equals the line (as in SameBoy).
+Every window activation gates on it
+(`window_trigger_step`), so the
 mode-3 length it produces is the render's own.
 
 A game depends on the enable condition. Warriors of Might and Magic sets WY=0,
@@ -33,7 +33,7 @@ a compare dot is too late for it. Pinned by the `window/late_wy*` and
 `window/arg/late_wy_*` ladders (the rules and rungs are on
 `wy_compare_dot`'s doc comment and in `line-start-timeline.md`, "CGB
 writes"). SameBoy instead runs one extra compare 1-8 half-dots after each WY or
-LCDC write (`display.c:1557-1578`); slopgb does not schedule one: the fixed
+LCDC write; slopgb does not schedule one: the fixed
 cadence plus the CGB lag meets every ladder.
 
 **When the window sees it.** The window logic sees the latch
@@ -59,11 +59,11 @@ for a latch carried in from an earlier line).
 - CGB, a mid-line SCX rewrite the fine-scroll hunt never absorbed: the window's
   screen position runs ahead of the match, and a compare inside that gap does
   not count (`late_scx_late_wy_FFto4_ly4_wx20_{1,2,3}` [Cgb]).
-- The CGB activation gate reads the architectural LCDC, like SameBoy's
-  `check_window`; the DMG's takes LCDC.5 where the rest of its pixel pipeline
+- The CGB activation gate reads the architectural LCDC, like SameBoy;
+  the DMG's takes LCDC.5 where the rest of its pixel pipeline
   takes an LCDC write (`Ppu::dmg_window_enabled`).
-- From WX 167 the window never starts: SameBoy activates on
-  `WX < 166 + GB_is_cgb`, and only the DMG's WX 166 carries a start request
+- From WX 167 the window never starts: SameBoy activates only
+  below WX 166 (167 on CGB), and only the DMG's WX 166 carries a start request
   into the next line (`win_start_pending`; age `stat-mode-window` WX 167 rows,
   `wx167_window_lines_read_stat_as_bare_lines`).
 - The flip projection charges the dot the comparator takes to see the pixel at

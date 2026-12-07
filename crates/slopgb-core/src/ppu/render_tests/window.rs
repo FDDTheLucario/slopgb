@@ -97,8 +97,7 @@ fn wx_prefill_trigger_survives_midline_wx_rewrites() {
 /// the clear while the window tile covering pixels 24-31 pops and the fetch
 /// for 32-39 is past its first dot. That fetch still draws the window; the
 /// next fetch's first dot ends it and forms the BG column from the output
-/// position (SameBoy `GB_FETCHER_GET_TILE_T1`,
-/// `(SCX + position_in_line + 8 - cgb) / 8`), without re-showing the columns
+/// position (`(SCX + position + 8 - cgb) / 8`), without re-showing the columns
 /// the window covered.
 #[test]
 fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
@@ -134,8 +133,8 @@ fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
 
 /// After a mid-line disable, re-enabling WIN_EN with WX pointing at a
 /// not-yet-drawn pixel retriggers the window — drawing the *next*
-/// window row on the same scanline (doc §WIN_EN; gambatte plotPixel
-/// increments winYPos on every activation).
+/// window row on the same scanline (doc §WIN_EN; every activation
+/// increments the window line counter).
 #[test]
 fn win_en_reenable_same_line_draws_next_window_row() {
     let mut p = dmg_on(0xF1);
@@ -168,8 +167,8 @@ fn win_en_reenable_same_line_draws_next_window_row() {
     assert_eq!(v0, 268, "two window starts: 256 + 6 + 6");
 }
 
-/// The window line counter increments at each activation (gambatte
-/// plotPixel ++winYPos, init 0xFF at frame start), not at line end:
+/// The window line counter increments at each activation (starting from
+/// 0xFF at frame start), not at line end:
 /// WX=166 activates every line — advancing the counter — even though
 /// at most the last pixel can show window output.
 #[test]
@@ -188,11 +187,11 @@ fn wx_166_advances_window_line_counter_every_line() {
 }
 
 /// DMG WX=166 quirk: the start request raised at the match cannot be
-/// consumed before the pipeline ends (gambatte handleWinDrawStartReq
-/// honors requests at xpos >= 167 only on CGB), so the match line
+/// consumed before the pipeline ends (requests at x >= 167 are honored
+/// only on CGB), so the match line
 /// shows no window pixel and is a bare line's length (m2int_wxA6_scx{2,3}_m3stat_{1,2} [dmg08]). The request survives to
 /// the next line, which starts with the window drawing from the
-/// left edge (gambatte M3Start::f0; on_screen/wxA6_wy00), re-arms
+/// left edge (gambatte on_screen/wxA6_wy00), re-arms
 /// itself at its own match, and the chain repeats — one window row
 /// per line.
 #[test]
@@ -328,8 +327,8 @@ fn window_reactivation_zero_pixel_on_tile_boundary() {
 
 /// LCDC.0 does not gate the window *machine* on DMG: with BG/window
 /// display disabled the pixels blank, but the fetch stall and the
-/// line-counter advance still happen (gambatte ppu.cpp lcdcWinEn
-/// checks only LCDC.5; the bgen bit masks pixels at output).
+/// line-counter advance still happen (the window enable checks only
+/// LCDC.5; the BG-enable bit masks pixels at output).
 #[test]
 fn dmg_lcdc0_off_window_still_stalls_and_counts() {
     let mut p = dmg_on(0xB0); // window on, BG/window display off
@@ -346,7 +345,7 @@ fn cgb_dmg_compat_lcdc0_gates_window() {
     // DMG compatibility mode: LCDC.0 clear blanks BG *and* window
     // pixels (Pan Docs "LCDC.0 — BG and Window enable/priority"), but
     // the window *machine* — trigger, 6-dot stall, line counter — only
-    // looks at LCDC.5, exactly as on DMG (gambatte lcdcWinEn).
+    // looks at LCDC.5, exactly as on DMG.
     let mut p = cgb_on(0xB0); // LCD on, window on, LCDC.0 = 0
     p.set_dmg_compat(true);
     p.write(0xFF4A, 0); // WY = 0
@@ -426,7 +425,7 @@ fn wx7_window_trigger_survives_prefill_sprite_stall() {
 
 /// Clearing LCDC.5 on a line the window is not armed for (WY never matched)
 /// has nothing to abort: the line renders exactly as without the write
-/// (SameBoy only acts on WIN_EN for a `wy_triggered` window, display.c:1910).
+/// (WIN_EN only matters for a window whose WY has triggered).
 /// Pins cgb-acid-hell line 71, whose LCDC.5 toggles land on such a line.
 #[test]
 fn lcdc5_clear_without_an_armed_window_changes_nothing() {
@@ -480,8 +479,7 @@ fn pending_window_projection_lands_on_the_flip() {
 
 /// An LCDC.5 clear reaching a window fetch past its first dot leaves that
 /// fetch drawing the window; the window ends on the next fetch's first dot
-/// (SameBoy `GB_FETCHER_GET_TILE_T1`: `if (!(LCDC & WIN_ENABLE))
-/// wx_triggered = false`). gambatte `on_screen/wx17_weoff_wxA5_weon` [Cgb].
+/// (the fetch's first dot checks LCDC.5). gambatte `on_screen/wx17_weoff_wxA5_weon` [Cgb].
 #[test]
 fn window_clear_after_a_fetchs_first_dot_keeps_that_tile() {
     let mut p = cgb_on(0xF1); // window map 9C00, window on, BG map 9800

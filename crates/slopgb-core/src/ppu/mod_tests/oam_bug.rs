@@ -133,7 +133,7 @@ fn oam_bug_read_increase_pattern_at_row_4_and_up() {
     let row = 0x20;
     // Glitched first word lands in the *preceding* row, then that row
     // (glitched word included) is copied to both the current row and
-    // two rows back (SameBoy v0.12.1 GB_trigger_oam_bug_read_increase;
+    // two rows back (the hardware read-increase corruption;
     // the trailing plain read corruption is a no-op after the copy).
     let mut expect_prev = [0u8; 8];
     expect_prev.copy_from_slice(&before[row - 8..row]);
@@ -192,8 +192,8 @@ fn oam_bug_outside_window_is_a_no_op() {
 /// line-start dots before its first row fetch — also glitches row 0 against
 /// the written row: row 0's first word becomes `((a ^ c) & (b ^ c)) ^ c`
 /// (a = row 0, b = the written row, c = the written word) and the rest of
-/// row 0 copies the written row (SameBoy memory.c `write_high_memory`,
-/// `accessed_oam_row == 0`; age oam-write-dmgC).
+/// row 0 copies the written row (the write hits OAM row 0; age
+/// oam-write-dmgC).
 #[test]
 fn oam_write_on_scan_row_0_glitches_row_0() {
     let mut p = oam_bug_ppu(1, 0);

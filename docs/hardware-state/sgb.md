@@ -6,9 +6,9 @@ multi-packet commands, MLT_REQ) lives in [`crate::joypad`] and is documented in
 [io-misc.md](io-misc.md); this file covers the **presentation** half: what
 happens to the completed non-MLT_REQ commands.
 
-Faithful HLE port of SameBoy `Core/sgb.c` (`command_ready` / `GB_sgb_render`).
-Sources: Pan Docs "SGB Functions" / "SGB Command $xx"; SameBoy `sgb.c` +
-`sgb.h`. Only `Model::Sgb` / `Model::Sgb2` with an SGB-flagged cartridge
+Faithful HLE port of SameBoy's SGB module.
+Sources: Pan Docs "SGB Functions" / "SGB Command $xx"; SameBoy's SGB
+module. Only `Model::Sgb` / `Model::Sgb2` with an SGB-flagged cartridge
 (`Cartridge::supports_sgb`: header 0x146 == 0x03 and 0x14B == 0x33) activate the
 receiver.
 
@@ -43,8 +43,8 @@ seam), tests in `ppu/sgb_tests.rs` + `bios.rs`'s own `#[cfg(test)]`.
 
 The `*_TRN` commands do **not** read VRAM. The SNES captures **the rendered
 Game Boy screen** and reads its 2-bit pixel shades as packed 4bpp data — 160×144
-pixels → 4096 bytes (Pan Docs "SGB Functions — VRAM Transfer"; SameBoy
-`GB_sgb_render`'s `pixel_to_bits`). Since `Ppu::frame()` is already XRGB8888, the
+pixels → 4096 bytes (Pan Docs "SGB Functions — VRAM Transfer"; SameBoy's
+render step). Since `Ppu::frame()` is already XRGB8888, the
 shade is retained separately:
 
 - `SgbView::shade_buf: [u8; 160*144]` — the live 2-bit shade of every rendered
@@ -70,9 +70,9 @@ SGB-enhanced game takes — real P1 pulse packets → joypad receiver → FF00 d
 `shade_buf` → capture-window expiry → `decode_tiles` → border buffers →
 `sgb_border()` — is exercised with **no injected internal state**
 (`lib_tests/sgb.rs`, the two tests below). `decode_tiles` was confirmed
-byte-identical to SameBoy's `pixel_to_bits` word packing on a little-endian host
-(`pixel_to_bits[shade] >> x` → bit 7 = low plane, bit 15 = high plane → LE bytes
-`[low, high]`; TILES get no `LE16`, so slopgb's `[lo, hi]` push matches). The
+byte-identical to SameBoy's word packing on a little-endian host (bit 7 = low
+plane, bit 15 = high plane → LE bytes `[low, high]`, so slopgb's `[lo, hi]` push
+matches). The
 CHR_TRN bank bit (byte offset 4096 = SameBoy's `+0x800` in `uint16` units) and
 the PCT_TRN palette block at offset 0x800 are proven through the real chain. A
 `record_sgb_shade` index / capture-layout / frame-alignment / bank-select bug is
@@ -81,7 +81,7 @@ automated suites drive no commercial SGB-enhanced ROM (the test collection ships
 none — only MLT_REQ ROMs), so the commercial-ROM evidence is the manually driven
 pilot, Space Invaders USA, whose DATA_TRN stream runs end to end
 ([sgb-arcade-takeover.md](sgb-arcade-takeover.md)); and the one-GB-frame capture
-window is not cycle-matched to SameBoy's 3-frame `vram_transfer_countdown`
+window is not cycle-matched to SameBoy's 3-frame transfer countdown
 (functionally equivalent — games hold the payload on screen across frames — but
 not bit-timed).
 
@@ -120,8 +120,8 @@ BGR555→XRGB8888 uses the same `(c<<3)|(c>>2)` 5→8 expansion as `cgb_color`.
 
 **MASK_EN** applies at the frame boundary (`line_setup.rs`): freeze skips the
 buffer swap; black / color-0 fill the presented front buffer. Transfers read the
-*live* `shade_buf` regardless of freeze (SameBoy reads `screen_buffer`, not the
-frozen `effective_screen_buffer`).
+*live* `shade_buf` regardless of freeze (SameBoy reads the live screen buffer, not the
+frozen one).
 
 ## Border compositing model
 
@@ -353,7 +353,7 @@ mooneye 559/559; core lib + frontend tests green; clippy `-D warnings` clean.
 
 ## Deferred / not emulated here
 
-- **Boot jingle** (SameBoy `render_jingle`) — the SNES boot sound, not emulated
+- **Boot jingle** (SameBoy renders it) — the SNES boot sound, not emulated
   (the border boot intro *is* — see above).
 - **Real firmware border/palette extraction end-to-end** — the `--sgb-bios`
   plumbing is wired all the way through (`app_boot.rs::resolve_sgb_bios` →

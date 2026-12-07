@@ -32,7 +32,7 @@ pub enum Model {
     /// also map here.
     Cgb,
     /// Game Boy Color, CPU CGB E (CGB-CPU-06): [`Model::Cgb`] with the
-    /// revision-E deltas at the sites SameBoy splits on `CGB_C`/`CGB_E`
+    /// revision-E deltas at the sites where CGB C and E differ
     /// (docs/ARCHITECTURE.md §CGB revision policy lists which are modelled).
     /// Same boot ROM hand-off as [`Model::Cgb`] (mooneye
     /// `misc/boot_*-cgbABCDE`).
@@ -231,9 +231,8 @@ impl Model {
     /// moves DIV, and a DMG cart's hand-off, with the header — see
     /// `Interconnect::apply_post_boot_state`):
     /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A, and
-    /// the CGB-cart LCD dot by gambatte's hardware-calibrated init state
-    /// (initstate.cpp
-    /// `videoCycles = cgb ? 144*456 + 164 + agb*4 : 153*456 + 396` — the
+    /// the CGB-cart LCD dot by hardware-calibrated init state
+    /// (CGB `144*456 + 164 + agb*4` dots, DMG `153*456 + 396` — the
     /// DMG value equals the gbmicrotest-pinned 70164 exactly, anchoring
     /// the unit conversion), which the gambatte display_startstate
     /// cgb04c rows measure ($143=$C0 carts): line 144 ($90) dot 164, AGB

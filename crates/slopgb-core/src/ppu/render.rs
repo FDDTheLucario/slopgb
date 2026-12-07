@@ -67,8 +67,7 @@ const EMPTY_SPRITE_PIXEL: SpritePixel = SpritePixel {
 
 /// OBJ fetch stall base cost, on every model and for every object of the
 /// line: one dot finishing the BG fetcher's high-plane read, two reading the
-/// object's OAM entry, two its low plane and one its high plane (SameBoy
-/// display.c:1998-2047). The alignment wait before it is the BG fetcher
+/// object's OAM entry, two its low plane and one its high plane. The alignment wait before it is the BG fetcher
 /// reaching that read (`Ppu::sprite_penalty`). The mode-0 flip leads the
 /// sprite-extended pipe end by 3 dots (see `m0_flip_events`), so
 /// intr_2_mode0_timing_sprites' X=0 case still flips at 264.
@@ -130,8 +129,7 @@ pub(super) struct Render {
     /// away) tile's pixels start popping on hardware — the comparator
     /// advances one step per dot (one per pop once real pops begin),
     /// comparing against SCX&7 *live* each step; on a match the discard
-    /// schedule is fixed (SameBoy render_pixel_if_possible: `(position &
-    /// 7) == (SCX & 7) -> position = -8`, with the -9 -> -16 wrap when
+    /// schedule is fixed (position -8, with the -9 -> -16 wrap when
     /// the match was missed; gambatte scx_during_m3 sweeps).
     /// (`pub(super)` with `hunt_done` for the glitch re-open, `regs.rs`.)
     pub(super) hunt_idx: u8,
@@ -169,8 +167,7 @@ pub(super) struct Render {
     win_mode: bool,
     /// An LCDC.5 clear reached a window fetch already past its first dot:
     /// that fetch still draws the window, and the window ends on the next
-    /// fetch's first dot (SameBoy `GB_FETCHER_GET_TILE_T1`,
-    /// `if (!(LCDC & WIN_ENABLE)) wx_triggered = false`).
+    /// fetch's first dot.
     pub(super) win_end_pending: bool,
     /// First fetch of the line is thrown away (12-dot mode 3 startup).
     first_discard: bool,
@@ -180,7 +177,7 @@ pub(super) struct Render {
     t_hi: u8,
     /// LCDC and SCX (CGB) and SCY (CGB single speed) as the current fetch
     /// step formed its VRAM address on its first dot (`FetchPhase::TileNoWait`
-    /// / `LoWait` / `HiWait`), SameBoy's `GB_FETCHER_GET_TILE_T1` and friends —
+    /// / `LoWait` / `HiWait`) —
     /// the second dot reads VRAM at that address. At single speed only the map
     /// select is taken from `t_lcdc`, LCDC.4 being read on the second dot (see
     /// `Ppu::fetcher_step`).
@@ -199,7 +196,7 @@ pub(super) struct Render {
     pub(super) n_sprites: u8,
     fetched: u16,
     /// Dots left in the first object fetch at this position, counting the
-    /// trigger dot and not its last (SameBoy `during_object_fetch`): while
+    /// trigger dot and not its last: while
     /// non-zero a DMG-family LCDC.1 clear cancels the fetch
     /// (`Ppu::dmg_lcdc_write_conflict`). 0 outside an object fetch.
     obj_abort: u8,
@@ -307,7 +304,7 @@ impl Render {
     }
     /// Whether the OAM scan selected an object that can match a pixel
     /// position. Objects at X >= 168 still take a scan slot but never match
-    /// (SameBoy's `x_for_object_match` peaks at 167), so a line holding only
+    /// (the object match position peaks at 167), so a line holding only
     /// those renders and times as a bare line.
     pub(in crate::ppu) fn has_line_objects(&self) -> bool {
         self.sprites[..usize::from(self.n_sprites)]
@@ -379,8 +376,7 @@ impl Render {
 
 /// Line dot on which the serial mode-2 scan latches + evaluates OAM
 /// entry `i` (gbctr "OAM scan": one entry per 2 dots across mode 2;
-/// gambatte sprite_mapper.cpp `OamReader::update` latches (y,x) per
-/// entry at the same 2-cycle rate; SameBoy display.c's mode-2 loop).
+/// each entry is latched at the same 2-cycle rate).
 ///
 /// Anchoring (the one free parameter, like `oam_bug_row`'s): the
 /// gambatte oamdma late_sp00/01/02/39 x/y `_1`/`_2` pairs each race an
@@ -456,14 +452,14 @@ impl Ppu {
         // A window-start request carried over from a DMG WX=166 match
         // (see `win_start_pending`): consumed at the next line's mode-3
         // start, which begins the line with the window drawing from the
-        // left edge (gambatte M3Start::f0: a pending win_draw_start with
-        // the window enabled becomes win_draw_started and increments
-        // winYPos; otherwise the request drops). The line runs the
+        // left edge (a pending start request with the window enabled
+        // starts the window and increments the row counter; otherwise the
+        // request drops). The line runs the
         // normal 12-dot startup whose thrown-away first fetch consumes
         // window column 0 — the on_screen/wxA6_wy00 reference pins the
         // diagonal marker tiles one column left of their map position —
-        // and the SCX&7 fine-scroll hunt still applies (gambatte
-        // M3Start::f1 discards scx % 8 regardless of the window state).
+        // and the SCX&7 fine-scroll hunt still applies (scx % 8 is
+        // discarded regardless of the window state).
         if std::mem::take(&mut self.win_start_pending) && self.eff.lcdc & LCDC_WIN_ENABLE != 0 {
             self.win_line = self.win_line.wrapping_add(1);
             if self.render.win_disabled_line {
@@ -505,11 +501,11 @@ impl Ppu {
         self.render.obj_lo_at[i] = end - 3 - lead;
         self.render.obj_hi_at[i] = end - 1 - lead;
         if self.render.stall == 0 {
-            // SameBoy's `during_object_fetch`: raised once per position and
-            // dropped before each fetch's final dot (display.c:1984, :2033), so
+            // The in-fetch flag is raised once per position and
+            // dropped before each fetch's final dot, so
             // it covers the first object fetched at a position for its whole
             // length but the last dot. Only the DMG family aborts a fetch on an
-            // LCDC.1 clear inside it (memory.c:1562, `!GB_is_cgb`).
+            // LCDC.1 clear inside it.
             self.render.obj_abort = (base + wait) as u8;
             self.render.obj_abort_slot = i as u8;
         }
@@ -533,7 +529,7 @@ impl Ppu {
         // at n leading pixels (pixel 0 then ships at dot 13+n, matching
         // `hblank_ly_scx_timing-GS` for stable SCX). A line that *begins*
         // in window mode (DMG WX=166 carryover) still runs the hunt —
-        // gambatte M3Start::f1 applies the scx % 8 discard regardless of
+        // the scx % 8 discard applies regardless of
         // the window state; mid-line window starts set `hunt_done`.
         if self.render.mode3_dot >= 5 && self.render.prefill_pos < 8 {
             let pos = self.render.prefill_pos;
@@ -550,9 +546,8 @@ impl Ppu {
             // OBJ position comparator, prefill phase: sprites with OAM X
             // 0-7 are reached while the thrown-away first tile shifts
             // out — before any pixel pops — and their fetches freeze the
-            // pipeline *including the SCX hunt* (gambatte runs
-            // LoadSprites from xpos 0 with the M3Start scx discard
-            // resuming afterwards). The stall arithmetic is unchanged
+            // pipeline *including the SCX hunt* (the SCX discard
+            // resumes afterwards). The stall arithmetic is unchanged
             // (mooneye intr_2_mode0_timing_sprites is the frozen
             // oracle). The BG fetcher free-runs through the stall like
             // the mid-line path, sampling eff (m3_scy_change line 0 pins

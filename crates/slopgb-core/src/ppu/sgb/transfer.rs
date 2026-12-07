@@ -3,8 +3,8 @@
 
 //! SGB VRAM transfers: the `*_TRN` commands capture the *rendered* Game Boy
 //! screen (never VRAM) and read its 2-bit shades as packed 4bpp data — 4096
-//! bytes per full-screen capture (Pan Docs "SGB Functions — VRAM Transfer";
-//! SameBoy `GB_sgb_render`'s `pixel_to_bits` packing). A command latches a
+//! bytes per full-screen capture (Pan Docs "SGB Functions — VRAM Transfer").
+//! A command latches a
 //! destination and opens a [`TRN_CAPTURE_DELAY`] window; the capture + route
 //! happen when that machine-clocked window expires (`tick_trn`), one GB frame
 //! later, by which point [`SgbView::shade_buf`] holds the screen the SNES would
@@ -14,7 +14,7 @@
 use super::*;
 
 /// Decode `n_tiles` 8×8 tiles of the captured screen into `n_tiles * 16` bytes
-/// of standard 2bpp tile data (SameBoy `pixel_to_bits`): the screen is read as
+/// of standard 2bpp tile data (Pan Docs): the screen is read as
 /// a 20-tile-wide grid, each tile row → two bitplane bytes (low then high, x=0
 /// = bit 7). This is the universal representation every consumer then reads.
 fn decode_tiles(shade: &[u8; SCREEN_PIXELS], n_tiles: usize) -> Vec<u8> {

@@ -332,7 +332,7 @@ impl Cartridge {
                 0x0000..=0x1FFF => *ramg = value & 0x0F == 0x0A,
                 0x2000..=0x3FFF => {
                     // MBC3 wires 7 ROM-bank lines, MBC30 all 8 (Pan Docs
-                    // "MBC3"; SameBoy Core/mbc.c masks only non-MBC30).
+                    // "MBC3").
                     // Zero substitution applies to the masked value.
                     *romb = value & if *mbc30 { 0xFF } else { 0x7F };
                     if *romb == 0 {

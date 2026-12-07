@@ -180,7 +180,7 @@ impl Spc700 {
 
     /// `ADDW YA, dp`. Two 8-bit adds so `H`/`V` come from the *high* byte add
     /// (H = carry out of bit 11), C = carry out of bit 15, N = bit 15, Z = whole
-    /// 16-bit == 0. (bsnes `algorithmADW`.)
+    /// 16-bit == 0.
     pub(super) fn op_addw(&mut self) {
         let off = self.fetch();
         let m = self.read_word_dp(off);
@@ -195,7 +195,6 @@ impl Spc700 {
     }
 
     /// `SUBW YA, dp`. Two 8-bit subtracts; flags mirror `ADDW` (C=1 → no borrow).
-    /// (bsnes `algorithmSBW`.)
     pub(super) fn op_subw(&mut self) {
         let off = self.fetch();
         let m = self.read_word_dp(off);
@@ -269,8 +268,8 @@ impl Spc700 {
     /// `DIV YA, X`: `A = YA / X`, `Y = YA % X`, with the S-SMP's documented
     /// overflow quirk. `V` set when the quotient won't fit in 8 bits; `H` set
     /// when `(Y & 15) >= (X & 15)`; N,Z from the final `A` even on overflow.
-    /// Faithful to bsnes `instructionDivide` (which reproduces the hardware's
-    /// non-restoring-divider behaviour in the overflow case). Never divides by
+    /// Reproduces the hardware's non-restoring-divider behaviour in the
+    /// overflow case. Never divides by
     /// zero: `X == 0` routes to the `else` branch (divisor `256 - X = 256`).
     pub(super) fn op_div(&mut self) {
         let ya = (self.y as u16) << 8 | self.a as u16;
@@ -292,7 +291,7 @@ impl Spc700 {
         self.set_nz(a);
     }
 
-    /// `DAA`: decimal adjust after addition. (bsnes `instructionDecimalAdjustAdd`.)
+    /// `DAA`: decimal adjust after addition.
     pub(super) fn op_daa(&mut self) {
         if self.psw.c || self.a > 0x99 {
             self.a = self.a.wrapping_add(0x60);
@@ -305,7 +304,7 @@ impl Spc700 {
         self.set_nz(a);
     }
 
-    /// `DAS`: decimal adjust after subtraction. (bsnes `instructionDecimalAdjustSub`.)
+    /// `DAS`: decimal adjust after subtraction.
     pub(super) fn op_das(&mut self) {
         if !self.psw.c || self.a > 0x99 {
             self.a = self.a.wrapping_sub(0x60);

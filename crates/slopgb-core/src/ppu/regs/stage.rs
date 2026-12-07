@@ -188,9 +188,8 @@ impl Ppu {
                 }
             } else if self.ds {
                 // CGB double speed: a uniform 4 half-dots (the DS M-cycle is 2
-                // dots). For SCX that lands on SameBoy's instant, one dot before
-                // the write M-cycle ends (`GB_CONFLICT_SCX_DMG_AND_CGB_DOUBLE`,
-                // `pending_cycles - 2`, sm83_cpu.c), read by the fine-scroll
+                // dots). For SCX that lands one dot before
+                // the write M-cycle ends, read by the fine-scroll
                 // comparator at the pop and by the map address on the fetch
                 // step's first dot (`Ppu::fetcher_step`).
                 //
@@ -205,12 +204,11 @@ impl Ppu {
                 || (!self.glitch_line && matches!(addr, 0xFF42 | 0xFF43))
             {
                 // CGB single speed: the pixel pipeline sees the palettes, SCY and
-                // SCX change on SameBoy's write instants — SCY and SCX at the end
-                // of the write M-cycle, 8 dots after the stage
-                // (`GB_CONFLICT_READ_OLD`), the palettes one T-cycle earlier on
-                // CGB-C (`GB_CONFLICT_PALETTE_CGB`, `pending_cycles - 1`,
-                // sm83_cpu.c). Traced: mealybug `m3_bgp_change` [Cgb] line 5,
-                // SameBoy's pop takes BGP from cfl `s + 7`. 12 half-dots lands
+                // SCX change at the write instants — SCY and SCX at the end
+                // of the write M-cycle, 8 dots after the stage, the palettes
+                // one T-cycle earlier on CGB-C. Traced: mealybug
+                // `m3_bgp_change` [Cgb] line 5, where the pop takes BGP from
+                // cfl `s + 7`. 12 half-dots lands
                 // on dot `s + 7`, 14 on `s + 8`. The LCD-enable line keeps its
                 // own scroll commit (see `Ppu::glitch_active`).
                 //
@@ -282,8 +280,7 @@ impl Ppu {
                 }
                 // LCDC.5 cleared while the window machine is drawing:
                 // the window aborts at the pipeline view's commit point
-                // (gambatte ppu.cpp setLcdc clears win_draw_started
-                // immediately; the tile data already latched still ships
+                // (the started flag clears immediately; the tile data already latched still ships
                 // — see `window_abort`).
                 // Any LCDC.5 clear on a live line arms the re-enable redraw
                 // deadline (`window_trigger_step`): a window re-enabled after

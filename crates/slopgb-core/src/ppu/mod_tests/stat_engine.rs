@@ -181,9 +181,7 @@ fn lcd_off_state() {
 /// The first frame after the LCD is (re-)enabled is not displayed: the
 /// panel stays blank/white for one frame and real output resumes with
 /// the following frame (Pan Docs "LCDC.7" warning on mid-frame
-/// enabling; SameBoy display.c skips presenting that frame —
-/// `GB_FRAMESKIP_LCD_TURNED_ON`; little-things-gb/firstwhite verifies
-/// it on hardware).
+/// enabling; little-things-gb/firstwhite verifies it on hardware).
 #[test]
 fn first_frame_after_lcd_enable_is_blank() {
     let mut p = dmg();

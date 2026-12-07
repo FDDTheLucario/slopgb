@@ -61,7 +61,7 @@ fn steady_period_is_2048_minus_f_2mhz_cycles_times_2() {
 
 #[test]
 fn trigger_from_inactive_suppresses_output_until_first_expiry() {
-    // SameBoy apu.c (`sample_surpressed`): a trigger of an INACTIVE
+    // A trigger of an INACTIVE
     // pulse channel keeps the duty position but forces digital 0 until
     // the first frequency-countdown expiry — the stale duty cell must
     // not become audible at trigger time.
@@ -133,8 +133,7 @@ fn trigger_delay_depends_on_lf_div() {
 
 #[test]
 fn retrigger_while_active_is_two_cycles_earlier_and_not_suppressed() {
-    // SameBoy apu.c: "Timing quirk: if already active, sound starts 2
-    // (2MHz) ticks earlier" — delay 4 - lf_div instead of 6 - lf_div —
+    // If already active, sound starts 2 (2 MHz) ticks earlier — delay 4 - lf_div instead of 6 - lf_div —
     // and the current duty cell keeps playing (no suppression).
     let mut p = playing_pulse(2, 2047);
     cycles_to_next_duty_step(&mut p); // suppression lifted, pos 1
@@ -203,10 +202,9 @@ fn sweep_trigger_overflow_kill_is_a_delayed_calculation() {
     // freq 1920 + (1920 >> 1) = 2880 > 2047 — but the trigger only
     // ARMS the overflow check: reload lead 3 (2 + 1 for an inactive
     // channel) plus shift 1 on the 1 MHz grid, so the kill lands 4
-    // M-cycles after the trigger, not instantly (SameBoy apu.c NR14
-    // trigger: "overflow check also occurs on trigger" via
-    // square_sweep_calculate_countdown; SameSuite channel_1_sweep
-    // measures the analogous post-fire delay).
+    // M-cycles after the trigger, not instantly (the overflow check also
+    // occurs on trigger; SameSuite channel_1_sweep measures the analogous
+    // post-fire delay).
     let mut p = sweep_pulse(0x11, 1920); // period 1, shift 1
     assert!(p.enabled, "no instant kill at trigger");
     for i in 0..3 {
@@ -228,9 +226,8 @@ fn sweep_trigger_overflow_kill_is_a_delayed_calculation() {
 fn sweep_fire_writes_frequency_then_recheck_kills_after_shift_cycles() {
     // 1024 -> 1536 at the 128 Hz fire (immediate frequency write);
     // the re-check 1536 + 768 = 2304 > 2047 completes reload(2) +
-    // shift(1) 1 MHz cycles later and kills (SameBoy
-    // trigger_sweep_calculation / sweep_calculation_done; "sweep
-    // frequency is checked after adding the sweep delta twice").
+    // shift(1) 1 MHz cycles later and kills (the check adds the sweep delta
+    // a second time).
     let mut p = sweep_pulse(0x11, 1024); // period 1, shift 1
     for _ in 0..4 {
         sweep_mcycle(&mut p); // trigger calc: 1024 + 512 survives
@@ -278,7 +275,7 @@ fn clearing_negate_after_negate_calc_disables_channel() {
     // After the trigger-armed negate calculation completes, the
     // completed addend holds the one's complement: an NR10 write
     // clearing negate sums shadow(1024) + 1535 + old-negate(1) >
-    // 0x7FF and kills (SameBoy NR10 write; Blargg dmg_sound 05).
+    // 0x7FF and kills (Blargg dmg_sound 05).
     let mut p = sweep_pulse(0x19, 1024);
     for _ in 0..4 {
         sweep_mcycle(&mut p); // let the calculation complete
@@ -303,8 +300,7 @@ fn clearing_negate_without_any_calc_keeps_channel() {
 #[test]
 fn negate_calc_on_shift_zero_fire_counts_for_the_negate_clear_kill() {
     // A shift-0 fire arms an "instant" calculation that completes
-    // when the reload lead expires (SameBoy
-    // square_sweep_instant_calculation_done): no frequency write, no
+    // when the reload lead expires: no frequency write, no
     // overflow kill (negate), but the completed addend (1024 ^ 0x7FF
     // = 1023) pins the later negate-clear kill: 1024 + 1023 + 1 >
     // 0x7FF.
@@ -335,8 +331,7 @@ fn sweep_period_zero_never_updates_frequency() {
 fn nr10_write_fires_sweep_when_counter_parked_at_7() {
     // A trigger with period 0 parks the 128 Hz up-counter at 7
     // (period ^ 7); a later NR10 write with a non-zero period fires
-    // the sweep unit from the write itself — SameBoy runs
-    // trigger_sweep_calculation at the end of every NR10 write. The
+    // the sweep unit from the write itself, at the end of every NR10 write. The
     // restart hold has not expired here (no machine cycles ran), so
     // the fire adds the trigger-time addend to the reset shadow (0):
     // freq = 512 >> 1 = 256.
@@ -352,10 +347,9 @@ fn nr10_write_fires_sweep_when_counter_parked_at_7() {
 fn cleared_shift_pauses_a_pending_calculation() {
     // SameSuite channel_1_sweep_restart round 3: an armed overflow
     // kill never lands once NR10's shift bits are cleared — the
-    // calculation countdown pauses ("Calculation is paused if the
-    // lower bits are 0", SameBoy GB_apu_run) — and the negate-clear
-    // check sums exactly shadow + addend + 0 = 0x7FF: no kill (the
-    // SameBoy <=CGB-C forced old-negate bit would cross 0x7FF; the E
+    // calculation countdown pauses while the shift bits are 0 — and the
+    // negate-clear check sums exactly shadow + addend + 0 = 0x7FF: no kill
+    // (the <=CGB-C forced old-negate bit would cross 0x7FF; the E
     // form applies per docs/ARCHITECTURE.md §CGB revision policy).
     let mut p = sweep_pulse(0x17, 0x7F0); // period 1, shift 7
     for _ in 0..10 {
@@ -374,7 +368,7 @@ fn cleared_shift_pauses_a_pending_calculation() {
 
 #[test]
 fn freq_write_in_reload_cycle_takes_effect_immediately() {
-    // SameBoy apu.c NR13/NR23 (and the NRx4 frequency bits): a write
+    // NR13/NR23 (and the NRx4 frequency bits): a write
     // landing on the cycle where the countdown just reloaded
     // (`just_reloaded`) re-loads the countdown from the new frequency
     // immediately instead of letting the stale period play out.
@@ -395,7 +389,7 @@ fn freq_write_in_reload_cycle_takes_effect_immediately() {
 
 #[test]
 fn nrx4_freq_high_7_to_other_steps_sample_back() {
-    // SameBoy apu.c NR14/NR24: a NON-trigger write taking frequency
+    // A NON-trigger write taking frequency
     // bits 10-8 from 7 to another value while the channel is active
     // steps the sample index BACKWARDS when the channel has ticked
     // since its trigger and the countdown holds a freshly reloaded
@@ -413,8 +407,7 @@ fn nrx4_freq_high_7_to_other_steps_sample_back() {
 }
 
 /// CGB-D/E fire the frequency-high glitch without the odd-countdown
-/// condition (SameBoy apu.c NR14/NR24, `model == GB_MODEL_CGB_E ||
-/// GB_MODEL_CGB_D || sample_countdown & 1`).
+/// condition.
 #[test]
 fn cgb_e_freq_high_glitch_needs_no_odd_countdown() {
     for (cgb_e, pos) in [(false, 1), (true, 0)] {
@@ -428,7 +421,7 @@ fn cgb_e_freq_high_glitch_needs_no_odd_countdown() {
 
 /// CGB-D/E: triggering an inactive channel with NRx4 bit 2 clear, stopped
 /// at a period position with bit 10 clear, advances the duty position and
-/// starts unsuppressed (SameBoy NRx4 `force_unsurpressed`); the countdown
+/// starts unsuppressed; the countdown
 /// APU power-on leaves (-1) has bit 10 set, so a first trigger does not.
 #[test]
 fn cgb_e_inactive_trigger_advances_mid_period() {
@@ -443,9 +436,8 @@ fn cgb_e_inactive_trigger_advances_mid_period() {
     }
 }
 
-/// CPU CGB C forces the old negate bit into the negate-clear kill check
-/// (SameBoy apu.c NR10, `model <= GB_MODEL_CGB_C`): a sum of exactly $7FF
-/// dies there and survives elsewhere (SameSuite channel_1_sweep_restart
+/// CPU CGB C forces the old negate bit into the negate-clear kill check:
+/// a sum of exactly $7FF dies there and survives elsewhere (SameSuite channel_1_sweep_restart
 /// round 3, $7F0 + $F).
 #[test]
 fn cgb_c_negate_clear_check_forces_the_old_negate_bit() {

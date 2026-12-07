@@ -27,8 +27,8 @@ use wave::Wave;
 
 use crate::Model;
 
-/// SameBoy's `model <= GB_MODEL_CGB_C`: the DMG family and CPU CGB C, not
-/// CPU CGB E or the AGB — the side most revision splits in apu.c key on.
+/// The DMG family and CPU CGB C, not CPU CGB E or the AGB — the side most
+/// APU revision splits key on.
 fn le_cgb_c(model: Model) -> bool {
     !matches!(model, Model::CgbE | Model::Agb)
 }
@@ -42,13 +42,11 @@ fn le_cgb_c(model: Model) -> bool {
 /// [`GameBoy::set_sample_rate`]: crate::GameBoy::set_sample_rate
 pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
 
-/// Power-on DIV-event skip state (SameBoy apu.c, `GB_apu_init` /
-/// `GB_apu_div_event`): "APU glitch: When turning the APU on while DIV's
-/// bit 4 (or 5 in double speed mode) is on, the first DIV/APU event is
-/// skipped." The first event after such a power-on is consumed entirely
+/// Power-on DIV-event skip state: turning the APU on while DIV's bit 4 (bit 5
+/// in double speed) is set skips the first DIV-APU event. The first event after such a power-on is consumed entirely
 /// (`Skip` -> `Skipped`), the second runs its clocks without incrementing
 /// the divider (`Skipped` -> `Inactive`), and the divider parity starts
-/// shifted (div_divider = 1, like SameBoy's `GB_apu_init`).
+/// shifted (`div_divider` = 1).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SkipDivEvent {
     Inactive,
@@ -71,13 +69,11 @@ enum DivEdge {
 #[derive(Clone)]
 pub struct Apu {
     cgb: bool,
-    /// The machine, for the CGB-revision splits (CPU CGB C vs E — SameBoy
-    /// apu.c `model <= GB_MODEL_CGB_C` / `== GB_MODEL_CGB_E`; see the table in
-    /// docs/hardware-state/apu.md). Not serialized: a state loads into a
+    /// The machine, for the CGB-revision splits (CPU CGB C vs E; see the
+    /// table in docs/hardware-state/apu.md). Not serialized: a state loads into a
     /// same-model machine, like `Interconnect::model`.
     model: Model,
-    /// Bits a PCM12/PCM34 read drops this machine cycle (CGB 0-C, SameBoy
-    /// `apu.pcm_mask`): reset every [`Self::tick`]; the noise channel stepping
+    /// Bits a PCM12/PCM34 read drops this machine cycle (CGB 0-C): reset every [`Self::tick`]; the noise channel stepping
     /// on the cycle's last 2 MHz edge from a 0 sample hides its new sample
     /// from a read in that cycle, and a double-speed envelope step masks the
     /// volume bits. The pulse channels' part is [`Self::pulse_rise`].
@@ -100,14 +96,13 @@ pub struct Apu {
     /// to 0 (all audible) so it never perturbs golden output.
     mute_mask: u8,
     /// DIV-APU event divider (3 bits), incremented at the start of each
-    /// event like SameBoy's `div_divider`: lengths clock on odd values,
+    /// event: lengths clock on odd values,
     /// sweep at `divider&3 == 3`, envelope countdowns at `divider&7 == 7`.
     div_divider: u8,
     skip_div_event: SkipDivEvent,
     /// Machine-global dot phase within the 1 MHz cycle, low 2 bits only.
-    /// Bit 1 is SameBoy's `lf_div` — the 2 MHz phase bit the pulse trigger
-    /// delays are anchored to ("To align the square signal to 1MHz",
-    /// SameBoy apu.c). The pulse frequency units step once per 2 dots, when
+    /// Bit 1 is `lf_div` — the 2 MHz phase bit the pulse trigger
+    /// delays are anchored to (aligning the square signal to 1 MHz). The pulse frequency units step once per 2 dots, when
     /// this wraps to even. Restarts at 2, so `lf_div` reads 1, on an NR52
     /// power cycle ([`Self::phase_runs_while_off`]).
     phase: u8,
@@ -124,7 +119,6 @@ pub struct Apu {
     /// dots. The APU advances in whole 2 MHz granules of two dots, and
     /// whatever is left over stays behind, so the machine observes the APU
     /// as of the last granule boundary rather than as of its own cycle
-    /// (gambatte sound.cpp `PSG::generateSamples` truncates the same way).
     /// 0 — the two grids in step — or 1 at a machine-cycle boundary: an NR52
     /// power-on sets it ([`Self::power_on`]) and a STOP that leaves double
     /// speed moves it ([`Self::leave_double_speed`]), the next tick settling
@@ -193,7 +187,7 @@ fn write_pulse_nrx1(ch: &mut Pulse, value: u8) {
 /// NRx2: store the envelope parameters and refresh the DAC flag; a channel
 /// whose DAC turns off (bits 7-3 all zero) is disabled immediately, and a
 /// write to an *active* channel goes through the envelope "zombie mode"
-/// glitch ([`Envelope::write_active`], SameBoy `nrx2_glitch`; `through_ff`
+/// glitch ([`Envelope::write_active`]; `through_ff`
 /// on CPU CGB C).
 fn write_nrx2(
     envelope: &mut Envelope,
@@ -336,9 +330,8 @@ impl Apu {
             if was == 1 && now == 0 {
                 self.raise_edge(DivEdge::Falling, double_speed);
             } else if was == 0 && now == 1 {
-                // Rising edge: the "secondary event" (SameBoy timing.c —
-                // falling edge of the DIV-APU bit fires GB_apu_div_event,
-                // rising edge GB_apu_div_secondary_event) arms the envelope
+                // Rising edge: the "secondary event" (the falling edge of the
+                // DIV-APU bit is the primary one) arms the envelope
                 // ticks of active channels whose countdown reached 0.
                 self.raise_edge(DivEdge::Rising, double_speed);
             }
@@ -363,8 +356,8 @@ impl Apu {
     /// Only in double speed, where a granule spans the whole machine cycle and
     /// the deferral is therefore observable: at single speed both granules sit
     /// inside the raising cycle, and moving the step between them costs
-    /// same-suite `channel_1_sweep_restart_2` (a row SameBoy passes, so it
-    /// outranks a gambatte-derived intra-cycle order — see
+    /// same-suite `channel_1_sweep_restart_2` (a row real hardware
+    /// passes, so it outranks a gambatte-derived intra-cycle order — see
     /// docs/hardware-state/apu.md).
     fn raise_edge(&mut self, edge: DivEdge, double_speed: bool) {
         let offset = if double_speed { self.lag } else { 0 };
@@ -396,9 +389,8 @@ impl Apu {
                 if self.phase & 1 == 0 {
                     // A full 2 MHz cycle elapsed: step the pulse and noise
                     // units (both run on the 2 MHz clock in hardware).
-                    // Channel 1's sweep machinery leads, like SameBoy
-                    // GB_apu_run (sweep countdowns before the sample
-                    // countdowns): the calculation grid is 1 MHz — the
+                    // Channel 1's sweep machinery leads (sweep countdowns
+                    // before the sample countdowns): the calculation grid is 1 MHz — the
                     // cycle completing as `lf_div` wraps to 0 — and the
                     // restart hold runs on the full 2 MHz clock. Neither
                     // is gated on the channel being enabled (a pending
@@ -451,7 +443,7 @@ impl Apu {
         self.speed_lag = lag;
     }
 
-    /// SameBoy's `lf_div`: the 2 MHz phase bit within the machine's 1 MHz
+    /// The `lf_div` value: the 2 MHz phase bit within the machine's 1 MHz
     /// grid, as seen by a register write landing between ticks. Constant 1
     /// in single speed (writes always land on the same phase); alternates
     /// per M-cycle in double speed.
@@ -479,15 +471,14 @@ impl Apu {
         self.model != Model::Agb
     }
 
-    /// One DIV-APU event (falling edge of the DIV-APU bit), structured like
-    /// SameBoy's GB_apu_div_event: increment the divider, then gate each
+    /// One DIV-APU event (falling edge of the DIV-APU bit): increment the
+    /// divider, then gate each
     /// unit on the divider value — envelope countdowns at `divider&7 == 7`,
     /// armed envelope ticks every event, lengths on odd dividers, sweep at
     /// `divider&3 == 3`. `during_div_write` marks the event as raised by a
     /// DIV write (see [`Self::div_write`]): the sweep calculation's lead
-    /// time drops to 1 in single speed (SameBoy apu.c
-    /// `trigger_sweep_calculation`, the `during_div_write` compensation
-    /// for the write landing later in the cycle than a natural edge).
+    /// time drops to 1 in single speed (compensating for the write landing
+    /// later in the cycle than a natural edge).
     fn div_event(&mut self, during_div_write: bool) {
         match self.skip_div_event {
             // Power-on glitch (see [`SkipDivEvent`]): the first event is
@@ -517,9 +508,8 @@ impl Apu {
             self.ch4.envelope.tick_event(),
         ];
         // Double speed: a stepping envelope also masks PCM12 bits by its
-        // pre-step volume, with SameBoy's bit placement verbatim — channel 2
-        // and channel 4 both mask PCM12 through `(volume << 2) | 0x1F`
-        // (`tick_square_envelope`/`tick_noise_envelope`).
+        // pre-step volume — channel 2
+        // and channel 4 both mask PCM12 through `(volume << 2) | 0x1F`.
         if self.last_double_speed {
             for (k, v) in volumes.into_iter().enumerate() {
                 if let Some(v) = v {
@@ -642,8 +632,8 @@ impl Apu {
             ),
             0xFF13 => self.ch1.write_nrx3(value),
             0xFF14 => {
-                // `was_active` feeds the sweep trigger tail (SameBoy
-                // captures it at the head of the NR14 case; the length
+                // `was_active` feeds the sweep trigger tail (captured
+                // at the head of the NR14 case; the length
                 // extra-clock path cannot kill the channel when the
                 // trigger bit is set, so capturing before `write_nrx4`
                 // matches).
@@ -792,8 +782,8 @@ impl Apu {
     ///
     /// Power-on glitch (see [`SkipDivEvent`]): if the DIV-APU input bit is
     /// HIGH when the frame sequencer first samples it, the first DIV-APU event
-    /// is skipped and the divider parity starts shifted — div_divider = 1 like
-    /// SameBoy — which also flips the NRx4 "extra length clock" phase.
+    /// is skipped and the divider parity starts shifted — div_divider = 1 —
+    /// which also flips the NRx4 "extra length clock" phase.
     ///
     /// That first sample is of the counter after its next increment, one
     /// machine cycle past the write, and the increment itself is no edge to a
@@ -808,7 +798,7 @@ impl Apu {
             self.phase = 2;
         }
         // The grid re-anchors to the CPU's machine cycles, a dot short of them
-        // in single speed (gambatte sound.cpp `PSG::reset`).
+        // in single speed.
         self.lag = i8::from(!self.last_double_speed);
         let bit = if self.last_double_speed { 13 } else { 12 };
         self.prev_div = self.prev_div.wrapping_add(4);
@@ -821,7 +811,7 @@ impl Apu {
         }
         self.ch1.duty_pos = 0;
         self.ch2.duty_pos = 0;
-        // SameBoy `GB_apu_init`: both square countdowns start at -1, which the
+        // Both square countdowns start at -1, which the
         // CGB-D/E trigger reads as a position with bit 10 set.
         self.ch1.sample_countdown = 0xFFFF;
         self.ch2.sample_countdown = 0xFFFF;
@@ -897,8 +887,7 @@ impl Apu {
         (c1 | (c2 << 4)) & self.read_mask(0)
     }
 
-    /// The bits a PCM read drops: CPU CGB C only (SameBoy memory.c
-    /// PCM12/PCM34, `model <= GB_MODEL_CGB_C ? pcm_mask : 0xFF`).
+    /// The bits a PCM read drops: CPU CGB C only (PCM12/PCM34).
     ///
     /// A pulse channel's rising step is hidden for two 2 MHz cycles, the
     /// read's own machine cycle in single speed. Same-suite

@@ -8,8 +8,7 @@ use super::*;
 impl Ppu {
     /// Whether the object fetcher may start a fetch on this dot.
     ///
-    /// DMG family: LCDC.1 as the fetcher reads it on the trigger dot (SameBoy
-    /// display.c:1986, `LCDC & OBJ_EN` at the position match) — the deferred
+    /// DMG family: LCDC.1 as the fetcher reads it on the trigger dot (`LCDC.1` at the position match) — the deferred
     /// `render_lcdc` view the mixer also reads. A clear arriving after the
     /// fetch started aborts it instead (`Ppu::dmg_lcdc_write_conflict`). Pinned
     /// by the gambatte `sprite_late_{enable,disable}_spx*` and
@@ -91,8 +90,7 @@ impl Ppu {
     ///   HALT/STOP on the other models ("DMG: A different sprite ... CGB:
     ///   Checkerboard without sprites" — the asm gives no reference data
     ///   for their glitches) — the scan is disconnected and latches $FF, a
-    ///   disabled sprite (gambatte memory.cpp startOamDma/endOamDma switch
-    ///   the OamReader source to rdisabledRam; the dmg08-verified
+    ///   disabled sprite (the dmg08-verified
     ///   oamdma/late_sp* and oamdma_late_halt_stat families pin the
     ///   selection loss per slot).
     fn oam_scan_entry(&mut self, i: u8) {
@@ -226,8 +224,8 @@ impl Ppu {
     /// length (alignment 1 per object, as `10spritesPrLine_scx4_m3stat_ds`),
     /// the second, past the latch, leaves the SCX 0 length (alignment 5).
     ///
-    /// An OAM X 0 object is matched before the fine-scroll discard (SameBoy's
-    /// `x_for_object_match` reads 0 across the discard positions), with the
+    /// An OAM X 0 object is matched before the fine-scroll discard (the match
+    /// position reads 0 across the discard positions), with the
     /// fetcher at the start of its tile, so SCX&7 does not enter its phase.
     pub(super) fn penalty_pos(&self, x: u8) -> u16 {
         if self.render.win_mode
@@ -259,8 +257,7 @@ impl Ppu {
     /// Run the object-fetch VRAM reads due on this mode-3 dot: each plane of a
     /// sprite's row is read on its own dot near the end of its fetch, the low
     /// plane 3 dots and the high plane 1 dot before the pipeline resumes, and
-    /// the row joins the sprite FIFO with the high read (SameBoy display.c:
-    /// 2019-2047 — the address, object size included, is formed afresh for
+    /// the row joins the sprite FIFO with the high read (the address, object size included, is formed afresh for
     /// each plane). CGB: a dot earlier each, where the address forms
     /// (`Ppu::fetch_picked_sprite`).
     ///
@@ -430,8 +427,7 @@ impl Ppu {
         // The mixer's LCDC bits sample the DEFERRED view (`render_lcdc`), like
         // the BG fetch's map/data bits: a mid-mode-3 toggle lands its column
         // at the SameBoy render dot, not the earlier flip dot. LCDC.1 is read
-        // as the pixel pops (SameBoy `render_pixel_if_possible`,
-        // display.c:706); on DMG this view also carries the early bits of
+        // as the pixel pops; on DMG this view also carries the early bits of
         // `Ppu::dmg_lcdc_write_conflict`.
         let render_lcdc = self.mixer_lcdc();
         if render_lcdc & LCDC_OBJ_ENABLE == 0 {

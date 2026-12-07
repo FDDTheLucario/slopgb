@@ -4,7 +4,7 @@
 //! CGB speed-switch / halt-wake / dispatch engine bodies (the `Bus` trait
 //! impl in the parent delegates here — a trait impl cannot split across
 //! files; CLAUDE.md <1000-line cap). Holds `stop` (the STOP dance: the
-//! speed toggle around gambatte's pause, the DIV reset and the HBlank-DMA
+//! speed toggle around the pause, the DIV reset and the HBlank-DMA
 //! hand-over), the halt-wake samplers, the IF ack (per-source ack windows)
 //! and the halt-entry view with its IME=1 rewind.
 
@@ -29,7 +29,7 @@ impl Interconnect {
 
     pub(super) fn halt_wake_impl(&self) -> u8 {
         // The halt-exit logic samples IE & IF *within* the M-cycle, not at
-        // its end (SameBoy sm83_cpu.c `GB_cpu_run`: DMG samples mid-cycle
+        // its end (DMG samples mid-cycle
         // after 2 of 4 T-cycles, CGB/AGB at the start of the cycle), so a
         // timer reload + IF commit — which lands on the last T-substep
         // under the hardware DIV phase (div ≡ 0 mod 4 at boundaries) — is
@@ -52,7 +52,7 @@ impl Interconnect {
 
     pub(super) fn ack_impl(&mut self, bit: u8) {
         self.intf &= !(1 << bit);
-        // gambatte Memory::ackIrq syncs the acked bit's source a few
+        // The acked bit's source is synced a few
         // T-cycles past the ack point before clearing, so a hardware
         // re-set landing just after the dispatch's IF clear is consumed
         // by it (see the `ack_squash_*` field docs for the window
@@ -73,8 +73,7 @@ impl Interconnect {
                 self.ack_squash_dots = if self.double_speed { 1 } else { 2 };
             }
             2 | 3 => {
-                // updateTimaIrq(cc + 2 + isCgb()) / updateSerial(cc + 3 +
-                // isCgb()): with the timer IF on the last T-substep and
+                // Timer window 2 + CGB, serial 3 + CGB T-cycles: with the timer IF on the last T-substep and
                 // the serial IF on the DIV-edge boundary, both windows
                 // cover the set produced by the machine tick after this
                 // acknowledge on CGB/AGB and none of it on the DMG family.
@@ -190,22 +189,20 @@ impl Interconnect {
     pub(super) fn stop_impl(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool {
         let switching = self.cgb_mode && self.key1_armed;
         let entering_ds = switching && !self.double_speed;
-        // gambatte Memory::stop snapshots the HDMA situation at the
-        // pre-read cc: a block request still pending when STOP executes
+        // The HDMA situation is snapshotted before the operand read: a
+        // block request still pending when STOP executes
         // (flagged mid-instruction — no boundary came) is deferred when
-        // leaving double speed (haltHdmaState_ = hdma_requested +
-        // ackDmaReq) but stays flagged when entering it, firing *inside*
+        // leaving double speed but stays flagged when entering it, firing *inside*
         // the pause where the gated core clock aborts the HBlank transfer
-        // with the count latched (dma()'s halted path; pinned by
+        // with the count latched (the halted abort; pinned by
         // hdma_transition_speedchange_hdmalen*_hdma5 → $80|len vs
         // hdma_late_m3speedchange_hdma5_*_ds_1 → still active).
         let in_window = self.hdma_mode == HdmaMode::ArmedLcdOn && self.ppu.hdma_period();
         let mut pending_req = self.vram_dma_req.take();
         if switching && !entering_ds {
             // Leaving double speed: the PPU/APU re-pace from the cycle
-            // right after the STOP opcode fetch (gambatte lcd_/psg_
-            // .speedChange at cc_ = cc + 8 * !isDoubleSpeed(): offset 0
-            // leaving, +8 entering), so the toggle precedes the
+            // right after the STOP opcode fetch (offset 0
+            // leaving, +8 cc entering), so the toggle precedes the
             // skipped-byte read below; entering double speed it lands
             // after the read + internal cycle instead.
             self.double_speed = false;
@@ -217,8 +214,7 @@ impl Interconnect {
             self.apu.leave_double_speed();
         }
         if !interrupt_pending {
-            // The skipped byte costs one real read M-cycle (SameBoy
-            // stop(): `cycle_read(gb, gb->pc++)`, gated on no pending
+            // The skipped byte costs one real read M-cycle (gated on no pending
             // interrupt). The value is discarded; the address still
             // drives the bus (OAM bug).
             let own = self.stop_operand_cycle(skipped_addr, switching, entering_ds);
@@ -233,15 +229,14 @@ impl Interconnect {
         if !switching {
             // Deep stop: hand a still-pending block request back — the
             // CPU's stop idle engages the halt gate, which defers it
-            // (gambatte's non-switch stop path calls Memory::halt).
+            // (a non-switch stop behaves as a halt).
             self.vram_dma_req = pending_req.or(self.vram_dma_req);
             return false;
         }
         self.key1_armed = false;
         if interrupt_pending {
             // With IE & IF pending the switch has no skipped-byte read and
-            // no pause (SameBoy stop() gates the halt countdown on
-            // !interrupt_pending; age caution/spsw-interrupts).
+            // no pause (age caution/spsw-interrupts).
             if entering_ds {
                 self.double_speed = true;
                 self.ppu.set_double_speed(true);
@@ -253,8 +248,7 @@ impl Interconnect {
             }
             return true;
         }
-        // The OAM DMA controller freezes after the read cycle (gambatte
-        // Memory::stop: updateOamDma(cc + 4), then intreq_.halt()); the
+        // The OAM DMA controller freezes after the read cycle; the
         // halt-hdma snapshot below is installed first so the wake path
         // can re-evaluate it.
         self.halt_hdma = if pending_req.is_some() && !entering_ds {
@@ -265,9 +259,8 @@ impl Interconnect {
             HaltHdmaState::Low
         };
         self.engage_halt_gate(true);
-        // One internal M-cycle before the pause (gambatte Memory::stop
-        // returns cc + 8: the operand read plus one cycle), still at the
-        // old PPU/APU pace when entering double speed.
+        // One internal M-cycle before the pause (the operand read plus
+        // one cycle), still at the old PPU/APU pace when entering double speed.
         self.tick_machine();
         if entering_ds {
             self.double_speed = true;
@@ -278,22 +271,18 @@ impl Interconnect {
             self.apu.set_double_speed_lag(true);
         }
         // Mode-0 entries seen by the two cycles above never flag a block:
-        // gambatte defers all LCD events into the pause, where the halted
+        // all LCD events defer into the pause, where the halted
         // gate suppresses the flag; the live window is re-checked at wake.
         self.vram_dma_req = None;
         // The pause: the CPU sleeps for 0x7FFF more M-cycles on the *new*
         // clock — with the read + internal cycles that totals 0x8001
-        // M-cycles ≙ gambatte's unhalt event at cc + 0x20000 + 4 (cc
-        // counts 4 per M-cycle at either speed) — while PPU/APU/timer run
-        // on. IE & IF != 0 ends it early, exactly like halt mode
-        // (gambatte's pause *is* a halt: the halted intevent_interrupts
-        // path unhalts; SameBoy keeps gb->halted under
-        // speed_switch_halt_countdown). SameBoy's 0x20008 countdown runs on
-        // CPU T-cycles at the new speed (sm83_cpu.c stop(), timing.c
-        // GB_advance_cycles decrements it before the speed scale), so it
-        // doubles in dots when leaving double speed too; with its 5-T PPU
-        // freeze it lands the next fetch on the same M-cycle-start instant
-        // as this pause does — leaving, with the k = 2 advance below.
+        // M-cycles (0x20000 + 4 counted at 4 per M-cycle at either speed) —
+        // while PPU/APU/timer run on. IE & IF != 0 ends it early, exactly like
+        // halt mode (the pause *is* a halt). The 0x20008 countdown runs on
+        // CPU T-cycles at the new speed, so it doubles in dots when leaving
+        // double speed too; with a 5-T PPU freeze it lands the next fetch on
+        // the same M-cycle-start instant as this pause does — leaving, with
+        // the k = 2 advance below.
         let dots_per_m: u64 = if self.double_speed { 2 } else { 4 };
         let target = self.cycles + 0x7FFF * dots_per_m;
         if entering_ds && pending_req.is_some() {
@@ -319,8 +308,7 @@ impl Interconnect {
         // Post-switch CPU↔PPU realignment, in 8 MHz half-dots. LCD on: K is
         // `derived_switch_hd` — +4 entering; leaving, 0 here, the -2 being
         // the held dot at the pause's start above. LCD off: entering 0,
-        // leaving 2, or 6 where the `sb_dsa8` shadow of SameBoy's
-        // `double_speed_alignment` reads 4.
+        // leaving 2, or 6 where the `sb_dsa8` alignment shadow reads 4.
         {
             let k = if let Some(k) = derived_k {
                 k.max(0) as u64
@@ -339,7 +327,7 @@ impl Interconnect {
                 }
             }
             // Every switching STOP's pause (enter AND leave) leaves the
-            // alignment shadow −4 mod 8 of SameBoy's (pause-length + freeze
+            // alignment shadow −4 mod 8 (pause-length + freeze
             // withholding delta; pinned by the offset1/offset2/offset3 dsa
             // values). Applied AFTER the k-advance so the NEXT leave reads the
             // corrected alignment.
@@ -359,15 +347,15 @@ impl Interconnect {
     }
 
     pub(super) fn halt_entry_impl(&mut self) -> u8 {
-        // SameBoy's `halt()` checks IE & IF *after* the prefetch `cycle_read`
-        // advanced the machine through the HALT fetch M-cycle (t0+4)
-        // (sm83_cpu.c:1036-1058). A mode-0 rise landing inside the fetch M-cycle
-        // therefore arms SameBoy's halt-bug (no halt; the following byte runs
+        // Hardware checks IE & IF *after* the prefetch has advanced the
+        // machine through the HALT fetch M-cycle (t0+4). A mode-0 rise
+        // landing inside the fetch M-cycle
+        // therefore arms the halt bug (no halt; the following byte runs
         // twice), while slopgb's t0 entry sample below misses it and would wake
         // one M-cycle short. DMG + single-speed CGB; double speed keeps the
         // plain masks (its 2-dot M grid re-frames the rise).
         let mut w = self.pending();
-        // The entry sample sits at t0 — 4 dots before SameBoy's post-fetch view —
+        // The entry sample sits at t0 — 4 dots before the post-fetch view —
         // so a mode-0 rise landing inside the fetch M-cycle is invisible, the
         // rewind does not arm, and the post-wake stream runs one halt round early
         // (`late_m0int_halt_m0stat_*`). Fold the rise in as a VALUE peek at t0+4
@@ -388,8 +376,8 @@ impl Interconnect {
     }
 
     pub(super) fn halt_entry_rewind_impl(&mut self) -> bool {
-        // The IME=1 halt-entry rewind (SameBoy `halt()`), DMG/CGB-single-speed
-        // scoped like the entry check — SameBoy's own halt semantics.
+        // The IME=1 halt-entry rewind, DMG/CGB-single-speed
+        // scoped like the entry check.
         if self.model.is_cgb() && self.double_speed {
             return false;
         }

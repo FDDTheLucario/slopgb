@@ -104,7 +104,7 @@ B. Speed-switch / HDMA sub-M-cycle seam — the dma/ + speedchange/ +
    pause — same precondition as class A.
 C. APU 2 MHz write-grid phase — the sound/ rows (21 here) plus
    same-suite channel_1_freq_change_timing-cgb0BC. gambatte
-   channel1.cpp anchors units at cc+2+cgb_*2: a model-specific
+   anchors its units at a model-specific offset: a
    sub-M-cycle write phase against the 128/512 Hz grids. Lift:
    per-model <4-dot write-phase modeling on top of tick-then-access;
    whole-M-cycle ordering tweaks break the same-suite
@@ -172,9 +172,9 @@ H. One-dot conflicts / sub-dot event phase under the whole-dot
      ldff(55),$80→a late FF54/55/70 write racing line 1's mode-0 dot,
      a fixed PPU-anchored seam). The halt-HDMA re-fire (vram_dma_unhalt)
      already re-samples hdma_period at the shifted wake and is a no-op
-     here, so NO re-fire/g-anchor patch can move them (verified vs
-     gambatte memory.cpp intevent_unhalt). gambatte's CGB wake is +1
-     M-cycle unconditionally (memory.cpp:301 cc+=4) yet renders out0;
+     here, so NO re-fire/g-anchor patch can move them (verified against
+     the reference's wake path). The reference's CGB wake is +1
+     M-cycle unconditionally yet renders out0;
      our whole-M-cycle AXIS-1 +1 lands the post-wake stream at out1 —
      same +1, different seam sub-phase. CORRECTED DIAGNOSIS 2026-06
      (workflow wcwot9hvs, measure→derive→verify, instrumented vs the
@@ -185,10 +185,9 @@ H. One-dot conflicts / sub-dot event phase under the whole-dot
      out0 = gambatte). AXIS-1 adds a SECOND +4 with no gambatte
      counterpart → seam out1. So do NOT pursue any halt-wake-phase fix.
      The 13 rows actually fail on the READ side (CGB, halt-independent):
-     m1int_ly wants gambatte getLyReg (video.h:124-146 ly+1 when ≤6+4*ds
-     cc remain in the line); m0int/m0irq_m0stat want getStat's line-start
-     mode-2 window (video.cpp:811-813); lycirq_m2stat_2 wants mode 3
-     (video.cpp:814-816, the PARKED CGB mode-3 +1-dot = hblank_ly_scx_
+     m1int_ly wants LY reading ly+1 when ≤6+4*ds cycles remain in the
+     line; m0int/m0irq_m0stat want the line-start mode-2 STAT window;
+     lycirq_m2stat_2 wants mode 3 (the PARKED CGB mode-3 +1-dot = hblank_ly_scx_
      timing-C). NOT cleanly liftable: a faithful getLyReg fires in every
      CGB line's last 6 dots and getStat changes every CGB line-start STAT
      read — both A/B-swept clusters (the 74-row CGB-C LY/STAT timeline,
@@ -220,7 +219,7 @@ mechanism:
 * late_sp* _ds rows (+ late_sp39x_4, oamdma_late_speedchange_stat_2):
   two causes, both whole-cycle (re-measured 2026-12-05). (1) These ROMs
   never set LCDC.1 and CGB fetches objects regardless of it (SameBoy
-  display.c `|| GB_is_cgb`); that alone lifts the x_ds_2 rows,
+  agrees); that alone lifts the x_ds_2 rows,
   late_sp39x_4 and speedchange_stat_2 but drops the x_ds_1 rows.
   (2) The double-speed pairs need the scan disconnect one ds M-cycle
   earlier at both edges than the single-speed pairs do (y_ds_1 too) —
@@ -303,8 +302,8 @@ scan from the start of its double-speed M-cycle, ours from the end — the
 late double-speed write the oamdma late_sp* _ds block above also waits on
 (docs/hardware-state/ppu-render.md, "Parked, measured").
 (tima/ + div/ + serial/trigger_int8 cleared 2026-06: the late_retrigger
-DMG/CGB splits are the dispatch-ack source sync-ahead — gambatte
-Memory::ackIrq, see Interconnect::ack — and tc00_start_2/div/start_inc
+DMG/CGB splits are the dispatch-ack source sync-ahead — the gambatte
+captures, see Interconnect::ack — and tc00_start_2/div/start_inc
 were never a timer-tap quirk but the CGB-cart boot hand-off: the boot
 ROM hands a DMG cart off later, so $143=$C0 carts get DIV $1E9C while
 mooneye's DMG carts keep $2674 — see
@@ -342,7 +341,7 @@ at ly1 dot 69 and reads it at dot 252 or 256, and slopgb raised at 261 — the
 window-extended flip — so both legs read 0. A WX = 0xA6 window renders
 nothing, so its IRQ latch belongs at the bare-line end (254 + SCX&7) while the
 visible mode bits keep the extension: SameBoy's two-latch split, now built as
-`Ppu::irq_done` feeding `mode_for_interrupt`'s `prev_done`. Recovered the four
+`Ppu::irq_done` feeding the interrupt-mode latch. Recovered the four
 m0irq rows plus m0enable/enable_wxA6_2x_spxA7_ds_{1..4}. `spxA7_m3stat_4`
 below does NOT follow — it reads a STAT mode, not the flag.
 `late_disable_late_scx03_wx0f_2` [Cgb] lifted: a clear sampled up to four
@@ -351,8 +350,8 @@ dots past the stop cut-off calls a decided window start off
 
 --- mode-3 write-effect wave swaps -------------------------------------
 These entries regressed when the mode-3 write strobe, the SCX position-
-comparator hunt (SameBoy render_pixel_if_possible) and the line-0 OAM
-IRQ event rules (gambatte mstat_irq.h doM2Event) replaced the previous
+comparator hunt and the line-0 OAM
+IRQ event rules replaced the previous
 test-fitted models, and stayed after the window-machine + prefill-
 sprite wave (which removed most of the original block and netted ~+100
 more legs) and the fetch-grid wave (eff-sampled fetch reads, free-
@@ -389,8 +388,8 @@ the first M-cycle after the pause are derived in docs/hardware-state/dma.md,
 "An HBlank request in the M-cycle after HALT or STOP".)
 
 --- window-machine wave swaps ------------------------------------------
-These entries regressed when the gambatte window machine landed (WX
-comparator incl. prefill matches, winYPos counting, LCDC.5 abort with
+These entries regressed when the window machine landed (WX
+comparator incl. prefill matches, window-line counting, LCDC.5 abort with
 live BG column, DMG WX=166 carryover, discrete weMaster sampling +
 delayed wy2, WX pipeline commit one dot after the palette strobe,
 prefill sprite fetches pausing the SCX hunt). The wave nets +106 legs
@@ -458,7 +457,7 @@ photographs intact. The rows below are the documented residue:
    placement of the un-flip refire and the lcd-enable line-1 grid.
 
 --- per-source STAT predicate port: documented swaps (2026-06) ---
-The gambatte mstat_irq.h / lyc_irq.cpp predicate port (per-source
+The per-source STAT predicate port (per-source
 events with delayed FF41/FF45 copies, the DMG STAT-write glitch and
 CGB write-trigger branch tables, the line-start pulse write-reach —
 see Ppu::stat_update_tick) flipped 78 rows of this suite to PASS
@@ -503,7 +502,7 @@ midpoint. `event_phase(EdgeKind::PalAccess, ..)` returns phase 8 (cc+4) so a
 cc+2 MID FF69/FF6B read stays $FF for the ENTIRE straddle M-cycle and the
 palette reads back only next M-cycle — one observer grid later than the
 OAM/VRAM dot-split (the palette unblock physically lags the pixel-pipe end,
-gambatte cgbpAccessible vs m0Time). The earlier half-split under-blocked the
+the observed capture timing). The earlier half-split under-blocked the
 geometries where the lx==160 pipe-end lands in the M-cycle's FIRST half.
 Removed 3 rows from this file: cgbpal_m3end scx2_1 / scx5_1 / scx5_ds_1
 (out7). NOT an A/B swap — full gbtr confirmed zero cross-suite regression

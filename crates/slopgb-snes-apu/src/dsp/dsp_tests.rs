@@ -138,7 +138,7 @@ fn keyon_produces_audio_on_voice_4_with_others_keyed_off() {
 }
 
 /// Re-writing KON with the SAME bit set re-triggers the voice: each KON
-/// write arms its set bits (Blargg SPC_DSP `new_kon`; fullsnes "KON") — the
+/// write arms its set bits (fullsnes "KON") — the
 /// register holding a bit does not, but a fresh write does, with no 0-write
 /// in between. Space Invaders' march re-KONs $10 for every note.
 #[test]

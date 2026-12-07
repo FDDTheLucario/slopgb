@@ -121,8 +121,7 @@ impl Cartridge {
 
     /// True if the header unlocks SGB functions: SGB flag (0x146) == 0x03
     /// *and* old licensee code (0x14B) == 0x33 (Pan Docs "SGB flag": the
-    /// SGB ignores command packets otherwise; SameBoy's HLE BIOS checks
-    /// exactly these two header bytes, Core/sgb.c).
+    /// SGB ignores command packets otherwise).
     pub fn supports_sgb(&self) -> bool {
         crate::GameBoy::rom_supports_sgb(&self.rom)
     }

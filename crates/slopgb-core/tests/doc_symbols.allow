@@ -4,15 +4,45 @@
 # under the reason it is external. An entry no doc uses any more fails the
 # test, so the list cannot outlive its references.
 
-# SameBoy source symbols and files (cross-check citations; the names
-# tests/provenance.rs lists as markers need no entry)
+# Upstream source symbols the rederivation plans and docs/ARCHITECTURE.md name
+# on purpose (cross-check citations; no code or comment of the tree repeats them)
+bus_for_addr
 CGB_D
-GB_CONFLICT_PALETTE_DMG
-GB_CONFLICT_STAT_CGB
-GB_display_run
-GB_random
-dma_sync
+pixel_to_bits
 reset_ram
+write_high_memory
+CGB_C
+CGB_E
+double_speed_alignment
+EventTimes
+GB_apu_div_event
+GB_apu_div_secondary_event
+GB_apu_init
+GB_apu_run
+GB_CONFLICT_DMG_LCDC
+GB_CONFLICT_SGB_LCDC
+GB_CONFLICT_WRITE_CPU
+GB_FETCHER_GET_TILE_T1
+GB_hdma_run
+GB_IO_RP
+GB_IO_SC
+GB_read_oam
+GB_serial_master_edge
+GB_sgb_load_default_data
+GB_sgb_render
+GB_sgb_write
+generateSamples
+HdmaState
+memevent_hdma
+nontrivial_ff_write
+nontrivial_read
+nontrivial_write
+pal_command
+pending_cycles
+screen_buffer
+set_envelope_clock
+transfer_dest
+write_oam
 
 # gambatte source symbols
 dmgBgPaletteChange

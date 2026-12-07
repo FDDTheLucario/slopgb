@@ -38,8 +38,7 @@ pub struct TimerTick {
     pub iff: u8,
     /// The reload + IF commit fired in the *second half* of this M-cycle
     /// (T-substep 2 or 3). The SM83's halt-exit logic samples IE & IF
-    /// mid-cycle — after 2 of the 4 T-cycles (SameBoy sm83_cpu.c,
-    /// `GB_cpu_run`'s halted path) — not at the end-of-cycle point the
+    /// mid-cycle — after 2 of the 4 T-cycles — not at the end-of-cycle point the
     /// running CPU's prefetch sampling models, so it misses such a commit
     /// until the next cycle (gambatte tima/tc*_irq_*; wilbertpol
     /// acceptance/timer/timer_if rounds 5/6 vs 3/4); see

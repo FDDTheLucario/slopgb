@@ -5,7 +5,7 @@
 ### Master clock flip-flop
 
 - Serial clock is a master flip-flop toggled by DIV falling edges; it shifts on the high→low toggle.
-- **Any SC write resets the flip-flop** — the first bit then lands on the *second* edge after the write (SameBoy `GB_serial_master_edge`, gambatte serial/ fully green).
+- **Any SC write resets the flip-flop** — the first bit then lands on the *second* edge after the write (SameBoy agrees; gambatte serial/ fully green).
 - FF04 writes reach the serial within the cycle via `Serial::div_write` — the sampled tick would miss the fast clock's reset edge.
 
 ### Clock source per speed mode

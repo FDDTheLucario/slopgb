@@ -13,12 +13,12 @@ impl Ppu {
     /// FF0F group-A read PEEK (the FF41-peek shape on the IF register): the
     /// cc+0 FF0F read's VERDICT includes a STAT engine rise whose emission dot
     /// is deterministically known at read time and lands within the read's
-    /// SameBoy-frame sample window — verdict-only, no machine advance, no IF
-    /// commit (this never moves anything). SameBoy's
-    /// `read_high_memory` samples IF after `GB_display_sync` runs the PPU to the
-    /// exact read half-dot with PPU-events-first ordering; our machine advance
-    /// stops a hair short of that frame, so a rise at the very next dot(s) that
-    /// SameBoy has already folded reads as clear. One rise is peeked: the
+    /// reference-frame sample window — verdict-only, no machine advance, no IF
+    /// commit (this never moves anything). On hardware the IF read sees the PPU
+    /// run to the exact read half-dot with PPU-events-first ordering; our machine
+    /// advance stops a hair short of that frame, so a rise at the very next
+    /// dot(s) that hardware has already folded reads as clear.
+    /// One rise is peeked: the
     /// single-speed window mode-0 rise (below); every other rise is raised on
     /// its own dot.
     /// Caller: the `Bus::read` FF0F peek.

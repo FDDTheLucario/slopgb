@@ -102,7 +102,7 @@ fn shifts_msb_first_with_incoming_ones() {
 /// on the *second* DIV-bit-7 falling edge after the write — for a write
 /// at div = 600 (bit 7 next falls at 768) that is div = 1024, with
 /// completion 7 * 512 later (mooneye boot_sclk_align measures the same
-/// alignment; gambatte memory.cpp: completion =
+/// alignment; completion =
 /// `cc - (cc - div_reset) % 0x100 + 0x200 * 8` = 600 - 88 + 4096).
 #[test]
 fn transfer_alignment_depends_on_div_phase() {
@@ -119,8 +119,8 @@ fn transfer_alignment_depends_on_div_phase() {
 /// while DIV bit 8 is high (div = 300) must *not* shift at the upcoming
 /// bit-8 falling edge (div = 512) but at the second bit-7 falling edge
 /// (div = 768), completing at 300 - 44 + 4096 = 4352, not 4096
-/// (gambatte serial/nopx*_start_wait_read_if_*; SameBoy
-/// GB_serial_master_edge divide-by-2 of bit-7 edges).
+/// (gambatte serial/nopx*_start_wait_read_if_*; the shift clock is a
+/// divide-by-2 of bit-7 edges).
 #[test]
 fn start_in_high_bit8_phase_shifts_a_half_period_later() {
     let mut s = Serial::new(false);
@@ -283,8 +283,8 @@ fn div_reset_during_low_flip_flop_delays_completion_to_post_reset_grid() {
 
 /// Rewriting SC with bit 7 set mid-transfer restarts the bit counter:
 /// 8 more shifts are needed before completion, and SB keeps the
-/// partially shifted contents (SameBoy Core/memory.c resets its serial
-/// bit counter on every SC write). The flip-flop is low at the rewrite
+/// partially shifted contents (every SC write resets the bit counter).
+/// The flip-flop is low at the rewrite
 /// (a shift just happened), so no forced shift occurs here.
 #[test]
 fn sc_rewrite_mid_transfer_restarts_bit_counter() {
@@ -313,7 +313,7 @@ fn sc_rewrite_mid_transfer_restarts_bit_counter() {
 }
 
 /// An SC rewrite while the flip-flop is *high* forces a master edge
-/// first (SameBoy GB_IO_SC): the old transfer shifts one bit
+/// first: the old transfer shifts one bit
 /// immediately — counted toward the restarted transfer's 8 because the
 /// bit counter was reset before the forced edge — and completion lands
 /// 7 shifts later. The forced edge itself can never raise IF.

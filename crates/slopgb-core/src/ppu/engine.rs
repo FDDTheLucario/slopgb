@@ -150,7 +150,7 @@ impl Ppu {
             self.eng_stat_pending = None;
             return std::mem::take(&mut self.pending_if);
         }
-        // The SameBoy `double_speed_alignment` shadow (see `sb_dsa8`).
+        // The double-speed alignment shadow (see `sb_dsa8`).
         self.sb_dsa8 = (self.sb_dsa8 + 2) & 7;
         self.dot += 1;
         // A CGB WY write or LCDC.5 enable on its way lands before the line
@@ -178,8 +178,8 @@ impl Ppu {
         // consulted by the STAT engine on the very next line. Runs after
         // step_dot so it sees this dot's `line_render_done` flip.
         self.update_mode_for_interrupt();
-        // The SameBoy `GB_STAT_update` rising-edge engine (production STAT
-        // dispatch), off the decoupled `mode_for_interrupt` + the LYC latch.
+        // The rising-edge STAT engine (production STAT dispatch), off the
+        // decoupled `mode_for_interrupt` + the LYC latch.
         self.stat_update_tick();
         std::mem::take(&mut self.pending_if)
     }
@@ -213,10 +213,9 @@ impl Ppu {
         self.tick()
     }
 
-    /// SameBoy `wy_check` (`display.c:508`): latch the frame-sticky
-    /// [`Self::wy_triggered`] when the window is enabled and WY equals the
-    /// line. Both operands are architectural (SameBoy reads `io_registers`),
-    /// so a write is visible to the very next compare.
+    /// Latch the frame-sticky [`Self::wy_triggered`] when the window is
+    /// enabled and WY equals the line. Both operands are architectural
+    /// registers, so a write is visible to the very next compare.
     fn wy_check(&mut self) {
         if self.lcdc & LCDC_WIN_ENABLE == 0 || self.wy_check_in & WIN_EN_LAG != 0 {
             return;
@@ -296,7 +295,7 @@ impl Ppu {
         self.dhalf == 0
     }
 
-    /// The SameBoy `double_speed_alignment` shadow, mod 8 (see
+    /// The double-speed alignment shadow, mod 8 (see
     /// [`Self::sb_dsa8`]). Read by the STOP leave shift; the −4-per-pause
     /// correction is applied by [`Self::dsa_pause_correction`].
     pub(crate) fn sb_dsa(&self) -> u8 {
@@ -317,7 +316,7 @@ impl Ppu {
             self.m0_src = false;
         }
         // The frame-sticky window-Y latch clears at the frame top
-        // (`display.c:1686`, the VBlank exit) and is compared on its own
+        // (the VBlank exit) and is compared on its own
         // cadence (`line_clock::wy_compare_dot`).
         let compare = line_clock::wy_compare_dot(self.model.is_cgb(), self.line, self.dot);
         if compare {

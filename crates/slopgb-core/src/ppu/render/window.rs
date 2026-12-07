@@ -12,7 +12,7 @@ const DECIDED_START_COST: u16 = 2;
 
 impl Ppu {
     /// The window trigger: the WX position comparator runs every dot
-    /// (gambatte ppu.cpp plotPixel: `wx == xpos`, xpos < 168), checked
+    /// (`wx == xpos`, xpos < 168), checked
     /// *before* the same-dot sprite trigger (see the call site). Returns
     /// true when the caller's render_step must end (a start stall or a
     /// reactivation pixel consumed the dot). The comparator also runs
@@ -24,7 +24,7 @@ impl Ppu {
     /// WX 8-10 — so trigger + 6-dot restart + (7-WX)-pixel discard must
     /// sum to 19 prefill dots. The machine is gated on LCDC.5 + the WY
     /// latch only: LCDC.0 blanks pixels at output but does not stop the
-    /// window fetch (gambatte lcdcWinEn).
+    /// window fetch.
     #[expect(
         clippy::too_many_lines,
         reason = "the window start sequence, one arm per trigger case"
@@ -43,8 +43,8 @@ impl Ppu {
         } else {
             wx <= 166 && self.render.lx == wx - 7
         };
-        // The WY condition: the frame-sticky window-Y latch (SameBoy
-        // `check_window = wy_triggered && LCDC.5`, display.c:1315).
+        // The WY condition: the frame-sticky window-Y latch (`wy_triggered`
+        // together with LCDC.5).
         let mut wy_ok = self.wy_triggered_for_activation();
         if self.model.is_cgb() {
             // The stale-hunt skew: a mid-line SCX rewrite the fine-scroll hunt
@@ -94,8 +94,7 @@ impl Ppu {
                 && self.dot < self.render.win_pending_until
                 && self.wy_triggered
         };
-        // A CGB's activation gate reads the ARCHITECTURAL LCDC, like SameBoy's `check_window` (`display.c:1315`
-        // reads `io_registers[GB_IO_LCDC]`) and like `Ppu::wy_check`. The
+        // A CGB's activation gate reads the ARCHITECTURAL LCDC, like `Ppu::wy_check`. The
         // staged view (`eff.lcdc`) sees a write ~2 dots early, which is not
         // right for the window's enable test.
         let win_en_now = if dmg {
@@ -122,8 +121,8 @@ impl Ppu {
         {
             // DMG: a WX=166 match with the window *disabled* still
             // latches the start request when the frame's WY latch holds
-            // (gambatte plotPixel's `!cgb` branch runs without lcdcWinEn
-            // when weMaster is set; requests at any other WX are
+            // (on DMG this runs without LCDC.5
+            // when the frame's WY latch is set; requests at any other WX are
             // consumed and dropped one dot later, but the xpos >= 167
             // bound leaves the 166 one pending into the next line --
             // on_screen/wxA6_weoff_at_xposA6). Honored at the next
@@ -131,8 +130,8 @@ impl Ppu {
             self.win_start_pending = true;
             if self.render.win_disabled_line {
                 // The line still counts as STARTED when the window was enabled
-                // earlier in it and switched off before the match (gambatte
-                // keeps win_draw_started set), so the window row counter
+                // earlier in it and switched off before the match (the started
+                // flag stays set), so the window row counter
                 // advances even though nothing drew — the next line that does
                 // draw shows the row after this one. A line where LCDC.5 was
                 // off throughout never started, and must not advance it.
@@ -200,18 +199,17 @@ impl Ppu {
             self.render.win_pending_until = 0;
             if !self.render.win_active {
                 // Activation: the window line counter advances *here*
-                // (gambatte plotPixel: ++winYPos), which is what makes a
+                // which is what makes a
                 // same-line retrigger draw the next row (mattcurrie
                 // comprehensive-ppu-doc §WIN_EN).
                 self.win_line = self.win_line.wrapping_add(1);
                 if !self.model.is_cgb() && wx == 166 {
                     // DMG: the start request raised at a WX=166 match is
-                    // never consumed in-line (gambatte
-                    // handleWinDrawStartReq honors requests at
-                    // xpos >= 167 only on CGB): no window pixel ships and
+                    // never consumed in-line (requests are
+                    // honored at xpos >= 167 only on CGB): no window pixel ships and
                     // the request survives to the next line's mode-3 start
                     // (see `win_start_pending`). The line still counts as
-                    // started (gambatte keeps win_draw_started set) — the
+                    // started (the started flag stays set) — the
                     // comparator must not re-fire while lx sits at 159.
                     // No freeze: the line is a bare line's length —
                     // `window/m2int_wxA6_scx{2,3}_m3stat_{1,2}` [dmg08] read
@@ -256,8 +254,7 @@ impl Ppu {
                     r.hunt_done = true;
                     r.discard = 7u8.saturating_sub(wx) + bg_left;
                     if wx == 0 && self.eff.scx & 7 > 0 {
-                        // WX=0 pays one extra dot on top (SameBoy display.c's
-                        // WX=0/SCX&7 extra cycle; the mealybug
+                        // WX=0 pays one extra dot on top (the mealybug
                         // m3_window_timing_wx_0 photos pin pixel 0 at
                         // dot 103 + SCX&7 + 1 on both DMG and CGB-C).
                         r.discard += 1;
@@ -266,9 +263,9 @@ impl Ppu {
             } else if !self.model.is_cgb() && wx == 166 && !self.win_start_pending {
                 // DMG: a WX=166 match with the window already drawing
                 // re-arms the carryover without counting a new activation
-                // (gambatte plotPixel else-branch: `xpos == lcd_hres + 6`
-                // sets win_draw_start; M3Start::f0 increments winYPos
-                // when it consumes the request), with no freeze.
+                // (a match at xpos 166 sets the start request; consuming it
+                // at the next line's mode-3 start increments the row
+                // counter), with no freeze.
                 // `win_start_pending` doubles as the once-per-line guard
                 // while lx sits at 159.
                 self.win_start_pending = true;
@@ -341,7 +338,7 @@ impl Ppu {
     /// "takes effect at the end of the current window tile being drawn"
     /// and the BG then resumes "on a tile boundary — the low 3 bits of
     /// SCX have no effect" (mattcurrie comprehensive-ppu-doc §WIN_EN).
-    /// Mechanically (gambatte ppu.cpp setLcdc + Tile::f0): the started
+    /// Mechanically: the started
     /// flag clears immediately, the FIFO/latched window tile row still
     /// ships, remaining reads of the in-flight fetch revert to BG
     /// addressing, and the next BG map read uses the live column
@@ -354,8 +351,8 @@ impl Ppu {
     /// drawn window ends at the render frame.
     pub(in crate::ppu) fn window_abort_flags(&mut self) {
         // No window armed on this line (WY never matched): nothing to abort.
-        // SameBoy only acts on WIN_EN for a `wy_triggered` window
-        // (display.c:1910); cgb-acid-hell line 71 toggles LCDC.5 on such lines.
+        // Only a `wy_triggered` window reacts to the LCDC.5 clear;
+        // cgb-acid-hell line 71 toggles LCDC.5 on such lines.
         if !self.render.win_mode && !self.wy_triggered {
             return;
         }
@@ -554,7 +551,7 @@ impl Ppu {
             7u8.saturating_sub(self.eff.wx)
         };
         // DMG: a WX 7 window starts once the BG's `SCX & 7` fine-scroll
-        // pixels are dropped (SameBoy display.c compares WX with
+        // pixels are dropped (the WX compare reads
         // `position_in_line + 7`, which reaches 7 after the drop); our
         // comparator matches at the start of the drop and carries it into
         // the window fetch. Only a clear inside those dots lands before the

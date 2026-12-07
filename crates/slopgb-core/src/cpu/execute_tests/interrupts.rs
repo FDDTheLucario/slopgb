@@ -414,9 +414,8 @@ fn halt_ime1_late_if_commit_wakes_one_cycle_later() {
 
 #[test]
 fn halt_ime0_late_if_commit_also_wakes_one_cycle_later() {
-    // The same intra-cycle sample feeds the IME=0 resume (SameBoy
-    // sm83_cpu.c `GB_cpu_run`: one `interrupt_queue` sample serves both
-    // wake paths): a late IF commit keeps the IME=0 halt asleep for one
+    // The same intra-cycle sample feeds the IME=0 resume (one
+    // interrupt sample serves both wake paths): a late IF commit keeps the IME=0 halt asleep for one
     // more idle cycle too. Mooneye halt_ime0_nointr_timing stays exact
     // because its wake source is the vblank IF, which is not a late
     // commit (it also anchors its DIV reset with the same one-cycle
@@ -638,7 +637,6 @@ fn stop_with_pending_interrupt_is_one_byte_opcode() {
     assert_eq!(c.regs.pc, PC0 + 1);
     // The bus learns the interrupt was pending: no skipped-byte read
     // M-cycle, and an armed speed switch would happen with no pause
-    // (SameBoy stop() gates both on !interrupt_pending).
     assert_eq!(b.stop_args, Some((PC0 + 1, true)));
     // The already-pending interrupt also ends the stop immediately
     // (IME=0, so it is not dispatched).

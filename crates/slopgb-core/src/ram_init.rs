@@ -261,8 +261,7 @@ fn cells(model: Model, mem: Mem, offset: usize) -> Cells {
         } else {
             CGB_HRAM_ODD
         }),
-        // gambatte `initstate.cpp` `cgbObjpDump`, read by hwtests
-        // `cgb_objp_dumper.asm`: the two bytes of each colour share a density
+        // Read by hwtests `cgb_objp_dumper.asm`: the two bytes of each colour share a density
         // and alternate colours differ, bit 15 included.
         Mem::ObjPalette => Cells::biased(if offset & 2 == 0 {
             CGB_OBJP_BIT1_CLEAR
@@ -310,7 +309,7 @@ fn cgb_wram(offset: usize) -> Cells {
     }
 }
 
-/// AGB work RAM (gambatte-core `mem_dumps.h` `setInitialAgbWram`): no
+/// AGB work RAM (Game Boy Player dump): no
 /// template; the 1-bit density depends on address bit 7 alone.
 fn agb_wram(offset: usize) -> Cells {
     Cells::biased(if offset & 0x80 == 0 {

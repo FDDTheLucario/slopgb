@@ -308,7 +308,7 @@ fn sgb_multiplayer_key_reads_keep_working() {
 }
 
 /// A "1" pulse in stop-bit position corrupts the packet: the command
-/// must not execute (SameBoy GB_sgb_write case 1).
+/// must not execute.
 #[test]
 fn sgb_corrupt_stop_bit_discards_packet() {
     let mut j = sgb_joypad();

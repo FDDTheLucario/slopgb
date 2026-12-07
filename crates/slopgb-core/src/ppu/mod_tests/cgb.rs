@@ -54,7 +54,7 @@ fn eager_emergent_flip_releases_accessibility_at_the_projected_exit() {
 /// and the LCD-enable line included: SameBoy's line loop clears
 /// `oam_read_blocked`/`vram_read_blocked` at the render end for lines
 /// 0..=143 alike, and the LCD-enable line jumps into the same render
-/// (`display.c` `mode_3_start`, the `!cgb_double_speed` unblock). Pinned by
+/// (the single-speed unblock). Pinned by
 /// age `vram-read-dmgC` / `oam-read-dmgC-cgbBC`: the line-0 read at the
 /// line-1 open position (SCX 3, dot 256) is open, and the LCD-enable line's
 /// SCX 1 read at dot 252 is open while SCX 2 still blocks.
@@ -131,9 +131,9 @@ fn ds_access_release_covers_line_0_and_the_lcd_enable_line() {
 }
 
 /// Line 0 of a frame opens the CGB line-start OAM read window like every
-/// other visible line: SameBoy's line loop raises `oam_read_blocked` only
-/// after `GB_SLEEP(35, 2)` + `(6, 1)` on line 0 too (age oam-read-dmgC-cgbBC
-/// [Cgb] reads OAM at the double-speed line-0 dot 0).
+/// other visible line: the block rises only after the line-start dots on line
+/// 0 too (age oam-read-dmgC-cgbBC [Cgb] reads OAM at the double-speed line-0
+/// dot 0).
 #[test]
 fn cgb_line_0_start_keeps_oam_readable() {
     let mut p = cgb();
@@ -146,9 +146,8 @@ fn cgb_line_0_start_keeps_oam_readable() {
 }
 
 /// CGB VRAM read blocking starts 3 dots later than DMG — a read at
-/// state(80) still returns data (gambatte vramReadable `lineCycles <
-/// 76 + 3*cgb`; SameBoy oam_search_index-37 `vram_read_blocked =
-/// !GB_is_cgb`; age vram-read-cgbBCE).
+/// state(80) still returns data (the VRAM block rises 3 dots later on CGB
+/// than on DMG; age vram-read-cgbBCE).
 #[test]
 fn cgb_vram_read_open_through_dot_82() {
     let mut p = cgb();
@@ -167,9 +166,8 @@ fn cgb_vram_read_open_through_dot_82() {
 }
 
 /// CGB OAM write blocking: line-start dots 0-3 block writes, and the DMG
-/// dots-80-83 writable gap does not exist (gambatte oamWritable's
-/// `lineCycles == 76` escape is DMG-only; SameBoy sets oam_write_blocked =
-/// GB_is_cgb at line start; age oam-write-cgbBCE).
+/// dots-80-83 writable gap does not exist (the line-76 escape is DMG-only and
+/// CGB blocks OAM writes from line start; age oam-write-cgbBCE).
 #[test]
 fn cgb_oam_write_blocked_at_line_start_and_scan_end() {
     let mut p = cgb();
@@ -315,8 +313,8 @@ fn cgb_glitch_line_vram_locks_carry_the_grace() {
     assert!(d.vram_write_blocked(), "DMG dot 80 VRAM write is dropped");
 }
 
-/// A window at WX >= 167 never starts (SameBoy activates it on
-/// `WX < 166 + GB_is_cgb`, and only the DMG's WX 166 carries into the next
+/// A window at WX >= 167 never starts (it activates only below WX 166 on DMG
+/// and WX 167 on CGB, and only the DMG's WX 166 carries into the next
 /// line), so its WY-triggered lines read STAT exactly like a window-off line
 /// (age stat-mode-window WX 167 rows).
 #[test]

@@ -69,7 +69,7 @@ impl Interconnect {
         for cc in 1..=4u8 {
             // Repay a WriteCpu-conflict engine write's borrowed dot: the
             // previous `Bus::write` ticked cc-1's PPU dot ahead of its
-            // `write_no_tick` (SameBoy WriteCpu commits 1 T into the
+            // `write_no_tick` (the write commits 1 T into the
             // M-cycle), so skip it here to restore CPU/PPU phase.
             // A borrowed dot is two of a double-speed M-cycle's four steps.
             if self.eager_wr_borrow && (cc == 1 || (cc == 2 && self.double_speed)) {
@@ -109,7 +109,7 @@ impl Interconnect {
     pub(super) fn fold_ppu_events(&mut self, ppu_if: u8, cc: u8) {
         {
             // STAT/VBlank rises in the first 2 dots after the ack are
-            // consumed too (gambatte ackIrq lcd_.update(cc + 2); in
+            // consumed too (in
             // double speed the window spans the whole tick — see `ack`).
             let dot_squash = if self.ack_squash_dots > 0 {
                 self.ack_squash_dots -= 1;
@@ -163,12 +163,9 @@ impl Interconnect {
             }
             // Dot-exact mode-0 entry: each visible line's hblank start
             // requests one HBlank DMA block, serviced after the CPU's next
-            // opcode fetch or ahead of its next data read (gambatte video.cpp:
-            // memevent_hdma fires at predictedNextM0Time). The flag is suppressed while
-            // the core clock is gated (video.h EventTimes::flagHdmaReq:
-            // `if (!intreq_.halted())`) and while a block is copying (SameBoy
-            // GB_hdma_run ends every block with `hdma_on = false`, eating a
-            // trigger raised under it); the level detector keeps tracking so a
+            // opcode fetch or ahead of its next data read. The flag is suppressed while
+            // the core clock is gated and while a block is copying (the
+            // block's end eats a trigger raised under it); the level detector keeps tracking so a
             // wake never sees a stale edge.
             let hb = self.ppu.hdma_trigger_level();
             if hb
@@ -218,8 +215,8 @@ impl Interconnect {
             if !self.model.is_cgb() {
                 self.halt_entry_if = 0x80 | (self.intf & IF_MASK);
             }
-            // gambatte Memory::halt: a flagged-but-unserviced block
-            // request is deferred (hdma_requested) and re-flagged at
+            // A flagged-but-unserviced block
+            // request is deferred and re-flagged at
             // wake — HBlank DMA never proceeds while the core clock is
             // gated; otherwise remember whether the hblank window was
             // already active so the same hblank cannot retrigger at wake.
@@ -239,23 +236,18 @@ impl Interconnect {
             // The halt-mode wake restarts the OAM DMA controller's clock
             // one M-cycle ahead of the CPU pipeline: a single catch-up
             // cycle runs at the wake itself, before the CPU's first
-            // post-wake M-cycle (SameBoy sm83_cpu.c `GB_cpu_run` halt
-            // exit: `gb->dma_cycles = 4; GB_dma_run(gb)` on both the
-            // IME=0 resume and the dispatch path, while `GB_dma_run`
-            // returns early whenever `gb->halted`; hardware-pinned by
+            // post-wake M-cycle (on both the
+            // IME=0 resume and the dispatch path; hardware-pinned by
             // gambatte oamdma/oamdmasrc80_halt_*_read8000 out81 and
             // dma/hdma_transition_oamdma_2 out67, which read the
             // in-flight source index after a wake). The speed-switch
             // pause's gate release deliberately does NOT take this path:
             // oamdma/oamdmasrcC0_speedchange_readC000 out11 pins the
-            // un-caught-up resume there (SameBoy's
-            // speed_switch_halt_countdown expiry likewise skips the
-            // catch-up). The conflict state left behind is unobservable —
+            // un-caught-up resume there. The conflict state left behind is unobservable —
             // every CPU bus access ticks the machine, refreshing it,
             // before the access.
             self.oam_dma_tick();
-            // The catch-up byte commits at the wake itself (SameBoy's
-            // GB_dma_run writes within the call); no PPU dots run before
+            // The catch-up byte commits at the wake itself; no PPU dots run before
             // the next machine cycle's head, so this is indistinguishable
             // from the regular deferred commit to the scan.
             self.oam_dma_commit_pending();

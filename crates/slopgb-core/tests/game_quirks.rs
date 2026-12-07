@@ -209,7 +209,7 @@ fn dispatch_after_delay(delay: usize) -> Option<(u8, u8, u8)> {
 /// interrupts (handler 00:132C). When the timer request is pending and the
 /// line's OAM source rises during the dispatch, the CPU must still take the
 /// STAT vector and leave the timer pending: IE is read after the high push
-/// and IF after the low push (SameBoy `sm83_cpu.c`; gambatte
+/// and IF after the low push (gambatte
 /// `irq_precedence/late_m0irq_vs_tima_*`, DMG-08 and CGB). Vectoring to the
 /// timer there crashes the game: its stack runs away in the STAT handler's
 /// mode wait (00:1359).

@@ -147,9 +147,8 @@ impl Ppu {
     /// led by one dot (see [`Self::hdma_lead`]). The interconnect's
     /// per-dot edge detector flags one block request per rising edge.
     /// Anchored at the render end (dot D−1 via the lead), independent of
-    /// the visible mode-0 read flip at D−3 (gambatte-core derives
-    /// `predictedNextM0Time` from the pixel pipe, and the dma/hdma_start
-    /// `_1`/`_2` pairs pin it there).
+    /// the visible mode-0 read flip at D−3 (the dma/hdma_start `_1`/`_2`
+    /// pairs pin it there).
     pub(crate) fn hdma_trigger_level(&self) -> bool {
         self.enabled && self.line <= 143 && (self.render_finished || self.hdma_lead)
     }
@@ -166,10 +165,8 @@ impl Ppu {
 
     /// The HBlank DMA trigger window: inside a visible line's hblank (as
     /// [`Self::hdma_trigger_level`] sees it), ending 3 dots before the
-    /// line ends (gambatte-core video.cpp `isHdmaPeriod`:
-    /// `ly < 144 && cc + 3 + 3 * ds < lyCounter.time() && cc >= m0Time` —
-    /// the cc margin is 3 dots at either speed, and the m0 time derives
-    /// from the same led `predictedNextM0Time` anchor). The interconnect
+    /// line ends (the margin is 3 dots at either speed, and the hblank start
+    /// is the same led anchor). The interconnect
     /// consults this when a halt/stop entry or wake re-evaluates a pending
     /// block.
     pub(crate) fn hdma_period(&self) -> bool {
@@ -178,9 +175,8 @@ impl Ppu {
     }
 
     /// Whether an HBlank arm (FF55 bit 7) fires its first block at once.
-    /// SameBoy memory.c `GB_IO_HDMA5`: `(STAT & 3) == 0 && display_state !=
-    /// 7` — the STAT register still reads mode 0 through the line wrap, and
-    /// only the line-start dot before mode 2 (state 7) is excluded. Traced
+    /// The STAT register still reads mode 0 through the line wrap, and
+    /// only the line-start dot before mode 2 is excluded. Traced
     /// against our frame that dot is the last one before our wrap, so the
     /// window runs to dot `len - 2` on the live (raw) position:
     /// `dma/hdma_late_enable_ds_1` arms at dot 454 and gets its block,
@@ -214,12 +210,11 @@ impl Ppu {
     /// (`_ds_lcdoffset1_2`, `_lcdoffset3_2`) or 4 (`_2`) and takes it at the
     /// wake.
     ///
-    /// SameBoy latches the STAT *register*'s mode bits here instead
-    /// (sm83_cpu.c halt(): `allow_hdma_on_wake = io_registers[GB_IO_STAT] & 3`),
-    /// which holds mode 0 for a whole M-cycle past the wrap and so suppresses
+    /// Latching the STAT *register*'s mode bits here instead would hold mode 0
+    /// for a whole M-cycle past the wrap and so suppress
     /// `_ds_lcdoffset1_2`, `_lcdoffset3_2` and
-    /// `hdma_late_m3halt_m0unhalt_scx2_2` — three rows SameBoy fails and the
-    /// two-dot window gets right.
+    /// `hdma_late_m3halt_m0unhalt_scx2_2` — three rows the two-dot window
+    /// gets right.
     pub(crate) fn hdma_period_halt(&self) -> bool {
         // The halt sees the hblank for as long as STAT reads mode 0, to
         // `p (2, 3]` of the next line. `hdma_late_m0halt_{1,2}` halt at `p` =
@@ -236,7 +231,7 @@ impl Ppu {
 
     /// The PPU's current `(line, dot)` scan position. Pure accessor (no
     /// behaviour); the deferred-read position laws line slopgb's read dot up
-    /// against SameBoy's `cycles_for_line`.
+    /// against the reference line length.
     pub(crate) fn scan_pos(&self) -> (u8, u16) {
         (self.line, self.dot)
     }

@@ -8,8 +8,8 @@ use super::*;
 /// A GDMA write only *requests* the transfer; the copy steals the bus
 /// at the head of the CPU's next machine cycle — 8 M-cycles per block
 /// (2 bytes per M-cycle at normal speed) plus one teardown M-cycle
-/// (gambatte memory.cpp dma(): `cc += 2 + 2 * doubleSpeed` per byte,
-/// `cc += 4` at the end; see `service_vram_dma` for the seam).
+/// (2 dots per byte at normal speed, 1 at double, then 4 at the end; see
+/// `service_vram_dma` for the seam).
 #[test]
 fn gdma_steals_the_next_machine_cycle_plus_teardown() {
     let mut b = ic_cgb_mode();
@@ -31,8 +31,8 @@ fn gdma_steals_the_next_machine_cycle_plus_teardown() {
     assert_eq!(b.read(0xFF54), 0xFF);
 }
 
-/// The opcode fetch samples before a flagged block takes the bus: SameBoy's
-/// `GB_cpu_run` reads the opcode, then calls `GB_hdma_run`. `dma/hdma_pc_7ffe`
+/// The opcode fetch samples before a flagged block takes the bus: the CPU
+/// reads the opcode, then the block runs. `dma/hdma_pc_7ffe`
 /// and `late_gdma_pc_7ffe_1` arm a transfer with the `ldh (FF55),a` at
 /// `$7FFE`, so the next fetch comes from `$8000` — the block's destination —
 /// and runs the old byte (`$FA`, `ld a,(nnnn)`) with copied operands.
@@ -64,8 +64,7 @@ fn gdma_continues_from_incremented_addresses() {
 }
 
 /// FF51-FF54 write straight into the *live* DMA address counters
-/// (gambatte memory.cpp cases 0x51-0x54: `dmaSource_ = data << 8 |
-/// (dmaSource_ & 0xFF)` etc.; SameBoy's GB_IO_HDMA1-4 handlers agree):
+/// (a write replaces only its own byte of the live source/destination):
 /// rewriting only FF51 after blocks have copied keeps the incremented
 /// low byte, so the next transfer reads from (new high byte | live low
 /// byte), not from a fresh xx00.
@@ -88,8 +87,8 @@ fn hdma_partial_src_rewrite_blends_live_counter() {
 
 /// VRAM and 0xE000+ are not valid VRAM-DMA sources (Pan Docs "CGB
 /// DMA"); the engine copies 0xFF instead of looping VRAM back into
-/// itself (SameBoy GB_hdma_run only drives the bus for ROM/SRAM/WRAM
-/// sources; everything else yields the idle data-bus value).
+/// itself (only ROM/SRAM/WRAM sources drive the bus; everything else
+/// yields the idle data-bus value).
 #[test]
 fn gdma_invalid_sources_fill_destination_with_ff() {
     for src in [0x8000u16, 0x9000, 0xE000, 0xF000] {
@@ -112,12 +111,10 @@ fn gdma_invalid_sources_fill_destination_with_ff() {
 
 /// The destination is a full 16-bit counter: a transfer reaching
 /// 0x10000 terminates there with FF55 bit 7 latched — it does *not*
-/// wrap back into VRAM (gambatte memory.cpp dma(): `if (dmaDest +
-/// length >= 0x10000) { length = 0x10000 - dmaDest; ioamhram_[0x155]
-/// |= 0x80; }`, hardware-captured by gambatte dma/dma_dst_wrap_2;
+/// wrap back into VRAM (the length is clipped to the 0x10000 boundary
+/// and FF55 bit 7 set, hardware-captured by gambatte dma/dma_dst_wrap_2;
 /// FF53 keeps the full high byte, masked only at the VRAM write).
-/// This replaces the earlier SameBoy-derived wrap-to-0x8000 model,
-/// which that capture contradicts.
+/// A wrap-to-0x8000 model is contradicted by that capture.
 #[test]
 fn gdma_terminates_at_dest_0x10000_crossing() {
     let mut b = ic_cgb_mode();
@@ -134,8 +131,7 @@ fn gdma_terminates_at_dest_0x10000_crossing() {
     assert_eq!(b.peek_no_io(0x9FFF), 0x4F);
     assert_eq!(b.peek_no_io(0x8000), 0x00, "no wrap into a second block");
     // With the display off the truncated GDMA still retires its whole
-    // length (gambatte dma(): `if (!(lcdc & en) && gdmaReqFlagged)
-    // dmaLength = 0`), reading back $FF.
+    // length, reading back $FF.
     assert_eq!(b.read(0xFF55), 0xFF);
 }
 
@@ -168,8 +164,7 @@ fn hblank_dma_one_block_per_hblank() {
 
 /// Cancelling latches bit 7 plus the *written* length bits — the
 /// FF55 write replaces the live count before the cancel takes effect
-/// (gambatte memory.cpp case 0x55: `ioamhram_[0x155] = data & 0x7F`
-/// precedes the `|= 0x80`; SameBoy sets hdma_steps_left first, too).
+/// (the written length is stored first, then bit 7 is set).
 #[test]
 fn hblank_dma_cancel_sets_bit7_and_latches_written_length() {
     let mut b = ic_cgb_mode();
@@ -186,9 +181,8 @@ fn hblank_dma_cancel_sets_bit7_and_latches_written_length() {
 }
 
 /// Enabling HBlank DMA with the LCD off copies one block immediately
-/// and leaves the transfer armed (gambatte video.cpp enableHdma's
-/// LCD-off branch flags a request at once; SameBoy GB_IO_HDMA5:
-/// `(STAT & 3) == 0 && display_state != 7 → hdma_on = true`).
+/// and leaves the transfer armed (with the LCD off the enable flags a
+/// request at once).
 #[test]
 fn hblank_enable_with_lcd_off_copies_one_block_immediately() {
     let mut b = ic_cgb_mode();
@@ -211,9 +205,7 @@ fn hblank_enable_with_lcd_off_copies_one_block_immediately() {
 
 /// Enabling HBlank DMA inside the hblank window fires the first block
 /// in that same hblank; within 3 dots of the line end it waits for
-/// the next one (gambatte video.cpp enableHdma →
-/// `isHdmaPeriod(...)`: `ly < 144 && cc + 3 + 3 * ds <
-/// lyCounter.time() && cc >= m0TimeOfCurrentLy`).
+/// the next one.
 #[test]
 fn hblank_enable_inside_window_fires_immediately() {
     let mut b = ic_cgb_mode();
@@ -231,10 +223,9 @@ fn hblank_enable_inside_window_fires_immediately() {
     assert_eq!(b.read(0xFF55), 0xFF, "completed in the same hblank");
 }
 
-/// The arm's window closes one dot before the line wrap: SameBoy
-/// (memory.c `GB_IO_HDMA5`) fires the first block at once while STAT reads
-/// mode 0 and the PPU is not in the line-start dot that precedes mode 2
-/// (`display_state != 7`), which is our dot 455. In double speed an arm
+/// The arm's window closes one dot before the line wrap: the first block
+/// fires at once while STAT reads mode 0 and the PPU is not in the
+/// line-start dot that precedes mode 2, which is our dot 455. In double speed an arm
 /// committing at dot 454 fires (`dma/hdma_late_enable_ds_1`, want 1) and
 /// one committing at the wrap waits for the next hblank (`_ds_2`, want 0).
 #[test]
@@ -310,10 +301,9 @@ fn hblank_block_race_has_machine_cycle_granularity() {
 }
 
 /// HBlank DMA never proceeds while the core clock is gated: a block
-/// flagged before HALT is deferred and re-flagged at wake (gambatte
-/// Memory::halt → haltHdmaState_ = hdma_requested; video.h flagHdmaReq is
+/// flagged before HALT is deferred and re-flagged at wake (requests are
 /// suppressed while halted), where it is an ordinary block, teardown
-/// included — SameBoy runs the same `GB_hdma_run` after the wake.
+/// included.
 #[test]
 fn hblank_block_defers_while_core_clock_gated() {
     let mut b = ic_cgb_mode();
@@ -341,8 +331,8 @@ fn hblank_block_defers_while_core_clock_gated() {
 }
 
 /// An hblank that begins while a block is still copying fires nothing:
-/// SameBoy's `GB_hdma_run` ends each block with `hdma_on = false`, eating
-/// the `hdma_on` the display raised under it. A halt-deferred block that
+/// ending a block clears the pending request, eating the one the display
+/// raised under it. A halt-deferred block that
 /// the wake starts just before the next line's mode-0 entry therefore
 /// retires one block, not two (`dma/hdma_transition_halt_late_unhalt_scx1_1`,
 /// want `00`).
@@ -377,7 +367,7 @@ fn hblank_trigger_under_a_running_block_is_swallowed() {
 
 /// A halt that begins *outside* the hblank window fires a block on a
 /// wake landing inside one; a halt that begins inside it does not
-/// retrigger the same hblank (gambatte haltHdmaState_ low vs high).
+/// retrigger the same hblank.
 #[test]
 fn halt_wake_inside_hblank_window_fires_block_once() {
     let mut b = ic_cgb_mode();
@@ -415,8 +405,7 @@ fn halt_wake_inside_hblank_window_fires_block_once() {
 /// The block is hardware-pinned by `gambatte/dma/hdma_disable_display_1`
 /// [Cgb], which arms `$80`, disables the LCD and reads the destination back
 /// wanting the copied value; its `_2` sibling, one M-cycle later, wants the
-/// pre-copy value and still passes. This test previously asserted no block at
-/// all, read off gambatte's lcdcChange source rather than the ROM.
+/// pre-copy value and still passes.
 #[test]
 fn lcd_disable_retires_one_block_then_kills_the_arming() {
     let mut b = ic_cgb_mode();
@@ -447,7 +436,7 @@ fn lcd_disable_retires_one_block_then_kills_the_arming() {
     );
 }
 
-/// The pending-block × speed-switch matrix (gambatte Memory::stop):
+/// The pending-block × speed-switch matrix:
 /// entering double speed the request survives into the pause and the
 /// gated service aborts the transfer with the count latched; leaving
 /// double speed it is deferred and completes normally after the pause
@@ -465,7 +454,7 @@ fn speed_switch_aborts_pending_hblank_block_entering_double_speed() {
         b.tick();
     }
     // The request flagged during the last tick is still pending when
-    // STOP executes (gambatte: prefetched = hdmaReqFlagged).
+    // STOP executes.
     assert!(b.stop(0x0000, false));
     assert_eq!(b.peek_no_io(0x8000), 0x40, "the block still copied");
     assert_eq!(b.peek_no_io(0x800F), 0x4F);
@@ -475,8 +464,8 @@ fn speed_switch_aborts_pending_hblank_block_entering_double_speed() {
 }
 
 /// A block the STOP opcode's own M-cycle flags is still pending at the STOP:
-/// SameBoy's `stop()` flushes that cycle before `enter_stop_mode` sets
-/// `stopped`, so the display's `hdma_on` survives; one flagged a cycle later
+/// STOP flushes that cycle before the core clock stops, so the pending
+/// request survives; one flagged a cycle later
 /// is suppressed. Entering double speed the pending block fires inside the
 /// pause, where the gated service copies it and aborts the transfer
 /// (`dma/hdma_late_m3speedchange_read_hdmadst00_scx2_2` reads the copied
@@ -502,8 +491,8 @@ fn speed_switch_takes_the_block_its_own_cycle_flags() {
         }
         n
     };
-    // `lead - 1` idle cycles: the skipped-byte read (the STOP's own cycle in
-    // SameBoy's frame) raises the trigger. `lead - 2`: the cycle after it.
+    // `lead - 1` idle cycles: the skipped-byte read (the STOP's own cycle)
+    // raises the trigger. `lead - 2`: the cycle after it.
     for (idle, taken) in [(lead - 1, true), (lead - 2, false)] {
         let mut b = setup();
         for _ in 0..idle {
@@ -546,10 +535,9 @@ fn speed_switch_defers_pending_hblank_block_leaving_double_speed() {
 /// advancing one position per M-cycle but performs no source reads of
 /// its own: each advance latches the VRAM DMA's bus traffic instead,
 /// writing the stolen byte to OAM[hdma_src & 0xFF] — the *address* the
-/// VRAM DMA drove, not the OAM DMA's own position (gambatte-core
-/// memory.cpp `dma()`: `ioamhram_[src & 0xFF] = data` once per 4 cc,
-/// gated `cc - 3 > lOamDmaUpdate`, which at normal speed lands the
-/// advance on the *second* byte of each 2-byte stolen M-cycle —
+/// VRAM DMA drove, not the OAM DMA's own position (one advance per
+/// M-cycle, which at normal speed lands on the *second* byte of each
+/// 2-byte stolen M-cycle —
 /// hardware-pinned by dma/hdma_transition_oamdma_1's 50 9E 52 9C and
 /// oamdma/oamdmasrcC000_hdmasrc0000's single 94 capture).
 #[test]
@@ -599,8 +587,7 @@ fn vram_dma_steal_advances_oam_dma_capturing_the_bus() {
 
 /// A captured bus byte whose address low byte is ≥ 0xA0 lands in the
 /// CGB-C extra OAM RAM behind FEA0-FEFF, decoded with the same bits
-/// 3-4 alias (gambatte memory.cpp dma(): `ioamhram_[p & 0xE7] = data`
-/// for `p >= oam_size`, skipped on AGB).
+/// 3-4 alias (skipped on AGB).
 #[test]
 fn vram_dma_steal_capture_reaches_extra_oam_ram() {
     let mut b = ic_cgb_mode();
@@ -624,9 +611,8 @@ fn vram_dma_steal_capture_reaches_extra_oam_ram() {
 }
 
 /// In double speed the VRAM DMA copies one byte per stolen M-cycle, so
-/// *every* stolen byte advances the OAM DMA and is captured (gambatte
-/// dma(): `cc += 2 + 2 * doubleSpeed` per byte vs the 4-cc advance
-/// period).
+/// *every* stolen byte advances the OAM DMA and is captured (one byte per
+/// stolen M-cycle against the one-advance-per-M-cycle period).
 #[test]
 fn vram_dma_steal_captures_every_byte_in_double_speed() {
     let mut b = ic_cgb_mode();
@@ -663,7 +649,7 @@ fn vram_dma_steal_captures_every_byte_in_double_speed() {
 
 /// A block serviced while the core clock is gated (the speed-switch
 /// pause) advances nothing: the OAM DMA controller is frozen with the
-/// CPU (gambatte dma(): the advance is gated on `!halted()`).
+/// CPU (the advance is gated on the core clock).
 #[test]
 fn vram_dma_steal_does_not_advance_a_halt_frozen_oam_dma() {
     let mut b = ic_cgb_mode();
@@ -688,8 +674,7 @@ fn vram_dma_steal_does_not_advance_a_halt_frozen_oam_dma() {
 
 /// The OAM DMA setup delay keeps counting during a steal: the start
 /// promotion happens on a stolen advance, which captures instead of
-/// copying byte 0 (gambatte dma(): `if (oamDmaPos_ == oamDmaStartPos_)
-/// startOamDma(...)` inside the steal loop).
+/// copying byte 0.
 #[test]
 fn vram_dma_steal_counts_oam_dma_startup_delay() {
     let mut b = ic_cgb_mode();

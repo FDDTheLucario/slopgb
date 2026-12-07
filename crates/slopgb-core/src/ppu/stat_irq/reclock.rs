@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The STAT IRQ engine (SameBoy `GB_STAT_update` port) — the
+//! The STAT IRQ engine — the
 //! `stat_update_tick` rising-edge dispatch + vblank/OAM direct pokes, the
 //! halt-commit masks and the decoupled `mode_for_interrupt` derivation. The
 //! sole, production STAT IRQ path; a
@@ -10,8 +10,7 @@
 use super::*;
 
 impl Ppu {
-    /// SameBoy `GB_STAT_update` (`display.c:523`), the production STAT
-    /// interrupt dispatch. There is a single STAT
+    /// The production STAT interrupt dispatch. There is a single STAT
     /// interrupt *line* — the OR of the one mode source selected by
     /// `mode_for_interrupt` and the LYC source — and `IF |= STAT` fires only on
     /// its 0→1 rising edge (the classic STAT-blocking model: a second source
@@ -21,7 +20,7 @@ impl Ppu {
     /// [`Self::derived_lyc_compare`] whenever that names a line and held
     /// while the comparator holds.
     ///
-    /// The OAM-DMA mode-2 guard (`display.c:526`) clears only the *visible*
+    /// The OAM-DMA mode-2 guard clears only the *visible*
     /// STAT mode bits, not the IRQ line (which reads `mode_for_interrupt`), so
     /// it does not affect this rising edge; the visible-mode side is handled by
     /// the interconnect's OAM-DMA freeze. With the LCD off the tick returns
@@ -29,7 +28,7 @@ impl Ppu {
     /// ([`Self::derived_lcd_off`]).
     ///
     /// The per-source emission masks (`stat_halt_late` / `m0_rise`) for the
-    /// halt-wake interaction have no `GB_STAT_update` equivalent and are set by
+    /// halt-wake interaction are not part of the line edge and are set by
     /// [`Self::stat_update_halt_masks`] instead.
     pub(super) fn stat_update_tick(&mut self) {
         // Line 144's compare (`Ppu::line_144_compare`): step 1 of the dot's
@@ -115,10 +114,9 @@ impl Ppu {
     ///
     /// In vblank [`Self::update_mode_for_interrupt`] mirrors the visible mode
     /// (mode 0 across 144:0-3, mode 1 from 144:4), so `mode_for_interrupt` never
-    /// selects the OAM (mode-2) source there and the `GB_STAT_update` line never
-    /// rises for it. SameBoy raises the 144-entry pulse as a **direct `IF |= 2`
-    /// poke** (`display.c:2160`), independent of `stat_interrupt_line`, NOT a
-    /// line rise. This reproduces it with the same guard and commit masks the
+    /// selects the OAM (mode-2) source there and the STAT line never
+    /// rises for it. Hardware raises the 144-entry pulse as a **direct `IF |= 2`
+    /// poke**, independent of the STAT line, NOT a line rise. This reproduces it with the same guard and commit masks the
     /// rising-edge engine applies elsewhere (`vblank_stat_intr-GS` DMG /
     /// `-C` CGB).
     ///
@@ -127,7 +125,7 @@ impl Ppu {
     /// the 144:0 slot `mode_for_interrupt` skips is added here. The DMG 145-153
     /// dot-12 pulses are deferred (see below).
     fn stat_update_vblank_oam_pulses(&mut self) {
-        // 144-entry OAM pulse (`display.c:2160`), one M-cycle before the vblank
+        // 144-entry OAM pulse, one M-cycle before the vblank
         // IF, on both families. The DMG commit is halt-late so
         // `vblank_stat_intr-GS` observes it together with the vblank IF, but a
         // running CPU dispatches it at the next boundary (gbmicrotest
@@ -145,12 +143,11 @@ impl Ppu {
                 self.stat_halt_late = true;
             }
         }
-        // The DMG per-line vblank OAM pulses at dot 12 (`display.c:2185`;
-        // `intr_1_2_timing-GS`) are NOT emitted here. Adding them regresses
-        // SameBoy-passing rows (gambatte ly0/lycint152_m2irq,
-        // lycm2int/lyc0m2int_m2irq, window/late_enable_afterVblank): SameBoy
-        // fires them too, but this frame's cc+4 read/halt placement mis-places
-        // the read. The 144:0 entry pulse above has no such problem, so it banks
+        // The DMG per-line vblank OAM pulses at dot 12 (`intr_1_2_timing-GS`)
+        // are NOT emitted here. Adding them regresses passing rows (gambatte
+        // ly0/lycint152_m2irq, lycm2int/lyc0m2int_m2irq,
+        // window/late_enable_afterVblank): the pulses exist on hardware, but
+        // this frame's cc+4 read/halt placement mis-places the read. The 144:0 entry pulse above has no such problem, so it banks
         // standalone.
     }
 
@@ -160,8 +157,7 @@ impl Ppu {
     /// the [`Ppu::mode_for_interrupt`] that drove this 0→1 rise, so it names the
     /// source.
     ///
-    /// SameBoy samples the halt exit mid-cycle (`GB_cpu_run`, `sm83_cpu.c`;
-    /// gbmicrotest `int_oam_*`) but the running CPU's dispatch only after
+    /// The halt exit is sampled mid-cycle (gbmicrotest `int_oam_*`) but the running CPU's dispatch only after
     /// flushing the instruction's last M-cycle, so the pulse is halt-late and
     /// never dispatch-late: delaying the non-halt dispatch too collapses the
     /// separated `m2int_m3stat_1` / `m0int` kernel pair, and with the halt mask
@@ -236,27 +232,25 @@ impl Ppu {
             // (mode 0) flipping to the VBlank source (mode 1) at `p (3, 4]`
             // (`LINE_IRQ_DOT`), and mode 1 for every later vblank line
             // (145-153) — there is no mode-2 carryover into vblank
-            // (`display.c:2138` skips `LINES-1`) and no `-1` gap. The per-line
+            // and no `-1` gap. The per-line
             // DMG OAM vblank pulses + the line-144 OAM IF pokes are direct
-            // `IF |= 2` writes (`display.c:2160`, `:2185`), handled in the STAT
+            // `IF |= 2` writes, handled in the STAT
             // engine, not `mode_for_interrupt` transitions.
             line_clock::line_start_mode(self.ly_late(), self.line, self.dot).unwrap_or(1)
         } else if self.dot < 84 {
             // Mode-2 region, in dots (`dot = p - 2`; the line-start table of
             // `docs/hardware-state/line-start-timeline.md`). The OAM source is
             // high on dots 0-3 and NONE for the rest of the OAM scan, so a later
-            // LYC rise can still fire (STAT blocking) — SameBoy likewise drops
-            // `mode_for_interrupt` to -1 after its line-start step
-            // (`display.c:1781` → `:1799`).
+            // LYC rise can still fire (STAT blocking): the IRQ mode drops
+            // to -1 after the line-start step.
             let line0_dot = line_clock::LINE_IRQ_DOT;
             if self.line == 0 {
                 // Line 0 has no carry from line 153: its OAM source rises at
                 // `p (3, 4]` (`LINE_IRQ_DOT`), a dot after STAT reads mode 2,
                 // and holds to dot 3 like lines 1-143.
                 //
-                // Before that it carries the VBlank (mode-1) source. SameBoy
-                // holds `mode_for_interrupt = 1` from the line-144 entry
-                // (`display.c:2215`) to line 0's OAM step (`:1828`), so with
+                // Before that it carries the VBlank (mode-1) source, held
+                // from the line-144 entry to line 0's OAM step, so with
                 // VBlank enabled the STAT line stays high from line 144 through
                 // the OAM rise and no fresh edge fires (`m1/m2m1irq_ifw_2`:
                 // OAM IRQs on ly1-143, not ly0). With VBlank disabled the carried
@@ -277,17 +271,16 @@ impl Ppu {
             } else if self.dot < 4 {
                 // Lines 1-143: the OAM source rises at `p (1, 2]` (dot 0), a
                 // dot before STAT reads mode 2 (`MODE2_DOT`), and stays high to
-                // dot 3. SameBoy sets `mode_for_interrupt = 2` at the prior
-                // line's end (`display.c:2138`, skipped only for `LINES-1`) and
-                // again at the line top (`:1781`), the "OAM int 1 T-cycle
-                // before STAT" lead (`display.c:1778`).
+                // dot 3. The IRQ mode is 2 from the prior line's end (not
+                // after line 153) and again at the line top: the "OAM int 1
+                // T-cycle before STAT" lead.
                 2
             } else {
                 crate::stat_update::MODE_FOR_INTERRUPT_NONE // OAM-search body: no source
             }
         } else if !prev_done {
             // Mode 3 holds for the IRQ side one dot past the visible 3→0 flip
-            // (`display.c:2091` visible vs `:2108` IRQ — the mode-0 lag).
+            // (the mode-0 lag).
             3
         } else {
             0

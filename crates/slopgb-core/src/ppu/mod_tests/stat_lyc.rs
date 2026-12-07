@@ -5,8 +5,8 @@
 
 use super::*;
 
-/// The STAT engine drives SameBoy's `GB_STAT_update` rising-edge
-/// model (`stat_update_tick`). With only the LYC
+/// The STAT engine drives a rising-edge model of the STAT line
+/// (`stat_update_tick`). With only the LYC
 /// source enabled (LYC=2), the engine raises exactly one STAT IF per frame — on
 /// the rising edge when the comparator reaches line 2 — and the held match
 /// across the line-2→3 carryover does not re-fire (STAT blocking).
@@ -35,7 +35,7 @@ fn lyc_event_fires_despite_hblank_enable() {
     // gambatte lcdirq_precedence/lycirq_ly44_lcdstat48: with the
     // mode-0 source enabled alongside LYC, the LYC event of its line
     // still raises IF — the sources are independent events, not a
-    // wired-OR level (LycIrq::doEvent is blocked by the m2 enable
+    // wired-OR level (the LYC event is blocked by the m2 enable
     // only on visible lines, never by m0).
     let mut p = dmg();
     p.write(0xFF45, 68);
@@ -51,7 +51,7 @@ fn cgb_stat_disable_in_event_leadin_still_fires() {
     // gambatte lycEnable/ff41_disable_2 (dmg08_out0_cgb04c_out2): a
     // STAT write committing in the last M-cycle before the LYC event
     // does not reach the event's delayed enable copy on CGB
-    // (LycIrq::regChange `time_ - cc > 2`); on DMG it does.
+    // (the 2-dot cutoff); on DMG it does.
     for (model, expect) in [(Model::Dmg, 0), (Model::Cgb, 0)] {
         let mut p = Ppu::new(model);
         p.write(0xFF45, 68);
@@ -69,8 +69,7 @@ fn cgb_stat_disable_in_event_leadin_still_fires() {
 fn dmg_ff45_write_in_event_leadin_misses_event() {
     // gambatte lycEnable/lyc153_late_ff45_enable_3 (dmg08_outE0): an
     // FF45 write committing at the line-start M-cycle cannot reach
-    // that line's LYC event on DMG either (LycIrq::regChange
-    // `time_ - cc > 4 || timeSrc != time_`), and the write trigger
+    // that line's LYC event on DMG either (the 4-dot cutoff), and the write trigger
     // sees the old value still matching the held compare ("lyc flag
     // never goes low -> no trigger").
     let mut p = dmg();
@@ -97,8 +96,8 @@ fn ly153_reads_zero_from_dot_4() {
 }
 
 /// An FF41 write that enables a source whose condition is already met fires the
-/// STAT IF exactly ONCE. SameBoy computes the write-fire through
-/// `GB_STAT_update` (the rising-edge engine) after `write_stat` (`display.c`);
+/// STAT IF exactly ONCE. The write-fire goes through the rising-edge engine
+/// after the STAT write;
 /// the write is placed on the one STAT line (`Ppu::stat_write_lands`), so the
 /// next dot-clocked `stat_update_tick` finds it already high.
 #[test]

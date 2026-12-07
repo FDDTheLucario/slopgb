@@ -231,7 +231,7 @@ fn mul_ya_high_byte_flags() {
     assert!(s.psw.n, "N from Y (0xFE)");
 }
 
-// -- DIV YA,X quirk (anomie SPC700 doc / bsnes instructionDivide) ----------
+// -- DIV YA,X quirk (anomie SPC700 doc) --------------
 
 #[test]
 fn div_ordinary() {

@@ -187,8 +187,8 @@ impl Spc700 {
     }
 
     /// Reset: IPL ROM enabled, `PC` from the reset vector at `$FFFE/$FFFF`
-    /// (which is `$FFC0` while the IPL is mapped), registers cleared. bsnes
-    /// `SMP::power`. The IPL itself sets `SP`/`X` immediately, so their reset
+    /// (which is `$FFC0` while the IPL is mapped), registers cleared.
+    /// The IPL itself sets `SP`/`X` immediately, so their reset
     /// values are irrelevant.
     pub fn reset(&mut self) {
         self.control = 0x80; // IPL ROM enabled (bit 7); timers disabled.

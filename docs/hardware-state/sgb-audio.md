@@ -215,8 +215,8 @@ max rate), exponential decay/sustain (`env -= 1 + (env>>8)`), release `-8`/step.
 **GAIN**: direct (`env = (gain&0x7F)<<4`), linear ±`0x20`, exponential decrease,
 and bent increase (`+0x20` below `0x600`, else `+0x8`). Every step is gated by a
 global rate counter (period `0x7800`) via `(counter + OFFSET[rate]) % RATE[rate]
-== 0`; rate 0 is frozen. `RATE`/`OFFSET` are Blargg's `counter_rates`/
-`counter_offsets`.
+== 0`; rate 0 is frozen. `RATE`/`OFFSET` are Blargg's rate and offset
+tables.
 
 ### Echo (`dsp/echo.rs`)
 

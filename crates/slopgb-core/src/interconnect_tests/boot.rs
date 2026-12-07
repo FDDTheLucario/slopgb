@@ -8,9 +8,8 @@ use super::*;
 /// The boot ROM leaves its logo graphics in VRAM at hand-off: the
 /// header logo decompressed into tiles $01-$18 (even bytes — one
 /// bitplane), the (R) trademark tile at $19, and on DMG-family models
-/// the two logo tile-map rows (gambatte initstate.cpp setInitialVram
-/// hardware dump; the expected bytes below are that dump's prefix for
-/// the standard Nintendo logo). mealybug m3_scx_low_3_bits renders
+/// the two logo tile-map rows (a hardware VRAM dump; the expected bytes
+/// below are that dump's prefix for the standard Nintendo logo). mealybug m3_scx_low_3_bits renders
 /// the leftover (R) tile.
 #[test]
 fn post_boot_vram_boot_logo_leftovers() {
@@ -148,8 +147,7 @@ fn post_boot_io_cgb_dmg_cart() {
 /// the CGB boot ROM installs the *default* compatibility palette
 /// combination — BG palette 0 = $7FFF/$1BEF/$6180/$0000, OBJ palettes 0
 /// and 1 = $7FFF/$421F/$1CF2/$0000 (Pan Docs "Compatibility palettes";
-/// SameBoy BootROMs/cgb_boot.asm default combination OBJ0=4, OBJ1=4,
-/// BG=29). Pins that the BG table differs from the OBJ table and that
+/// the boot ROM's default combination OBJ0=4, OBJ1=4, BG=29). Pins that the BG table differs from the OBJ table and that
 /// *both* OBJ slots receive it.
 #[test]
 fn post_boot_cgb_compat_palettes_are_boot_defaults() {
@@ -188,8 +186,7 @@ fn post_boot_io_cgb_mode_cart() {
 }
 
 /// CPU CGB E reads RP bit 4 as 0 where every other CGB revision and the AGB
-/// read 1 (SameBoy memory.c GB_IO_RP: `if (model != GB_MODEL_CGB_E) ret |=
-/// 0x10`).
+/// read 1.
 #[test]
 fn cgb_e_rp_bit_4_reads_clear() {
     let mut rom = test_rom();

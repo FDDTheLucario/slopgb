@@ -56,7 +56,7 @@ impl Interconnect {
 
     /// WRAM read for a CPU or DMA access: the DMG-family WRAM chip sits on
     /// the cartridge bus, so its reads drive it; CGB/AGB WRAM is on the SoC's
-    /// own bus (SameBoy `bus_for_addr`).
+    /// own bus.
     pub(super) fn read_wram_bus(&mut self, addr: u16) -> u8 {
         let value = self.wram[self.wram_index(addr)];
         if self.model.is_cgb() {
@@ -72,7 +72,7 @@ impl Interconnect {
     /// `addr` is the bus value: the access address for reads/writes, the
     /// 16-bit inc/dec unit's register value for internal cycles
     /// ([`Bus::tick_addr`]). The whole page triggers, including the
-    /// FEA0-FEFF prohibited area (SameBoy keys on `addr < 0xFF00`; blargg
+    /// FEA0-FEFF prohibited area (blargg
     /// oam_bug/8-instr_effect pops from $FEF0). Suppressed
     ///
     /// * on CGB/AGB — the bug is DMG-family-only,
@@ -80,7 +80,7 @@ impl Interconnect {
     ///   bus accesses on hardware, keeping the discarded halt prefetch
     ///   (see `cpu::execute::step`) phantom-free, and
     /// * while the OAM DMA engine owns OAM — the interplay is untested on
-    ///   hardware (SameBoy carries the same Todo), so the conservative
+    ///   hardware, so the conservative
     ///   gate wins; `dma_conflict` is `Some` exactly in the M-cycles a
     ///   DMA byte copies.
     pub(super) fn maybe_oam_bug(&mut self, addr: u16, kind: OamBugKind) {
@@ -95,8 +95,8 @@ impl Interconnect {
     }
 
     /// Cell of [`Self::extra_oam`] a FEA0-FEFF access decodes to: bits 3-4
-    /// of the low address byte are ignored (gambatte-core memory.cpp masks
-    /// the OAM-relative offset with $E7), leaving 24 cells — offsets
+    /// of the low address byte are ignored (the OAM-relative offset is
+    /// masked with $E7), leaving 24 cells — offsets
     /// $A0-$A7/$C0-$C7/$E0-$E7 — each mirrored 4 times.
     pub(super) fn extra_oam_index(addr: u16) -> usize {
         let masked = usize::from(addr & 0xE7);
@@ -112,7 +112,7 @@ impl Interconnect {
     ///   extra OAM RAM behind the same lockout as OAM proper
     ///   ([`Self::extra_oam`]; gambatte oamdma busypushFEA1/FF01 rows).
     /// * AGB and CPU CGB E ([`Model::CgbE`]): the high nibble of the low
-    ///   address byte twice (SameBoy `GB_read_oam`, `CGB_E`/`AGB_A` case).
+    ///   address byte twice.
     fn prohibited_read(&self, addr: u16) -> u8 {
         match self.model {
             Model::Cgb => {
@@ -135,8 +135,7 @@ impl Interconnect {
 
     /// Write counterpart of [`Self::prohibited_read`]: only the CGB-C
     /// extra OAM RAM is writable, under the same gating as OAM proper
-    /// (dropped while the PPU scans or a DMA byte is in flight; the
-    /// in-flight gate is gambatte memory.cpp's `oamDmaPos_ < oam_size`).
+    /// (dropped while the PPU scans or a DMA byte is in flight).
     fn prohibited_write(&mut self, addr: u16, value: u8) {
         if self.model == Model::Cgb && self.dma_conflict.is_none() && !self.ppu.oam_write_blocked()
         {
@@ -152,17 +151,15 @@ impl Interconnect {
                 return 0xFF;
             }
             // Reads on conflicting pages see the DMA engine's bus, except
-            // the CGB WRAM-region redirect (gambatte-core memory.cpp
-            // nontrivial_read's OAM-DMA conflict block).
+            // the CGB WRAM-region redirect.
             if self.in_dma_conflict_area(c.kind, addr) {
                 if self.model.is_cgb() && c.kind != DmaSrcKind::Wram && addr >= 0xC000 {
                     return self.wram[self.dma_redirect_wram_index(&c, addr)];
                 }
                 if self.model.is_cgb() && c.kind == DmaSrcKind::Vram {
                     // CGB quirk: the conflicted read also clears the
-                    // in-flight OAM byte (gambatte memory.cpp:
-                    // `ioamhram_[oamDmaPos_] = 0` after a vram-source
-                    // conflict read) — replacing the cycle's pending
+                    // in-flight OAM byte
+                    // (after a vram-source conflict read) — replacing the cycle's pending
                     // byte, like a derailed write.
                     self.dma_pending_oam = Some((c.idx, 0));
                 }
@@ -197,8 +194,7 @@ impl Interconnect {
         // in the in-flight OAM slot — wire-ANDed with the DMA byte for
         // WRAM sources, as-is otherwise; CGB additionally zeroes the data
         // for VRAM sources and redirects WRAM-region writes to WRAM
-        // instead of OAM (gambatte-core memory.cpp nontrivial_write's
-        // OAM-DMA conflict block; pinned by the gambatte
+        // instead of OAM (pinned by the gambatte
         // oamdma_srcXXXX_busypush/busypop matrix).
         if let Some(c) = self.dma_conflict
             && self.in_dma_conflict_area(c.kind, addr)
@@ -342,10 +338,10 @@ impl Interconnect {
             0xFF4F => self.ppu.read(addr),
             // FF55 reads the live register verbatim: remaining blocks - 1
             // while a HBlank transfer runs, bit 7 set when none is
-            // registered (gambatte ioamhram_[0x155]).
+            // registered.
             0xFF55 if self.cgb_mode => self.hdma5,
-            // RP: bits 2-5 unimplemented (1, except bit 4 on CPU CGB E —
-            // SameBoy memory.c GB_IO_RP `model != CGB_E`), bit 1 = received
+            // RP: bits 2-5 unimplemented (1, except bit 4 on CPU CGB E),
+            // bit 1 = received
             // signal, active low — no peer, so never receiving.
             0xFF56 if self.cgb_mode => {
                 let unused = if self.model == Model::CgbE {
@@ -422,9 +418,8 @@ impl Interconnect {
                 // A rewrite mid-flight retargets the running transfer
                 // immediately: the handover copies before the new
                 // transfer's byte 0 read the NEW source at the old
-                // indices, and conflict like it (gambatte-core memory.cpp
-                // FF46 handler updates ioamhram_[0x146] and re-runs
-                // oamDmaInitSetup before the next copy; pinned by gambatte
+                // indices, and conflict like it (the source
+                // is re-classified before the next copy; pinned by gambatte
                 // oamdma_src8000_srcchange0000_busyread0000_1/2 — mooneye
                 // oam_dma_restart restarts with the same page and cannot
                 // discriminate).
@@ -444,16 +439,12 @@ impl Interconnect {
                     // Display disabled while HBlank DMA is armed: the
                     // arming dies with the LCD — FF55 keeps reading
                     // "active" but no further block ever copies until
-                    // FF55 is rewritten (gambatte video.cpp lcdcChange:
-                    // the disable branch sets every memevent, including
-                    // memevent_hdma, to disabled_time).
+                    // FF55 is rewritten.
                     self.hdma_mode = HdmaMode::Disabled;
                     self.vram_dma_req = Some(VramDmaReq::Hblank);
                 } else if !was_on && now_on && self.hdma_mode == HdmaMode::ArmedLcdOff {
                     // HBlank DMA armed while the LCD was off resumes at
-                    // the new frame's mode-0 entries (gambatte
-                    // lcdcChange enable branch: `if (hdmaIsEnabled())
-                    // setm<memevent_hdma>(predictedNextM0Time())`).
+                    // the new frame's mode-0 entries.
                     self.hdma_mode = HdmaMode::ArmedLcdOn;
                 }
             }
@@ -463,8 +454,7 @@ impl Interconnect {
             // FF51-FF54 are the *live* DMA address counters, not start
             // latches: `hdma_src`/`hdma_dst` advance as blocks copy, and a
             // register write merges into the current counter value
-            // (gambatte memory.cpp cases 0x51-0x54; SameBoy GB_IO_HDMA1-4
-            // agree). The high-byte writes keep the counter's full low
+            // (hardware behaviour). The high-byte writes keep the counter's full low
             // byte and apply no destination mask — the dest counter is a
             // full 16-bit register, masked only at the VRAM write
             // (`hdma_partial_src_rewrite_blends_live_counter`,

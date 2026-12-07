@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! OAM DMA engine: 160-cycle transfer, FF46 setup delay/restart, per-source-class bus conflicts (gambatte memory.cpp `oamDma*`). Oracle: gbtr oamdma/*, blargg oam_bug/*, mooneye acceptance/oam_dma/.
+//! OAM DMA engine: 160-cycle transfer, FF46 setup delay/restart, per-source-class bus conflicts. Oracle: gbtr oamdma/*, blargg oam_bug/*, mooneye acceptance/oam_dma/.
 
 use super::*;
 
 impl Interconnect {
-    /// Commit the previous M-cycle's OAM DMA byte to OAM. gambatte
-    /// timestamps each copy at the *end* of its M-cycle (memory.cpp
-    /// `updateOamDma`: `lastOamDmaUpdate_ += 4` before the
-    /// `ioamhram_[oamDmaPos_]` store), so the PPU dots of the copying
+    /// Commit the previous M-cycle's OAM DMA byte to OAM. Each copy is
+    /// timestamped at the *end* of its M-cycle, so the PPU dots of the copying
     /// cycle still see the old byte — the mode-2 scan latch racing the
     /// transfer's first byte depends on it (late_sp01x/02x `_1`: the
     /// slot's Y is rewritten by byte 0 in the very cycle the scan latches
@@ -26,12 +24,11 @@ impl Interconnect {
         self.oam_dma_commit_pending();
         // The PPU's OAM view for this M-cycle's dots: disconnected while
         // the controller owns OAM, so the mode-2 scan latches $FF
-        // (gambatte memory.cpp startOamDma/endOamDma switch the
-        // OamReader's source to rdisabledRam). Both edges trail the
-        // controller state by one M-cycle: gambatte timestamps
-        // startOamDma at the byte-0 copy step — the end of our promoting
+        // Both edges trail the
+        // controller state by one M-cycle: the connection drops at the
+        // byte-0 copy step — the end of our promoting
         // cycle, whose dots therefore still latch real OAM — and
-        // endOamDma one position step *past* byte 159, so the dots of
+        // returns one position step *past* byte 159, so the dots of
         // the cycle after the last copy are still disconnected (the
         // `prev ||` term). The level deliberately keeps refreshing
         // through the halted/bus-stolen early returns below: a frozen
@@ -75,8 +72,8 @@ impl Interconnect {
     /// (acceptance/oam_dma_restart) and is replaced exactly when the new
     /// one copies its first byte. Shared by the controller's own clock
     /// ([`Self::oam_dma_tick`]) and the VRAM-DMA steal advances
-    /// ([`Self::oam_dma_bus_capture`]): gambatte's `oamDmaPos_` counts
-    /// toward `oamDmaStartPos_` identically on both paths.
+    /// ([`Self::oam_dma_bus_capture`]): the position counts
+    /// toward the start position identically on both paths.
     fn oam_dma_promote_start(&mut self) {
         match &mut self.dma_start {
             Some(s) if s.delay == 0 => {
@@ -96,21 +93,19 @@ impl Interconnect {
     /// byte (`src & 0xFF`, NOT the controller's own position), or to the
     /// CGB-C extra OAM RAM with the usual bits-3/4 alias for low bytes ≥
     /// $A0. The position still advances, so the skipped source bytes are
-    /// never copied (gambatte-core memory.cpp `dma()`:
-    /// `ioamhram_[src & 0xFF] = data` / `ioamhram_[p & 0xE7] = data`
-    /// per `oamDmaPos_` advance, gated on `!halted()`; hardware-pinned by
+    /// never copied (one write per position advance, none while the
+    /// core clock is gated; hardware-pinned by
     /// gambatte dma/hdma_transition_oamdma_1/_2 and
     /// oamdma/oamdmasrcC000_hdmasrc0000).
     ///
     /// Called once per stolen M-cycle with that cycle's *last* byte: at
-    /// normal speed gambatte's 4-cc advance grid (`cc - 3 >
-    /// lOamDmaUpdate`, both M-cycle-aligned) lands every advance on the
+    /// normal speed the 4-cc advance grid (both M-cycle-aligned) lands every advance on the
     /// second of the two bytes copied per M-cycle; in double speed each
     /// M-cycle copies one byte and every byte advances.
     pub(super) fn oam_dma_bus_capture(&mut self, src: u16, data: u8) {
         // The speed-switch pause can service a block while the core
         // clock is gated: the OAM DMA controller is frozen with the CPU
-        // and does not advance (gambatte dma(): `&& !halted()`).
+        // and does not advance.
         if self.cpu_halted {
             return;
         }
@@ -120,7 +115,7 @@ impl Interconnect {
             if p < 0xA0 {
                 self.ppu.oam_dma_write(p as u8, data);
             } else if self.model == Model::Cgb {
-                // AGB skips the extra-RAM write (gambatte `!agbFlag_`).
+                // AGB skips the extra-RAM write.
                 self.extra_oam[Self::extra_oam_index(src)] = data;
             }
             self.dma_run = (run.idx < 159).then_some(OamDmaRun {
@@ -130,8 +125,7 @@ impl Interconnect {
         }
     }
 
-    /// Source class of a transfer from `src` (gambatte-core memory.cpp
-    /// `oamDmaInitSetup`; see [`DmaSrcKind`]).
+    /// Source class of a transfer from `src` (see [`DmaSrcKind`]).
     fn dma_src_kind(&self, src: u16) -> DmaSrcKind {
         match src >> 8 {
             0x00..=0x7F => DmaSrcKind::Rom,
@@ -146,8 +140,7 @@ impl Interconnect {
     /// What the OAM DMA engine reads for byte `idx` of a transfer from
     /// `src`, and whether that read drives the cartridge bus (ROM, cart RAM
     /// that answers, DMG-family WRAM). Mode-based PPU blocking does not
-    /// apply; ROM/SRAM/VRAM banking is live (gambatte memory.cpp
-    /// `oamDmaSrcPtr`). Pure: the transfer itself records the drive.
+    /// apply; ROM/SRAM/VRAM banking is live. Pure: the transfer itself records the drive.
     pub(super) fn oam_dma_source_read(&self, src: u16, idx: u8) -> (u8, bool) {
         let addr = src + u16::from(idx);
         match self.dma_src_kind(src) {
@@ -166,8 +159,7 @@ impl Interconnect {
 
     /// Whether a CPU access to `addr` collides with the running transfer's
     /// bus. One 16-bit mask per source class, bit n = 4 KiB page n
-    /// conflicts (transcribed from gambatte-core memptrs.cpp
-    /// `OamDmaConflictMap`; the FE/FF page never conflicts):
+    /// conflicts (the FE/FF page never conflicts):
     ///
     /// * ROM/SRAM sources drive the external bus; on CGB the WRAM pages
     ///   C-F conflict *too*, with accesses redirected to WRAM (see
@@ -189,8 +181,7 @@ impl Interconnect {
     /// CGB conflict redirect for WRAM-region accesses during a non-WRAM
     /// transfer: the cell actually accessed is WRAM page 0 or the banked
     /// page — chosen by FF46 bit 4, not by the address — at offset
-    /// `addr & 0xFFF` (gambatte memory.cpp:
-    /// `cart_.wramdata(ioamhram_[0x146] >> 4 & 1)[p & 0xFFF]`; pinned by
+    /// `addr & 0xFFF` (pinned by
     /// oamdma_srcXXXX_busypopDFFF/busypushC001+ cgb04c rows).
     pub(super) fn dma_redirect_wram_index(&self, c: &DmaConflict, addr: u16) -> usize {
         if c.src_hi & 0x10 != 0 {

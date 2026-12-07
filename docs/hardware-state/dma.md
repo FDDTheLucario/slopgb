@@ -2,7 +2,7 @@
 
 ## OAM DMA bus conflicts
 
-Bus conflicts follow gambatte-core memory.cpp exactly (`interconnect.rs` `DmaSrcKind` + page masks). gambatte `oamdma/` is the oracle; every `oamdma/` row passes.
+Bus conflicts follow the gambatte `oamdma/` captures exactly (`interconnect.rs` `DmaSrcKind` + page masks). gambatte `oamdma/` is the oracle; every `oamdma/` row passes.
 
 - Conflicted writes derail into the in-flight OAM slot.
 - Each copied byte commits to OAM at its cycle's *end* (via `dma_pending_oam`).
@@ -24,7 +24,7 @@ Handled by `Interconnect::oam_dma_bus_capture`. While a VRAM DMA owns the bus th
 
 - It advances once per stolen M-cycle — on the cycle's *last* byte; every byte in double speed.
 - It latches the stolen bus byte into `OAM[hdma_src & $FF]` (≥ $A0 → CGB-C extra OAM RAM), skipping its own copies for those positions.
-- It is frozen entirely while the core clock is gated (gambatte memory.cpp `dma()`).
+- It is frozen entirely while the core clock is gated.
 
 ### Catch-up M-cycle on resume
 
@@ -32,7 +32,7 @@ Whether a resume runs one OAM-DMA catch-up M-cycle before the CPU's first post-w
 
 | Resume context | Catch-up M-cycle? | Source / pin |
 |---|---|---|
-| halt-mode wake | Yes — one catch-up M-cycle | SameBoy `GB_cpu_run` halt exit `dma_cycles=4; GB_dma_run` |
+| halt-mode wake | Yes — one catch-up M-cycle | SameBoy agrees |
 | speed-switch pause exit | No (deliberately) | gambatte `oamdmasrcC0_speedchange_readC000` pins the un-caught-up resume |
 
 ## CGB VRAM DMA
@@ -40,10 +40,10 @@ Whether a resume runs one OAM-DMA catch-up M-cycle before the CPU's first post-w
 A gambatte-shaped request engine (`Interconnect::vram_dma_req`):
 
 - FF55 is the live register; cancel latches the *written* length `| $80`.
-- The dot-exact mode-0 entry — led by one dot, `Ppu::hdma_trigger_level`, gambatte xpos `lcd_hres+7` — flags one block.
+- The dot-exact mode-0 entry — led by one dot, `Ppu::hdma_trigger_level` — flags one block.
 - Requests steal the bus **after an opcode fetch** (`Bus::run_dma`), not at an
-  arbitrary bus cycle: SameBoy calls `GB_hdma_run` only from `GB_cpu_run`'s run
-  branch, so the copy is anchored to the instruction stream. A block flagged
+  arbitrary bus cycle: the copy runs only in run mode, so it is anchored to the
+  instruction stream. A block flagged
   while the dispatch is pushing PC therefore reaches the bus at the handler's
   first fetch and copies the *pushed* bytes
   (`irq_precedence/late_hdma_vs_{ei,ie,tima}`, whose HDMA1/2 point at the pushed
@@ -62,8 +62,8 @@ A gambatte-shaped request engine (`Interconnect::vram_dma_req`):
   HALT or STOP").
 - Each service ends with one teardown M-cycle, the halt-deferred block
   included.
-- An hblank that begins while a block is copying flags nothing (SameBoy
-  `GB_hdma_run` clears `hdma_on` at each block's end).
+- An hblank that begins while a block is copying flags nothing (the block's
+  end clears the pending request).
 - The 16-bit dest counter terminates at the 0x10000 crossing — no VRAM wrap.
 - Enabling with the LCD off copies one block immediately.
 - Enabling with the LCD on inside the hblank fires the first block at once
@@ -127,7 +127,7 @@ The three `hdma_late_*` rows are **two M-cycles later** than
 seven: the copy lands **in M 48**, with the trigger flag already set by M 47.
 `disable_1`'s cancel beats the flag and `disable_2`'s does not (the cancel races
 the flag, not the copy — SameBoy's HDMA5 cancel never clears a pending
-`hdma_on`); `hdma_start_1`'s read samples in M 47, before the copy;
+request); `hdma_start_1`'s read samples in M 47, before the copy;
 `hdma_start_2`'s read is in M 48 and yields to it; and the `hdma_late_*` writes
 in M 48 commit before it. The last two are the same M-cycle with opposite
 outcomes — the read/write asymmetry [`Interconnect::service_vram_dma`] already
@@ -201,12 +201,11 @@ previous line's dot 455, already inside the un-shifted `Ppu::hdma_period` window
 and `_lcdoffset3_2` halts at raw dot 3 under a 3-dot LCD shift and must still
 re-trigger, so the lag is measured in **raw** dots, not the LCD-shifted frame.
 
-SameBoy latches the STAT *register*'s mode bits here instead (sm83_cpu.c
-`halt()`: `allow_hdma_on_wake = io_registers[GB_IO_STAT] & 3`, checked by the
-three wake sites in `GB_cpu_run`). That register holds mode 0 for a whole
+SameBoy latches the STAT *register*'s mode bits at the HALT instead, and checks them at
+the wake. That register holds mode 0 for a whole
 M-cycle past the wrap, so it also suppresses `_ds_lcdoffset1_2`,
 `_lcdoffset3_2` and `hdma_late_m3halt_m0unhalt_scx2_2` — traced with an FF55
-read hook, SameBoy prints `00` where all three want `FF`. Porting `STAT & 3`
+read hook, SameBoy prints `00` where all three want `FF`. Using the STAT mode bits
 verbatim scores +3/−5; the two-dot window scores **+3/−0**.
 
 ##### The halt wake, and only the halt wake
@@ -248,7 +247,7 @@ LCD on at `$10D9`, `SCX=1`, `HDMA1-4 = $0000/$00F0`, `HDMA5 = $81` at `$1180`
 at `$11D0`. `_2` is `_1` plus one NOP before the LCD-on. Ours: arm ly 1 dot 232,
 block 1 at ly 1 dot 256, halt at ly 1 dot 292 (`High`), wake ly 2 dot 224, block
 2 at ly 2 dot 256, read at ly 3 dot 108 (`_1`) / 100 (`_2`) — `FF` for both.
-SameBoy: arm ly 1 cfl 236, halt ly 1 cfl 260 with `allow_hdma_on_wake = 0`
+SameBoy: arm ly 1 cfl 236, halt ly 1 cfl 260 with the wake-HDMA latch clear
 (matching our `High`), wake ly 2 cfl 89, blocks at ly 2 and ly 3, read ly 3 cfl
 112 / 104 — `00` for both, so SameBoy passes `_1` and fails `_2`. The read dots
 agree to the frame offset; the block *lines* do not, and the wake dots differ by
@@ -325,8 +324,8 @@ recovers `hdma_late_disable_scx{2,3}_2` and four speedchange rows while breaking
 
 The third row of the table is the real blocker, and it is a genuine conflict:
 `hdma_late_disable_2`'s cancel and `hdma_start_1`'s read both land at dot 252,
-and the cancel must see an already-triggered block (SameBoy's `GB_IO_HDMA5`
-cancel clears only `hdma_on_hblank`, never a pending `hdma_on`, so the block
+and the cancel must see an already-triggered block (SameBoy's
+cancel clears only the HBlank-mode flag, never an already-pending request, so the block
 still runs — traced: cancel at `cfl` 261, run after it) while the read must not
 be stolen from. Inverting the same-cycle service asymmetry was measured both
 ways: the full swap (reads stop yielding, writes start) scores 80, and dropping
@@ -394,15 +393,15 @@ reference alternates LY `02/03/02/03/02/03`; we produce `02/03/02/**02**/02/03`
 — only rung 4 misses (same for the three-rung `_inc_scx{1,2}` ladder at rung 2).
 The rungs move the FF44 read by one M-cycle each.
 
-Differenced against SameBoy (`SB_TRACE`, absolute `fp`; note `--length 4`, the
+Differenced against SameBoy (`SB_TRACE`, absolute ticks; note `--length 4`, the
 length the pixel classifier used — at `--length 3` the tester reports "Boot ROM
 did not finish" and never runs the kernel, which reads as a false floor):
 
 | | SameBoy | slopgb |
 |---|---|---|
-| HBlank block end (rungs 3+4) | fp 26319612 | — |
-| rung 3 read | fp 26319616 (+2 dots) → LY **2** | line 2 dot 416 → LY 2 |
-| rung 4 read | fp 26319624 (+6 dots) → LY **3** | line 2 dot 420 → LY 2 |
+| HBlank block end (rungs 3+4) | tick 26319612 | — |
+| rung 3 read | tick 26319616 (+2 dots) → LY **2** | line 2 dot 416 → LY 2 |
+| rung 4 read | tick 26319624 (+6 dots) → LY **3** | line 2 dot 420 → LY 2 |
 
 So SameBoy's two reads sit 4 dots apart and STRADDLE the line 2→3 boundary: its
 deferred block retires within ~6 dots of the line end. Ours retires ~36 dots
@@ -416,8 +415,8 @@ other side; do not sweep it without re-running the whole `dma` cluster.
 
 `dma/hdma_pc_7ffe` and `dma/late_gdma_pc_7ffe_1` put the `ldh (FF55),a` that
 requests a block at **`$7FFE`**, so the CPU's next opcode fetch comes from
-**`$8000` — the VRAM the block writes**. SameBoy's `GB_cpu_run` reads the
-opcode first and only then calls `GB_hdma_run`, so the fetch runs the OLD byte
+**`$8000` — the VRAM the block writes**. The opcode is read
+first and only then does the block run, so the fetch runs the OLD byte
 (`$FA`, `ld a,(nnnn)`) while both operand reads come from the copied block —
 traced: `$8000 op=fa`, block, then `pc=$8003` with `A = ($FFFF) = IE = $02`
 (`late_gdma_pc_7ffe_1`'s fetch lands in mode 2, so VRAM is readable; its `_2`
@@ -452,7 +451,7 @@ data-read yield waits on that frame.
 ## Disabling the LCD retires one armed HBlank block (2026-08-06, +1/−0)
 
 Turning the display off while an HBlank transfer is armed copies one block,
-then disarms (gambatte's `lcdcChange` disable branch reads as no copy, but
+then disarms (a model that skips the copy on LCD-off is wrong:
 hardware copies first):
 `dma/hdma_disable_display_1` [Cgb] arms `$80`, writes LCDC `$00` and reads the
 destination back wanting the COPIED value; its `_2` sibling, one M-cycle later,
@@ -468,10 +467,10 @@ survive (a re-enable copies nothing further); no ROM pins revival. Unit test
 
 ## The arm window ends one dot before the wrap (2026-12-05, +1/−0)
 
-SameBoy (memory.c `GB_IO_HDMA5`) sets `hdma_on` at an HBlank arm when
-`(STAT & 3) == 0 && display_state != 7`: the STAT register keeps reading mode 0
-through the line wrap, and only state 7 — the one dot before the line's mode-2
-STAT write — is excluded. Traced on the `hdma_late_enable` family, SameBoy's
+SameBoy flags a block at an HBlank arm when the STAT register reads mode 0 and
+the display is not in its last pre-line-start dot: the register keeps reading mode 0
+through the line wrap, and only that one dot before the line's mode-2
+STAT write is excluded. Traced on the `hdma_late_enable` family, SameBoy's
 line-start sequence lands on our frame as: `current_line++` at our dot 452,
 state 6 ending at 455, state 7 over 455..456, mode 2 at our wrap. So the window
 runs to our dot 454 (raw position; `hdma_arm_window`).
@@ -498,27 +497,27 @@ for its frame. The table's dots are the earlier clock's; on the derived clock
 
 Three SameBoy rules, ported together; each was traced on the rows below.
 
-1. **The halt's prefetch is an opcode fetch and never yields.** SameBoy's
-   `halt()` performs `cycle_read(gb, gb->pc)` and sets `halted`; neither it nor
-   the halted branch of `GB_cpu_run` calls `GB_hdma_run`. A block flagged
-   during that prefetch therefore stays pending (`hdma_on`) through the whole
+1. **The halt's prefetch is an opcode fetch and never yields.** The HALT
+   reads the next opcode byte and sets halted; neither it nor
+   the halted loop runs a block. A block flagged
+   during that prefetch therefore stays pending through the whole
    halt and runs after the first post-wake opcode fetch. The idle prefetch
    goes through `Bus::fetch` like any opcode fetch, so the request is still
    pending when the gate engages (`HaltHdmaState::Requested`) and the wake
    re-flags it.
-2. **The deferred block is an ordinary block.** SameBoy runs the same
-   `GB_hdma_run` at the wake — two lead-in cycles, the copy, and the two
+2. **The deferred block is an ordinary block.** The wake runs the same
+   block routine — two lead-in cycles, the copy, and the two
    trailing cycles in single speed — so the wake block costs the full nine
-   M-cycles, with no gambatte-style `cc -= 4` shortening.
-3. **A trigger raised while a block copies is swallowed.** `GB_hdma_run`
-   ends each block with `else if (gb->hdma_on_hblank) gb->hdma_on = false;`,
-   clearing any `hdma_on` the display set during the copy, so an hblank that
+   M-cycles, with no 4-cycle shortening.
+3. **A trigger raised while a block copies is swallowed.** SameBoy
+   ends each HBlank-mode block by clearing any request the display set
+   during the copy, so an hblank that
    begins under a running block does not fire a second one. The edge detector
    drops a trigger while the block owns the bus (`vram_dma_owns_bus`; the teardown M-cycle is
    outside it, matching SameBoy's single-speed tail closely enough at
    M-cycle grain).
 
-Traced (SameBoy `fp`, line-wrap anchored; ours in line dots):
+Traced (SameBoy absolute ticks, line-wrap anchored; ours in line dots):
 
 | row | trigger | SameBoy | ours before | ours now |
 |---|---|---|---|---|
@@ -544,12 +543,11 @@ the 32-dot rung-4 gap was the block moving into the prefetch, not the wake.
 
 ## The STOP's own cycle keeps its block (2026-12-05, +8/−0)
 
-SameBoy's `stop()` flushes the STOP opcode's own M-cycle, then calls
-`enter_stop_mode` (`stopped = true`), then reads the skipped byte. display.c
-sets `hdma_on` at an hblank only while `!halted && !stopped`, and nothing runs
-`GB_hdma_run` until a run-mode fetch, so a block flagged in that first cycle
+SameBoy flushes the STOP opcode's own M-cycle, then enters stop mode, then reads
+the skipped byte. It flags a block at an hblank only while not halted or stopped, and nothing runs
+a block until a run-mode fetch, so a block flagged in that first cycle
 survives the pause while one flagged a cycle later is lost. Traced (SameBoy
-`fp`, half-dots):
+absolute ticks, half-dots):
 
 | row | STOP fetch | hblank point | SameBoy | want |
 |---|---|---|---|---|
@@ -579,8 +577,7 @@ Lifts `hdma_late_m3speedchange_read_hdmadst00_scx{1,2}{,_ds}_2`,
 `hdma_transition_speedchange_oamdma` (want `$71`, ours `$72`) also triggers
 on the STOP cycle's end and now copies inside the pause; the OAM DMA is frozen
 there, so the index is unchanged. SameBoy's `$71` comes from
-`leave_stop_mode`'s OAM-DMA catch-up at the START of the pause (`dma_cycles =
-4; GB_dma_run`), which also makes it fail
+an OAM-DMA catch-up at the START of the pause, which also makes it fail
 `oamdma/oamdmasrcC0_speedchange_readC000` (`12`, want `11`) — a trade, not
 ported.
 

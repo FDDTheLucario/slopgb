@@ -10,9 +10,8 @@
 /// Eighth-grid sub-cc phase model. An M-cycle spans 4 cc = 8 *eighths*; PPU
 /// events commit and CPU observers sample at sub-cc phases within it.
 /// `MID_PHASE` is the cc+2 observer phase (the M-cycle midpoint a
-/// tick-then-access read effectively samples at — gambatte's access offset
-/// two dots before our cc+4 end-sampled view, which is the full M-cycle = 8
-/// eighths). See [`edge_eighth`] / [`obs_pre_edge`] and the dot-loop in
+/// tick-then-access read effectively samples at — two dots before our cc+4
+/// end-sampled view, which is the full M-cycle = 8 eighths). See [`edge_eighth`] / [`obs_pre_edge`] and the dot-loop in
 /// [`Interconnect::tick_machine`].
 pub(super) const MID_PHASE: u8 = 4;
 
@@ -58,8 +57,7 @@ pub(super) fn obs_pre_edge(obs: u8, edge: u8) -> bool {
 /// The boundary events that commit a per-M-cycle sub-cc edge. The enum lets one
 /// event carry its own sub-dot lead/lag via [`event_phase`]'s `lead_eighths`
 /// without moving the dot-clocked pixel pipe — the cc-exact boundary positions
-/// from the gambatte xpos formulas (e.g. the CGB palette unblock trails the
-/// mode-0 IRQ rise by a half-dot, m0Time=xpos+7 vs IRQ+6).
+/// (e.g. the CGB palette unblock trails the mode-0 IRQ rise by a half-dot).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum EdgeKind {
     /// The mode-0 STAT IRQ rise (consumed by the halt-exit sampler, not stamped).

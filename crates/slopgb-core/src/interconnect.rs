@@ -55,8 +55,7 @@ const IF_MASK: u8 = 0x1F;
 /// IF bit 1 (STAT), for the line-0 OAM-rise dispatch-late mask.
 const IF_STAT_BIT: u8 = 0x02;
 
-/// OAM DMA source classes (gambatte-core memptrs.h `OamDmaSrc`, classified
-/// from the FF46 page by memory.cpp `oamDmaInitSetup`). The class decides
+/// OAM DMA source classes, classified from the FF46 page. The class decides
 /// what the engine reads and which address pages a CPU access conflicts
 /// with while a byte is in flight (gbctr "OAM DMA": the DMA controller
 /// drives the bus it reads from).
@@ -72,7 +71,7 @@ enum DmaSrcKind {
     /// decoding re-reads WRAM there, acceptance/oam_dma/sources-GS).
     Wram,
     /// FF46 $E0-$FF on CGB/AGB: the engine reads the idle bus value $FF
-    /// (gambatte memory.cpp `oamDmaSrcPtr` → `rdisabledRam`).
+    /// (no source memory is selected).
     Invalid,
 }
 
@@ -116,8 +115,7 @@ struct MCycleTrace {
     out: Vec<u8>,
 }
 
-/// HBlank DMA arming, mirroring gambatte-core's `memevent_hdma` time
-/// encoding (video.cpp `enableHdma`/`disableHdma`/`lcdcChange`):
+/// HBlank DMA arming, encoded in the next-block time:
 /// `disabled_time` = off, `disabled_time - 1` = armed with the LCD off,
 /// a real mode-0 time = armed with the LCD on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,9 +126,8 @@ enum HdmaMode {
 }
 
 /// A flagged VRAM-DMA request, serviced at the head of the CPU's next bus
-/// operation (gambatte-core `flagHdmaReq`/`flagGdmaReq` set the
-/// `intevent_dma` event; see [`Interconnect::service_vram_dma`] for the
-/// exact seam the `_1`/`_2` ROM pairs pin).
+/// operation (see [`Interconnect::service_vram_dma`] for the exact seam the
+/// `_1`/`_2` ROM pairs pin).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VramDmaReq {
     /// One 16-byte HBlank block.
@@ -144,9 +141,8 @@ enum VramDmaReq {
 }
 
 /// HBlank-DMA bookkeeping across a halt (HALT, deep STOP, or the
-/// speed-switch pause) — gambatte-core memory.h `HdmaState`. While the
-/// core clock is gated the LCD's mode-0 entries do not flag block requests
-/// (video.h `EventTimes::flagHdmaReq` is suppressed while halted); this
+/// speed-switch pause). While the core clock is gated the LCD's mode-0
+/// entries do not flag block requests; this
 /// records what the wake must re-evaluate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HaltHdmaState {
@@ -190,8 +186,8 @@ pub struct Interconnect {
     /// simply restarts from 0 on load.
     halt_cycles: u64,
     /// A CGB single-speed WriteCpu-conflict engine write (FF41/FF0F/FF45) just
-    /// committed one PPU dot into the next M-cycle (SameBoy `GB_CONFLICT_
-    /// WRITE_CPU` lands the CPU value 1 T past the M-cycle boundary). The write
+    /// committed one PPU dot into the next M-cycle (the CPU value lands 1 T past
+    /// the M-cycle boundary). The write
     /// borrowed that dot ahead of `write_no_tick`, so the next `tick_machine`
     /// ticks 3 PPU dots (skip cc 1) to restore CPU/PPU phase.
     eager_wr_borrow: bool,
@@ -240,16 +236,14 @@ pub struct Interconnect {
     /// pending (`stop_div_reset_step`). 0 when none is in flight.
     stop_div_reset_in: u8,
     /// The running CPU's interrupt dispatch is mid-sequence: a flagged VRAM
-    /// DMA block must not steal the bus until it finishes (SameBoy calls
-    /// `GB_hdma_run` only after an opcode fetch). Set and cleared inside one
+    /// DMA block must not steal the bus until it finishes (a block starts only
+    /// after an opcode fetch). Set and cleared inside one
     /// dispatch, so it is always false at an instruction boundary.
     dma_dispatch_hold: bool,
-    /// Dispatch-ack source sync-ahead (gambatte-core memory.cpp
-    /// `Memory::ackIrq`): a dispatch's IF clear lands slightly *into* the
-    /// low-push M-cycle, so it also consumes a re-set of the acked source just
-    /// after the ack — `updateSerial(cc + 3 + isCgb())`,
-    /// `updateTimaIrq(cc + 2 + isCgb())`, `lcd_.update(cc + 2)` run before
-    /// `intreq_.ackIrq(bit)`. On the tick-then-access grid: a timer/serial set
+    /// Dispatch-ack source sync-ahead: a dispatch's IF clear lands slightly
+    /// *into* the low-push M-cycle, so it also consumes a re-set of the acked
+    /// source just after the ack (serial 3 + CGB dots, timer 2 + CGB, LCD 2).
+    /// On the tick-then-access grid: a timer/serial set
     /// from the next tick(s) and a STAT/VBlank rise in the first 2 dots of the
     /// next tick are swallowed by the preceding [`Bus::ack`]. The single-speed
     /// 2-dot LCD window deliberately does NOT reach the line-anchored rises'
@@ -276,7 +270,7 @@ pub struct Interconnect {
     /// [`Self::oam_dma_tick`]).
     dma_oam_owned_prev: bool,
     /// The byte copied by this M-cycle's controller advance, committed to
-    /// OAM at the head of the next one (gambatte's end-of-cycle copy
+    /// OAM at the head of the next one (the end-of-cycle copy
     /// timestamp — see [`Self::oam_dma_commit_pending`]). A conflicted
     /// CPU write derails into this slot before it lands.
     dma_pending_oam: Option<(u8, u8)>,
@@ -287,20 +281,20 @@ pub struct Interconnect {
     dma_conflict: Option<DmaConflict>,
     /// FEA0-FEFF on CPU CGB C ([`Model::Cgb`]): 24 bytes of extra OAM RAM,
     /// mirrored 4 times because low-address bits 3-4 don't decode (Pan
-    /// Docs "FEA0-FEFF range" revisions 0-D; gambatte-core memory.cpp
-    /// indexes `(addr - 0xFE00) & 0xE7`). CPU CGB E, AGB and the DMG family
+    /// Docs "FEA0-FEFF range" revisions 0-D; the index is
+    /// `(addr - 0xFE00) & 0xE7`). CPU CGB E, AGB and the DMG family
     /// never touch this (see [`Self::prohibited_read`]).
     extra_oam: [u8; 24],
 
     // CGB VRAM DMA (FF51-FF55).
     /// Live source address counter as assembled from HDMA1/2 writes and
-    /// advanced by the engine (gambatte memory.cpp `dmaSource_`).
+    /// advanced by the engine.
     hdma_src: u16,
     /// Live destination counter, FULL 16 bits: only the VRAM write masks
     /// it to 0x1FFF, and the transfer terminates when the counter crosses
-    /// 0x10000 (gambatte `dmaDestination_`; SameBoy `hdma_current_dest`).
+    /// 0x10000.
     hdma_dst: u16,
-    /// FF55 as the live register (gambatte `ioamhram_[0x155]`): bits 0-6 =
+    /// FF55 as the live register: bits 0-6 =
     /// remaining blocks - 1, bit 7 set = no HBlank transfer registered
     /// (completion, cancel, or halted abort). Reads back verbatim.
     hdma5: u8,
@@ -335,9 +329,7 @@ pub struct Interconnect {
     /// Set for the stolen byte-copy M-cycles of a VRAM DMA service (not
     /// the teardown cycle): the VRAM DMA owns the bus, so the OAM DMA
     /// controller performs no source reads of its own — it advances by
-    /// latching the VRAM DMA's bus traffic instead (gambatte memory.cpp
-    /// `dma()` sets `lastOamDmaUpdate_ = disabled_time` around its copy
-    /// loop and advances `oamDmaPos_` inline; see
+    /// latching the VRAM DMA's bus traffic instead (see
     /// [`Self::oam_dma_bus_capture`]).
     vram_dma_owns_bus: bool,
 

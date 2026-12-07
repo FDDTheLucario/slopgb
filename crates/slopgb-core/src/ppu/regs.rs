@@ -75,10 +75,9 @@ impl Ppu {
         // A staged mid-mode-3 render write (SCY/SCX/BGP/OBP) SURVIVES the
         // architectural write and strobe-commits at the render frame instead of
         // the leading edge (the io write lands at the write M-cycle's END —
-        // `GB_advance_cycles` runs the display coroutine BEFORE the write commits,
-        // memory.c / sm83_cpu.c — so the pixel pipe sees the new value only from
+        // the display advances BEFORE the write commits, so the pixel pipe sees the new value only from
         // the next dot). Collapsing it here onto the write's edge would merge the
-        // late_scx/late_disable/late_wx render-length legs SameBoy separates by
+        // late_scx/late_disable/late_wx render-length legs separate by
         // whether the commit lands before/after the fine-scroll comparator's first
         // sample (`late_scx4`). LCDC lands via the split `render_lcdc` view.
         // The render-frame debt ([`Ppu::stage_write`]) keeps the staged commit
@@ -234,8 +233,7 @@ impl Ppu {
             self.line = 0;
             self.dot = 0;
             self.ly = 0;
-            // The alignment shadow re-anchors at enable, like
-            // SameBoy's `double_speed_alignment = 0` (memory.c:1510).
+            // The alignment shadow re-anchors at enable.
             self.sb_dsa8 = 0;
             self.glitch_line = true;
             // Hardware keeps the panel blank for the whole first frame

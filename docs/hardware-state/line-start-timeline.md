@@ -776,7 +776,7 @@ and x 13 darker than either shade (lines 16-31: 104 and 98 against 116-121
 for the eleven pixels between and 167 past them): an OR of the two values,
 which no single instant draws. Age's author compared at one pixel: the unclipped
 pulse of line 52 is x 5-17 on `-dmgC`, 6-17 on `-ncmBC` and 5-16 on `-ncmE`.
-SameBoy stages the same OR for one cycle (`GB_CONFLICT_PALETTE_DMG`).
+SameBoy stages the same OR for one cycle.
 
 A `_dmg08.png` is not a capture. In the history of
 pokemon-speedrunning/gambatte-core, which keeps the SVN log:
@@ -904,7 +904,7 @@ The untagged picture is not a capture, and the tagged one supersedes it
 | revision | what happened |
 |---|---|
 | svn r6, 2007-08-22, "Add hwtests" | `hwtests/scx_during_m3/offset_3/` added as ROM binaries and PNGs, no runner. `scx_during_m3_ds_3.png`, byte for byte today's file, is the one `_ds` picture of the directory with GIMP's 72.009 dpi tag (the DMG pictures `_2`, `_3`, `_4` carry it with "Created with The GIMP"); its 2723 white pixels are `#FFFFFF`, which gambatte's CGB conversion cannot output, and two pixels of line 0 keep the `#F8F8F8` of the screenshot it was painted over. The ROM shipped today is a later rebuild (`jp` → `jr` in the set-up, one `nop` less before the LCD-on write; the handler is the same) |
-| svn r245, 2011-01-06 | the first `testrunner.cpp`: `_out` hex names only |
+| svn r245, 2011-01-06 | the first test runner: `_out` hex names only |
 | svn r246, 2011-07-23, "tons of re (cgb _and_ dmg)" | the directory moved to `old/`; `scx_0360c0/` added, the same handlers over tiles that mark each tile's edge pixels, its `_ds` rungs with `_cgb.png` references. The runner opens tagged PNGs only (`_dmg08`, `_cgb`), as it does today |
 | 2015-03-23, "hwtests: indicate cgb revision tested" | `_cgb.png` → `_cgb04c.png` (CPU CGB C) |
 
@@ -923,7 +923,7 @@ value still there.
 
 The row is out of the matrix: `SUPERSEDED_BARE_PNG` in
 `tests/gbtr/gambatte.rs` drops the bare picture, and the ROM, which has no
-other, is counted among the exemptions. (Upstream's `testrunner.cpp`
+other, is counted among the exemptions. (Upstream's test runner
 compares frames under the mask `$F8F8F8`; ours compares exactly, so 2294 of
 the row's 2723 differing pixels were that white and 429, three a line, the
 column.)

@@ -548,7 +548,7 @@ fn mbc30_8bit_romb_on_4mb_rom() {
 #[test]
 fn mbc30_detected_by_64kb_ram() {
     // 64 KiB RAM (8 banks) implies MBC30 even with a small ROM
-    // (SameBoy Core/mbc.c detection; Pokemon Crystal JP shape).
+    // (Pokemon Crystal JP shape).
     let mut c = cart(0x13, 4, 5);
     // 8-bit ROMB: 0x80 stays bank 128 (masked to the 4-bank ROM = 0),
     // not the 7-bit chip's zero-substituted bank 1.

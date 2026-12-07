@@ -61,7 +61,7 @@ fn opcode_cycle_table_smoke() {
 
 /// SPC700 base-cycle counts transcribed *independently* from the published
 /// opcode timing table (nocash **fullsnes** "SPC700 Opcodes" / anomie's SPC700
-/// doc — the base counts bsnes and blargg's SPC_DSP also use). A second,
+/// doc — the base counts other SPC700 emulators also use). A second,
 /// hand-entered copy: since `execute()` returns `CYCLES[op]` verbatim for the
 /// unconditional opcodes, only an outside reference like this can catch a wrong
 /// `CYCLES` entry without the SingleStepTests dataset. Conditional ops list the

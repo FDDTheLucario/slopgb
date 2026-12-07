@@ -103,8 +103,7 @@ fn oam_bug_internal_cycle_value_corrupts_via_tick_addr() {
 
 #[test]
 fn oam_bug_increase_read_uses_the_read_increase_pattern() {
-    // POP/LD A,(HL+) style reads: special pattern at rows 4..=18
-    // (SameBoy v0.12.1 GB_trigger_oam_bug_read_increase).
+    // POP/LD A,(HL+) style reads: special pattern at rows 4..=18.
     let mut b = ic_lcd_on(Model::Dmg);
     park_before_oam_row(&mut b, 0x20);
     fill_oam_distinct(&mut b);
@@ -150,8 +149,8 @@ fn oam_bug_suppressed_while_the_core_clock_is_gated() {
 #[test]
 fn oam_bug_suppressed_while_oam_dma_copies() {
     // While the DMA engine owns OAM, CPU-side $FExx traffic does not
-    // corrupt (the interplay is untested on hardware — SameBoy leaves
-    // the same Todo — so the conservative gate wins). The DMA source
+    // corrupt (the interplay is untested on hardware, so the
+    // conservative gate wins). The DMA source
     // mirrors the OAM contents so the copy itself is invisible.
     let mut b = ic_lcd_on(Model::Dmg);
     for i in 0..0xA0u16 {

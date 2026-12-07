@@ -3,7 +3,7 @@
 
 //! SGB attribute-grid fills, palette-RAM select, and the sound / data / flag
 //! command handlers. A second `impl SgbView` block (`use super::*`); layouts
-//! cite Pan Docs "SGB Command $xx" and SameBoy `Core/sgb.c::command_ready`.
+//! cite Pan Docs "SGB Command $xx".
 
 use super::*;
 
@@ -62,7 +62,7 @@ impl SgbView {
 
     /// ATTR_LIN ($05): byte 1 = number of 1-byte line entries. Each entry:
     /// bit7 = horizontal (a row) vs vertical (a column), bits5-6 = palette,
-    /// bits0-4 = line index. (SameBoy `ATTR_LIN`.)
+    /// bits0-4 = line index.
     pub(super) fn attr_lin(&mut self, cmd: &[u8]) {
         let count = usize::from(cmd[1]).min(cmd.len().saturating_sub(2));
         for i in 0..count {
@@ -87,7 +87,6 @@ impl SgbView {
     /// ATTR_DIV ($06): split the screen on a row/column into three palettes.
     /// byte 1: bits0-1 = high (after the line), bits2-3 = low (before), bits4-5
     /// = middle (on the line), bit6 = horizontal. byte 2 bits0-4 = line.
-    /// (SameBoy `ATTR_DIV`.)
     pub(super) fn attr_div(&mut self, cmd: &[u8]) {
         let high = cmd[1] & 3;
         let low = (cmd[1] >> 2) & 3;
@@ -112,7 +111,7 @@ impl SgbView {
     /// ATTR_CHR ($07): per-cell writes from a start cell in a specified order.
     /// bytes 1-2 = start x,y; bytes 3-4 = count (LE); byte 5 = direction
     /// (0 = left→right then down, 1 = top→bottom then right); bytes 6.. = 2
-    /// bits/cell, 4 cells per byte, high pair first. (SameBoy `ATTR_CHR`.)
+    /// bits/cell, 4 cells per byte, high pair first.
     pub(super) fn attr_chr(&mut self, cmd: &[u8]) {
         let mut x = cmd[1];
         let mut y = cmd[2];
@@ -151,7 +150,7 @@ impl SgbView {
     }
 
     /// ATTR_SET ($16): install one of the 45 ATTR_TRN'd attribute files. byte 1
-    /// bits0-5 = file index; bit6 also cancels MASK_EN. (SameBoy `ATTR_SET`.)
+    /// bits0-5 = file index; bit6 also cancels MASK_EN.
     pub(super) fn attr_set(&mut self, cmd: &[u8]) {
         self.load_attribute_file(cmd[1] & 0x3F);
         if cmd[1] & 0x40 != 0 {
@@ -160,8 +159,7 @@ impl SgbView {
     }
 
     /// Expand a 45-file × 90-byte ATTR_TRN attribute file into the live 360-cell
-    /// map: 2 bits/cell, 4 cells/byte, high pair first (SameBoy
-    /// `load_attribute_file`). Indices past 0x2C are ignored.
+    /// map: 2 bits/cell, 4 cells/byte, high pair first. Indices past 0x2C are ignored.
     pub(super) fn load_attribute_file(&mut self, file: u8) {
         if file > 0x2C {
             return;
@@ -182,7 +180,6 @@ impl SgbView {
     /// selector is a 9-bit index (byte + low bit of the next byte). Entry 0 of
     /// all four is forced to palette-0 color 0 (the shared background). byte 9
     /// bit7 also runs an ATTR_SET (byte 9 bits0-5), bit6 cancels MASK_EN.
-    /// (SameBoy `PAL_SET`.)
     pub(super) fn pal_set(&mut self, cmd: &[u8]) {
         for p in 0..4 {
             let idx = usize::from(cmd[1 + p * 2]) | (usize::from(cmd[2 + p * 2] & 1) << 8);

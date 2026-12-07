@@ -37,7 +37,7 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // is modelled as an opcode fetch (bus reads have no side effects;
         // only the M-cycle of time matters) that is rolled back while the
         // wake condition stays false. Like any opcode fetch it never yields
-        // to a VRAM-DMA block (SameBoy's `halt()` runs no `GB_hdma_run`): a
+        // to a VRAM-DMA block: a
         // block flagged during it is deferred to the wake.
         let pc_before = cpu.regs.pc;
         let opcode = fetch_opcode(cpu, bus);
@@ -46,8 +46,8 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // `pending()` view (see `Bus::pending_halt_wake`): an IF bit
         // committed after it — in practice the timer reload's IF — keeps
         // the CPU halted one more cycle. The same sample feeds both the
-        // IME=1 dispatch and the IME=0 resume (SameBoy sm83_cpu.c,
-        // `GB_cpu_run`: one `interrupt_queue` sample serves both paths).
+        // IME=1 dispatch and the IME=0 resume (one interrupt sample serves
+        // both paths).
         if bus.pending_halt_wake_mid() == 0 {
             cpu.regs.pc = pc_before;
             cpu.halt_ir.get_or_insert(opcode);
@@ -163,8 +163,7 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     // Integration fix: the IE & IF check happens at the *end* of the opcode
     // fetch M-cycle, so an IF bit raised by that very cycle's tick still
     // triggers a dispatch; the fetched opcode is then discarded (PC is not
-    // incremented) and re-fetched after the dispatch. This is mooneye-gb's
-    // `prefetch_next` model; the pass counters of
+    // incremented) and re-fetched after the dispatch. The pass counters of
     // acceptance/serial/boot_sclk_align-dmgABCmgb and acceptance/intr_timing
     // pin the aborting behavior on hardware.
     let pc_before = cpu.regs.pc;
@@ -217,7 +216,7 @@ fn dispatch_interrupt(cpu: &mut Cpu, bus: &mut impl Bus) {
     let low_addr = cpu.regs.sp;
     // A low push onto IF itself is read OLD — the vector comes from the
     // pre-push flags, the acknowledge below then clears its bit out of the
-    // pushed value (SameBoy sm83_cpu.c `cycle_write_if`; gambatte
+    // pushed value (gambatte
     // irq_precedence/late_if_via_sp_if_1, want FD).
     let if_pre_push = (low_addr == 0xFF0F).then(|| bus.iflags());
     bus.write(low_addr, pc as u8);
@@ -519,7 +518,7 @@ fn op_halt(cpu: &mut Cpu, bus: &mut impl Bus) {
     // IME=1 (or EI-pending) with IE & IF already nonzero at the entry view:
     // the halt is NOT entered and PC rewinds to the HALT itself, so the
     // dispatched ISR returns INTO the halt and it re-executes with the IF bit
-    // consumed (SameBoy halt() sm83_cpu.c:1043-1047: `halted = false; pc--`).
+    // consumed.
     // Gated by `halt_entry_rewind`; the alternative halted+wake shape ran the
     // whole post-wake stream one halt round early (`late_m0int_halt_m0stat_*`).
     if bus.halt_entry_rewind() {
@@ -533,8 +532,7 @@ fn op_stop(cpu: &mut Cpu, bus: &mut impl Bus) {
     // Per the STOP flowchart in Pan Docs ("Using the STOP Instruction"):
     // with no interrupt pending STOP is a 2-byte opcode and the byte after
     // it is skipped — at the cost of a real read M-cycle, performed inside
-    // `Bus::stop` (SameBoy sm83_cpu.c stop(): `cycle_read(gb, gb->pc++)`
-    // gated on no pending interrupt); with IE & IF != 0 it stays a 1-byte
+    // `Bus::stop`, gated on no pending interrupt; with IE & IF != 0 it stays a 1-byte
     // opcode with no read. Branches not modelled (the joypad input state
     // is not visible through `Bus`): a held button turns STOP into a
     // 1-byte HALT (or a plain 1-byte NOP if an interrupt is also pending).
@@ -593,8 +591,7 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
         0x1A => cpu.regs.a = bus.read(cpu.regs.de()),
         // The 16-bit inc/dec unit adjusts HL in the same M-cycle as the
         // read, which selects the OAM bug's "read during increase"
-        // pattern when HL is in $FE00-$FEFF (SameBoy v0.12.1 ld_a_dhli/
-        // ld_a_dhld; blargg oam_bug/8-instr_effect test 5). The HL+/-
+        // pattern when HL is in $FE00-$FEFF (blargg oam_bug/8-instr_effect test 5). The HL+/-
         // *store* variants above stay plain writes: the write-pattern
         // corruption already covers them and no distinct write+increase
         // pattern is documented.
@@ -738,7 +735,7 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
         }
         // PUSH: internal cycle *before* the writes (POP has none). The
         // not-yet-decremented SP rides the address bus during it — the
-        // 16-bit dec unit is preparing the push (SameBoy push_rr; blargg
+        // 16-bit dec unit is preparing the push (blargg
         // oam_bug/2-causes test 9 corrupts on PUSH with SP=$FE00).
         0xC5 | 0xD5 | 0xE5 | 0xF5 => {
             bus.tick_addr(cpu.regs.sp);
@@ -760,7 +757,7 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
         }
         0xE9 => cpu.regs.pc = cpu.regs.hl(),
         // CALL nn: fetch, lo, hi, internal, push hi, push lo. Like PUSH,
-        // the internal cycle drives SP (SameBoy call_a16/call_cc_a16).
+        // the internal cycle drives SP.
         0xCD => {
             let nn = imm16(cpu, bus);
             bus.tick_addr(cpu.regs.sp);
@@ -821,7 +818,7 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
             cpu.regs.set_hl(r);
         }
         // LD SP,HL: the internal cycle drives the transferred value
-        // (SameBoy ld_sp_hl passes the new SP to its OAM bug check).
+        // (the OAM bug check sees the new SP).
         0xF9 => {
             cpu.regs.sp = cpu.regs.hl();
             bus.tick_addr(cpu.regs.sp);

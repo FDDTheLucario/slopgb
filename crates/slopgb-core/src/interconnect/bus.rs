@@ -27,7 +27,7 @@ impl Bus for Interconnect {
         let value = self.read_no_tick(addr);
         // FF0F read-frame peek: the CGB LYC/STAT engine rise lands beyond the
         // cc+0 read, so the raw `intf` misses the deterministically-imminent bit
-        // SameBoy's events-first read frame has already folded. Fold it in as a
+        // an events-first read frame has already folded. Fold it in as a
         // verdict-only value peek (`Ppu::ff0f_stat_peek`) — the same
         // VALUE-at-cc+4 shape as the halt-entry peek. `intf` is untouched; the
         // rise still folds at its own dot.
@@ -58,7 +58,7 @@ impl Bus for Interconnect {
         // Write-conflict commit: a CGB single-speed WriteCpu-conflict engine
         // write (FF41 STAT / FF0F IF / FF45 LYC) commits its engine-visible
         // effect (`eng_stat`/`intf`/LYC compare) ONE T past the M-cycle boundary
-        // in SameBoy (`GB_CONFLICT_WRITE_CPU`), not at the boundary where the
+        // on hardware, not at the boundary where the
         // whole-M-cycle tick lands `write_no_tick`. At single speed 1 T = 1 dot,
         // so borrow the next M-cycle's first PPU dot here — running this dot's
         // engine tick (folding any co-instant STAT rise into `intf` FIRST)

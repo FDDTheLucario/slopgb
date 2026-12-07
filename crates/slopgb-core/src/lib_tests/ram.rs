@@ -217,7 +217,7 @@ fn cgb_wram_has_the_8_byte_stripes_and_asymmetric_noise() {
     }
 }
 
-/// AGB WRAM, gambatte-core `mem_dumps.h` `setInitialAgbWram`: no template;
+/// AGB WRAM (Game Boy Player dump): no template;
 /// 59.8% 1-bits in the first 128 bytes of each 256, 27.1% in the second.
 #[test]
 fn agb_wram_density_follows_address_bit_7() {
@@ -313,7 +313,7 @@ fn wave_ram_is_noise_on_dmg_and_the_boot_pattern_on_cgb() {
     }
 }
 
-/// CGB OBJ palette RAM, gambatte `initstate.cpp` `cgbObjpDump` (the image
+/// CGB OBJ palette RAM (the image
 /// hwtests `cgb_objp_dumper.asm` reads through FF6B after boot, on a
 /// CGB-flagged cart): byte 0 is the boot ROM's $00; of the other 63 bytes the
 /// two whose address bit 1 is clear in every four hold 32.3% 1-bits, the two

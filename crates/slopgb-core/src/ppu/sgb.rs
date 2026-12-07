@@ -8,7 +8,7 @@
 //! The ICD2 command-packet *receiver* lives in [`crate::joypad`]; a completed
 //! non-MLT_REQ command is forwarded here from the interconnect's P1 write site
 //! (`Joypad::take_sgb_command` → [`Ppu::sgb_command`]). This module is a faithful
-//! HLE port of SameBoy `Core/sgb.c` (`command_ready` / `GB_sgb_render`) — the
+//! HLE port of SameBoy's SGB support — the
 //! palettes, attribute grid, window mask, the screen-capture VRAM transfers
 //! (`*_TRN`), the 256×224 border composite, and the sound/flag/data command
 //! state (the SNES-side audio/data seams).
@@ -16,7 +16,7 @@
 //! **The VRAM-transfer trap:** the `*_TRN` commands do NOT read VRAM. The SNES
 //! captures the *rendered Game Boy screen* and reads its 2-bit pixel shades as
 //! packed 4bpp data — 160×144 pixels → 4096 bytes (Pan Docs "SGB Functions —
-//! VRAM Transfer"; SameBoy `GB_sgb_render`'s `pixel_to_bits` packing). Since
+//! VRAM Transfer"). Since
 //! [`Ppu::frame`] is already XRGB8888, the shade information is retained in a
 //! separate [`SgbView::shade_buf`] filled during render (SGB-gated).
 //!
@@ -49,7 +49,7 @@ pub(super) const TRN_CAPTURE_DELAY: u32 = 70_224;
 
 /// `pending_transfer` destination codes: which buffer the next captured screen
 /// (4096 bytes) is routed into. Stored as a `u8` so the save-state stream stays
-/// a flat scalar (SameBoy's `transfer_dest`).
+/// a flat scalar.
 pub(super) const TR_PAL: u8 = 0; // PAL_TRN  → ram_palettes (512 palettes × 4 colors)
 pub(super) const TR_ATTR: u8 = 1; // ATTR_TRN → attr_files (45 files × 90 bytes)
 pub(super) const TR_CHR0: u8 = 2; // CHR_TRN  → border tiles, bank 0 (tiles 0-127)
@@ -89,7 +89,7 @@ pub(super) struct SgbView {
     attr: [u8; 360],
     mask: u8,
 
-    /// The live 2-bit shade of every rendered pixel (SameBoy `screen_buffer`),
+    /// The live 2-bit shade of every rendered pixel,
     /// filled in `render/sprite.rs::output_pixel`. The source a `*_TRN` capture
     /// reads — NOT `front`, whose shade is lost to XRGB8888.
     shade_buf: Box<[u8; SCREEN_PIXELS]>,
@@ -109,7 +109,7 @@ pub(super) struct SgbView {
     /// CHR_TRN border tile data: 256 tiles × 32 bytes (SNES 4bpp), banks 0/1.
     border_tiles: Box<[u8; 8192]>,
     /// PCT_TRN border data: 32×32 tilemap (LE u16, offset 0) + 4 border palettes
-    /// 4-7 (16 BGR555 colors each, offset 0x800). SameBoy `border.raw_data`.
+    /// 4-7 (16 BGR555 colors each, offset 0x800).
     border_raw: Box<[u8; 2176]>,
     /// A CHR_TRN and a PCT_TRN have both landed — the border is displayable.
     has_chr: bool,
@@ -229,7 +229,7 @@ impl SgbView {
 
     /// Parse one completed SGB command packet stream (`cmd` = the command's
     /// bytes, `cmd[0]` = command number × 8 + packet count). Dispatch mirrors
-    /// SameBoy `command_ready` (`Core/sgb.c`); the per-command layouts are cited
+    /// the SGB command table; the per-command layouts are cited
     /// on each handler. MLT_REQ ($11) never arrives here — it is executed by the
     /// joypad receiver, the only command with a Game-Boy-bus-visible effect.
     fn sgb_command(&mut self, cmd: &[u8]) {
@@ -280,8 +280,7 @@ impl SgbView {
 
     /// PAL01/23/03/12 ($00-$03): `a`/`b` are the two palettes the command names.
     /// Color 0 (bytes 1-2) is the shared background written to entry 0 of *all
-    /// four* palettes; colors 1-3 fill `a`'s entries 1-3, colors 4-6 fill `b`'s
-    /// (SameBoy `pal_command`).
+    /// four* palettes; colors 1-3 fill `a`'s entries 1-3, colors 4-6 fill `b`'s.
     fn set_pal(&mut self, cmd: &[u8], a: usize, b: usize) {
         let color = |k: usize| bgr555(cmd[1 + 2 * k], cmd[2 + 2 * k]);
         let bg = color(0);

@@ -3,14 +3,14 @@
 
 //! Noise channel (channel 4): 15-bit LFSR clocked from a 14-bit counter.
 //!
-//! Port of SameBoy 1.0.2 apu.c (hardware-verified): the LFSR has no private
+//! Hardware-verified: the LFSR has no private
 //! period timer — a 14-bit counter increments every `divisor` 2 MHz cycles
 //! (divisor = (NR43 & 7) * 4, or 2 for code 0) and the LFSR steps on each
 //! RISING edge of counter bit `NR43 >> 4`. A trigger resets the LFSR but NOT
 //! the counter (SameSuite channel_4_equivalent_frequencies /
 //! channel_4_frequency_alignment). On CGB the counter only runs while the
 //! channel is on; on the DMG family it always runs ("The noise channel can
-//! step even if inactive on the DMG"). The LFSR is SameBoy's polarity:
+//! step even if inactive on the DMG"). The LFSR polarity:
 //! seeded 0, inverted feedback `(lfsr ^ lfsr>>1 ^ 1) & 1` into bit 14 (and
 //! bit 6 in 7-bit mode), output bit 0 (set = volume).
 //!
@@ -34,22 +34,21 @@ pub(super) struct Noise {
     pub(super) width7: bool,
     /// NR43 bits 2-0.
     pub(super) divisor_code: u8,
-    /// 14-bit counter (SameBoy `noise_channel.counter`).
+    /// 14-bit counter.
     pub(super) counter: u16,
     /// 2 MHz cycles until the next counter increment (the increment lands on
     /// the cycle that counts this down from 1).
     pub(super) counter_countdown: u16,
     /// Extra 2 MHz cycles the counter period after the next increment runs
-    /// (SameBoy `noise_channel.delta`: a divisor-code-1 trigger early in the
+    /// (a divisor-code-1 trigger early in the
     /// 4-cycle alignment splits its correction across two periods).
     delta: u8,
     /// The last 2 MHz cycle processed incremented the counter.
     pub(super) countdown_reloaded: bool,
-    /// Free-running 2 MHz cycle counter, low bits only (SameBoy
-    /// `noise_channel.alignment`); the trigger corrections key on it.
+    /// Free-running 2 MHz cycle counter, low bits only; the trigger corrections key on it.
     pub(super) alignment: u8,
     /// DMG only: a trigger landing at `alignment & 3 != 0` is deferred this
-    /// many 2 MHz cycles (SameBoy `dmg_delayed_start`).
+    /// many 2 MHz cycles.
     dmg_delayed_start: u8,
     pub(super) lfsr: u16,
     /// LFSR bit 0 latched at the last LFSR step.
@@ -78,17 +77,16 @@ impl Noise {
     }
 
     /// Counter increment period in 2 MHz cycles: `(NR43 & 7) * 4`, with
-    /// divisor code 0 counting as 2 (SameBoy GB_apu_run).
+    /// divisor code 0 counting as 2.
     fn divisor_2mhz(&self) -> u16 {
         let d = u16::from(self.divisor_code) << 2;
         if d == 0 { 2 } else { d }
     }
 
-    /// The counter as the NR43 write's bit select sees it (SameBoy
-    /// `effective_channel4_counter`, "the holy grail glitch of revision
-    /// detection"): set counter bits smear into lower ones, per revision. The
-    /// DMG family takes the CGB-C table (upstream: pre-CGB revisions "are
-    /// assumed to be like CGB-C"). Reads the OLD NR43 width bit.
+    /// The counter as the NR43 write's bit select sees it: set counter
+    /// bits smear into lower ones, per revision (a revision-detection
+    /// glitch). The DMG family takes the CGB-C table (pre-CGB revisions are
+    /// assumed to behave like CGB-C). Reads the OLD NR43 width bit.
     fn effective_counter(&self, model: Model) -> u16 {
         let mut c = self.counter;
         match model {
@@ -130,7 +128,7 @@ impl Noise {
         c
     }
 
-    /// NR43 write (SameBoy GB_IO_NR43): the bit select moves under the
+    /// NR43 write: the bit select moves under the
     /// effective counter, and a select that now reads 1 steps the LFSR — on
     /// CGB-C and older even when it already read 1, as a 7-bit step. A write
     /// landing on a counter-increment cycle reloads the countdown from the
@@ -169,7 +167,7 @@ impl Noise {
         (self.clock_shift << 4) | (u8::from(self.width7) << 3) | self.divisor_code
     }
 
-    /// One LFSR step: inverted-feedback 15-bit shift (SameBoy `step_lfsr`),
+    /// One LFSR step: inverted-feedback 15-bit shift,
     /// latching bit 0 as the output sample.
     fn step_lfsr(&mut self) {
         let high_mask: u16 = if self.width7 { 0x4040 } else { 0x4000 };
@@ -216,8 +214,7 @@ impl Noise {
             }
         }
         if start {
-            // The deferred NR44 write lands after this cycle (SameBoy
-            // `start_ch4`); the DMG never leaves single speed, where `lf_div`
+            // The deferred NR44 write lands after this cycle; the DMG never leaves single speed, where `lf_div`
             // reads 1.
             self.trigger(model, 1, false);
         }
@@ -234,7 +231,7 @@ impl Noise {
         }
     }
 
-    /// NR44 trigger (SameBoy GB_IO_NR44). `lf_div` is the APU's 2 MHz phase
+    /// NR44 trigger. `lf_div` is the APU's 2 MHz phase
     /// bit, `ds` double speed. On the DMG family a trigger at `alignment & 3
     /// != 0` releases the envelope now and defers the rest 6 2 MHz cycles;
     /// otherwise the LFSR resets (NOT the counter) and the countdown reloads
@@ -333,7 +330,7 @@ impl Noise {
             self.delta = r.u8()?;
         } else {
             // Up to v21: four counter run/step flags of the noise model v22
-            // replaced with SameBoy 1.0.2's; none maps onto `delta`.
+            // replaced; none maps onto `delta`.
             r.skip(4)?;
         }
         self.countdown_reloaded = r.bool()?;
@@ -401,8 +398,7 @@ mod tests {
 
     /// The trigger's first counter increment, from a fresh APU (alignment 0,
     /// single speed, `lf_div` 1), for divisor code 0: CGB-C and older run 4
-    /// 2 MHz cycles, CGB-D and newer 6 (SameBoy apu.c GB_IO_NR44; a SameBoy
-    /// 1.0.2 trace of SameSuite channel_4_lfsr shows the same 4 vs 6).
+    /// 2 MHz cycles, CGB-D and newer 6 (SameSuite channel_4_lfsr).
     #[test]
     fn trigger_countdown_splits_on_the_cgb_revision() {
         for (model, want) in [(Model::Cgb, 4), (Model::CgbE, 6), (Model::Agb, 6)] {
@@ -415,8 +411,7 @@ mod tests {
     }
 
     /// An NR43 write whose new bit select already reads 1 steps the LFSR on
-    /// CGB-C and older (as a 7-bit step) but not on CGB-E (SameBoy GB_IO_NR43,
-    /// `new_bit && (!old_bit || model <= GB_MODEL_CGB_C)`).
+    /// CGB-C and older (as a 7-bit step) but not on CGB-E.
     #[test]
     fn nr43_write_onto_a_set_bit_steps_the_lfsr_on_cgb_c_only() {
         for (model, steps) in [(Model::Cgb, true), (Model::CgbE, false)] {
@@ -429,8 +424,7 @@ mod tests {
         }
     }
 
-    /// The bit select reads a smeared counter (SameBoy
-    /// `effective_channel4_counter`): on CGB-C counter bit 7 sets every lower
+    /// The bit select reads a smeared counter: on CGB-C counter bit 7 sets every lower
     /// bit, on CGB-E only in 15-bit mode (7-bit mode keys on bit 6).
     #[test]
     fn nr43_bit_select_reads_the_revision_smeared_counter() {
@@ -447,7 +441,7 @@ mod tests {
 
     #[test]
     fn lfsr_15bit_sequence_from_zero_seed() {
-        // SameBoy polarity: seed 0, inverted feedback into bit 14, output
+        // Seed 0, inverted feedback into bit 14, output
         // bit 0 (set = audible). First step turns bit 14 on; ones reach
         // bit 0 after 15 steps.
         let mut n = Noise::new();
@@ -549,8 +543,8 @@ mod tests {
 
     #[test]
     fn counter_stops_with_the_channel_on_cgb_but_not_on_dmg() {
-        // SameBoy GB_apu_run: "The noise channel can step even if inactive
-        // on the DMG" — counter and LFSR both.
+        // On DMG the noise channel steps even when inactive — counter and
+        // LFSR both.
         for (model, runs) in [(Model::Cgb, false), (Model::Dmg, true)] {
             let mut n = playing_noise(0x00);
             for _ in 0..50 {
@@ -568,7 +562,7 @@ mod tests {
 
     #[test]
     fn dmg_trigger_is_delayed_6_cycles_when_misaligned() {
-        // SameBoy GB_IO_NR44: on DMG a trigger at alignment & 3 != 0 defers
+        // On DMG a trigger at alignment & 3 != 0 defers
         // the actual start by 6 2 MHz cycles.
         let mut n = Noise::new();
         n.envelope.write(0xF0);

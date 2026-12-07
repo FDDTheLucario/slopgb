@@ -16,11 +16,11 @@ impl Ppu {
                 self.ly = 0;
                 // The WY latch is *assigned* at line 0 dot 2 (see
                 // `step_dot`) — that sample is the frame reset.
-                // gambatte M2_Ly0::f0: winYPos = 0xFF — the first
+                // The window row counter resets to 0xFF — the first
                 // activation of the frame increments it to row 0.
                 self.win_line = 0xFF;
-                // SameBoy clears `wy_triggered` at the VBlank exit
-                // (`display.c:1686`) — BEFORE line 0's own compares, including
+                // `wy_triggered` clears at the VBlank exit
+                // — BEFORE line 0's own compares, including
                 // the one a line-boundary WY/LCDC write scheduled. Clearing it
                 // later would wipe that write's latch and leave the whole frame
                 // windowless (`window/late_disable_*`, which re-enable LCDC.5
@@ -47,8 +47,7 @@ impl Ppu {
                 let mask_fill = self.sgb.as_ref().and_then(|s| s.mask_fill());
                 if self.frame_skip {
                     // The first frame after an LCD enable is not displayed
-                    // (Pan Docs "LCDC.7"; SameBoy display.c
-                    // `GB_FRAMESKIP_LCD_TURNED_ON`): drop the rendered
+                    // (Pan Docs "LCDC.7"): drop the rendered
                     // frame and present blank/white instead.
                     self.frame_skip = false;
                     let white = self.white();

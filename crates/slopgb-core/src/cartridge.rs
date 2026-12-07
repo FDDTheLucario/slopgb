@@ -228,8 +228,8 @@ enum Mapper {
     Mbc2 { ramg: bool, romb: u8 },
     /// 0x0F-0x13: 7-bit ROMB, RAM banks 0-7 / RTC registers 0x08-0x0C.
     /// `mbc30` selects the MBC30 wiring (Pan Docs "MBC3": up to 4 MiB ROM /
-    /// 64 KiB RAM): ROMB grows to 8 bits. Detected like SameBoy
-    /// (Core/mbc.c): an MBC3-type cart whose ROM exceeds 2 MiB or whose
+    /// 64 KiB RAM): ROMB grows to 8 bits. Detected from the
+    /// header: an MBC3-type cart whose ROM exceeds 2 MiB or whose
     /// RAM exceeds 32 KiB can only be the MBC30 chip.
     Mbc3 {
         ramg: bool,

@@ -7,18 +7,15 @@
 //! timing depends on DIV phase (mooneye: `serial/boot_sclk_align-dmgABCmgb`;
 //! gambatte: `serial/`). No link cable peer: incoming bits read as 1.
 //!
-//! Clock model (SameBoy Core/timing.c `GB_serial_master_edge` +
-//! Core/memory.c `GB_IO_SC` case; gambatte-core memory.cpp SC write):
-//! every *falling edge of DIV counter bit 7* (bit 2 with the CGB fast-clock
+//! Clock model: every *falling edge of DIV counter bit 7* (bit 2 with the CGB fast-clock
 //! bit, SC bit 1) toggles an internal master flip-flop, and a bit is
 //! shifted when the flip-flop toggles to *low* — i.e. the shift clock is a
 //! divide-by-2 of the bit-7 edge stream: 8192 Hz (one shift per 512
 //! T-cycles), 262144 Hz fast. Crucially, **any SC write resets the
-//! flip-flop to low** (SameBoy forces a master edge when it is high), so
+//! flip-flop to low** (a high flip-flop is forced through a master edge), so
 //! the first bit of a transfer shifts on the *second* bit-7 falling edge
-//! after the SC write — gambatte's completion formula
-//! `cc - (cc - div_last_reset) % 0x100 + 0x200 * 8` (memory.cpp) is exactly
-//! this. The forced edge also shifts a bit of the *old* transfer when one
+//! after the SC write: completion lands at
+//! `cc - (cc - div_last_reset) % 0x100 + 0x200 * 8`. The forced edge also shifts a bit of the *old* transfer when one
 //! was mid-flight (its counter was reset first, so it can never complete or
 //! raise IF). In CGB double speed the DIV counter itself runs twice as
 //! fast, yielding the documented 16384 Hz / 524288 Hz rates.
@@ -41,11 +38,11 @@ pub struct Serial {
     sb: u8,
     sc: u8,
     /// Bits shifted since the last SC write (counts up; IF + transfer end
-    /// at 8 — SameBoy `serial_count`).
+    /// at 8).
     shifted: u8,
     /// Serial master flip-flop: toggled by each falling edge of the DIV
     /// clock bit, shifts on the high->low toggle, force-reset to false by
-    /// SC writes (SameBoy `serial_master_clock`).
+    /// SC writes.
     master_clock: bool,
     /// DIV counter as of the previous `tick`, for edge detection.
     prev_div: u16,
@@ -118,7 +115,7 @@ impl Serial {
         }
     }
 
-    /// One master-clock edge (SameBoy `GB_serial_master_edge`): toggle the
+    /// One master-clock edge: toggle the
     /// flip-flop; on the high->low toggle an active internal-clock transfer
     /// (SC bits 7 and 0 both set — with an external clock and no peer the
     /// transfer never advances) shifts one bit. Returns IF bits (bit 3).
@@ -321,7 +318,7 @@ impl Serial {
         match addr {
             0xFF01 => self.sb = value,
             0xFF02 => {
-                // SameBoy Core/memory.c, GB_IO_SC case, in this order:
+                // An SC write acts in this order:
                 // 1. the bit counter resets (so the forced edge below can
                 //    shift but never complete a transfer or raise IF);
                 // 2. a high master flip-flop is forced through an edge,

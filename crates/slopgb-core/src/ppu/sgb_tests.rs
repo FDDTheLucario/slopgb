@@ -287,7 +287,7 @@ fn pal_set_selects_from_ram() {
 }
 
 /// PAL_TRN ($0B) decodes the rendered screen shades into palette RAM: a screen
-/// row's 8 pixels encode one BGR555 color (SameBoy `GB_sgb_render`).
+/// row's 8 pixels encode one BGR555 color.
 #[test]
 fn pal_trn_decodes_screen_shades() {
     let mut s = SgbView::new();
@@ -367,7 +367,7 @@ fn sound_queue_is_capped() {
 
 /// The border surface stays `None` until both a CHR_TRN and a PCT_TRN land; then
 /// tiles composite around the GB inset, and a color-0 tile over the GB area is
-/// transparent (the inset shows through). (SameBoy `GB_sgb_render` border loop.)
+/// transparent (the inset shows through).
 #[test]
 fn border_composites_after_chr_and_pct() {
     let mut ppu = Ppu::new(Model::Sgb);

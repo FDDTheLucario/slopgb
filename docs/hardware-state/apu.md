@@ -304,41 +304,40 @@ The APU follows SameBoy 1.0.2's countdown model (`src/apu/`):
 
 ## CGB revisions: CPU CGB C (`Model::Cgb`) vs CPU CGB E (`Model::CgbE`) (2026-12-05)
 
-Every `CGB_C`/`CGB_D`/`CGB_E` split in SameBoy 1.0.2's `apu.c` and the APU
-sites in `memory.c`/`sm83_cpu.c`, and which branch each model takes. `<= C` in
-SameBoy includes the DMG family; `Model::Agb` takes SameBoy's AGB side unless
-noted.
+Every APU behaviour that differs between CGB revisions (SameBoy 1.0.2 agrees on
+the split), and which branch each model takes. "`<= C`" includes the DMG family;
+`Model::Agb` takes the AGB side unless noted.
 
-| SameBoy site | Split | `Cgb` | `CgbE` | Notes |
+| Behaviour | Split | `Cgb` | `CgbE` | Notes |
 |---|---|---|---|---|
-| memory.c:647/652 PCM12/PCM34 `& pcm_mask` | `<= C` | masked | unmasked | the glitch below |
-| apu.c:892/973 square/noise step on the batch's last 2 MHz cycle from a 0 sample | (mask source) | noise as upstream; pulse hidden for two cycles (`Apu::pulse_rise`) | — | `Apu::run_granule`; see "The pulse step clock" |
-| apu.c:517/520/547 double-speed envelope step masks PCM12 by the pre-step volume | (mask source) | ported | — | noise masks PCM12 too, as upstream |
-| timing.c:458 mask reset per `GB_advance_cycles` | — | per `Apu::tick` | — | |
-| apu.c:499 `nrx2_glitch` | `<= C`: old→$FF→value | twice | once | DMG family keeps once (pre-CGB $x0 writes are per-unit non-deterministic upstream) |
-| apu.c:1187 `nr10_write_glitch` | `<= C` / `> C` branch | C branch (its double-speed corruption-table cell, instance-specific upstream, unmodelled) | D/E branch | DMG: C branch |
-| apu.c:1327 NR10 `old_negate = true` | `<= C` | forced | written bit | DMG keeps the written bit |
-| apu.c:1389 NRx4 freq-high step-back | `== D/E \|\| countdown & 1` | always | always | Agb: odd countdown (`Apu::step_back_any_parity`) |
-| trigger start delay | — | `5 - lf_div` (retrigger `3 - lf_div`) | `6 - lf_div` (`4 - lf_div`) | `Apu::trigger_ahead`; not in SameBoy 1.0.2 |
-| the 1 MHz phase restarts | — | at the NR52 power-off write, running on while off | at the power-on write | `Apu::phase_runs_while_off`; not in SameBoy 1.0.2 |
-| apu.c:1413 inactive trigger: position +1, unsuppressed | `== D/E` | no | yes | needs `Pulse::delay`; power-on countdown -1 |
-| apu.c:1425 active trigger: position +1, or +2 start delay onto $7FF | `== D/E` | no | yes | |
-| apu.c:1469 sweep reload timer 3 | `<= C` | yes | no | |
-| apu.c:1485 restart hold `+2` | `!= D` | +2 | +2 | C = E |
-| apu.c:1063 `effective_channel4_counter` | per revision | C table | E table | DMG: C table; Agb: none |
-| apu.c:1656 NR43 countdown reload `{2,1,4,3}` / `{2,1,0,3}` | `> C` | `{2,1,4,3}` | `{2,1,0,3}` | |
-| apu.c:1667 NR43 LFSR step | `!old_bit \|\| <= C` (7-bit on C) | ported | ported | |
-| apu.c:1694-1723 NR44 countdown corrections | `<= C` / `> C` | ported | ported | |
-| apu.c:1517 NR30 stale byte from `pc & 0xF` | `<= E` | — | — | C = E; unported (the wave engine is the gbdev-wiki one, no `wave_form_just_read`) |
-| apu.c:1520 NR30 stale byte from wave RAM $3A | `<= C` | unported | — | no test pins it |
-| apu.c:1491/1595 length-enable glitch | `<= B` | — | — | C = E |
-| apu.c:126/172/258/267/279/299/408/662/753/931/1055/1269 | `<= E` / `> E` | — | — | AGB vs CGB (digital mixing, wave RAM reads $FF, ...); unported for Agb |
-| sm83_cpu.c:310 NR10 double-speed `square_sweep_disable_stepping` | `<= C` | — | — | set, never read in 1.0.2 |
+| PCM12/PCM34 reads ANDed with the glitch mask | `<= C` | masked | unmasked | the glitch below |
+| square/noise step on the batch's last 2 MHz cycle from a 0 sample | (mask source) | noise steps as on hardware; pulse hidden for two cycles (`Apu::pulse_rise`) | — | `Apu::run_granule`; see "The pulse step clock" |
+| double-speed envelope step masks PCM12 by the pre-step volume | (mask source) | modelled | — | noise masks PCM12 too |
+| mask reset at each machine-cycle advance | — | per `Apu::tick` | — | |
+| NRx2 write glitch | `<= C`: old→$FF→value | twice | once | DMG family keeps once (pre-CGB $x0 writes are per-unit non-deterministic on hardware) |
+| NR10 write glitch | `<= C` / `> C` branch | C branch (its double-speed corruption-table cell, instance-specific, unmodelled) | D/E branch | DMG: C branch |
+| NR10 `old_negate` forced set | `<= C` | forced | written bit | DMG keeps the written bit |
+| NRx4 freq-high step-back | `== D/E \|\| countdown & 1` | always | always | Agb: odd countdown (`Apu::step_back_any_parity`) |
+| trigger start delay | — | `5 - lf_div` (retrigger `3 - lf_div`) | `6 - lf_div` (`4 - lf_div`) | `Apu::trigger_ahead`; SameBoy 1.0.2 has no such split |
+| the 1 MHz phase restarts | — | at the NR52 power-off write, running on while off | at the power-on write | `Apu::phase_runs_while_off`; SameBoy 1.0.2 has no such split |
+| inactive trigger: position +1, unsuppressed | `== D/E` | no | yes | needs `Pulse::delay`; power-on countdown -1 |
+| active trigger: position +1, or +2 start delay onto $7FF | `== D/E` | no | yes | |
+| sweep reload timer 3 | `<= C` | yes | no | |
+| restart hold `+2` | `!= D` | +2 | +2 | C = E |
+| noise effective counter | per revision | C table | E table | DMG: C table; Agb: none |
+| NR43 countdown reload `{2,1,4,3}` / `{2,1,0,3}` | `> C` | `{2,1,4,3}` | `{2,1,0,3}` | |
+| NR43 LFSR step | `!old_bit \|\| <= C` (7-bit on C) | modelled | modelled | |
+| NR44 countdown corrections | `<= C` / `> C` | modelled | modelled | |
+| NR30 stale byte from `pc & 0xF` | `<= E` | — | — | C = E; unmodelled (the wave engine is the gbdev-wiki one) |
+| NR30 stale byte from wave RAM $3A | `<= C` | unmodelled | — | no test pins it |
+| length-enable glitch | `<= B` | — | — | C = E |
+| AGB vs CGB differences | `<= E` / `> E` | — | — | digital mixing, wave RAM reads $FF, ...; unmodelled for Agb |
+| NR10 double-speed sweep-stepping disable | `<= C` | — | — | no observable effect |
 
 **The PCM12/PCM34 read glitch** (same-suite apu/README "To Do": PCM12/PCM34
 report a glitched amplitude for channels 1, 2 and 4 when read in the M-cycle
-they change, CGB C and older). SameBoy's model: `pcm_mask` resets to $FF at
-every `GB_advance_cycles`; a square or noise step that lands on the last 2 MHz
+they change, CGB C and older). The model: the mask resets to $FF at
+every machine-cycle advance; a square or noise step that lands on the last 2 MHz
 cycle of that advance, from a 0 sample, clears the channel's nibble; a
 double-speed envelope step clears volume bits. A read in the same M-cycle ANDs
 the mask in. Under tick-then-access a read's advance is the read's own
@@ -346,10 +345,10 @@ the mask in. Under tick-then-access a read's advance is the read's own
 keeps that rule; a pulse channel's rising step is hidden for two 2 MHz cycles
 (`Apu::pulse_rise`, "The pulse step clock" above).
 
-**The noise channel is a port of SameBoy 1.0.2** (counter, `delta`, NR43
-effective counter, NR44 corrections), replacing a port of a later SameBoy whose
+**The noise channel follows SameBoy 1.0.2's behaviour** (counter, NR43
+effective counter, NR44 corrections), not a later SameBoy whose
 trigger corrections land the first counter increment 2 MHz cycles away from
-1.0.2's (a divisor-2 trigger: 1.0.2-C 4 cycles, 1.0.2-E 6, the later port 6 on
+1.0.2's (a divisor-2 trigger: 1.0.2-C 4 cycles, 1.0.2-E 6, the later one 6 on
 every revision). Without the read glitch the two are indistinguishable on the
 CGB-E rows (the LFSR state at each read matches); with it, the step lands on
 the read's own M-cycle in one and the M-cycle before in the other. Measured
@@ -372,7 +371,7 @@ Ch1 sweep is SameBoy's calculation-countdown machinery:
 
 - The 128 Hz fire writes the frequency at once, but the shadow/addend refresh + overflow check complete only `reload_timer + shift` 1 MHz cycles later (this kills trail fires/triggers by several M-cycles).
 - NR10 writes hit the live machinery: zombie step, cleared-shift pause, and the completed-addend negate-clear kill (CGB C forces the old negate bit — see the revision table).
-- Triggers hold shadow refreshes for `channel_1_restart_hold` 2 MHz cycles.
+- Triggers hold shadow refreshes for a fixed number of 2 MHz cycles.
 
 ### Test status / residual
 
@@ -405,15 +404,10 @@ double-speed one — off a grid that can sit a dot away from the CPU's own.
 `Apu::lag` holds that remainder (0 or 1 dot at a machine-cycle boundary), and
 whatever falls inside the unfinished granule is not observable yet.
 
-This is gambatte's model, `sound.cpp` `PSG::generateSamples`:
-
-```cpp
-unsigned long const cycles = (cpuCc - lastUpdate_) >> (1 + doubleSpeed);
-lastUpdate_ += cycles << (1 + doubleSpeed);
-```
-
-gambatte calls it lazily — from the `0xFF10..=0xFF3F` access sites in
-`memory.cpp` — but the call sites are not the mechanism. The advance is monotone
+The APU advances by whole granules: the elapsed CPU cycles are shifted down by
+`1 + double_speed` and the clock moves by the truncated whole count. An
+implementation may advance lazily at `0xFF10..=0xFF3F` accesses, but the call
+sites are not the mechanism. The advance is monotone
 in `cc` and idempotent, so running it once per machine cycle (as
 `Interconnect::tick_machine` already does) hands every observer at a
 machine-cycle boundary the same state a per-access advance would, and under
@@ -438,7 +432,7 @@ same-suite `channel_1_sweep_restart_2`.
 
 | event | effect | from |
 |---|---|---|
-| NR52 power-on | the grid trails by a dot in single speed, is in step in double | gambatte `PSG::reset` (`lastUpdate_ = ((lastUpdate_ + 3) & -4) - !ds`). The power-on does it, not the power-off: `sound/ch2_late_reset_nr52_ds_{1,2}b` (off in single speed, on in double) fail on a grid carried over from the power-off |
+| NR52 power-on | the grid trails by a dot in single speed, is in step in double | the power-on rounds the grid up to a multiple of 4 dots, less one dot in single speed. The power-on does it, not the power-off: `sound/ch2_late_reset_nr52_ds_{1,2}b` (off in single speed, on in double) fail on a grid carried over from the power-off |
 | STOP *entering* double speed | one extra granule (`Apu::set_double_speed_lag`) | "The pulse step clock" |
 | STOP *leaving* double speed | the grid moves a dot, and gives up a granule when it was in step (`Apu::leave_double_speed`) | "The pulse step clock" |
 

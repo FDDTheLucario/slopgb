@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Unit tests for the SameBoy `GB_STAT_update` rising-edge core
+//! Unit tests for the rising-edge STAT line core
 //! ([`super::StatUpdate`]). Pin the level OR, the 0→1 edge detection, the
 //! STAT-blocking "already high → no re-fire", and the `mode_for_interrupt`
-//! source selection against `display.c:523-560`.
+//! source selection.
 
 use super::*;
 
@@ -16,7 +16,7 @@ const EN_LYC: u8 = 0x40;
 
 #[test]
 fn level_selects_the_one_mode_source_by_interrupt_mode() {
-    // Each mode picks exactly its own enable bit (display.c:545-550).
+    // Each mode picks exactly its own enable bit.
     assert!(StatUpdate::level(0, EN_HBLANK, false));
     assert!(
         !StatUpdate::level(0, EN_OAM, false),
@@ -32,8 +32,8 @@ fn level_selects_the_one_mode_source_by_interrupt_mode() {
 
 #[test]
 fn level_mode_three_and_none_select_no_mode_source() {
-    // Mode 3 and the -1/NONE sentinel are the display.c `default:` arm: no
-    // mode source, only LYC can hold the line.
+    // Mode 3 and the -1/NONE sentinel select no mode source; only LYC can
+    // hold the line.
     assert!(
         !StatUpdate::level(3, !EN_LYC, false),
         "mode 3: no mode source"
@@ -73,7 +73,7 @@ fn rising_edge_fires_once_then_stays_silent() {
 #[test]
 fn stat_blocking_a_second_source_joining_does_not_refire() {
     // The classic STAT blocking case: the line is already high from the mode-0
-    // source; LYC then also goes high. No new rising edge (display.c:557).
+    // source; LYC then also goes high. No new rising edge.
     let mut s = StatUpdate::new();
     assert!(
         s.update(0, EN_HBLANK | EN_LYC, false),

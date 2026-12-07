@@ -4,8 +4,8 @@
 //! SGB border composite: the 256×224 SNES surface (32×28 tiles of 8×8) with the
 //! colorized 160×144 Game Boy screen composited as an inset at (48, 40). Border
 //! tiles with color 0 are transparent over the GB area (the screen shows
-//! through) and the SGB backdrop (palette-0 color 0) elsewhere. A faithful port
-//! of SameBoy `GB_sgb_render`'s border loop (`Core/sgb.c`).
+//! through) and the SGB backdrop (palette-0 color 0) elsewhere. A port
+//! of SameBoy's SGB border composite.
 
 use super::*;
 

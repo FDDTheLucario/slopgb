@@ -3,13 +3,11 @@
 
 //! Volume envelope (NRx2) shared by the pulse and noise channels.
 //!
-//! Hardware model (SameBoy apu.c `GB_apu_div_event` /
-//! `GB_apu_div_secondary_event` / `set_envelope_clock`, hardware-verified):
-//! the envelope is not a simple "clock at frame-sequencer step 7" — a
-//! per-channel 3-bit countdown decrements on DIV-APU events where
+//! Hardware model (hardware-verified): the envelope is not a simple "clock at
+//! frame-sequencer step 7" — a per-channel 3-bit countdown decrements on DIV-APU events where
 //! `(div_divider & 7) == 7`; once it reaches 0 the volume tick is *armed*
-//! at the next RISING edge of the DIV-APU bit (the "secondary event",
-//! timing.c: falling edge → primary event, rising edge → secondary) which
+//! at the next RISING edge of the DIV-APU bit (the "secondary event"; the
+//! falling edge is the primary event) which
 //! also reloads the countdown, and the tick itself fires on the following
 //! falling-edge event. Arming at a volume rail (15 increasing / 0
 //! decreasing) locks the envelope until the next trigger — that is how the
@@ -25,7 +23,7 @@ pub(super) struct Envelope {
     pub(super) period: u8,
     /// Current output volume, 0-15.
     pub(super) volume: u8,
-    /// 3-bit countdown in 64 Hz units (SameBoy `volume_countdown`).
+    /// 3-bit countdown in 64 Hz units.
     pub(super) countdown: u8,
     /// Tick armed by the secondary event, consumed by the next DIV event.
     clock: bool,
@@ -66,9 +64,7 @@ impl Envelope {
     }
 
     /// NRx4 trigger: reload volume and countdown, drop any armed tick and
-    /// clear the rail lock (SameBoy NRx4 trigger:
-    /// `envelope_clock.locked = false; clock = false;
-    /// current_volume = nrx2 >> 4; volume_countdown = nrx2 & 7`).
+    /// clear the rail lock (volume = NRx2 >> 4, countdown = NRx2 & 7).
     pub(super) fn trigger(&mut self) {
         self.volume = self.initial_volume;
         self.countdown = self.period;
@@ -79,14 +75,13 @@ impl Envelope {
 
     /// Drop an armed tick and the rail lock without reloading anything — the
     /// part of an NRx4 trigger that lands at once even when the noise start
-    /// itself is deferred (SameBoy NR44: `envelope_clock.locked = false;
-    /// envelope_clock.clock = false` ahead of `dmg_delayed_start`).
+    /// itself is deferred (the lock and armed tick clear first).
     pub(super) fn release(&mut self) {
         self.clock = false;
         self.locked = false;
     }
 
-    /// SameBoy `set_envelope_clock`: arming records whether the volume sits
+    /// Arming records whether the volume sits
     /// at the direction's rail; disarming merges that into the lock.
     fn set_clock(&mut self, value: bool) {
         if self.clock == value {
@@ -104,15 +99,13 @@ impl Envelope {
 
     /// NRx2 write while the channel is active — envelope "zombie mode".
     ///
-    /// Port of SameBoy apu.c `nrx2_glitch`/`_nrx2_glitch` (hardware-verified):
-    /// the envelope's counter wiring reacts to the written value immediately —
+    /// Hardware-verified: the envelope's counter wiring reacts to the written value immediately —
     /// conditional ±1 ticks, two inversion forms (`v ^ 0xF` / `0xE - v`)
     /// keyed on direction-bit changes, and an armed-clock countdown reload.
     /// CPU CGB C (`through_ff`) applies it twice, old -> $FF -> value
-    /// (`model <= GB_MODEL_CGB_C`); CGB D/E apply it once (the SameSuite
-    /// channel_1_volume table, CGB-E-verified). SameBoy also routes the DMG
-    /// family through $FF; pre-CGB $x0 writes are per-unit non-deterministic
-    /// upstream (apu.c comment), so the DMG family keeps the single form.
+    /// (CGB C and older); CGB D/E apply it once (the SameSuite
+    /// channel_1_volume table, CGB-E-verified). Pre-CGB $x0 writes are
+    /// per-unit non-deterministic, so the DMG family keeps the single form.
     pub(super) fn write_active(&mut self, value: u8, through_ff: bool) {
         let old = self.read();
         if through_ff {
@@ -132,7 +125,7 @@ impl Envelope {
         let mut should_tick = (value & 7) != 0 && (old & 7) == 0 && !self.locked;
         let should_invert = ((value ^ old) & 8) != 0;
         // "The weird and over-the-top way clocks for this counter are
-        // connected" (SameBoy): an $x8 -> $x8 write ticks too.
+        // connected": an $x8 -> $x8 write ticks too.
         if (value & 0xF) == 8 && (old & 0xF) == 8 && !self.locked {
             should_tick = true;
         }
@@ -179,8 +172,7 @@ impl Envelope {
     }
 
     /// DIV event: consume an armed tick — volume moves one step in the
-    /// NRx2 direction unless the envelope is locked at a rail (SameBoy
-    /// `tick_square_envelope` / `tick_noise_envelope`).
+    /// NRx2 direction unless the envelope is locked at a rail.
     /// A frame-sequencer envelope event; returns the pre-step volume when the
     /// volume actually steps.
     pub(super) fn tick_event(&mut self) -> Option<u8> {
@@ -392,7 +384,7 @@ mod tests {
     }
 
     /// CPU CGB C applies the zombie write twice, through an intermediate $FF
-    /// (SameBoy apu.c `nrx2_glitch`, `model <= GB_MODEL_CGB_C`): old -> $FF,
+    /// (CGB C and older): old -> $FF,
     /// then $FF -> value. Volume 15 throughout.
     #[test]
     fn zombie_nrx2_write_cgb_c_goes_through_ff() {

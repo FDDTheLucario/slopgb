@@ -278,8 +278,7 @@ fn tile_sel_glitch_hits(model: Model, before: u8, after: u8, tile: u8) -> (usize
 #[test]
 fn cgb_tile_sel_clear_reads_the_tile_number() {
     // CGB `tile_sel` glitch (Matt Currie, "The Comprehensive Game Boy PPU
-    // Documentation", TILE_SEL bit 4; SameBoy `GB_CONFLICT_LCDC_CGB` +
-    // `data_for_tile_sel_glitch`): an LCDC.4 1→0 write turns the tile-data
+    // Documentation", TILE_SEL bit 4): an LCDC.4 1→0 write turns the tile-data
     // read in the very next T-cycle into the tile number when that is below
     // $80. Once per 8-dot fetch cycle the read is the low plane, once the
     // high one (age m3-bg-lcdc [Cgb]).

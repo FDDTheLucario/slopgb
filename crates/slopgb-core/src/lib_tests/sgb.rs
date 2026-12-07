@@ -292,7 +292,7 @@ fn load_sgb_bios_keeps_default_border_off_sgb_noop() {
 // → a `*_TRN` latch → the *actual* PPU render filling `shade_buf` → the
 // frame-boundary capture → `decode_tiles` → the border buffers → `sgb_border()`.
 // The screen is programmed through the real bus so the payload is captured the
-// same way SameBoy's `pixel_to_bits` reads it (`Core/sgb.c` `GB_sgb_render`).
+// same way the SGB reads it from the frame.
 
 /// Number of frame boundaries after which the border cross-fade has fully
 /// settled (`SgbView::FADE_LEN` = 24; a margin over it leaves `fade == 0`).
@@ -343,8 +343,8 @@ fn run_frames(gb: &mut GameBoy, n: usize) {
 }
 
 /// Program VRAM + the BG tilemap so the rendered 160×144 screen encodes
-/// `payload` (`payload.len()/16` standard 2bpp GB tiles) exactly as SameBoy's
-/// `pixel_to_bits` reads it, then render frames so the real PPU fills
+/// `payload` (`payload.len()/16` standard 2bpp GB tiles) exactly as the SGB
+/// reads it, then render frames so the real PPU fills
 /// `shade_buf` naturally. Identity BGP makes each pixel's *recorded* 2-bit shade
 /// equal to the tile's colour index; the capture grid and the BG grid are both
 /// 20-wide 8×8, so `decode_tiles` tile `t` reads back exactly GB tile `t` — i.e.
@@ -438,7 +438,7 @@ fn trn_capture_round_trips_bytes_through_the_real_renderer() {
 fn enhanced_game_border_loads_and_renders_end_to_end() {
     let mut gb = sgb_machine();
 
-    // --- Design the border in slopgb's internal (SameBoy `border.*`) form ---
+    // --- Design the border in slopgb's internal form ---
     // CHR bank 0: SNES 4bpp tiles. Tile 1 = solid colour 1 (plane 0 all set on
     // every row); tile 2 left all-zero = colour 0 (transparent).
     let mut chr = vec![0u8; 4096];

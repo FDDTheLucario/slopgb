@@ -7,8 +7,7 @@
 
 ## Dispatch IF sample position
 
-`cpu/execute.rs` `dispatch_interrupt`, after SameBoy `sm83_cpu.c`'s interrupt
-block:
+`cpu/execute.rs` `dispatch_interrupt`:
 
 - **IE** is latched right after the PC-high push, so a high push landing on
   FFFF cancels or redirects the dispatch and a low push onto FFFF is already
@@ -40,8 +39,8 @@ derived one.)
 Measured, not swept — `SB_TRACE` `SBIF su`/`SBWAKE`/`SBACK`/`SBDISP` against a
 probe on `Interconnect::ack_impl` + the FF41 read, on
 `gambatte/dma/{gdma_cycles_short,gdma_cycles_long,hdma_cycles}_{1,2}` (LYC 153 /
-144 / 1). SameBoy's `fp = absolute_debugger_ticks − display_cycles` is the PPU's
-own position; the CPU's is `fp + dc`, and an `SBMODE cfl=257` line calibrates
+144 / 1). The PPU's own position is the absolute tick count minus the display cycles;
+the CPU's is that plus the pending display cycles, and a trace line calibrates
 both into `cfl`.
 
 | anchor | SameBoy LYC rise | SameBoy dispatch | our rise (dot, cc) | our ack |
@@ -72,15 +71,15 @@ together or not at all.
 
 ## Dispatch-ack source sync-ahead
 
-`Interconnect::ack` + `ack_squash_*` (gambatte memory.cpp `Memory::ackIrq`). The dispatch's IF clear syncs the acked bit's source slightly past the ack point first, so a hardware re-set due just after the clear is consumed by it.
+`Interconnect::ack` + `ack_squash_*` (a cross-check against gambatte agrees). The dispatch's IF clear syncs the acked bit's source slightly past the ack point first, so a hardware re-set due just after the clear is consumed by it.
 
 Per-source sync-ahead point:
 
-| Source | Sync-ahead (gambatte `ackIrq`) |
+| Source | Sync-ahead |
 |---|---|
-| Serial | `updateSerial(cc+3+isCgb())` |
-| Timer (TIMA) | `updateTimaIrq(cc+2+isCgb())` |
-| LCD (STAT/VBlank) | `lcd_.update(cc+2)` |
+| Serial | 3 cycles ahead of the ack (+1 on CGB) |
+| Timer (TIMA) | 2 cycles ahead (+1 on CGB) |
+| LCD (STAT/VBlank) | 2 cycles ahead |
 
 In our grid, the following are swallowed when their bit was just acked — and only the acked source is swallowed; others just get flagged:
 
@@ -98,7 +97,7 @@ Pins the gambatte `*_late_retrigger_2/3` model splits: tima tc00 dmg08_outE4 / c
 
 Halt wake uses a separate, earlier intra-cycle sample (`Bus::pending_halt_wake`, both IME states):
 
-- A timer IF committed in the second half of the M-cycle is missed for one cycle (SameBoy `GB_cpu_run`).
+- A timer IF committed in the second half of the M-cycle is missed for one cycle.
 - DMG family: the STAT bit joins the mask per event — the line-start OAM pulse (`take_stat_halt_late`) and a mode-0 rise in the M-cycle's second half (`take_m0_rise`) — **not** wholesale; masking other PPU bits breaks mooneye `intr_2_*` / `halt_ime1_timing2-GS`.
 - CGB/AGB: no PPU rise inside the M-cycle wakes the halt — the cycle's STAT and VBlank bits all join the mask, at either speed (`Interconnect::fold_ppu_events`; D2 in [`line-start-timeline.md`](line-start-timeline.md)).
 
@@ -127,7 +126,7 @@ counts as inside the hblank.
 | MGB | PPU's OAM scan renders the glitch sprite (`test-roms-src/madness/mgb_oam_dma_halt_sprites.s`) |
 | Other models | unreferenced — they keep the $FF scan disconnect, which gambatte's dmg08-verified oamdma_late_halt_stat rows pin for selection |
 
-- HBlank DMA also never proceeds while the gate is on: a pending block defers (`Interconnect::halt_hdma`, gambatte `haltHdmaState_`) and re-fires at the wake (derived line clock: see [`dma.md`](dma.md), "An HBlank request in the M-cycle after HALT or STOP", for the request that meets HALT's prefetch or STOP's operand).
+- HBlank DMA also never proceeds while the gate is on: a pending block defers (`Interconnect::halt_hdma`) and re-fires at the wake (derived line clock: see [`dma.md`](dma.md), "An HBlank request in the M-cycle after HALT or STOP", for the request that meets HALT's prefetch or STOP's operand).
 
 ## CGB speed switch (STOP, KEY1 armed)
 
@@ -141,8 +140,8 @@ Pause length — competing models:
 
 | Approach | Pause length | Status |
 |---|---|---|
-| gambatte `cc+0x20000+4` | 0x7FFF more M-cycles on the new clock; leaving double speed costs twice the dots | Do (correct for cgb04c) |
-| SameBoy `speed_switch_halt_countdown = 0x20008` | the same: the countdown runs on CPU T-cycles at the new speed (`GB_advance_cycles` decrements it before the `cycles <<= 1` scale), minus a 5-T PPU freeze | Equal to ours on the cc+0 frame (below) |
+| the CPU resumes `0x20000+4` cycles after the STOP | 0x7FFF more M-cycles on the new clock; leaving double speed costs twice the dots | Do (correct for cgb04c) |
+| SameBoy's speed-switch halt countdown (`0x20008`) | the same: the countdown runs on CPU T-cycles at the new speed (counted before the double-speed scaling), minus a 5-T PPU freeze | Equal to ours on the cc+0 frame (below) |
 
 Early-exit / pending-IRQ rules:
 
@@ -261,8 +260,8 @@ both directions:
 Traced on `speedchange_ly44_m3_stat_2`, `speedchange2_ly44_m3_stat_4` and age
 `spsw-mode0-cgbBCE`: our cc+0 offset to SameBoy's line clock is −10 half-dots
 before the STOP and still −10 after it, both directions. The `dsa7 == 4`
-leave's `k = 6` is not SameBoy's, whose `speed_switch_freeze = 2` (odd mode)
-is overwritten by `= 5` whenever no interrupt is pending.
+leave's `k = 6` is not SameBoy's, whose freeze of 2 (odd mode)
+is overwritten by 5 whenever no interrupt is pending.
 
 What does differ is the frame each speed's read laws were calibrated in:
 
@@ -276,7 +275,7 @@ What does differ is the frame each speed's read laws were calibrated in:
 The single-speed −10 is one whole M-cycle more than the grid phase: the ISR
 starts one M-cycle early, and the `+8` read debt absorbs it. Two routes lead
 there. For the line-start LYC rise it is the order of co-instant events:
-SameBoy's `GB_SLEEP` suspends on `cycles <= 0` (timing.h), so a display event
+SameBoy suspends its display engine when its cycle budget reaches zero, so a display event
 due at instant t runs only after the CPU's access or interrupt check at t,
 while our tick-then-access check sees a commit that lands on its boundary — and
 on the unshifted grid the LYC commit lands exactly there (`speedchange_ly44_*`:
@@ -320,14 +319,14 @@ between the two speeds' read laws without a compensating arm.
 passes on the derived clock.)
 
 Our dot numbering is SameBoy's line clock for the LYC compare: both fire the
-LYC rise at dot 4 (SameBoy's ly_for_comparison −1 at dot 3, the line at dot 4 —
-`display.c` state 6/7; traced `lycint_lycflag_4`, `SBIF su ly=5` at line
+LYC rise at dot 4 (the compare line is −1 at dot 3 and the new line at dot 4;
+traced `lycint_lycflag_4`, `SBIF su ly=5` at line
 top + 8 half-dots against our IF at 5:4). On that clock SameBoy raises
 
 | event | SameBoy dot | ours |
 |---|---|---|
-| OAM rise, lines 1-143 (`GB_STAT_update` first runs at state 6) | 3 | 0 (the engine re-evaluates `mode_for_interrupt` = 2 every dot from the line top) |
-| OAM rise, line 0 (`display.c:1778` "except on line 0") | 4 | 4 |
+| OAM rise, lines 1-143 | 3 | 0 (the engine re-evaluates the interrupt mode = 2 every dot from the line top) |
+| OAM rise, line 0 | 4 | 4 |
 | LYC rise, lines 0-152 | 4 | 4 |
 
 so ours is the only placement with the lines 1-143 OAM rise three dots ahead
@@ -369,7 +368,7 @@ Full-battery census against main, none shipped:
 whose write or FF0F read is co-instant with SameBoy's line-0 rise:
 `lyc153int_m2irq_1` reads FF0F at the rise's instant and must see it clear,
 `m2enable/{late_enable,disable}_ly0_1` write STAT at that instant and their
-phase-1 value must win (`GB_CONFLICT_STAT_CGB`). They keep that relation only
+phase-1 value must win. They keep that relation only
 if the LYC compare moves with the pulse, and moving the LYC compare moves
 every double-speed LYC-synced stream one M-cycle against the FF41 read laws
 calibrated on it (143 `sprites/*m3stat_ds*`, `window`, `dma` `_ds`), swaps the

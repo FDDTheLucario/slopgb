@@ -10,7 +10,7 @@ use super::*;
 
 // ---- halt-exit IE & IF sampling (Bus::pending_halt_wake) ------------
 
-// ---- dispatch-ack source sync-ahead (gambatte Memory::ackIrq) -------
+// ---- dispatch-ack source sync-ahead ---------------------------------
 
 // ---- tick-then-access -----------------------------------------------
 
@@ -18,10 +18,8 @@ use super::*;
 
 // ---- OAM DMA bus-conflict writes and CGB quirks ----------------------
 //
-// Semantics mirrored from gambatte-core memory.cpp (nontrivial_read /
-// nontrivial_write OAM-DMA conflict blocks) and calibrated against the
-// hardware-recorded gambatte/oamdma expectation matrix; per-test
-// citations name the pinning ROMs.
+// Calibrated against the hardware-recorded gambatte/oamdma expectation
+// matrix; per-test citations name the pinning ROMs.
 
 // ---- prohibited area ------------------------------------------------
 

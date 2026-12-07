@@ -88,8 +88,8 @@ fn sprite_penalty_table() {
     assert_eq!(e(penalty(&[72, 64, 56, 48, 40, 32, 24, 16, 8, 0])), 27);
 }
 
-/// An OAM X 0 object is fetched before the fine-scroll discard: SameBoy's
-/// `x_for_object_match` reads 0 throughout the discard positions, so the
+/// An OAM X 0 object is fetched before the fine-scroll discard: the object
+/// match position reads 0 throughout the discard positions, so the
 /// object matches at the very first mode-3 slot, with the fetcher at the start
 /// of its tile whatever SCX is, and the SCX&7 pixels drop afterwards. Its
 /// alignment penalty is therefore SCX-independent and the line grows by
@@ -532,9 +532,8 @@ fn oam_scan_consumes_entries_serially() {
 }
 
 /// While the OAM DMA controller owns OAM, the scan's reads are
-/// disconnected from it and latch $FF — a disabled sprite (gambatte
-/// memory.cpp startOamDma: the OamReader's source switches to
-/// rdisabledRam, all $FF, until endOamDma).
+/// disconnected from it and latch $FF — a disabled sprite (the scan source
+/// reads all $FF until the DMA ends).
 #[test]
 fn oam_scan_reads_disabled_while_dma_owns_oam() {
     let mut p = dmg_on(0x93);
@@ -739,7 +738,7 @@ fn dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does() {
 }
 
 /// Objects at X >= 168 still take OAM-scan slots but never match a pixel
-/// position (SameBoy's `x_for_object_match` peaks at 167, display.c), so a
+/// position (the object match position peaks at 167), so a
 /// line holding only such objects is a bare line: same mode-3 length and the
 /// same FF41 reads, dot for dot (wilbertpol intr_2_mode0_timing_sprites
 /// `_scx2/_scx3_nops`, ten objects at X 168).
