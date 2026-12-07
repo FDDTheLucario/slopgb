@@ -107,6 +107,15 @@ struct OamDmaStart {
     delay: u8,
 }
 
+/// The armed per-M-cycle trace: the addresses read through the debug path
+/// each M-cycle and the records taken since the last drain (layout at
+/// `GameBoy::set_mcycle_trace`).
+#[derive(Clone)]
+struct MCycleTrace {
+    addrs: Vec<u16>,
+    out: Vec<u8>,
+}
+
 /// HBlank DMA arming, mirroring gambatte-core's `memevent_hdma` time
 /// encoding (video.cpp `enableHdma`/`disableHdma`/`lcdcChange`):
 /// `disabled_time` = off, `disabled_time - 1` = armed with the LCD off,
@@ -372,6 +381,10 @@ pub struct Interconnect {
     exc_mask: u16,
     /// The pending exception-break hit address, consumed by the run loop.
     exc_hit: Option<u16>,
+    /// The per-M-cycle observation trace, or `None` (the default) when off. A
+    /// `None` trace makes `trace_mcycle` / `trace_access` no-ops, so the golden
+    /// path is byte-identical. Excluded from save-state.
+    mtrace: Option<MCycleTrace>,
 
     // ---- Opt-in boot ROM (golden-safe: `boot_active` false by default) ----
     /// A boot ROM attached by `GameBoy::new_with_boot`, overlaying the low cart
@@ -465,6 +478,7 @@ impl Interconnect {
             prof_break_hit: None,
             exc_mask: 0,
             exc_hit: None,
+            mtrace: None,
             boot_rom: None,
             boot_active: false,
             boot_key0_dmg: false,

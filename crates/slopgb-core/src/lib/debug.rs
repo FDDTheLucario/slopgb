@@ -160,4 +160,26 @@ impl GameBoy {
     pub fn profile_seen(&self) -> usize {
         self.bus.profile_seen()
     }
+
+    /// Arm (`Some(addrs)`) or disarm (`None`) the per-M-cycle trace. Armed,
+    /// every M-cycle appends `addrs.len() + 4` bytes once the rest of the
+    /// machine has advanced through it: each address in `addrs` read through
+    /// [`Self::debug_read`], then the CPU's access that cycle as kind (0 none,
+    /// 1 read, 2 write), address low byte, high byte, and the value moved.
+    /// Off by default and never armed on a golden/test path; an unarmed trace
+    /// is a no-op, so it is golden-safe.
+    pub fn set_mcycle_trace(&mut self, addrs: Option<Vec<u16>>) {
+        self.bus.set_mcycle_trace(addrs);
+    }
+
+    /// The per-M-cycle records taken since the last call (empty when off).
+    pub fn take_mcycle_trace(&mut self) -> Vec<u8> {
+        self.bus.take_mcycle_trace()
+    }
+
+    /// The CPU's sleep state as `(halted, stopped)`.
+    #[must_use]
+    pub fn cpu_sleep(&self) -> (bool, bool) {
+        self.cpu.sleep()
+    }
 }

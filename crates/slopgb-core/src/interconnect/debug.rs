@@ -375,6 +375,47 @@ impl Interconnect {
             .as_ref()
             .map_or(0, std::collections::BTreeMap::len)
     }
+
+    /// Arm (`Some`) or disarm (`None`) the per-M-cycle trace, dropping any
+    /// undrained records. Off by default (golden-safe).
+    pub(crate) fn set_mcycle_trace(&mut self, addrs: Option<Vec<u16>>) {
+        self.mtrace = addrs.map(|addrs| MCycleTrace {
+            addrs,
+            out: Vec::new(),
+        });
+    }
+
+    /// Take the records traced since the last call (empty when off).
+    pub(crate) fn take_mcycle_trace(&mut self) -> Vec<u8> {
+        self.mtrace
+            .as_mut()
+            .map(|t| std::mem::take(&mut t.out))
+            .unwrap_or_default()
+    }
+
+    /// Open this M-cycle's trace record once its peripherals have advanced:
+    /// each armed address read through [`Self::debug_read`], then an empty
+    /// access that [`Self::trace_access`] fills. A no-op when off.
+    pub(super) fn trace_mcycle(&mut self) {
+        if let Some(mut t) = self.mtrace.take() {
+            for &a in &t.addrs {
+                t.out.push(self.debug_read(a));
+            }
+            t.out.extend_from_slice(&[0; 4]);
+            self.mtrace = Some(t);
+        }
+    }
+
+    /// Record the CPU access of the M-cycle just opened: `kind` 1 = read,
+    /// 2 = write. A no-op when off.
+    pub(super) fn trace_access(&mut self, kind: u8, addr: u16, value: u8) {
+        if let Some(t) = &mut self.mtrace
+            && let Some(at) = t.out.len().checked_sub(4)
+        {
+            let [lo, hi] = addr.to_le_bytes();
+            t.out[at..].copy_from_slice(&[kind, lo, hi, value]);
+        }
+    }
 }
 
 /// VRAM slice of the bank-aware CDL buffer: both CGB banks (2×0x2000), so DMG

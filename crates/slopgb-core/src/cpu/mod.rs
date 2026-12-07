@@ -322,6 +322,11 @@ impl Cpu {
         self.debug_breakpoint
     }
 
+    /// `(halted, stopped)`: HALT or STOP is holding the CPU.
+    pub fn sleep(&self) -> (bool, bool) {
+        (self.halted, self.stopped)
+    }
+
     /// True once the CPU has executed an undefined opcode and entered the
     /// permanent hard-lock (gbctr "undefined opcodes": the CPU hangs and
     /// interrupts do not wake it). Harness hook — wilbertpol's mooneye

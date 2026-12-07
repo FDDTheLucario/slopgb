@@ -31,11 +31,13 @@ impl Bus for Interconnect {
         // verdict-only value peek (`Ppu::ff0f_stat_peek`) — the same
         // VALUE-at-cc+4 shape as the halt-entry peek. `intf` is untouched; the
         // rise still folds at its own dot.
-        if addr == 0xFF0F {
+        let value = if addr == 0xFF0F {
             value | self.ppu.ff0f_stat_peek()
         } else {
             value
-        }
+        };
+        self.trace_access(1, addr, value);
+        value
     }
 
     fn write(&mut self, addr: u16, value: u8) {
@@ -113,6 +115,7 @@ impl Bus for Interconnect {
             self.drive_ext_bus(value);
         }
         self.write_no_tick(addr, value);
+        self.trace_access(2, addr, value);
     }
 
     fn tick(&mut self) {
@@ -130,7 +133,9 @@ impl Bus for Interconnect {
         self.tick_machine();
         self.maybe_oam_bug(addr, OamBugKind::ReadIncrease);
         self.check_access(addr, false);
-        self.read_no_tick(addr)
+        let value = self.read_no_tick(addr);
+        self.trace_access(1, addr, value);
+        value
     }
 
     /// Inert unless the live debugger enabled profiling — `prof` is `None` on

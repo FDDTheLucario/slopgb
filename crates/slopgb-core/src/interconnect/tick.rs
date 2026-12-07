@@ -99,6 +99,7 @@ impl Interconnect {
         // in either speed (Pan Docs "Game Boy Camera" timing).
         self.cart.tick_phi();
         self.stop_div_reset_step();
+        self.trace_mcycle();
     }
 
     /// Fold a completed PPU dot's IF bits, halt-late masks, accessibility/STAT

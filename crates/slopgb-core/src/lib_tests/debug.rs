@@ -286,12 +286,12 @@ fn ime_accessors_track_the_ei_delay() {
 }
 
 /// The golden-safe law's armed-hook half. `&self` accessors are compiler-pure,
-/// but the mutating debug hooks (watchpoints, exception mask, profiler) run
-/// per-CPU-access code when armed. Arm all three — with watchpoints/exceptions
-/// that actually *match* the ROM's accesses, so the record-a-hit paths run, not
-/// just the empty-list fast path — and assert emulation stays byte-identical to
-/// an unarmed machine over many frames (regs/cycles/frame each frame, then full
-/// memory). `run_frame` never consumes a hit (only `run_frame_until_breakpoint`
+/// but the mutating debug hooks (watchpoints, exception mask, profiler, the
+/// per-M-cycle trace) run per-access or per-cycle code when armed. Arm them
+/// all — with watchpoints/exceptions that actually *match* the ROM's accesses,
+/// so the record-a-hit paths run, not just the empty-list fast path — and
+/// assert emulation stays byte-identical to an unarmed machine over many
+/// frames (regs/cycles/frame each frame, then full memory). `run_frame` never consumes a hit (only `run_frame_until_breakpoint`
 /// does), so the hooks may fire freely without stalling the core run.
 #[test]
 fn armed_debug_hooks_do_not_perturb_emulation() {
@@ -315,6 +315,8 @@ fn armed_debug_hooks_do_not_perturb_emulation() {
             // The per-channel recording tap only reads channel state into side
             // buffers; arming it must not perturb the machine either.
             gb.set_record_channels(true);
+            // Nor may the per-M-cycle trace's debug-path reads.
+            gb.set_mcycle_trace(Some(vec![0xFF04, 0xFF0F, 0xFF41, 0xFF44, 0xFF55, 0xFFFF]));
         }
         gb
     };
@@ -323,6 +325,10 @@ fn armed_debug_hooks_do_not_perturb_emulation() {
     for i in 0..120 {
         plain.run_frame();
         armed.run_frame();
+        assert!(
+            !armed.take_mcycle_trace().is_empty(),
+            "the armed trace records"
+        );
         assert_machines_match(&plain, &armed, &format!("armed hooks, frame {i}"));
     }
     for addr in 0u32..=0xFFFF {
@@ -333,4 +339,39 @@ fn armed_debug_hooks_do_not_perturb_emulation() {
             "armed debug hooks perturbed memory at {addr:#06X}"
         );
     }
+}
+
+/// The per-M-cycle trace: off by default, then one record per M-cycle with
+/// the armed debug reads followed by the CPU's access.
+#[test]
+fn mcycle_trace_records_each_cycle_and_its_access() {
+    // ld a,$42 ; ld ($C000),a ; jr -2
+    let mut gb = GameBoy::new(Model::Dmg, write_c000_rom()).unwrap();
+    gb.step();
+    assert!(gb.take_mcycle_trace().is_empty(), "off by default");
+    gb.set_mcycle_trace(Some(vec![0xC000]));
+    gb.step(); // ld ($C000),a: fetch, two operand reads, the write
+    let t = gb.take_mcycle_trace();
+    let recs: Vec<&[u8]> = t.chunks(5).collect();
+    assert_eq!(
+        recs,
+        [
+            &[0x00, 1, 0x02, 0x01, 0xEA][..],
+            &[0x00, 1, 0x03, 0x01, 0x00],
+            &[0x00, 1, 0x04, 0x01, 0xC0],
+            &[0x00, 2, 0x00, 0xC0, 0x42],
+        ]
+    );
+    gb.step(); // jr -2: fetch, operand, one idle cycle
+    let t = gb.take_mcycle_trace();
+    assert_eq!(t.len(), 15);
+    assert_eq!(
+        &t[..5],
+        &[0x42, 1, 0x05, 0x01, 0x18],
+        "the write is visible"
+    );
+    assert_eq!(&t[10..], &[0x42, 0, 0, 0, 0], "no access in the idle cycle");
+    gb.set_mcycle_trace(None);
+    gb.step();
+    assert!(gb.take_mcycle_trace().is_empty(), "disarmed");
 }
