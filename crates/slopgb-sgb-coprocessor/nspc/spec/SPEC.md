@@ -3,7 +3,9 @@
 An **original** SPC700 music sequencer for the SNES audio subsystem (WLA-DX
 assembly), compatible with the SGB's N-SPC song/data format. This is the
 implementation reference: format, protocol, and the exact playback math. It
-describes a data format + documented S-DSP hardware — **no third-party code**.
+describes a data format + documented S-DSP hardware — **no third-party code**,
+except the per-voice volume chain and the `VELTAB`/`QUANTTAB` values, which come
+from the SGB ROM's engine ("Velocity byte", "Master volume & fade-in").
 Implement everything from this document; do not consult any existing sound
 engine, ROM, or disassembly.
 

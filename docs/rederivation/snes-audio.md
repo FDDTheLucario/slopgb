@@ -1,7 +1,7 @@
 # SNES audio (S-DSP, SPC700 corners, BRR in the SF2 codec): rederivation plan
 
-Inventory at `433a06a0`. Blocks the relicense: no, if the upstream licences
-are what they are believed to be (see "Licences to confirm"). It is in scope
+Inventory at `433a06a0`. Blocks the relicense: no (see "Licences", verified
+in task 1). It is in scope
 because the user's bar is no ports at all, and because the README and
 `THIRD_PARTY_LICENSES.md` call these cores clean-room while their own
 comments say otherwise. Shared rules: [README](README.md).
@@ -33,18 +33,29 @@ the ICD2 bridge, MSU-1, the SF2 container code.
 Live: whenever the `spc700.wasm` plugin is loaded on an SGB model, and in
 the SF2 import/export path.
 
-## Licences to confirm
+## Licences
 
-Neither upstream licence is stated anywhere in this tree; both are from
-memory and task 1 verifies them against the upstream distributions before
-anything is decided on them.
+Verified on 2026-12-07 against the upstream distributions (task 1, done);
+sources, notices and wording in `THIRD_PARTY_LICENSES.md`.
 
-- Blargg's `snes_spc`: believed LGPL-2.1-or-later. If so it may be combined
-  with GPL-2.0 and GPL-3.0 code, but its copyright notice must travel with
-  it and is absent today.
-- bsnes: believed GPL-3.0-only. If so, code derived from it does not belong
-  in a GPL-2.0-only project at all, which is a present-day problem for the
-  SPC700 corners and the echo, independent of the relicense.
+| Upstream | Licence | GPL-2.0-only | GPL-3.0 |
+|---|---|---|---|
+| snes_spc 0.9.0 (`SPC_DSP.cpp`, Shay Green), from `snes_spc-0.9.0.zip` | LGPL-2.1-or-later (the file header and the archive's licence file) | compatible (LGPL-2.1 section 3) | compatible |
+| bsnes (`4412031b`) and higan (`8f4df010`) | GPL-3.0-or-later (each repository's licence file), not -only | **not compatible**: the SPC700 corners and the echo, to the extent derived, conflict today | compatible |
+| SPC700 IPL boot ROM (64 bytes, `IPL_ROM`) | none: Sony/Nintendo firmware | not covered by either | not covered by either |
+| N-SPC volume chain and `VELTAB`/`QUANTTAB` (`nspc/spec/SPEC.md`, `engine.asm`) | none: from Nintendo's SGB ROM engine | not covered by either | not covered by either |
+
+The snes_spc copyright notice now travels with the ported files (a header
+line each) and `THIRD_PARTY_LICENSES.md`. bsnes's own `sfc/dsp` is the same
+snes_spc file under its LGPL notice; whether `dsp/echo.rs` came from that or
+from higan's GPL-3.0-or-later rewrite, its citation does not say. ares
+(`99a40a48`, ISC) has SPC700 routines of the same names as bsnes. The IPL
+ROM and the N-SPC data stay a decision for the user.
+
+SPC700 SingleStepTests baseline on `rederive` `1cd500b3`:
+`SPC700_TESTS_DIR=~/.cache/slopgb-evidence/spc700-singlestep/v1 cargo test -p
+slopgb-snes-apu --lib -- --ignored singlestep` reports 256000/256000 (the
+vectors are SingleStepTests/spc700 at `67d15f49`, MIT).
 
 ## Behaviour to preserve
 

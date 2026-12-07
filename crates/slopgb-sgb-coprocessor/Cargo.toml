@@ -1,6 +1,6 @@
 [package]
 name = "slopgb-sgb-coprocessor"
-description = "Combined SGB SNES-side audio coprocessor: loads the clean-room 65C816 + SPC700 + S-DSP as wasm coprocessor plugins and mediates them, exposed as a slopgb-core AudioCoprocessor. No unsafe."
+description = "Combined SGB SNES-side audio coprocessor: loads the 65C816 and the SPC700 + S-DSP as wasm coprocessor plugins and mediates them, exposed as a slopgb-core AudioCoprocessor. No unsafe."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -98,8 +98,9 @@ const MIX_SCALE: f32 = 1.2 / 32768.0;
 /// per-game knob if one needs a different balance.
 const GB_GAIN: f32 = 0.6;
 /// The clean-room N-SPC music engine (original SPC700 code, built offline from a
-/// format spec by a walled-off implementer — see `nspc/README.md`; not derived
-/// from any SGB ROM). Uploaded to APU $0400 over the ROM's own engine, driving
+/// spec by a walled-off implementer — see `nspc/README.md`; the spec's volume
+/// chain and two tables come from the SGB ROM's engine). Uploaded to APU $0400
+/// over the ROM's own engine, driving
 /// the ROM-supplied samples. `nspc/driver.bin` (WLA-DX; `make` in `nspc/`).
 pub const NSPC_ENGINE: &[u8] = include_bytes!("../nspc/driver.bin");
 /// GB T-cycles of emulation accumulated before the two plugins are pumped once

@@ -4,6 +4,10 @@ Original SPC700 (SNES S-SMP) music driver written **from
 [`spec/SPEC.md`](spec/SPEC.md) alone** (cited below as SPEC.md) — no existing
 sound engine, driver, ROM, SPC file, or disassembly was consulted. Only the
 documented song data format and the public S-DSP hardware registers were used.
+The spec itself is not ROM-free: its per-voice volume chain was taken from a
+disassembly of the ROM engine's volume routine, and its `VELTAB`/`QUANTTAB`
+values equal the ROM's tables (SPEC.md "Velocity byte" and "Master volume &
+fade-in"; `THIRD_PARTY_LICENSES.md`).
 
 ## Where it runs
 

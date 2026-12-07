@@ -147,10 +147,12 @@ Every table and quirk is a verbatim port of a cited reference:
 - **Blargg `snes_spc/SPC_DSP.cpp`** — the reference S-DSP used by higan/bsnes/
   snes9x. Source of the BRR decode + predictor forms, the 512-entry Gaussian
   table + interpolation, the ADSR/GAIN per-step arithmetic, and the
-  rate-counter tables.
+  rate-counter tables. snes_spc 0.9.0, Copyright (C) 2007 Shay Green,
+  LGPL-2.1-or-later, used under GPL-2.0 (`THIRD_PARTY_LICENSES.md`).
 - **nocash fullsnes** ("SNES APU DSP …") — register map, BRR block layout, the
   shift ≥ 13 quirk, echo buffer addressing, and the SGB command packet formats.
-- **bsnes** `dsp` — echo FIR + feedback path.
+- **bsnes** `dsp` — echo FIR + feedback path. bsnes is GPL-3.0-or-later; its
+  `sfc/dsp` today is the same snes_spc file (`THIRD_PARTY_LICENSES.md`).
 
 ## Clocking (SPC700 ↔ DSP ↔ Game Boy)
 

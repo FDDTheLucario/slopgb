@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
+// Portions from snes_spc 0.9.0 SPC_DSP.cpp, Copyright (C) 2007 Shay Green,
+// LGPL-2.1-or-later, used under GPL-2.0 by LGPL-2.1 section 3; translated
+// to Rust and modified. See THIRD_PARTY_LICENSES.md.
 
 //! The SNES **S-DSP** — the 8-voice sample/echo synthesizer that turns the
 //! SPC700's register writes + APU RAM into a 32 kHz stereo stream.
