@@ -620,6 +620,7 @@ mod dmg_palette;
 mod eager_web;
 mod misc;
 mod oam_vram;
+mod plan_pin;
 mod window;
 
 #[test]
