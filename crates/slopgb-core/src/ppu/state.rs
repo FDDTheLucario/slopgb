@@ -126,9 +126,9 @@ impl Ppu {
         w.bool(false); // retired: `stat_line`
         w.u8(self.pending_if);
         w.bool(self.stat_halt_late);
-        w.bool(self.stat_rise_oam);
-        w.bool(self.stat_rise_m0);
-        w.bool(self.read_carried);
+        w.bool(false); // retired: `stat_rise_oam`
+        w.bool(false); // retired: `stat_rise_m0`
+        w.bool(false); // retired: `read_carried`
         w.bool(false); // retired: `halt_refetch`
         w.bool(self.line_render_done);
         w.bool(self.irq_done);
@@ -145,7 +145,7 @@ impl Ppu {
         w.bool(false); // retired: `lyc_rise`
         w.bool(false); // retired: `m0_access_flip`
         w.write_opt(&self.pal_access_flip, |w, &v| w.u8(v as u8));
-        w.write_opt(&self.m0_stat_flip, |w, &v| w.u8(v as u8));
+        w.bool(false); // retired: `m0_stat_flip`
         w.u8(0); // retired: `lyc_if_delay`
         w.u16(u16::MAX); // retired: `l153_lyc_write_dot`
         w.u8(0); // retired: `lyc_event`
@@ -166,11 +166,11 @@ impl Ppu {
         w.bool(self.wy_triggered);
         w.u16(self.wy_trig_dot);
         w.u8(self.wy_check_in);
-        w.bool(self.stop_anchor_set);
-        w.bool(self.stop_anchor_midframe);
-        w.bool(self.stop_leave_lcd_on);
-        w.u8(self.stop_leave_k);
-        w.bool(self.lcd_enable_in_ds);
+        w.bool(false); // retired: `stop_anchor_set`
+        w.bool(false); // retired: `stop_anchor_midframe`
+        w.bool(false); // retired: `stop_leave_lcd_on`
+        w.u8(2); // retired: `stop_leave_k`
+        w.bool(false); // retired: `lcd_enable_in_ds`
         w.u8(0xFF); // retired: `vram_wr_line`
         w.u16(0); // retired: `vram_wr_dot`
         w.bool(self.staged_ds);
@@ -271,9 +271,7 @@ impl Ppu {
         }
         self.stat_halt_late = r.bool()?;
         if r.version() >= 2 {
-            self.stat_rise_oam = r.bool()?;
-            self.stat_rise_m0 = r.bool()?;
-            self.read_carried = r.bool()?;
+            r.skip(3)?; // retired: `stat_rise_oam`, `stat_rise_m0`, `read_carried`
         }
         if r.version() >= 5 {
             r.skip(1)?; // retired: `halt_refetch`
@@ -305,7 +303,7 @@ impl Ppu {
         if r.version() >= 2 {
             r.read_opt(Reader::u8)?; // retired: `m0_access_flip`
             self.pal_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
-            self.m0_stat_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
+            r.read_opt(Reader::u8)?; // retired: `m0_stat_flip`
         } else {
             r.skip(3)?; // v1 kept the three as flags, not dot offsets
         }
@@ -409,11 +407,9 @@ impl Ppu {
             r.skip(if v >= 2 { 7 } else { 3 })?;
         }
         if v >= 2 {
-            self.stop_anchor_set = r.bool()?;
-            self.stop_anchor_midframe = r.bool()?;
-            self.stop_leave_lcd_on = r.bool()?;
-            self.stop_leave_k = r.u8()?;
-            self.lcd_enable_in_ds = r.bool()?;
+            // retired: `stop_anchor_set`, `stop_anchor_midframe`,
+            // `stop_leave_lcd_on`, `stop_leave_k`, `lcd_enable_in_ds`
+            r.skip(5)?;
         }
         if (2..=13).contains(&v) {
             r.skip(2)?;

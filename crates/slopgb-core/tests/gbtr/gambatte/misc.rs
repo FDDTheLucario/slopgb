@@ -131,12 +131,9 @@ fn eager_halt_entry_m0_peek_passes_dmg() {
     }
 }
 
-/// CGB double-speed mode-2→3 entry back-date. The cc+0 FF41 value peek
-/// (`leading_edge_sample`) samples the PPU pre-tick, a DS M-cycle (2 dots)
-/// before the trailing cc+4 view, so a line-start FF41 read straddling the
-/// mode-2→3 boundary must read mode 3. The DS entry back-dates to 80 (as single
-/// speed) so the peek lands on mode 3 (`Ppu::mode3_entry_dot`, CGB + DS scoped).
-/// The `_1` siblings (want 2) read earlier and stay mode 2.
+/// CGB double-speed mode-2→3 entry: a line-start FF41 read straddling the
+/// mode-2→3 boundary reads mode 3 (`line_clock::line_start_mode`). The `_1`
+/// siblings (want 2) read earlier and stay mode 2.
 #[test]
 fn eager_ds_mode3_entry_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -242,16 +239,11 @@ fn eager_ff0f_read_peek_passes() {
     }
 }
 
-/// The DMG bare-line mode-3 exit backs out only the fine scroll the render
-/// added *beyond* what its comparator resolved (`read_laws_exit.rs`, arm 8).
-///
-/// A mid-mode-3 SCX rewrite commits `eff.scx` at the cc+0 write frame, so the
-/// render can over-discard the new fine scroll and flip late. Backing out the
-/// whole live `SCX & 7` over-corrects when the hunt latched that same value:
-/// `scx_m3_extend_1` writes SCX=5 with `hunt_fine == 5`, so its length is
-/// legitimate and the read must still see mode 3 one M-cycle before its `_2`
-/// sibling sees mode 0. `late_scx4_2` is the case the back-out exists for —
-/// hunt 0 against `eff.scx & 7 == 4` — and is pinned here alongside it.
+/// A DMG bare line whose SCX is rewritten mid-mode-3 is as long as the fine
+/// scroll its comparator resolved. `scx_m3_extend_1` writes SCX=5 with
+/// `hunt_fine == 5`, so its length is legitimate and the read must still see
+/// mode 3 one M-cycle before its `_2` sibling sees mode 0; `late_scx4_2` has
+/// the hunt at 0 against `eff.scx & 7 == 4` and is pinned here alongside it.
 #[test]
 fn eager_dmg_scx_m3_extend_bare_exit_passes() {
     let Some(root) = common::gbtr_root() else {

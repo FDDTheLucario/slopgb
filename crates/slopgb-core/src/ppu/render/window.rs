@@ -348,13 +348,11 @@ impl Ppu {
     /// addressing, and the next BG map read uses the live column
     /// `(scx + xpos + 1 - cgb) / 8` — re-anchoring the tile grid to the
     /// output position rather than re-showing skipped columns.
-    /// A mid-mode-3 LCDC.5 clear: the read-law FLAG half of the abort (the
-    /// cc+0-calibrated `win_predraw_abort` / DMG `win_aborted` inputs the FF41
-    /// mode-3-length read laws consume — `stat_irq.rs::vis_mode_read`). Always
-    /// runs at the control commit (`regs.rs::commit_eff`), NEVER deferred: the
-    /// late_disable read laws are calibrated to the write's cc+0 dot. The RENDER
+    /// A mid-mode-3 LCDC.5 clear: the FLAG half of the abort
+    /// (`win_predraw_abort`, the DMG `win_aborted`, a CGB decided start's
+    /// cost), run at the control commit (`regs.rs::commit_eff`). The RENDER
     /// re-anchor (`window_abort_render`) is a separate, deferrable half so the
-    /// drawn window ends at the render frame, not cc+0.
+    /// drawn window ends at the render frame.
     pub(in crate::ppu) fn window_abort_flags(&mut self) {
         // No window armed on this line (WY never matched): nothing to abort.
         // SameBoy only acts on WIN_EN for a `wy_triggered` window
@@ -368,7 +366,6 @@ impl Ppu {
             // renders BARE but DROPS the SCX fine-scroll penalty → exit
             // cfl257. `!win_mode` is the pre-draw discriminator. DMG too.
             self.render.win_predraw_abort = true;
-            self.render.win_predraw_abort_dot = self.dot;
             // CGB: the window start is decided ahead of our comparator's
             // match dot, and a clear landing inside that lead
             // no longer stops it — the fetcher restarts and the line runs
@@ -440,7 +437,6 @@ impl Ppu {
             return false;
         }
         self.render.win_predraw_abort = true;
-        self.render.win_predraw_abort_dot = self.dot;
         self.render.add_stall(DECIDED_START_COST);
         true
     }
@@ -489,13 +485,12 @@ impl Ppu {
             // penalty included (mattcurrie §WIN_EN drops it, exit cfl257 rather
             // than 257 + SCX&7), so give that discard back.
             //
-            // The fetch phase is the whole discriminator, and it replaces the
-            // dot threshold the CGB read-law arm used to carry: across
+            // The fetch phase is the whole discriminator: across
             // `late_disable_early_scx03_wx{0f,10,11,12}` every `_1` leg aborts
             // at `LoWait` and wants the short exit while every `_2` aborts at
             // `Push` and wants the long one — both with `wx_match_dot == 0`, so
             // the match dot cannot separate them and the phase can. CGB only:
-            // the DMG legs of the same ladder still need their own arm.
+            // the DMG legs of the same ladder take the DMG branch below.
             let incomplete = !matches!(self.render.phase_of(), FetchPhase::Push | FetchPhase::Hi);
             if self.model.is_cgb()
                 && (self.render.wx_match_dot == 0 || self.render.win_predraw_abort)

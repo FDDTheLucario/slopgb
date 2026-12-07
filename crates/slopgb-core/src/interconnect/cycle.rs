@@ -1,38 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Deferred-commit cycle-clock + leading-edge read helpers.
-//! A behaviour-preserving submodule of [`Interconnect`] (a second `impl` block
-//! via `use super::*`); the `clock` / `leading-edge` fields live in the
+//! Deferred-commit cycle-clock helpers: the write-conflict class, the staged
+//! write's commit offset, the test-only clock readouts. A submodule of [`Interconnect`] (a
+//! second `impl` block via `use super::*`); the `clock` field lives in the
 //! parent struct.
 
 use super::*;
 
 impl Interconnect {
-    /// Leading-edge (cc+0) read value for a PPU-positional address, or
-    /// `None` when the address is not PPU-positional. Pure (`&self`): called
-    /// *before* `tick_machine`, so it samples the PPU at the M-cycle's
-    /// leading edge. Today only FF41 (the kernel-pair mode read) is routed;
-    /// OAM/VRAM/palette accessibility back-dating is not routed here. `Ppu::read`
-    /// is side-effect-free (`ppu/regs.rs`).
-    pub(super) fn leading_edge_sample(&self, addr: u16) -> Option<u8> {
-        match addr {
-            0xFF41 => Some(self.ppu.read(0xFF41)),
-            _ => None,
-        }
-    }
-
-    /// FF41 sampled after the M-cycle's ticks like every other register.
-    /// `None` (the leading-edge read-law sample stands) where the derived
-    /// timeline does not cover the line yet (`Ppu::derived_stat`).
-    pub(super) fn derived_stat_read(&self, addr: u16) -> Option<u8> {
-        if addr == 0xFF41 {
-            self.ppu.derived_stat()
-        } else {
-            None
-        }
-    }
-
     /// SameBoy's per-model write-conflict class for an IO write (`cycle_write`,
     /// `sm83_cpu.c:113`, + the four conflict maps `:31-82`). Selects the
     /// clock phase the deferred-commit [`crate::cycle_clock::CycleClock::write`]

@@ -55,20 +55,6 @@ pub(super) fn obs_pre_edge(obs: u8, edge: u8) -> bool {
     obs < edge
 }
 
-/// Whether a CPU read/write observing at phase `obs` (eighths) is still
-/// blocked by a per-M-cycle accessibility/STAT edge stamped at its dot-END
-/// commit eighth (`Some(edge)` from [`edge_eighth`]; `None` = no edge this
-/// M-cycle). Storing the raw commit eighth (rather than a precomputed
-/// `obs_pre_edge(MID_PHASE, edge)` boolean) lets an EVENT carry its own sub-dot
-/// position via [`event_phase`] — the discriminator between read chains, since
-/// every CPU access observes at the one [`ACCESS_PHASE`].
-/// `stamp_blocks(Some(edge), MID_PHASE)` matches the half-split for every
-/// dot/speed (`stamp_blocks_matches_half_split`).
-#[inline]
-pub(super) fn stamp_blocks(stamp: Option<u8>, obs: u8) -> bool {
-    stamp.is_some_and(|edge| obs_pre_edge(obs, edge))
-}
-
 /// The boundary events that commit a per-M-cycle sub-cc edge. The enum lets one
 /// event carry its own sub-dot lead/lag via [`event_phase`]'s `lead_eighths`
 /// without moving the dot-clocked pixel pipe — the cc-exact boundary positions
@@ -80,9 +66,6 @@ pub(super) enum EdgeKind {
     M0Rise,
     /// The CGB palette-RAM pipe-end unblock (`pal_access_edge`).
     PalAccess,
-    /// The double-speed FF41 STAT mode-bit flip (`stat_mode_edge`); commits at
-    /// the whole-M-cycle END phase, like `PalAccess`.
-    StatMode,
     /// The HBlank-DMA block request's trigger (`hdma_trigger_edge`), at its
     /// dot-END eighth.
     HdmaTrigger,
@@ -91,11 +74,11 @@ pub(super) enum EdgeKind {
 /// The commit phase (eighths of an M-cycle) of boundary event `kind` on the
 /// dot that ticks at cc `cc` (1..=4), shifted by a per-event `lead_eighths`
 /// sub-dot offset (signed; positive = commit later, negative = earlier). Most
-/// kinds commit at their dot-END eighth ([`cc_eighth`]); `PalAccess`/`StatMode`
-/// at the M-cycle END. A non-zero `lead_eighths` lets one event carry its own
+/// kinds commit at their dot-END eighth ([`cc_eighth`]); `PalAccess` at the
+/// M-cycle END. A non-zero `lead_eighths` lets one event carry its own
 /// sub-dot commit position (e.g. the per-SCX CGB palette unblock) without moving
 /// the whole-dot pixel pipe. The result is clamped to `0..=END_PHASE`:
-/// `0` never blocks an `ACCESS_PHASE` observer, `END_PHASE` blocks the whole
+/// `0` never blocks a [`MID_PHASE`] observer, `END_PHASE` blocks the whole
 /// straddle M-cycle (the stamp resets each tick, so a cross-M-cycle lead is
 /// indistinguishable from `END_PHASE`).
 #[inline]
@@ -112,26 +95,8 @@ pub(super) fn event_phase(kind: EdgeKind, cc: u8, lead_eighths: i8) -> u8 {
         // cgbpAccessible vs m0Time), so it gets the whole-M-cycle block where
         // OAM/VRAM only get the second half.
         EdgeKind::PalAccess => END_PHASE,
-        // The double-speed FF41 STAT mode-bit block also commits at the
-        // M-cycle END: a sprite-line m3→m0 flip anywhere in the straddle
-        // M-cycle holds the cc+2 read at the old mode 3, not only a 2nd-half
-        // flip (gambatte sprites `m3stat_ds_1`). A whole-M-cycle block forces
-        // both the size-change `_1` and `_2` reads on the straddle line to
-        // mode 3; the `_2` want it, the `_1` do not, and no `event_phase`
-        // offset separates two reads in the same M-cycle — an in-cluster trade
-        // (`late_sizechange_sp00/01/39_ds_1`); see the swap note in the
-        // floor-class index (tests/gbtr/baselines/gambatte.txt).
-        EdgeKind::StatMode => END_PHASE,
         // Every other event commits at its dot-END eighth.
         _ => cc_eighth(cc),
     };
     (i16::from(base) + i16::from(lead_eighths)).clamp(0, i16::from(END_PHASE)) as u8
 }
-
-/// The single sub-cc phase (eighths) at which every CPU bus access samples the
-/// accessibility/STAT edge stamps. M-cycles are dot-aligned to the PPU, so all
-/// CPU accesses sample at the SAME M-cycle cc-offset — the discriminator
-/// between read chains is the EVENT's sub-dot position ([`event_phase`]), not
-/// the observer's. Equals [`MID_PHASE`] (cc+2)
-/// (`access_phase_is_single_constant`).
-pub(super) const ACCESS_PHASE: u8 = MID_PHASE;

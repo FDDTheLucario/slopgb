@@ -334,23 +334,6 @@ impl Interconnect {
             0xFF0F => 0xE0 | self.intf,
             0xFF10..=0xFF3F => self.apu.read(addr),
             0xFF46 => self.dma_reg,
-            // The STAT mode bits read at the cc+2 MID phase: in double speed a
-            // read whose M-cycle straddles a sprite-line mode-3→mode-0 flip
-            // still reads mode 3 for the WHOLE straddle M-cycle
-            // (`event_phase(StatMode)=END_PHASE`), where the whole-dot end view
-            // has flipped to mode 0 (gambatte sprites m3stat_ds). Only the low
-            // mode bits move; the enable bits and live LYC compare keep the end
-            // view. The `double_speed` gate is load-bearing — single-speed FF41
-            // m3stat reads share this stamp but want the end view
-            // (`stat_mode_override_requires_double_speed`). The LCD-on guard
-            // keeps an LCD-off read from ever forcing mode 3 over mode 0.
-            0xFF41
-                if stamp_blocks(self.stat_mode_edge, ACCESS_PHASE)
-                    && self.double_speed
-                    && self.ppu.lcd_enabled() =>
-            {
-                self.ppu.read(0xFF41) | 0x03
-            }
             0xFF40..=0xFF45 | 0xFF47..=0xFF4B => self.ppu.read(addr),
             0xFF4D if self.cgb_mode => {
                 0x7E | (u8::from(self.double_speed) << 7) | u8::from(self.key1_armed)

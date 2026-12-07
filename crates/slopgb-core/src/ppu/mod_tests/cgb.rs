@@ -5,111 +5,6 @@
 
 use super::*;
 
-/// CGB line 0 dots 0-3 read STAT mode 1 — the vblank persists into
-/// line 0; there is no mode-0 gap (wilbertpol ly00_mode1_2-C round 6
-/// vs ly00_mode1_0-GS; SameBoy display.c keeps STAT mode for line 0
-/// on CGB at the LY write dot; gambatte getStat's mode-1 window ends
-/// 3 cycles before line 0's mode 2).
-#[test]
-fn cgb_line0_reads_mode1_dots_0_3() {
-    let mut p = cgb();
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 153, 400); // past the glitch frame
-    run_to(&mut p, 0, 0);
-    assert_eq!(
-        p.read(0xFF41) & 3,
-        2,
-        "eager: CGB line 0 dot 0 reads mode 2"
-    );
-    tick_n(&mut p, 3);
-    assert_eq!(
-        p.read(0xFF41) & 3,
-        2,
-        "eager: CGB line 0 dot 3 reads mode 2"
-    );
-    p.tick();
-    assert_eq!(p.read(0xFF41) & 3, 2, "mode 2 from dot 4");
-
-    let mut d = dmg();
-    d.write(0xFF40, 0x81);
-    run_to(&mut d, 153, 400);
-    run_to(&mut d, 0, 0);
-    assert_eq!(
-        d.read(0xFF41) & 3,
-        2,
-        "eager: DMG line 0 dot 0 reads mode 2"
-    );
-}
-
-/// CGB has no forced-invalid LYC gap at line starts: the comparator
-/// holds the previous line's value through dots 0-3 and switches at
-/// dot 4 (wilbertpol ly_lyc-C round 7: STAT reads $C4 — mode 0, flag
-/// still set for LYC = previous line — at the start of the next
-/// line; ly_lyc_144-C round 7 pins the same on the 144→145 edge).
-#[test]
-fn cgb_lyc_compare_holds_previous_line_through_dot_3() {
-    let mut p = cgb();
-    p.write(0xFF45, 2);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 3, 0);
-    assert_eq!(
-        p.read(0xFF41) & 4,
-        0,
-        "eager: (3,0) already compares line 3 (no match)"
-    );
-    tick_n(&mut p, 3);
-    assert_eq!(
-        p.read(0xFF41) & 4,
-        0,
-        "eager: (3,3) already compares line 3 (no match)"
-    );
-    p.tick();
-    assert_eq!(p.read(0xFF41) & 4, 0, "CGB (3,4): compares line 3");
-
-    let mut d = dmg();
-    d.write(0xFF45, 2);
-    d.write(0xFF40, 0x81);
-    run_to(&mut d, 3, 0);
-    assert_eq!(d.read(0xFF41) & 4, 0, "DMG (3,0): invalid window");
-}
-
-/// CGB line 153 LYC windows: the comparator sees 152 during dots
-/// 0-3, 153 during dots 4-11 (twice as long as DMG — wilbertpol
-/// ly_lyc_153-C rounds 7/8 read $C5 one M-cycle later than the -GS
-/// build), and 0 from dot 12 (same dot as DMG — ly_lyc_0-C ==
-/// ly_lyc_0-GS expectations).
-#[test]
-fn cgb_ly153_lyc_compare_windows() {
-    let mut p = cgb();
-    p.write(0xFF45, 153);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 153, 0);
-    assert_eq!(p.read(0xFF41) & 4, 4, "eager: dots 0-7 compare 153 (match)");
-    tick_n(&mut p, 4);
-    assert_eq!(p.read(0xFF41) & 4, 4, "dot 4: still 153");
-    tick_n(&mut p, 7);
-    assert_eq!(
-        p.read(0xFF41) & 4,
-        0,
-        "eager: dot 11 past the window (dropped at dot 8)"
-    );
-    p.tick();
-    assert_eq!(p.read(0xFF41) & 4, 0, "dot 12: 0 compare");
-
-    // LYC=152 stays matched through 153's dots 0-3.
-    let mut p = cgb();
-    p.write(0xFF45, 152);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 153, 3);
-    assert_eq!(
-        p.read(0xFF41) & 4,
-        0,
-        "eager: dots 0-3 already compare 153 (LYC=152 no match)"
-    );
-    p.tick();
-    assert_eq!(p.read(0xFF41) & 4, 0, "dot 4: 153 compare");
-}
-
 /// OAM/VRAM reads + writes unblock at the mode-0 reading (`Ppu::m3_over`),
 /// anchored to the render's OWN projected flip rather than the dispatch.
 /// On an SCX=3 bare line the flip projects to dot 257, so the `_2` access
@@ -120,7 +15,7 @@ fn eager_emergent_flip_releases_accessibility_at_the_projected_exit() {
     let mut p = cgb();
     p.write(0xFF43, 3); // SCX 3 → bare-line mode-3→0 flip projects to dot 257
     p.write(0xFF40, 0x81); // LCD + BG on
-    run_to(&mut p, 1, 252); // the `_1` access position (read_pos_hd 512)
+    run_to(&mut p, 1, 252); // the `_1` access position
     assert_eq!(
         p.projected_flip_dot(),
         257,
@@ -138,7 +33,7 @@ fn eager_emergent_flip_releases_accessibility_at_the_projected_exit() {
     p.write(0xFE00, 0x11);
     assert_eq!(p.oam[0], 0, "eager `_1` OAM write dropped pre-flip");
 
-    run_to(&mut p, 1, 256); // the `_2` access position (read_pos_hd 520)
+    run_to(&mut p, 1, 256); // the `_2` access position
     assert!(!p.line_render_done, "dispatch still pending at dot 256");
     assert!(
         !p.oam_read_blocked(),
@@ -418,29 +313,6 @@ fn cgb_glitch_line_vram_locks_carry_the_grace() {
     run_to(&mut d, 0, 80);
     assert!(d.vram_read_blocked(), "DMG dot 80 VRAM read is locked");
     assert!(d.vram_write_blocked(), "DMG dot 80 VRAM write is dropped");
-}
-
-/// The line-144 mode-0 hold is raw FSM state no read observes: a cc+0 FF41
-/// read inside it back-dates to the VBlank mode 1 at BOTH speeds, because the
-/// hold is 4 dots at single speed and 2 in double while the read debt is the
-/// matching +4 / +2 (`enable_display/frame{0,1}_m1stat{,_ds}_2` all read line
-/// 144 dot 0 and want the VBlank bit).
-#[test]
-fn cgb_line144_hold_reads_vblank_at_both_speeds() {
-    for ds in [false, true] {
-        let mut p = cgb();
-        if ds {
-            p.set_double_speed(true);
-        }
-        p.write(0xFF40, 0x81);
-        run_to(&mut p, 144, 0);
-        assert_eq!(p.vis_mode(), 0, "ds {ds}: the raw hold is still mode 0");
-        assert_eq!(
-            p.read(0xFF41) & 3,
-            1,
-            "ds {ds}: the cc+0 read back-dates to VBlank"
-        );
-    }
 }
 
 /// A window at WX >= 167 never starts (SameBoy activates it on

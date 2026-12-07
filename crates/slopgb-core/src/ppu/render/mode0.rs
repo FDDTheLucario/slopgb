@@ -200,8 +200,8 @@ impl Ppu {
         }
         // A WX = 0xA6 window renders nothing, so the IRQ-side latch flips where
         // the line would have ended without it — the bare-line end, 254 + SCX&7
-        // — while the CPU-visible mode bits keep the window's extension that
-        // `Ppu::vis_exit_hd` models. SameBoy's two-latch split
+        // — while the CPU-visible mode bits (`Ppu::derived_stat`) follow the
+        // render's own flip. SameBoy's two-latch split
         // (`mode_for_interrupt` against `STAT & 3`) in the one configuration
         // where the two genuinely separate.
         // Pins gambatte/window/m2int_wxA6{,_spxA7}_m0irq*_2 and
@@ -256,16 +256,6 @@ impl Ppu {
             if !self.ds && self.render.win_active {
                 self.vis_hold_until = 263 + u16::from(self.scx & 7);
             }
-            // The STAT mode-bit flip routes the double-speed FF41 mode-bit
-            // read at the cc+2 MID phase (sub-dot event-phase model; gambatte
-            // sprites m3stat_ds). Gated to
-            // sprite-extended lines (`r.fetched != 0`): bare-line DS reads
-            // that reach FF41 through the DMA-cycle / lcd-offset chains
-            // (dma/gdma/hdma_cycles_scx5_ds_2, lcd_offset m0stat_count) sit at
-            // a different sub-cycle offset within the same M-cycle half, so the
-            // sprite-extended gate is the only line class this override covers.
-            // Sprite lines are the clean, hold-floor-safe subset.
-            self.m0_stat_flip = (r.fetched != 0).then_some(0i8);
         }
     }
 
@@ -281,11 +271,11 @@ impl Ppu {
     /// [`Self::m0_flip_events`] evaluates it each mode-3 dot: the dispatch
     /// fires when `proj <= lead`, so the PROJECTED dispatch dot from any
     /// mid-render read position is `dot + proj - lead`. Split out so the
-    /// half-dot bare-exit law (`stat_irq.rs::vis_mode_read`) can
-    /// anchor the CPU-visible mode-3→0 exit to the render's own projected
-    /// flip BEFORE it fires — which tracks mid-line SCX writes through the
-    /// fine-scroll hunt (late_scx4 / scx_m3_extend) where a live-`scx`
-    /// closed form cannot. Pure (`&self`).
+    /// FF41 mode bits and the locks (`Ppu::m3_over`) and the FF0F / halt-wake
+    /// peeks (`Ppu::projected_flip_dot`) can see the render's own flip BEFORE
+    /// it fires — which tracks mid-line SCX writes through the fine-scroll hunt
+    /// (late_scx4 / scx_m3_extend) where a live-`scx` closed form cannot.
+    /// Pure (`&self`).
     pub(in crate::ppu) fn flip_projection(&self) -> (u16, u16) {
         self.projection(true)
     }

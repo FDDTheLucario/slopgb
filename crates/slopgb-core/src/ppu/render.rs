@@ -193,12 +193,9 @@ pub(super) struct Render {
     /// `Ppu::latch_tile_data`).
     sel_glitch_data: u8,
 
-    // Sprites (selected during OAM scan). `pub(super)` for the
-    // sprite-at-window-X check (`stat_irq.rs`), like `n_sprites` below.
+    // Sprites (selected during OAM scan). `pub(super)` for the object-fetch
+    // projection (`render/mode0.rs`), like `n_sprites` below.
     pub(super) sprites: [Sprite; 10],
-    /// `pub(super)` so the `vis_mode_read` window-length law (`stat_irq.rs`)
-    /// can exclude sprite-extended lines from the off-screen-window range
-    /// (the bare `259+SCX&7` exit does not carry the sprite penalty).
     pub(super) n_sprites: u8,
     fetched: u16,
     /// Dots left in the first object fetch at this position, counting the
@@ -227,65 +224,36 @@ pub(super) struct Render {
     /// (gambatte window/late_* m3stat rows pin the later flip; the
     /// gbmicrotest win*_b line-1 grid prefers a 2-dot lead there and
     /// stays in the baseline — a documented one-dot conflict).
-    /// `pub(super)` for the half-dot bare-exit law's clean-bare
-    /// guard (`stat_irq.rs::vis_mode_read`).
     pub(super) win_stalled: bool,
     /// The window was aborted mid-line by an LCDC.5 clear: on DMG the
     /// resumed BG fetch trails at the line tail, dropping the flip lead
     /// to 0 (gambatte window/late_disable_* rows carry dmg08_out3 vs
-    /// cgb04c_out0 split expectations for the same read). `pub(super)` for
-    /// the window-length read law (`stat_irq.rs::vis_mode_read`).
+    /// cgb04c_out0 split expectations for the same read). DMG only.
     pub(super) win_aborted: bool,
-    /// A window enabled at line start was disabled by a mid-line
-    /// LCDC.5 clear BEFORE it began drawing (`!win_mode` at the clear, set in
-    /// `regs.rs::commit_eff`). SameBoy renders such a line BARE but with the
-    /// SCX fine-scroll penalty DROPPED (mattcurrie §WIN_EN) → mode-3 exit
-    /// cfl257, not 257+SCX&7; slopgb's whole-dot render over-extends it. The
-    /// CGB-visible flag for the shadow bare-exit law (`stat_irq.rs::
-    /// vis_mode_read`) — `win_aborted` is DMG-only. A POST-draw abort is NOT
-    /// flagged (its exit extends by the tiles drawn, a per-config length not
-    /// modelled on the whole-dot grid). Reset per line. `pub(super)` for the law.
+    /// A window enabled at line start was disabled by a mid-line LCDC.5
+    /// clear BEFORE it began drawing (`!win_mode` at the clear, set by
+    /// `Ppu::window_abort_flags`), or a CGB start was called off
+    /// (`window_start_called_off`): the abort's render half leaves such a
+    /// line as those decided it. Reset per line.
     pub(super) win_predraw_abort: bool,
-    /// The dot of a pre-draw window abort (see [`Self::
-    /// win_predraw_abort`]). The bare exit still tracks the abort dot within
-    /// the pre-draw class (an abort 1 M-cycle later catches the window's first
-    /// tile → extends past the bare exit), so the read law thresholds on it.
-    pub(super) win_predraw_abort_dot: u16,
-    /// The dot a mid-mode-3 LCDC.5 RE-enable landed (0 if none this
-    /// line), for the shadow window-reenable mode-3 length law (`stat_irq.rs::
-    /// vis_mode_read`). A `late_reenable` window redraws from the re-enable
-    /// point; its mode-3 extends past the read iff the re-enable beat the WX
-    /// match (`re-enable_dot <= wx_match_dot - 3` — the redraw-start deadline).
-    /// slopgb's whole-dot render collapses the re-enable-dot dependence. Reset
-    /// per line. `pub(super)` for the read law.
+    /// The dot a mid-mode-3 LCDC.5 RE-enable landed (0 if none this line):
+    /// a re-enabled window redraws only if the re-enable beats the redraw
+    /// deadline (`window_trigger_step`). Reset per line.
     pub(super) win_reenable_dot: u16,
     /// LCDC.5 was cleared somewhere on this line (mode 2 or mode 3), so a later
     /// re-enable is a REDRAW and must beat the redraw deadline rather than
     /// starting freely like a first enable. Cleared with the rest of the
     /// per-line render state.
     pub(super) win_disabled_line: bool,
-    /// The dot a mid-line LCDC.5 FIRST enable landed (0 if
-    /// none this line; distinct from [`Self::win_reenable_dot`]: latched only
-    /// when the window was neither active nor aborted, i.e. the enable IS the
-    /// window trigger). A late-ENABLE-triggered first window line takes the
-    /// STEADY mode-3 exit (`259+SCX&7+ds`) where a late-WY-triggered one
-    /// extends later — the trigger SOURCE is the arm-1 first-line
-    /// discriminator (`late_enable_ly0_ds` want-pair straddles the steady
-    /// exit). Reset per line; CGB read-law input only.
-    pub(super) win_enable_dot: u16,
-    /// The dot a mid-line FF4B (WX) rewrite committed while
-    /// the render was active (0 if none this line). A rewrite landing
-    /// AT/BEFORE the WX match dot un-catches the window on SameBoy (the
-    /// `late_wx_scx5` pair: write at the match dot 97 → bare, at 101 →
-    /// extends) while slopgb's whole-dot render catches first. Reset per
-    /// line; CGB law input only.
+    /// The dot a mid-line FF4B (WX) rewrite committed while the render was
+    /// active (0 if none this line): a rewrite landing at or before the WX
+    /// match un-catches the window (`window_trigger_step`, the `late_wx`
+    /// pairs). Reset per line.
     pub(super) wx_write_dot: u16,
-    /// Dot of a mid-mode-3 FF43 (SCX) rewrite, 0 = none this line. Flags the
-    /// `late_scx_late_disable` anomaly: a mid-line SCX change shifts both the
-    /// read frame (−5 not −4) and moves the bare exit's fine-scroll off the
-    /// read-time SCX, which the whole-dot pre-draw-abort law (`read_laws.rs` arm
-    /// D3) cannot represent — so the arm is skipped on such lines (the row keeps
-    /// its native verdict, parked). Reset per line; law input only.
+    /// Dot of a mid-mode-3 FF43 (SCX) rewrite, 0 = none this line. A DMG
+    /// pre-draw abort refetches when the rewrite invalidated the in-flight
+    /// fetch's fine scroll (`window_abort_render`,
+    /// `late_scx_late_disable_{0,1,2}`). Reset per line.
     pub(super) scx_write_dot: u16,
 
     /// While non-zero, the dot up to which a WX comparator match that failed
@@ -400,10 +368,8 @@ impl Render {
             win_stalled: false,
             win_aborted: false,
             win_predraw_abort: false,
-            win_predraw_abort_dot: 0,
             win_reenable_dot: 0,
             win_disabled_line: false,
-            win_enable_dot: 0,
             wx_write_dot: 0,
             scx_write_dot: 0,
             hunt_fine: 0,
@@ -472,9 +438,7 @@ impl Ppu {
         r.win_stalled = false;
         r.win_aborted = false;
         r.win_predraw_abort = false;
-        r.win_predraw_abort_dot = 0;
         r.win_reenable_dot = 0;
-        r.win_enable_dot = 0;
         r.wx_write_dot = 0;
         r.scx_write_dot = 0;
         r.hunt_fine = self.eff.scx & 7;

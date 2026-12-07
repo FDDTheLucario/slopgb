@@ -53,10 +53,9 @@
 //! The table above is the DMG grid; `Model::Cgb`/`Agb` differ in
 //! CPU-visible windows only (each is cited at its implementation site):
 //!
-//! * **Readable LYC flag** ([`Ppu::compare_ly`]): no forced-invalid gaps —
-//!   the flag holds the previous line's compare through dots 0-3 and
-//!   switches at dot 4; line 153 holds 153 through dot 11 and switches to
-//!   0 at dot 12 (wilbertpol ly_lyc-C/144-C/153-C rounds 7-8).
+//! * **Readable LYC flag** (`line_clock::lyc_flag`): the previous line's
+//!   flag clears inside `p (1, 2]`; double speed and the later revisions
+//!   ([`Ppu::ly_late`]) are documented there.
 //! * **FF45 writes**: effective two dots after the write's sample, with no
 //!   write-time trigger (`Ppu::write`, `line_clock::cgb_lyc_lag_dots`).
 //! * **STAT mode** ([`Ppu::vis_mode`]): line 0 dots 0-3 read mode 1 (the
@@ -126,7 +125,6 @@ mod blocking;
 mod engine;
 mod line_clock;
 mod line_setup;
-mod lyc;
 mod oam_bug;
 #[path = "stat_irq/reclock.rs"]
 mod reclock;
@@ -138,10 +136,6 @@ mod sgb;
 mod stat_irq;
 #[path = "stat_irq/ff0f.rs"]
 mod stat_irq_ff0f;
-#[path = "stat_irq/read_laws.rs"]
-mod stat_irq_read_laws;
-#[path = "stat_irq/read_laws_exit.rs"]
-mod stat_irq_read_laws_exit;
 mod stat_write;
 mod state;
 
@@ -236,8 +230,8 @@ struct PipeRegs {
     /// enables at the mixer. Tracks `lcdc` in lockstep outside a render; a
     /// mid-mode-3 write lands in it on one dot
     /// ([`line_clock::lcdc_pipe_lag`], through `render_lcdc_pending`), and
-    /// each consumer takes it at its own step. The window enable test and
-    /// the FF41 read laws read `lcdc` above.
+    /// each consumer takes it at its own step. The window enable test reads
+    /// `lcdc` above.
     render_lcdc: u8,
     scy: u8,
     scx: u8,
@@ -396,34 +390,6 @@ pub struct Ppu {
     /// the wilbertpol intr_2_timing halt roundings pin the law). Drained by
     /// the interconnect via [`Self::take_stat_halt_late`].
     stat_halt_late: bool,
-    /// The source of the STAT IRQ that set the
-    /// currently-pending STAT bit was the mode-2 OAM line-start rise (`mfi==2`),
-    /// not a mode-0/LYC rise. A sticky level updated on every STAT 0→1 edge in
-    /// [`Self::stat_update_halt_masks`]; the interconnect's `ack_impl` reads it
-    /// to arm the per-ISR read carry (the OAM-ISR handler's reads land 1
-    /// M-cycle = 2 dots DS later than the mode-0-ISR's, decoupled from the
-    /// IF-delivery ack). LIVE: read unconditionally by
-    /// `interconnect::speed`'s carried-read peek and by the FF0F/FF41 read
-    /// laws (`stat_irq/read_laws.rs`, `stat_irq/ff0f.rs`).
-    stat_rise_oam: bool,
-    /// The currently-pending STAT IRQ was the mode-0 HBlank rise
-    /// (`mfi==0`). The mode-0 ISR read lands +2 dots early (vs the mode-2 +4),
-    /// so its carry is half. Mutually exclusive with [`Self::stat_rise_oam`]
-    /// (one source per 0→1 edge); both false for a pure-LYC rise.
-    stat_rise_m0: bool,
-    /// Set by the interconnect's
-    /// `ack_impl` when it carried a STAT-ISR read, so the
-    /// FIRST FF41 mode read of the handler — now landed at SameBoy's absolute
-    /// cfl — resolves its verdict against SameBoy's bare exit `SBex` instead of
-    /// slopgb's native mode (a full 3↔0 override, both directions). Cleared by
-    /// the interconnect after that FF41 read (one-shot). Gating the SBex
-    /// override on `read_carried` confines it to exactly the reads the carry
-    /// moved to SameBoy's frame — an unscoped override fires for non-carried
-    /// polled/other-ISR reads whose native frame is already correct and
-    /// regresses them. LIVE: read unconditionally by the FF41 read laws
-    /// (`stat_irq/read_laws.rs`, `stat_irq/read_laws_exit.rs`) and cleared by
-    /// the interconnect (`interconnect/bus.rs`).
-    read_carried: bool,
     /// The externally visible mode-0 flip (STAT mode bits, OAM/VRAM
     /// unblock): rises with `m0_src` ahead of the pipe end (see
     /// `m0_flip_events` in render/mode0.rs), and can drop back mid-line when
@@ -435,16 +401,11 @@ pub struct Ppu {
     /// window's extension (SameBoy's `mode_for_interrupt` vs `STAT & 3`).
     irq_done: bool,
     /// The dot `line_render_done` fired on this line (0 =
-    /// not fired yet / dropped by `m0_unflip`). The half-dot bare-exit law
-    /// (`vis_mode_read`) anchors the CPU-visible mode-3→0 exit to the RENDER's
-    /// actual flip (`exit_hd = 2*flip_dot + 2`), so a mid-line SCX write moves
-    /// the exit exactly as the fine-scroll hunt resolved it (late_scx4 /
-    /// scx_m3_extend — a live-`scx` closed form mis-frames the missed-hunt
-    /// leg). Recorded on both fire paths (projection + the `advance_lx` pipe-
-    /// end fallback); reset at line start, `m0_unflip`, and LCD transitions.
-    /// LIVE: read unconditionally by the FF0F/FF41 read laws
-    /// (`stat_irq/ff0f.rs`, `stat_irq/read_laws.rs`, `stat_irq/read_laws_exit.rs`,
-    /// `stat_irq.rs`).
+    /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths
+    /// (projection + the `advance_lx` pipe-end fallback); reset at line start,
+    /// `m0_unflip`, and LCD transitions. Read by the FF0F peeks
+    /// (`stat_irq/ff0f.rs`) and the halt-wake flip peek
+    /// ([`Self::m0_stat_flip_reached`]).
     flip_dot: u16,
     /// The CPU-visible STAT mode→0 boundary back-dated to
     /// SameBoy's cycle-exact frame, **decoupled from the IRQ-dispatch flip**
@@ -541,25 +502,6 @@ pub struct Ppu {
     /// palette-unblock sub-dot offset is carried here; `Some(0)` = net-zero
     /// whole-M-cycle commit), `None` otherwise.
     pal_access_flip: Option<i8>,
-    /// The mode-3→mode-0 *STAT mode-bit* flip fired on the current dot
-    /// (`line_render_done` set true by `m0_flip_events`). Gated to
-    /// *sprite-extended* lines (`r.fetched != 0`): it routes the FF41
-    /// mode-bit read on exactly the lines the `m3stat_ds` cluster
-    /// exercises. Bare-line DS reads reach FF41 through
-    /// the DMA-cycle / lcd-offset chains at a different sub-cycle offset, so the
-    /// sprite-extended gate is the only line class this override covers. In
-    /// CGB double speed the visible flip lands at a sub-dot (cc) phase the
-    /// whole-dot grid cannot place, so a CPU STAT read whose M-cycle straddles
-    /// the flip still reads mode 3 (gambatte's `m3stat_ds_1` rows). The
-    /// interconnect drains this via [`Self::take_m0_stat_flip`] and
-    /// half-classifies it against the dot-loop index (`2*(i+1) > dots`): a
-    /// second-half flip holds the FF41 read at mode 3. The override is gated
-    /// to double speed; the single-speed read, and DS reads reaching FF41
-    /// through other dispatch chains, are not covered by it.
-    /// `Some(lead_eighths)` when the flip lands this dot (the flip's sub-dot
-    /// offset is carried here; `Some(0)` = net-zero whole-M-cycle commit),
-    /// `None` otherwise.
-    m0_stat_flip: Option<i8>,
     /// A CGB FF45 write with the LCD on, on its way: `(value, dots)`, it
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).
     lyc_ev_m_staged: Option<(u8, u8)>,
@@ -605,40 +547,6 @@ pub struct Ppu {
     /// 0 = none: `engine::WY_LAG` / `engine::WIN_EN_LAG` plus the half-dots
     /// left (`line_clock::cgb_write_lag_hd`).
     wy_check_in: u8,
-    /// The POST-SWITCH bare-exit law latches. The speedchange m3stat
-    /// 4-variable exit table collapses to per-class rp-frame exits
-    /// `E = C + 2*(SCX&7)` consumed by [`Self::vis_exit_hd`]:
-    ///   SS post-leave: `C = 504 + leave_k − 4*[lcd_enable_in_ds]`
-    ///   DS post-enter: `C = 502 + leave_k` (leave_k = 2 when never left)
-    /// scoped to dances whose FIRST LCD-on switching STOP sits MID-FRAME
-    /// (line < 144): the VBlank/boot-prologue-anchored suite (kernel `_ds`,
-    /// lcd_offset offset1-3, gdma_cycles all anchor at ly144 — measured)
-    /// already absorbs the switch error; only the mid-frame-anchored
-    /// speedchange dances (v1/2/3/4/5 ly44 + m2int lcdoff variants, first
-    /// STOP at ly68/ly133) expose the true post-switch exit. `stop_anchor_midframe`
-    /// is the first-LCD-on-STOP-since-enable position latch, taken at the STOP
-    /// DECISION instant (the lcdoff dances anchor at their STOP#2 decision,
-    /// ly0 dot12 — the DS re-enable reset the line counter); an LCD enable
-    /// re-anchors the frame and clears it (SameBoy `double_speed_alignment
-    /// = 0` at enable — the e-law: the DS enable quantizes the phase).
-    /// Live: `vis_exit_hd` reads `stop_anchor_midframe` to gate both the SS
-    /// and DS post-switch exit arms below (which in turn read
-    /// `stop_leave_lcd_on`/`stop_leave_k`/`lcd_enable_in_ds`), directly off
-    /// `Ppu::read`'s FF41 dispatch — forcing `stop_anchor_midframe` off
-    /// changes `golden_fingerprint` (confirmed by probe).
-    stop_anchor_set: bool,
-    stop_anchor_midframe: bool,
-    /// A DS→SS STOP leave completed with the LCD enabled (the SameBoy
-    /// freeze path the exit table measures). Cleared at LCD off/on.
-    stop_leave_lcd_on: bool,
-    /// The leave advance k (half-dots, 2 or 6 = the `sb_dsa8`-branched
-    /// keystone) of the most recent LCD-on leave; 2 when never left.
-    stop_leave_k: u8,
-    /// The most recent LCD enable happened in double speed (the lcdoff
-    /// dances re-enable in DS; the −4 rp class term — the DS enable
-    /// re-anchors the PPU frame where a run-through LCD keeps the SS
-    /// boot phase).
-    lcd_enable_in_ds: bool,
     /// The most recent staged rendering write was double-speed (1-dot)
     /// staging — used to pick the wy2 catch-up delay.
     staged_ds: bool,

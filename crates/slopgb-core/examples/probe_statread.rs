@@ -10,9 +10,7 @@
 //!
 //! The marker goes to stderr so it interleaves in order with a temporary
 //! `eprintln!` in the register read being studied: the trace line printed
-//! FIRST in a marker's group is the cc+0 leading-edge sample
-//! (`Interconnect::leading_edge_sample`) the CPU actually latched; the one
-//! right before the marker is the post-tick trailing read.
+//! right before the marker is the post-tick read the CPU latched.
 //!
 //! The counterpart on the reference side is SameBoy's `SB_TRACE` tracer
 //! (`docs/sameboy-port/tools/build_sameboy_tracers.sh`): comparing A here

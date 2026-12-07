@@ -4,7 +4,7 @@
 //! FF0F (IF register) read-view + squash family: the cc+0 FF0F read's verdict
 //! laws — the STAT engine-rise PEEK and the line-0 OAM-pulse mask. A third `impl Ppu` block split out of
 //! `reclock.rs` for the <1000-line cap (`use super::*` == the `ppu` module,
-//! like `reclock.rs`/`read_laws.rs`). Consumed by the FF0F read/ack path in
+//! like `reclock.rs`). Consumed by the FF0F read/ack path in
 //! `interconnect/bus.rs`.
 
 use super::*;

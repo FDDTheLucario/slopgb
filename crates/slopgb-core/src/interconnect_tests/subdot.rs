@@ -103,133 +103,21 @@ fn cgb_palette_read_mid_override_returns_ff() {
     assert_eq!(b.pal_access_edge, None, "stamp cleared by the next tick");
 }
 
-/// In double speed the FF41 mode bits read at the cc+2 MID phase: when a
-/// sprite-line mode-3→mode-0 flip fired anywhere in the straddle M-cycle the
-/// STAT read still shows the old mode 3, even though the PPU's whole-dot end
-/// view has flipped to mode 0 (gambatte sprites m3stat_ds). The block covers
-/// the WHOLE M-cycle (`event_phase(StatMode)=END_PHASE`, like the palette
-/// block): a flip on the M-cycle's FIRST dot holds mode 3 too (the
-/// `m3stat_ds_1` rows whose flip lands in the first half). Single speed keeps
-/// the end view (see `stat_mode_override_requires_double_speed`).
+/// The debugger's FF41 view is the CPU's read: both come from
+/// `Ppu::derived_stat`, sampled after the M-cycle's ticks, so a debug peek
+/// taken right after a CPU read of FF41 shows the byte the CPU got, on every
+/// M-cycle of a frame at both speeds (the golden-safe law: the view is
+/// `&self` and mirrors the real read).
 #[test]
-fn stat_mode_read_forces_mode3_whole_mcycle_in_double_speed() {
-    let mut b = ic(Model::Cgb);
-    // LCD on (the override is LCD-gated) but still in the post-enable
-    // glitch line's early dots, so the end-view mode bits are 0 and the
-    // override is the only source of the mode bits.
-    b.write(0xFF40, 0x80);
-    assert!(b.ppu.lcd_enabled());
-    let base = b.ppu.read(0xFF41) & 0x03;
-    assert_eq!(base, 0, "end-view mode bits are 0");
-    // A flip on the M-cycle's FIRST double-speed dot (cc=2): the INC-DS-1
-    // dot-END eighth was `cc_eighth(2)=4` = the M-cycle midpoint, which the
-    // cc+2 MID observer does NOT precede (the half-split left it readable as
-    // mode 0). `event_phase(StatMode)` now returns END_PHASE, so the whole
-    // straddle M-cycle blocks regardless of which cc the flip lands on.
-    b.stat_mode_edge = Some(event_phase(EdgeKind::StatMode, 2, 0));
-    assert_eq!(
-        b.stat_mode_edge,
-        Some(END_PHASE),
-        "StatMode stamps the whole-M-cycle END phase"
-    );
-    // Single speed: the override is gated off, the end view (mode 0)
-    // shows through.
-    b.double_speed = false;
-    assert_eq!(b.read_no_tick(0xFF41) & 0x03, 0, "SS keeps the end view");
-    // Double speed: even a first-dot flip now reads the old mode 3.
-    b.double_speed = true;
-    assert_eq!(
-        b.read_no_tick(0xFF41) & 0x03,
-        3,
-        "DS whole-M-cycle reads mode 3"
-    );
-    // Only the low mode bits move — the rest of STAT keeps the end view.
-    assert_eq!(b.read_no_tick(0xFF41) & !0x03, b.ppu.read(0xFF41) & !0x03);
-    // The stamp is reset every machine tick (only the straddle carries it).
-    b.tick();
-    assert_eq!(b.stat_mode_edge, None, "stamp cleared by the next tick");
-}
-
-/// The `double_speed` gate on the FF41 STAT-mode override is load-bearing,
-/// NOT belt-and-braces. The same `stat_mode_edge` stamp serves single- and
-/// double-speed reads (the dot-loop is speed-agnostic past `dots`), but they
-/// want OPPOSITE results: the double-speed sprite `m3stat_ds` reads want the
-/// held mode 3, while the single-speed `m3stat` direct-poll reads
-/// (enable_display, sprite-count, m0int/ine_m3stat) and the m2-dispatch
-/// FF41/FF0F chains want the mode-0 end view — relaxing the gate regresses the
-/// single-speed side. The discriminator that would separate them is a
-/// per-read-chain CPU↔bus sub-cc phase, and the IF-flop set/read race that
-/// implements it (intr_2_mode0_nops / m2int_m0irq) is cross-oracle
-/// irreducible: gbmicrotest hblank_int_scx*_if pins the very dots gambatte's
-/// m2int reads contradict, and widening the ack countdown to lift the gambatte
-/// side breaks the canonical `intr_2_mode0_timing` mooneye test. So the gate
-/// stays speed-conditioned; this test fails the moment someone drops
-/// `&& self.double_speed`.
-#[test]
-fn stat_mode_override_requires_double_speed() {
-    let mut b = ic(Model::Cgb);
-    b.write(0xFF40, 0x80);
-    assert!(b.ppu.lcd_enabled());
-    let end_view = b.ppu.read(0xFF41) & 0x03;
-    assert_eq!(end_view, 0, "end-view mode bits are 0");
-    // A live sprite-line whole-M-cycle stamp (set identically for both
-    // speeds — the same value the cc-loop stamps).
-    b.stat_mode_edge = Some(event_phase(EdgeKind::StatMode, 2, 0));
-    // Single speed: the override is gated off — the read shows the unforced
-    // PPU end view, matching the green single-speed m3stat direct polls.
-    b.double_speed = false;
-    assert_eq!(
-        b.read_no_tick(0xFF41) & 0x03,
-        end_view,
-        "SS read keeps the end view (the override must not fire)"
-    );
-    // Double speed: the same stamp forces the held mode 3.
-    b.double_speed = true;
-    assert_eq!(
-        b.read_no_tick(0xFF41) & 0x03,
-        3,
-        "DS read holds mode 3 (the override fires)"
-    );
-}
-
-/// The single-speed FF41 STAT mode-bit read at cc+2 MID stays CLOSED on BOTH
-/// models: the read keeps the PPU end view no matter which sub-dot edge is
-/// stamped this M-cycle — only the double-speed StatMode override (pinned
-/// above) ever moves the mode bits. A single-speed analog of that override
-/// (forcing mode 3 when a bare-line mode-3→mode-0 flip lands in the read
-/// M-cycle's second half) is a
-/// cross-oracle trade the oracle policy rejects (CLAUDE.md: never drop a test
-/// SameBoy passes): on DMG it would lift wilbertpol `intr_2_mode0_*_nops` while
-/// regressing green gbmicrotest `ppu_sprite0_scx{1,2,5,6}_b` [Dmg]; on CGB the
-/// `m0_flip_events` flip-position projection is not accurate enough to separate
-/// the clean lifts from the regressors (see the floor-class index,
-/// gambatte.txt). Fails the moment any single-speed FF41 sub-dot override
-/// is introduced.
-#[test]
-fn single_speed_ff41_keeps_end_view_under_every_edge() {
-    for model in [Model::Dmg, Model::Cgb] {
-        let mut b = ic(model);
-        b.write(0xFF40, 0x80);
-        assert!(b.ppu.lcd_enabled(), "{model:?}: lcd on");
-        b.double_speed = false;
-        let end_view = b.ppu.read(0xFF41) & 0x03;
-        // The end view must NOT already be mode 3, or this would pass vacuously
-        // while an override (which forces 3) was live.
-        assert_ne!(end_view, 3, "{model:?}: end view differs from the forced 3");
-        // Stamp both sub-dot edges live + blocking: the whole-M-cycle
-        // `PalAccess`/`StatMode` END-phase edges. Each WOULD block its own
-        // consumer (palette RAM, the double-speed FF41 read).
-        b.pal_access_edge = Some(event_phase(EdgeKind::PalAccess, 2, 0));
-        b.stat_mode_edge = Some(event_phase(EdgeKind::StatMode, 2, 0));
-        assert!(
-            stamp_blocks(b.stat_mode_edge, ACCESS_PHASE),
-            "{model:?}: edge is live"
-        );
-        assert_eq!(
-            b.read_no_tick(0xFF41) & 0x03,
-            end_view,
-            "{model:?}: single-speed FF41 keeps the end view (R3 stays closed)"
-        );
+fn debug_ff41_view_equals_the_cpu_read() {
+    for (model, ds) in [(Model::Dmg, false), (Model::Cgb, false), (Model::Cgb, true)] {
+        let mut b = ic_lcd_on(model);
+        b.double_speed = ds;
+        b.ppu.set_double_speed(ds);
+        for _ in 0..70_224 / 4 {
+            let cpu = b.read(0xFF41);
+            assert_eq!(b.debug_read(0xFF41), cpu, "{model:?} ds={ds}");
+        }
     }
 }
 
@@ -273,34 +161,13 @@ fn eighth_grid_predicate_matches_half_split() {
     }
 }
 
-/// The `Option<u8>` edge-stamp reproduces the plain boolean exactly: for an
-/// edge firing on dot `i`, a MID observer is blocked iff `2 * (i + 1) > dots`,
-/// and an unstamped (`None`) M-cycle never blocks.
-#[test]
-fn stamp_blocks_matches_half_split() {
-    for dots in [2u64, 4] {
-        for i in 0..dots {
-            assert_eq!(
-                stamp_blocks(Some(edge_eighth(i, dots)), MID_PHASE),
-                2 * (i + 1) > dots,
-                "dots={dots} i={i}"
-            );
-        }
-    }
-    assert!(
-        !stamp_blocks(None, MID_PHASE),
-        "no edge this M-cycle never blocks"
-    );
-}
-
 /// `event_phase` generalizes `edge_eighth` over an [`EdgeKind`] so one
 /// boundary event can take its own sub-dot offset. The halt-exit mode-0 rise
 /// (`M0Rise`) and the HBlank-DMA trigger (`HdmaTrigger`) ride the dot-END
-/// commit eighth, for both speeds and every dot. The two calibrated
-/// kinds — `PalAccess` and `StatMode` — commit at the whole-M-cycle END phase
-/// instead (their own assertions below).
+/// commit eighth, for both speeds and every dot. The calibrated `PalAccess`
+/// commits at the whole-M-cycle END phase instead.
 #[test]
-fn event_phase_net_zero_except_pal_and_stat() {
+fn event_phase_net_zero_except_pal() {
     // The dot-clocked kinds commit at their cc's `cc_eighth` for every cc on
     // the 1..=4 grid (the cc already carries the `dot_phase` sub-dot offset, so
     // there is no `i`/`dots` parameter).
@@ -313,13 +180,13 @@ fn event_phase_net_zero_except_pal_and_stat() {
             );
         }
     }
-    // The two calibrated whole-M-cycle blocks commit at END regardless of cc
-    // (PalAccess; StatMode — the double-speed sprite m3stat_ds block, so a
-    // 1st-half flip also holds the old mode 3).
-    for kind in [EdgeKind::PalAccess, EdgeKind::StatMode] {
-        for cc in 1..=4u8 {
-            assert_eq!(event_phase(kind, cc, 0), END_PHASE, "kind={kind:?} cc={cc}");
-        }
+    // The calibrated whole-M-cycle block commits at END regardless of cc.
+    for cc in 1..=4u8 {
+        assert_eq!(
+            event_phase(EdgeKind::PalAccess, cc, 0),
+            END_PHASE,
+            "cc={cc}"
+        );
     }
 }
 
@@ -328,9 +195,9 @@ fn event_phase_net_zero_except_pal_and_stat() {
 /// later), clamped to `0..=END_PHASE`. This is the per-event sub-dot offset
 /// used (e.g. the per-SCX CGB palette unblock) WITHOUT moving the whole-dot
 /// pixel pipe; `lead_eighths == 0` is the identity already pinned by
-/// `event_phase_net_zero_except_pal_and_stat`. The clamp keeps the result a
-/// valid phase: `0` never blocks an `ACCESS_PHASE` observer, `END_PHASE` blocks
-/// the whole straddle M-cycle (the stamp resets each tick, so a larger lead is
+/// `event_phase_net_zero_except_pal`. The clamp keeps the result a valid
+/// phase: `0` never blocks a [`MID_PHASE`] observer, `END_PHASE` blocks the
+/// whole straddle M-cycle (the stamp resets each tick, so a larger lead is
 /// indistinguishable from `END_PHASE`).
 #[test]
 fn event_phase_lead_shifts_and_clamps() {
@@ -343,38 +210,6 @@ fn event_phase_lead_shifts_and_clamps() {
     assert_eq!(event_phase(EdgeKind::PalAccess, 1, 4), END_PHASE);
     // A negative lead pulls the whole-M-cycle PalAccess off END.
     assert_eq!(event_phase(EdgeKind::PalAccess, 1, -1), 7);
-}
-
-/// The CGB palette-RAM unblock commits at the M-cycle END (phase 8 = cc+4),
-/// one observer grid later than OAM/VRAM's dot-split, so a cc+2
-/// [`ACCESS_PHASE`] FF69/FF6B read stays blocked ($FF) for the WHOLE straddle
-/// M-cycle regardless of which dot lx==160 lands on — readable only next
-/// M-cycle. Pins gambatte cgbpal_m3end `scx2_1`/`scx5_1`/`scx5_ds_1` (out7),
-/// the 1st-half (scx2/scx5) geometries the dot-split half-split under-blocked.
-#[test]
-fn pal_access_blocks_whole_mcycle() {
-    for cc in 1..=4u8 {
-        let e = event_phase(EdgeKind::PalAccess, cc, 0);
-        // Pin the exact commit phase, not just "blocks": the unblock commits
-        // at the M-cycle END regardless of which cc lx==160 lands on.
-        assert_eq!(e, END_PHASE, "palette commits at M-cycle end: cc={cc}");
-        assert!(
-            stamp_blocks(Some(e), ACCESS_PHASE),
-            "palette blocked at MID for every cc: cc={cc} e={e}"
-        );
-    }
-}
-
-/// Every CPU bus access samples the edge stamps at one fixed phase
-/// ([`ACCESS_PHASE`]). The single constant equals [`MID_PHASE`] (cc+2); read
-/// chains are separated by the EVENT's sub-dot position ([`event_phase`]), not
-/// the observer's.
-#[test]
-fn access_phase_is_single_constant() {
-    assert_eq!(
-        ACCESS_PHASE, MID_PHASE,
-        "the one CPU-access observer phase is the cc+2 midpoint (net-zero)"
-    );
 }
 
 // ---- deferred-commit CPU clock wiring ----------------------------------
@@ -475,71 +310,46 @@ fn cpu_clock_write_routes_through_the_per_model_conflict_class() {
     }
 }
 
-// ---- leading-edge (cc+0) FF41 read -------------------------------------
+// ---- the FF41 read's sample instant ---------------------------------------
 //
-// FF41 is latched at the M-cycle's *leading* edge (before the PPU advances),
-// the slopgb equivalent of SameBoy force-syncing the PPU to the read's access
-// cycle. At a mode-3→0 boundary M-cycle it reads mode 3 where a trailing cc+4
-// view would read mode 0.
+// FF41 is sampled after the M-cycle's ticks, like every other register
+// (`Ppu::derived_stat`). On a bare line it reads mode 0 from `p (254, 255]`,
+// so a read whose M-cycle starts on dot 248 (sampling 252) reads mode 3 and
+// one starting on 252 (sampling 256) reads mode 0: the `m2int_m3stat` /
+// `m0int_m3stat` kernel pair.
 
 #[test]
-fn leading_edge_ff41_reads_pre_tick_mode_at_the_mode0_boundary() {
-    // Line-1 bare-line mode-0 geometry. The IRQ-dispatch flip
-    // (`line_render_done`) sits at our dot 254; the `vis_early` back-date moves
-    // the CPU-VISIBLE mode→0 boundary to SameBoy's 251 (3 dots earlier),
-    // decoupled from the dispatch (`ppu/mod.rs` field docs). A leading-edge
-    // (cc+0) read therefore separates by its sample dot: a read whose leading
-    // edge samples the m2int dot (248, before the back-dated 251 boundary) reads
-    // mode 3; one sampling the m0int dot (252, at/after it) reads mode 0.
-    let read_leading = |sample_dot: u32| -> u8 {
-        // `read` samples FF41 at the M-cycle leading edge (before its tick), so
-        // `pos` M-cycles place the sample on dot `pos * 4` (= 452 + sample_dot).
-        let pos = (452 + sample_dot) / 4;
+fn ff41_reads_the_post_tick_mode_at_the_mode0_boundary() {
+    let read_from = |start_dot: u32| -> u8 {
+        let pos = (452 + start_dot) / 4;
         let mut b = ic(Model::Dmg);
         b.write(0xFF40, 0x91); // LCD + BG on
         ticks(&mut b, pos);
         b.read(0xFF41) & 3
     };
-    assert_eq!(read_leading(248), 3, "m2int leading read (dot 248): mode 3");
-    assert_eq!(read_leading(252), 0, "m0int leading read (dot 252): mode 0");
+    assert_eq!(
+        read_from(248),
+        3,
+        "m2int read (M-cycle from dot 248): mode 3"
+    );
+    assert_eq!(
+        read_from(252),
+        0,
+        "m0int read (M-cycle from dot 252): mode 0"
+    );
 }
 
 #[test]
-fn leading_edge_routes_read_inc_too() {
-    // `read_inc` (POP/RET-via-SP, LD A,(HL±)) is wired through the same
-    // leading-edge sample as `read`, so an FF41 read_inc shows the same cc+0
-    // separation across the back-dated visible boundary.
-    let read_inc_leading = |sample_dot: u32| -> u8 {
-        let pos = (452 + sample_dot) / 4;
+fn read_inc_samples_ff41_like_read() {
+    // `read_inc` (POP/RET-via-SP, LD A,(HL±)) samples FF41 at the same
+    // instant as `read`.
+    let read_inc_from = |start_dot: u32| -> u8 {
+        let pos = (452 + start_dot) / 4;
         let mut b = ic(Model::Dmg);
         b.write(0xFF40, 0x91);
         ticks(&mut b, pos);
         b.read_inc(0xFF41) & 3
     };
-    assert_eq!(
-        read_inc_leading(248),
-        3,
-        "read_inc m2int leading (dot 248): mode 3"
-    );
-    assert_eq!(
-        read_inc_leading(252),
-        0,
-        "read_inc m0int leading (dot 252): mode 0"
-    );
-}
-
-#[test]
-fn leading_edge_is_inert_off_boundary_and_for_non_ppu_reads() {
-    // Mid-mode-3, far from any boundary: the leading-edge sample agrees with the
-    // steady mode, so it changes nothing here.
-    let settle = 452 + 120; // line 1, deep in mode 3
-    let pos = settle / 4;
-    let mut b = ic(Model::Dmg);
-    b.write(0xFF40, 0x91);
-    ticks(&mut b, pos);
-    assert_eq!(b.read(0xFF41) & 3, 3, "steady mode 3");
-    // A non-PPU read (HRAM) is never routed through the leading-edge path.
-    let mut b = ic(Model::Dmg);
-    b.write(0xFF80, 0xA5);
-    assert_eq!(b.read(0xFF80), 0xA5, "HRAM read unaffected");
+    assert_eq!(read_inc_from(248), 3, "read_inc from dot 248: mode 3");
+    assert_eq!(read_inc_from(252), 0, "read_inc from dot 252: mode 0");
 }

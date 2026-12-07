@@ -25,7 +25,6 @@ impl Interconnect {
     /// M-cycle head (called by `tick_machine`).
     fn reset_mcycle_edges(&mut self) {
         self.pal_access_edge = None;
-        self.stat_mode_edge = None;
         self.hdma_trigger_edge = None;
     }
 
@@ -168,20 +167,6 @@ impl Interconnect {
                 // the FF69/FF6B read stays $FF for the entire straddle M-cycle,
                 // not just its second half (gambatte cgbpal_m3end).
                 self.pal_access_edge = Some(event_phase(EdgeKind::PalAccess, cc, lead));
-            }
-            if let Some(lead) = self.ppu.take_m0_stat_flip() {
-                // A sprite-line m3→m0 flip holds the double-speed FF41 mode bits
-                // at the pre-flip mode 3 for the WHOLE straddle M-cycle
-                // (`event_phase(StatMode)=END_PHASE`): both first- and
-                // second-half flips block, pinning gambatte sprites `m3stat_ds_1`.
-                // Costs 3 in-cluster swaps (`late_sizechange_sp00/01/39_ds_1`,
-                // whose `_ds_2` siblings want mode 3 too — no `event_phase`
-                // offset separates two reads in one M-cycle). The sprite-line
-                // gate stays: dropping it floors dma gdma/hdma_cycles_scx5_ds_2
-                // and lcd_offset m0stat_count. The edge stamps the whole-M-cycle
-                // END phase; the FF41 read blocks against [`ACCESS_PHASE`]
-                // ([`stamp_blocks`]).
-                self.stat_mode_edge = Some(event_phase(EdgeKind::StatMode, cc, lead));
             }
             // Dot-exact mode-0 entry: each visible line's hblank start
             // requests one HBlank DMA block, serviced after the CPU's next

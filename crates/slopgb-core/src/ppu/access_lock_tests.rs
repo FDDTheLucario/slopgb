@@ -117,7 +117,7 @@ fn the_locks_release_with_the_mode_0_reading() {
         in_mode3(&mut c, open_at);
         assert!(!c.oam_read_blocked() && !c.oam_write_blocked());
         assert!(!c.vram_read_blocked() && !c.vram_write_blocked());
-        assert_eq!(c.derived_stat().map(|s| s & 3), Some(0));
+        assert_eq!(c.derived_stat() & 3, 0);
     }
     // age oam-read-cgbE: single-speed reads a dot later, nothing else.
     let mut e = ppu(Model::CgbE, false);

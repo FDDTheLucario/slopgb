@@ -461,6 +461,9 @@
 # sub-dot write phase.
 
 # --- INC-DS-1: sub-dot STAT mode-bit read (2026-06) -----------------------
+# [Deleted 2026-12-07 with the FF41 read-law table, together with the INC-G3
+# task 6 block below: once FF41 was read from the derived timeline the CPU
+# never took this view, and `Ppu::derived_stat` answers these rows.]
 # First class-A double-speed lift of the sub-dot event-phase ladder. The
 # CGB double-speed FF41 mode bits read at the cc+2 MID phase: a third PPU
 # edge `Ppu::m0_stat_flip` (set in m0_flip_events on SPRITE-extended lines,
@@ -528,7 +531,8 @@
 # mooneye test. Lifting needs a real sub-cc IF flip-flop set/read race model or
 # a full cc-granular pixel-pipe reclock (recalibrates ~5944 green dot-level
 # cases incl. mealybug photos), not an `event_phase` offset. Not attempted; the
-# ceiling is pinned by `stat_mode_override_requires_double_speed`.
+# ceiling was pinned by `stat_mode_override_requires_double_speed` (deleted
+# 2026-12-07 with the stamp it tested).
 
 # --- C3 FLIP swap block (2026-07-12) ---
 # The eager-value clock became the production default (interconnect.rs

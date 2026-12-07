@@ -28,7 +28,7 @@ impl Ppu {
                 }
             }
             0xFF40 => self.lcdc,
-            0xFF41 => 0x80 | self.stat_en | (u8::from(self.read_cmp()) << 2) | self.vis_mode_read(),
+            0xFF41 => self.derived_stat(),
             0xFF42 => self.scy,
             0xFF43 => self.scx,
             0xFF44 => self.derived_ly(),
@@ -148,12 +148,12 @@ impl Ppu {
             0xFF48 => self.obp0 = value,
             0xFF49 => self.obp1 = value,
             0xFF4B => {
-                // Latch a mid-line WX rewrite for the un-catch law (see
+                // Latch a mid-line WX rewrite for the un-catch (see
                 // `Render::wx_write_dot`; DMG too) at the cc+0 write dot HERE, NOT
                 // in `commit_eff`: the render-VIEW `eff.wx` defers to the strobe
                 // dot (a WX survive-stage for the window activation comparator —
-                // `late_wx_ds`, m3_wx_*), while the un-catch read law is calibrated
-                // to the write's cc+0 dot, so its input stays here.
+                // `late_wx_ds`, m3_wx_*), while the un-catch is calibrated to the
+                // write's cc+0 dot, so its input stays here.
                 if self.render.active {
                     self.render.wx_write_dot = self.dot;
                 }
@@ -226,13 +226,6 @@ impl Ppu {
             self.render.active = false;
             self.render.win_active = false;
             self.win_start_pending = false;
-            // The post-switch exit-table latches die with the LCD
-            // (the frame they classify is gone; SameBoy's freeze path is
-            // LCD-bound).
-            self.stop_anchor_set = false;
-            self.stop_anchor_midframe = false;
-            self.stop_leave_lcd_on = false;
-            self.stop_leave_k = 2;
             let white = self.white();
             self.front.fill(white);
             self.derived_lcd_off(held);
@@ -247,15 +240,6 @@ impl Ppu {
             // The alignment shadow re-anchors at enable, like
             // SameBoy's `double_speed_alignment = 0` (memory.c:1510).
             self.sb_dsa8 = 0;
-            // An enable re-anchors the PPU frame (the e-law: the DS
-            // enable quantizes the phase to the 4-dot grid), so the
-            // post-switch exit-table latches restart; record the enable's
-            // speed (the lcdoff-dance −4 rp class term).
-            self.stop_anchor_set = false;
-            self.stop_anchor_midframe = false;
-            self.stop_leave_lcd_on = false;
-            self.stop_leave_k = 2;
-            self.lcd_enable_in_ds = self.ds;
             self.glitch_line = true;
             // Hardware keeps the panel blank for the whole first frame
             // after enabling (see `frame_skip`).

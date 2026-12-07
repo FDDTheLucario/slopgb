@@ -12,9 +12,8 @@ use super::super::*;
 /// `tick_machine`), so an un-shifted commit lands the palette change ~4 dots
 /// (8hd SS / 4hd DS) too early. The pure-render registers (SCY FF42 / palette
 /// FF47-49) take the CGB render-frame stage offset on DMG too
-/// (`regs/stage.rs::stage_write`), which is render-only: no mode-3 length or
-/// FF41-read-law coupling (their read laws sample ARCH state, `commit_eff`
-/// records no read-law input). The length-coupled registers (FF40/FF43/FF4B)
+/// (`regs/stage.rs::stage_write`), which is render-only: no mode-3 length
+/// coupling. The length-coupled registers (FF40/FF43/FF4B)
 /// keep zero offset (an offset there breaks the `late_enable_afterVblank`
 /// gambatte set). Pins the 5 mealybug palette/window legs below.
 #[test]

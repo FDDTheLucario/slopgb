@@ -74,13 +74,6 @@ impl Interconnect {
                 // remaining two T-cycles — 2 dots single speed, 1 in double
                 // speed.
                 self.ack_squash_dots = if self.double_speed { 1 } else { 2 };
-                // Carried-read peek: arm `read_carried` for a STAT OAM/HBlank ISR
-                // so the handler's first FF41 mode read takes the source's
-                // read-position carry (`isr_read_carry_hd`). Cleared one-shot after
-                // the FF41 read in `Bus::read`.
-                if bit == 1 && (self.ppu.stat_rise_oam() || self.ppu.stat_rise_m0()) {
-                    self.ppu.set_read_carried(true);
-                }
             }
             2 | 3 => {
                 // updateTimaIrq(cc + 2 + isCgb()) / updateSerial(cc + 3 +
@@ -200,12 +193,6 @@ impl Interconnect {
     pub(super) fn stop_impl(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool {
         let switching = self.cgb_mode && self.key1_armed;
         let entering_ds = switching && !self.double_speed;
-        // Pin the post-switch exit-table anchor: the FIRST LCD-on
-        // switching STOP since the last enable classifies the dance
-        // (mid-frame speedchange anchor vs the VBlank/boot prologue frame).
-        if switching {
-            self.ppu.note_switch_stop();
-        }
         // gambatte Memory::stop snapshots the HDMA situation at the
         // pre-read cc: a block request still pending when STOP executes
         // (flagged mid-instruction — no boundary came) is deferred when
@@ -347,11 +334,6 @@ impl Interconnect {
             } else {
                 2
             };
-            // Record the leave for the post-switch exit table (LCD checked
-            // at the pause-end instant, so an LCD-off leave stays excluded).
-            if !entering_ds {
-                self.ppu.note_switch_leave(self.ppu.derived_leave_class());
-            }
             for _ in 0..k {
                 let ppu_if = self.ppu.tick_half();
                 if self.ppu.dot_completed() {

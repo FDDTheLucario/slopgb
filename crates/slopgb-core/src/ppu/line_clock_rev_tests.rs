@@ -36,7 +36,7 @@ fn ly_at(ppu: &mut Ppu, line: u8, p: i16) -> u8 {
 fn flag_at(ppu: &mut Ppu, lyc: u8, line: u8, p: i16) -> bool {
     seek(ppu, line, p);
     ppu.lyc = lyc;
-    ppu.derived_stat().expect("line-start dot") & 4 != 0
+    ppu.derived_stat() & 4 != 0
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn line_153s_lyc_flag_reads_153_to_p_10() {
 fn line_0_reads_mode_0_before_mode_2_on_single_speed_cgb_c_only() {
     let mode_at = |ppu: &mut Ppu, p| {
         seek(ppu, 0, p);
-        ppu.derived_stat().expect("line-start dot") & 3
+        ppu.derived_stat() & 3
     };
     // age stat-mode-dmgC-cgbBC, stat-mode-ncmBC (`80` at p = 2, `82` at 6);
     // ly0/lycint152_ly0stat_{1,2,3} (-2: mode 1, 2: mode 0, 6: mode 2);
@@ -142,7 +142,7 @@ fn line_0_reads_mode_0_before_mode_2_on_single_speed_cgb_c_only() {
     ds.ds = true;
     for (line, dot, mode) in [(153, 455, 1), (0, 0, 1), (0, 1, 2), (0, 2, 2)] {
         (ds.line, ds.dot) = (line, dot);
-        assert_eq!(ds.derived_stat().unwrap() & 3, mode, "{line}:{dot}");
+        assert_eq!(ds.derived_stat() & 3, mode, "{line}:{dot}");
     }
 }
 

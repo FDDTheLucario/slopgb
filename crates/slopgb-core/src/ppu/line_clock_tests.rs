@@ -213,9 +213,8 @@ fn a_speed_switch_moves_the_ppu_between_the_two_frames() {
     // p = 1 and 3; the round trip is one dot (offset1 samples p = 1 mod 4).
     assert_eq!(ppu.derived_switch_hd(true), Some(4));
     assert_eq!(ppu.derived_switch_hd(false), Some(-2));
-    // However double speed was reached (speedchange2_lcdoff_*: LCD enabled
-    // in double speed), and on the LCD-on line too.
-    ppu.lcd_enable_in_ds = true;
+    // On the LCD-on line too (speedchange2_lcdoff_*: LCD enabled in double
+    // speed).
     ppu.glitch_line = true;
     assert_eq!(ppu.derived_switch_hd(false), Some(-2));
     ppu.glitch_line = false;

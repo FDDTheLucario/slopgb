@@ -373,17 +373,6 @@ impl Ppu {
         self.enabled.then_some(if entering { 4 } else { -2 })
     }
 
-    /// The leave class the read-law post-switch exit table (`vis_exit_hd`)
-    /// is keyed on: 6 while the LCD was enabled in double speed and no
-    /// LCD-on leave has followed, else 2.
-    pub(crate) fn derived_leave_class(&self) -> u8 {
-        if self.lcd_enable_in_ds && !self.stop_leave_lcd_on {
-            6
-        } else {
-            2
-        }
-    }
-
     /// A STAT write enabling the mode-0 source lands while the ending
     /// line's HBlank still drives it: the source lasts to `p (3, 4]` of
     /// lines 1-143, past the OAM rise at `(1, 2]`. Called on the dot whose
@@ -473,11 +462,10 @@ impl Ppu {
     }
 
     /// FF41, sampled where every other register is: after the M-cycle's
-    /// ticks. `None` where the read-law FF41 (`Ppu::read`) still answers: a
-    /// DMG line whose drawing window LCDC.5 switched off.
-    pub(crate) fn derived_stat(&self) -> Option<u8> {
+    /// ticks. The CPU's read and the debugger's view both come from here.
+    pub(crate) fn derived_stat(&self) -> u8 {
         if !self.enabled || self.glitch_line {
-            return Some(self.derived_lcd_on_stat());
+            return self.derived_lcd_on_stat();
         }
         let mode = match line_start_mode(self.ly_late(), self.line, self.dot) {
             Some(m) => m,
@@ -490,11 +478,13 @@ impl Ppu {
                 // `sprites/{1,4,8,10}spritesPrLine_m3stat{,_ds}_{1,2}`;
                 // with a window, `window/m2int_wx{03,07}_scx5_m3stat_{1,2}`
                 // and `..._m3stat_ds_{1,2}`; with both,
-                // `sprites/space/10spritesPrLine_wx{0..7}_m3stat_ds_{1,2}`.
+                // `sprites/space/10spritesPrLine_wx{0..7}_m3stat_ds_{1,2}`;
+                // with a window LCDC.5 switched off while drawing,
+                // `window/late_disable_scx{2,3,5}_{1,2}` [dmg08].
                 if self.m3_over(0) { 0 } else { 3 }
             }
         };
-        Some(self.derived_stat_byte(mode))
+        self.derived_stat_byte(mode)
     }
 
     /// FF41 with the LCD off and on the LCD-on line.

@@ -47,7 +47,7 @@ fn run_out(p: &mut Ppu) -> (Option<u16>, u16) {
     let mut exit = None;
     loop {
         p.tick();
-        if exit.is_none() && p.derived_stat().is_some_and(|s| s & 3 == 0) {
+        if exit.is_none() && p.derived_stat() & 3 == 0 {
             exit = Some(p.dot);
         }
         if !p.render.active && p.line_render_done {

@@ -56,12 +56,8 @@ impl Ppu {
             lyc_interrupt_line: false,
             m0_rise: false,
             pal_access_flip: None,
-            m0_stat_flip: None,
             lyc_ev_m_staged: None,
             stat_halt_late: false,
-            stat_rise_oam: false,
-            stat_rise_m0: false,
-            read_carried: false,
             line_render_done: true,
             irq_done: true,
             flip_dot: 0,
@@ -73,11 +69,6 @@ impl Ppu {
             wy_triggered: false,
             wy_trig_dot: 0,
             wy_check_in: 0,
-            stop_anchor_set: false,
-            stop_anchor_midframe: false,
-            stop_leave_lcd_on: false,
-            stop_leave_k: 2,
-            lcd_enable_in_ds: false,
             staged_ds: false,
             ds: false,
             win_line: 0xFF,
@@ -143,7 +134,7 @@ impl Ppu {
             }
             // A mid-mode-3 LCDC.5 clear's RENDER re-anchor fires here, at the
             // deferred render frame, when the deferred bit5 view falls 1→0 (the
-            // read-law half already fired in `regs.rs::commit_eff`). So the
+            // flag half already fired in `regs.rs::commit_eff`). So the
             // drawn window ends at the render dot, not cc+0
             // (`m3_lcdc_win_en_change_multiple`).
             if old & LCDC_WIN_ENABLE != 0 && value & LCDC_WIN_ENABLE == 0 && self.render.active {
@@ -319,60 +310,6 @@ impl Ppu {
         self.dhalf == 0
     }
 
-    /// The read's EXACT half-dot position within the current line:
-    /// `2*dot + dhalf` on the 8 MHz grid. The machine is advanced T-granularly
-    /// to the read's sample instant (the `GB_display_sync` analogue), so at
-    /// that instant this IS the read's true half-dot — a DS read landing on an
-    /// odd CPU-T resolves mid-dot (`dhalf == 1`), which the whole-dot
-    /// `self.dot` alone cannot represent (the "+3 not +4" DS ISR read offset).
-    /// Every half-dot read-position law compares against this ONE value; the
-    /// per-ISR sub-M-cycle carry is [`Self::isr_read_carry_hd`], kept separate
-    /// so polled reads stay uncarried.
-    pub(crate) fn read_pos_hd(&self) -> i32 {
-        // The cc+0 read → deferred read-debt in 8 MHz half-dots. Single speed:
-        // an M-cycle is 4 dots (8 hd), so the deferred read lands 4 dots (8 hd)
-        // ahead of cc+0. Double speed: the CPU M-cycle is 2 dots (4 hd — the
-        // CPU runs 2×), so the deferred DS read lands only 2 dots (4 hd) ahead;
-        // the DS exit constants (`vis_exit_hd`'s `ds1`/DS arms) are calibrated
-        // to that +2-dot position, so the DS read must advance the matching
-        // +4 hd to resolve them on the same frame.
-        const EAGER_READ_DEBT_HD_SS: i32 = 8;
-        const EAGER_READ_DEBT_HD_DS: i32 = 4;
-        let base = 2 * i32::from(self.dot) + i32::from(self.dhalf);
-        // `Bus::read` samples FF41 at cc+0, one M-cycle (SS 4 dots / DS 2 dots)
-        // before the deferred read the [`Ppu::vis_exit_hd`] exit constants are
-        // calibrated against. Advance the read position by that debt (SS +8 hd /
-        // DS +4 hd) so the exit constants resolve on the same frame — the
-        // coupled render-length + read-exit laws then separate the window
-        // `_1`/`_2` pairs at both speeds. The residual DS sub-dot (`sb_dsa8`
-        // mid-dot / `read_carried` ISR carry) is not reconstructed on the
-        // whole-dot clock, so a handful of DS pre-draw-abort / STOP-shift legs
-        // stay parked.
-        base + if self.ds {
-            EAGER_READ_DEBT_HD_DS
-        } else {
-            EAGER_READ_DEBT_HD_SS
-        }
-    }
-
-    /// The per-ISR deferred-read sub-M-cycle carry (8 MHz half-dots), applied
-    /// ON TOP of [`Self::read_pos_hd`] by the laws that model a STAT-ISR
-    /// handler's first FF41 read. Measured offsets: a carried (`read_carried`)
-    /// mode-2 OAM-ISR read sits +4 hd late of the polled frame at single speed,
-    /// a mode-0 HBlank-ISR read +2 hd; none in double speed. 0 for
-    /// polled/uncarried reads.
-    pub(super) fn isr_read_carry_hd(&self) -> i32 {
-        if !self.read_carried || self.ds {
-            0
-        } else if self.stat_rise_oam {
-            4
-        } else if self.stat_rise_m0 {
-            2
-        } else {
-            0
-        }
-    }
-
     /// The SameBoy `double_speed_alignment` shadow, mod 8 (see
     /// [`Self::sb_dsa8`]). Read by the STOP leave shift; the −4-per-pause
     /// correction is applied by [`Self::dsa_pause_correction`].
@@ -384,26 +321,6 @@ impl Ppu {
     /// SameBoy-vs-slopgb pause delta).
     pub(crate) fn dsa_pause_correction(&mut self) {
         self.sb_dsa8 = (self.sb_dsa8 + 4) & 7;
-    }
-
-    /// Latch the post-switch exit-table anchor at a switching STOP (see
-    /// [`Self::stop_anchor_midframe`]). Called at the STOP decision point; the
-    /// FIRST LCD-on switching STOP since the last LCD enable pins the dance's
-    /// calibration class.
-    pub(crate) fn note_switch_stop(&mut self) {
-        if self.enabled && !self.stop_anchor_set {
-            self.stop_anchor_set = true;
-            self.stop_anchor_midframe = self.line < 144;
-        }
-    }
-
-    /// Record a DS→SS STOP leave (see [`Self::stop_leave_lcd_on`]); `k` = the
-    /// applied leave advance in half-dots.
-    pub(crate) fn note_switch_leave(&mut self, k: u8) {
-        if self.enabled {
-            self.stop_leave_lcd_on = true;
-            self.stop_leave_k = k;
-        }
     }
 
     fn step_dot(&mut self) {

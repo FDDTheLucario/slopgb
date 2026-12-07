@@ -169,7 +169,7 @@ impl Interconnect {
         w.u8(self.stop_div_reset_in);
         w.bool(false); // retired: the OAM/VRAM unblock stamp
         w.write_opt(&self.pal_access_edge, |w, &v| w.u8(v));
-        w.write_opt(&self.stat_mode_edge, |w, &v| w.u8(v));
+        w.bool(false); // retired: the FF41 mode-bit stamp
         w.u8(self.ack_squash_mask);
         w.u8(self.ack_squash_ticks);
         w.u8(self.ack_squash_dots);
@@ -272,7 +272,7 @@ impl Interconnect {
         }
         r.read_opt(Reader::u8)?; // retired: the OAM/VRAM unblock stamp
         self.pal_access_edge = r.read_opt(Reader::u8)?;
-        self.stat_mode_edge = r.read_opt(Reader::u8)?;
+        r.read_opt(Reader::u8)?; // retired: the FF41 mode-bit stamp
         self.ack_squash_mask = r.u8()?;
         self.ack_squash_ticks = r.u8()?;
         self.ack_squash_dots = r.u8()?;

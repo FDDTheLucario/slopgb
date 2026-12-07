@@ -25,7 +25,7 @@ use crate::timer::Timer;
 // Behavior-preserving submodules (each a second `impl Interconnect` block —
 // except `bus`, which holds the `impl Bus for Interconnect` trait impl, and
 // `phase`, which holds the eighth-grid sub-dot access machinery —
-// EdgeKind/event_phase/edge_eighth/stamp_blocks/ACCESS_PHASE — as free
+// EdgeKind/event_phase/edge_eighth/obs_pre_edge — as free
 // items, re-exported below). The struct, its fields and the free helpers
 // stay here.
 mod accessors;
@@ -270,13 +270,6 @@ pub struct Interconnect {
     /// ENTIRE straddle M-cycle, not just its second half (gambatte
     /// `cgbpal_m3end` `scx2_1`/`scx5_1`/`scx5_ds_1`). See `Ppu::pal_access_flip`.
     pal_access_edge: Option<u8>,
-    /// The mode-3→mode-0 STAT mode-bit flip's dot-END commit eighth, or
-    /// `None` when no flip lands this M-cycle (`Ppu::take_m0_stat_flip`,
-    /// gated to sprite-extended lines): a CPU FF41 read samples the mode bits
-    /// at the cc+2 MID phase, so in double speed it still reads mode 3 when
-    /// the flip lands late (gambatte sprites `m3stat_ds_1`). The FF41 override
-    /// consults this in double speed only. See `Ppu::m0_stat_flip`.
-    stat_mode_edge: Option<u8>,
     /// Dispatch-ack source sync-ahead (gambatte-core memory.cpp
     /// `Memory::ackIrq`): a dispatch's IF clear lands slightly *into* the
     /// low-push M-cycle, so it also consumes a re-set of the acked source just
@@ -487,7 +480,6 @@ impl Interconnect {
             halt_exit_gate: 0,
             stop_div_reset_in: 0,
             pal_access_edge: None,
-            stat_mode_edge: None,
             ack_squash_mask: 0,
             ack_squash_ticks: 0,
             ack_squash_dots: 0,

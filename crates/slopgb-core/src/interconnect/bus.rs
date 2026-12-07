@@ -14,15 +14,6 @@ impl Bus for Interconnect {
         // Deferred-commit clock: pay the previous M-cycle's parked debt
         // and park this read's 4 T-cycles.
         let _leading_edge = self.clock.read();
-        // Latch the leading-edge (cc+0) value for PPU-positional reads
-        // *before* the PPU advances (`None` for non-positional addresses).
-        let leading = self.leading_edge_sample(addr);
-        // The carried-read peek (armed at the STAT ack in `ack_impl`) is
-        // one-shot: `leading_edge_sample`'s FF41 read has now consumed
-        // `read_carried` inside `vis_mode_read`, so clear it.
-        if addr == 0xFF41 {
-            self.ppu.set_read_carried(false);
-        }
         self.tick_machine();
         // An opcode fetch samples first and the block follows it in
         // `Bus::run_dma` (see `Bus::fetch`). That is the only seam — a
@@ -36,19 +27,18 @@ impl Bus for Interconnect {
         // request reads its destination uncopied.
         self.maybe_oam_bug(addr, OamBugKind::Read);
         self.check_access(addr, false);
-        let trailing = self.read_no_tick(addr);
+        let value = self.read_no_tick(addr);
         // FF0F read-frame peek: the CGB LYC/STAT engine rise lands beyond the
         // cc+0 read, so the raw `intf` misses the deterministically-imminent bit
         // SameBoy's events-first read frame has already folded. Fold it in as a
         // verdict-only value peek (`Ppu::ff0f_stat_peek`, less the LY0 pulse the
         // whole-dot frame set a dot early) — the same VALUE-at-cc+4 shape as the
         // halt-entry peek. `intf` is untouched; the rise still folds at its own dot.
-        let trailing = if addr == 0xFF0F {
-            (trailing | self.ppu.ff0f_stat_peek()) & !self.ppu.ff0f_ly0_pulse_mask()
+        if addr == 0xFF0F {
+            (value | self.ppu.ff0f_stat_peek()) & !self.ppu.ff0f_ly0_pulse_mask()
         } else {
-            trailing
-        };
-        self.derived_stat_read(addr).or(leading).unwrap_or(trailing)
+            value
+        }
     }
 
     fn write(&mut self, addr: u16, value: u8) {
@@ -156,18 +146,10 @@ impl Bus for Interconnect {
     fn read_inc(&mut self, addr: u16) -> u8 {
         // Deferred-commit clock: same leading-edge read as `read`.
         let _leading_edge = self.clock.read();
-        // Leading-edge sample (cc+0).
-        let leading = self.leading_edge_sample(addr);
-        // Mirror `Bus::read`: clear the one-shot carried-read peek once
-        // the FF41 read has consumed it.
-        if addr == 0xFF41 {
-            self.ppu.set_read_carried(false);
-        }
         self.tick_machine();
         self.maybe_oam_bug(addr, OamBugKind::ReadIncrease);
         self.check_access(addr, false);
-        let trailing = self.read_no_tick(addr);
-        self.derived_stat_read(addr).or(leading).unwrap_or(trailing)
+        self.read_no_tick(addr)
     }
 
     /// Inert unless the live debugger enabled profiling — `prof` is `None` on

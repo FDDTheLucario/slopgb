@@ -468,7 +468,7 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/window/arg/late_wy_10to0_ly1_3_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // The WX=0 co-incident-trigger BARE exit (Arm D-wx0, read_laws_exit.rs).
+        // The WX=0 co-incident-trigger BARE exit.
         (
             "gambatte/window/arg/late_wy_FFto2_ly2_wx00_3_dmg08_cgb04c_out0.gbc",
             "0",
@@ -485,7 +485,7 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_2_dmg08_cgb04c_out2.gbc",
             "2",
         ),
-        // The (0,4) LYC-write compare-wrap un-block re-enable (lyc.rs): `_3`
+        // The (0,4) LYC-write compare-wrap un-block re-enable: `_3`
         // fires at dot 4 (outE2), `_1`/`_2` stay blocked.
         (
             "gambatte/lycEnable/lycwirq_trigger_ly00_stat50_3_dmg08_cgb04c_outE2.gbc",

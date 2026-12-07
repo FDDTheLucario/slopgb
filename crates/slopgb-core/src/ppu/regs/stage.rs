@@ -18,7 +18,7 @@ impl Ppu {
             // SCX in DOUBLE SPEED defers +2 (dots=2), not single speed's +4:
             // the DS M-cycle is 2 PPU dots (vs 4), so the write-commit-to-fetch-
             // grid offset halves. dots=2 fixes the 5 `scx_during_m3_ds`
-            // fine-scroll pixel legs and holds `late_scx4`'s DS read law (the
+            // fine-scroll pixel legs and holds `late_scx4`'s DS rows (the
             // fine-scroll comparator straddle). SCY/palette keep dots=3 in DS
             // (no DS pixel legs).
             //
@@ -102,14 +102,14 @@ impl Ppu {
         // whole-dot offset. A run of aligned half-dots then still commits at the
         // same whole dot as the whole-dot strobe.
         let dots = {
-            // The write commit must land in the SAME cc+4 read frame the FF41/
-            // accessibility reads observe the mode-3 length in ([`Ppu::read_pos_hd`]'s
-            // +8hd SS / +4hd DS read-debt): the render latches (`wx_match_dot`/
-            // `win_predraw_abort_dot`/`scx_write_dot`/…) are recorded at the render
-            // dot (cc+0), but the reads sample the length +debt later, so add the
-            // read-debt to separate the render-length pairs. DS is +4hd (its M-cycle
-            // is 2 dots). The DMG window/palette render-length laws (arm D1/D3/D6
-            // fetch phase + the palette pop-grid) are calibrated one fetch-step ahead
+            // The write commit must land in the SAME cc+4 frame the FF41/
+            // accessibility reads observe the mode-3 length in (they sample after
+            // the M-cycle's ticks: +8hd SS / +4hd DS from its start): the render
+            // latches (`wx_match_dot`/`scx_write_dot`/…) are recorded at the render
+            // dot (cc+0), but the reads sample the length that much later, so add
+            // the same debt to separate the render-length pairs. DS is +4hd (its
+            // M-cycle is 2 dots). The DMG window/palette render lengths (the fetch
+            // phase + the palette pop-grid) are calibrated one fetch-step ahead
             // of CGB, so DMG carries a separate per-register debt below — a uniform
             // +8hd over-shifts 5 SameBoy-PASS rows (`late_enable_afterVblank`/
             // `late_disable`/`late_scx_late_disable`).
@@ -125,12 +125,11 @@ impl Ppu {
                 // DMG: give the mid-mode-3 render registers the render-frame debt
                 // so their commit lands at the render position instead of ~4 dots
                 // (8hd SS) early. The debt shifts only the pixel-view `eff` commit;
-                // the FF41 mode-3-length OCR reads sample ARCH `self.scy` and the WX
-                // un-catch read law's `wx_write_dot` is recorded at cc+0 in
+                // the WX un-catch's `wx_write_dot` is recorded at the write in
                 // `Ppu::write` (the split), so this is render-only. FF40 (LCDC) stays
-                // at ZERO debt: it drives the window bit5 abort/reenable + FF41 read
-                // laws calibrated to the cc+0 control commit, and a debt there breaks
-                // the `late_enable_afterVblank` gambatte set. SCX (FF43) also stays
+                // at ZERO debt: it drives the window bit5 abort/reenable at the
+                // control commit, and a debt there breaks the
+                // `late_enable_afterVblank` gambatte set. SCX (FF43) also stays
                 // zero-debt — its render IS the length (below).
                 match addr {
                     // The palettes read `old | new` on one dot
@@ -153,8 +152,8 @@ impl Ppu {
                     // `stage_write` for the FF4B palette-class offset), so it needs
                     // the largest frame debt (12hd) to reach the ~14hd absolute
                     // render-commit the WX activation comparator wants (pins
-                    // m3_wx_4/5/6_change + _sprites). The un-catch READ law's
-                    // `wx_write_dot` is recorded at cc+0 in `Ppu::write` (not
+                    // m3_wx_4/5/6_change + _sprites). The un-catch's
+                    // `wx_write_dot` is recorded at the write in `Ppu::write` (not
                     // `commit_eff`), so the debt shifts only the render view.
                     0xFF4B if !self.ds => 12,
                     // SCX (FF43) POST-match: the write lands after THIS line's
@@ -277,8 +276,8 @@ impl Ppu {
                 // The pixel pipeline takes the write on one dot
                 // (`line_clock::lcdc_pipe_lag`) and each consumer reads it at
                 // its own step: the fetcher's selects, the object size, the
-                // mixer's enables. The window enable test and the FF41
-                // read laws keep `eff.lcdc`, set above. Outside mode 3 and on
+                // mixer's enables. The window enable test keeps `eff.lcdc`,
+                // set above. Outside mode 3 and on
                 // the LCD-on line the view moves in lockstep.
                 if self.render.active && !self.glitch_line {
                     let lag = line_clock::lcdc_pipe_lag(self.model.is_cgb(), self.ds);
@@ -305,10 +304,8 @@ impl Ppu {
                 }
                 if old & LCDC_WIN_ENABLE != 0 && value & LCDC_WIN_ENABLE == 0 && self.render.active
                 {
-                    // A mid-mode-3 LCDC.5 clear: the read-law FLAG half
-                    // (`win_predraw_abort` pre-draw / DMG `win_aborted`) fires
-                    // eagerly here for the shadow bare-exit / length read laws
-                    // (`stat_irq.rs::vis_mode_read`), calibrated to the cc+0 dot.
+                    // A mid-mode-3 LCDC.5 clear: the FLAG half
+                    // (`window_abort_flags`) fires here, at the commit.
                     self.window_abort_flags();
                     // The RENDER re-anchor (drawn-window end + BG-fetch tile-
                     // boundary) defers to the `render_lcdc` bit5 1→0 catch-up
@@ -320,24 +317,13 @@ impl Ppu {
                         self.window_abort_render();
                     }
                 }
-                // Latch a mid-mode-3 LCDC.5 RE-enable dot for the CGB
-                // shadow window-REENABLE mode-3 length law (`stat_irq.rs::
-                // vis_mode_read`). A window disabled then re-enabled mid-line
-                // (`late_reenable`) redraws from the re-enable point; whether its
-                // mode-3 EXTENDS past the read depends on the re-enable dot vs the
-                // WX match (the redraw start): re-enable at/before the match →
-                // extends (mode3); after → the redraw starts too late, bare exit
-                // (mode0). slopgb's whole-dot render collapses both to mode3 at
-                // the read dot. Latched while `render.active` (applies to
-                // DMG as well as CGB).
+                // Latch a mid-mode-3 LCDC.5 RE-enable dot: a window disabled
+                // then re-enabled mid-line (`late_reenable`) redraws only if
+                // the re-enable beats the redraw deadline
+                // (`window_trigger_step`).
                 if old & LCDC_WIN_ENABLE == 0 && value & LCDC_WIN_ENABLE != 0 && self.render.active
                 {
                     self.render.win_reenable_dot = self.dot;
-                    // A FIRST enable (window neither active nor aborted this
-                    // line) IS the window trigger; see `Render::win_enable_dot`.
-                    if !self.render.win_active && !self.render.win_aborted {
-                        self.render.win_enable_dot = self.dot;
-                    }
                 }
             }
             0xFF42 => self.eff.scy = value,

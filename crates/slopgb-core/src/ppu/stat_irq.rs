@@ -81,32 +81,7 @@ impl Ppu {
         80
     }
 
-    /// Off-screen-window (WX=166) mode-3 exit arming — the twin of the
-    /// `render.win_active` guard on the [`Ppu::vis_exit_hd`] window-length arms
-    /// (arm 1 CGB / arm D1 DMG), for the pre-activation read. The WX=166 window
-    /// activates during HBlank (SameBoy `wx_166_interrupt_glitch`), so the
-    /// render only sets `win_active` at the HBlank match (~dot 256/264); the
-    /// cc+0 FF41 read lands ONE M-cycle (4 dots) BEFORE that, with `win_active`
-    /// still false, so the window arm misses and the bare arm-8 (`2*flip + 2`)
-    /// fires against the render's ALREADY-window-elevated projection
-    /// (`projected_flip_dot` reflects the impending extension) — an exit 4 hd
-    /// too high, so the read stays mode 3 (`m2int_wxA6_scx5_m3stat` [Cgb] want
-    /// 0, `m2int_wxA6_firstline_m3stat` [Dmg] want 0). Firing the window-length
-    /// arm for this armed-but-not-yet-active read uses the closed form (CGB
-    /// `259+SCX&7`, DMG `253+SCX&7`) the read lands on 4 dots later. WX=166 only
-    /// (the glitch value; on-screen windows caught by the render's own
-    /// `win_active`), window enabled + WY-triggered by this line, not aborted.
-    pub(super) fn eager_offscreen_win_arming(&self) -> bool {
-        self.eff.wx == 0xA6
-            && self.eff.lcdc & LCDC_WIN_ENABLE != 0
-            && self.line >= 1
-            && self.line < 144
-            && self.wy_triggered
-            && !self.render.win_aborted
-            && !self.render.win_active
-    }
-
-    /// The read-law STAT mode bits (FF41 bits 0-1), for the debugger's
+    /// The whole-dot STAT mode ([`Self::vis_mode`]), for the debugger's
     /// LCD-off-outside-VBlank exception (`Interconnect::check_exc_lcd`).
     pub(crate) fn mode_bits(&self) -> u8 {
         self.vis_mode()
@@ -120,19 +95,12 @@ impl Ppu {
         std::mem::take(&mut self.stat_halt_late)
     }
 
-    /// Whether the currently-pending STAT IRQ
-    /// was raised by the mode-2 OAM line-start rise (vs mode-0/LYC). A sticky
-    /// level read (not drained) by the interconnect's `ack_impl` to key
-    /// the per-ISR deferred-read carry (see the [`Ppu::stat_rise_oam`] field +
-    /// [`crate::ppu::m2carry_on`]).
-    pub(crate) fn stat_rise_oam(&self) -> bool {
-        self.stat_rise_oam
-    }
-
-    /// Whether the currently-pending STAT IRQ was the mode-0 HBlank rise
-    /// (the +2-dot ISR read carry). See [`Ppu::stat_rise_m0`].
-    pub(crate) fn stat_rise_m0(&self) -> bool {
-        self.stat_rise_m0
+    /// The render's projected mode-3→0 flip dot: the flip projection applied
+    /// to the current dot. Shared by the halt-wake peeks below and the FF0F
+    /// peeks (`stat_irq/ff0f.rs`).
+    pub(in crate::ppu) fn projected_flip_dot(&self) -> u16 {
+        let (proj, lead) = self.flip_projection();
+        self.dot + proj.saturating_sub(lead)
     }
 
     /// Whether the mode-0 HBlank STAT rise lands within the next `dots` dots —
@@ -141,10 +109,9 @@ impl Ppu {
     /// SameBoy's `halt()` samples `IE & IF` *after* the prefetch `cycle_read`
     /// walked the machine through the HALT fetch M-cycle (t0+4). Our entry
     /// sample sits at t0 and would miss a rise that lands inside the fetch, so
-    /// we reconstruct the rise's VALUE at t0+4 — the same decomposition
-    /// `read_pos_hd` uses — to restore the SameBoy view without fabricating
-    /// machine time (advancing the clock here would tick the timers 4 T early
-    /// and break the TIMA-counted rows).
+    /// we reconstruct the rise's VALUE at t0+4 to restore the SameBoy view
+    /// without fabricating machine time (advancing the clock here would tick
+    /// the timers 4 T early and break the TIMA-counted rows).
     ///
     /// Mirrors the DS FF0F read-view peek in `stat_irq/ff0f.rs` (`rise <= dot + 1`).
     pub(crate) fn stat_m0_rise_within(&self, dots: u16) -> bool {
@@ -183,14 +150,6 @@ impl Ppu {
         flip <= self.dot && self.dot < flip + 4
     }
 
-    /// Arm/disarm the SCOPED carried-read exit override (see the
-    /// [`Ppu::read_carried`] field). `ack_impl` sets it after a STAT-ISR
-    /// read carry; the interconnect clears it once the handler's FF41 read has
-    /// resolved (one-shot).
-    pub(crate) fn set_read_carried(&mut self, v: bool) {
-        self.read_carried = v;
-    }
-
     /// Whether the STAT IF bit handed out by the last [`Self::tick`] came
     /// from the mode-0 source rise (`m0_flip_events`). The interconnect
     /// drains this and, when the rise landed in the second half of the
@@ -207,14 +166,5 @@ impl Ppu {
     /// still reads $FF while the palette is blocked.
     pub(crate) fn take_pal_access_flip(&mut self) -> Option<i8> {
         self.pal_access_flip.take()
-    }
-
-    /// The mode-3→mode-0 STAT mode-bit flip's `lead_eighths` `Some(_)` if it
-    /// fired on the dot just stepped, else `None` (see the `m0_stat_flip`
-    /// field docs). The interconnect stamps the edge at
-    /// `event_phase(StatMode, cc, lead)` so a cc+2 MID-phase FF41 read in
-    /// double speed still reads mode 3 when the flip straddles the M-cycle.
-    pub(crate) fn take_m0_stat_flip(&mut self) -> Option<i8> {
-        self.m0_stat_flip.take()
     }
 }

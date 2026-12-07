@@ -96,36 +96,6 @@ fn ly153_reads_zero_from_dot_4() {
     assert_eq!(p.read(0xFF44), 0);
 }
 
-#[test]
-fn ly153_lyc153_compare_window() {
-    let mut p = dmg();
-    p.write(0xFF45, 153);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 153, 3);
-    assert_eq!(p.read(0xFF41) & 4, 4); // 153 compare set dots 0-3
-    p.tick();
-    assert_eq!(p.read(0xFF41) & 4, 0); // drops to no-match from dot 4
-    tick_n(&mut p, 3);
-    assert_eq!(p.read(0xFF41) & 4, 0);
-    p.tick();
-    assert_eq!(p.read(0xFF41) & 4, 0); // dots 8-11 no match
-    tick_n(&mut p, 4);
-    assert_eq!(p.read(0xFF41) & 4, 0); // dot 12+: compare vs 0
-}
-
-#[test]
-fn lyc_compare_invalid_first_4_dots_of_line() {
-    let mut p = dmg();
-    p.write(0xFF45, 2);
-    p.write(0xFF40, 0x81);
-    run_to(&mut p, 2, 0);
-    assert_eq!(p.read(0xFF41) & 4, 4); // compares line 2 from dot 0
-    tick_n(&mut p, 3);
-    assert_eq!(p.read(0xFF41) & 4, 4); // state(2,3) still matching
-    p.tick();
-    assert_eq!(p.read(0xFF41) & 4, 4); // state(2,4)
-}
-
 /// An FF41 write that enables a source whose condition is already met fires the
 /// STAT IF exactly ONCE. SameBoy computes the write-fire through
 /// `GB_STAT_update` (the rising-edge engine) after `write_stat` (`display.c`);

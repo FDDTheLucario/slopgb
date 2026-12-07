@@ -5,54 +5,6 @@
 
 use super::*;
 
-/// The STAT mode-bit flip edge (`m0_stat_flip`, drained by
-/// `take_m0_stat_flip`) fires once per *sprite-extended* line on the
-/// mode-3→mode-0 flip dot, and not at all on a bare line (the sprite gate
-/// keeps the bare-line DMA/lcd-offset reads off the override).
-#[test]
-fn m0_stat_flip_fires_once_on_a_sprite_line() {
-    let mut p = cgb();
-    // A sprite covering screen lines 0-7 (Y=16), on-screen X — so it is
-    // fetched and the flip edge is armed.
-    p.oam[0] = 16;
-    p.oam[1] = 8;
-    p.write(0xFF40, 0x93); // LCD on, OBJ on, BG on
-    run_to(&mut p, 1, 0); // steady-state line 1, sprite present
-    p.take_m0_stat_flip(); // drain line 0's edge (the interconnect drains every tick)
-    let mut fired = 0;
-    let mut flip_dot = None;
-    for _ in 0..400 {
-        p.tick();
-        if p.take_m0_stat_flip().is_some() {
-            fired += 1;
-            flip_dot = Some(p.dot);
-            assert!(p.line_render_done, "flip edge implies mode-0 entry");
-            assert_eq!(p.vis_mode(), 0, "mode bits are 0 at the flip dot");
-        }
-    }
-    assert_eq!(fired, 1, "stat flip fires exactly once on the sprite line");
-    assert!(flip_dot.unwrap() > 84, "flip is past the mode-3 start");
-}
-
-/// The STAT mode-bit flip edge stays off on a bare line: those DS reads
-/// reach FF41 through the DMA-cycle / lcd-offset chains at a different
-/// sub-cycle offset, so the override would regress them.
-#[test]
-fn m0_stat_flip_is_off_on_a_bare_line() {
-    let mut p = cgb();
-    p.write(0xFF40, 0x91); // LCD on, BG on, no sprites
-    run_to(&mut p, 1, 0);
-    p.take_m0_stat_flip();
-    let mut fired = 0;
-    for _ in 0..400 {
-        p.tick();
-        if p.take_m0_stat_flip().is_some() {
-            fired += 1;
-        }
-    }
-    assert_eq!(fired, 0, "bare-line flip stays off the STAT-mode override");
-}
-
 /// The interrupt-facing mode (`mode_for_interrupt`) diverges from the
 /// CPU-visible mode in two one-dot windows on a visible line — the OAM
 /// (mode-2) IRQ leads the visible byte by one dot (dot 3), and the mode-0
@@ -428,32 +380,6 @@ fn glitch_line_prefix_suppresses_m0_irq() {
     );
 }
 
-/// The glitch line's LYC *readable* compare back-dates 4 dots (single speed):
-/// a glitch-line FF41 read in the last 4 dots (≥ GLITCH_LINE_DOTS−4 = 448) is
-/// the cc+0 view of what its cc+4 trailing edge sees 4 dots later — the next
-/// line (line 1) at dots 0-3 (the −4 read offset). There the DMG readable
-/// coincidence flag is forced invalid (no-match), so the glitch compare drops
-/// Some(0)→None for those 4 dots. The IRQ side is untouched (the STAT
-/// engine's comparator keeps comparing LY 0 on the glitch line).
-#[test]
-fn glitch_line_lyc_compare_backdates_four_dots() {
-    let compare_at = |dot: u16| -> Option<u8> {
-        let mut p = dmg();
-        p.write(0xFF40, 0x81); // LCD off→on: line 0 is the glitch line
-        assert!(p.glitch_line, "FF40 enable must arm the glitch line");
-        run_to(&mut p, 0, dot);
-        assert!(p.glitch_line, "dot {dot} must still be on the glitch line");
-        p.compare_ly()
-    };
-    // Before the last 4 dots: LY=0 compare both paths (no back-date).
-    assert_eq!(compare_at(447), Some(0), "dot 447 (before window)");
-    // Last 4 dots map to line-1 dots 0-3: this DMG back-dates to the line-1
-    // no-match (None).
-    for dot in 448..=451 {
-        assert_eq!(compare_at(dot), None, "glitch dot {dot}");
-    }
-}
-
 /// The window vis-HOLD foundation (`vis_hold_until`) keeps the CPU-visible STAT
 /// mode at 3 PAST the dispatch flip (`line_render_done`/`vis_early`) until
 /// SameBoy's `263 + SCX&7` window-length exit, WITHOUT moving the dispatch.
@@ -484,40 +410,6 @@ fn vis_hold_extends_visible_mode3_past_the_dispatch() {
         0,
         "no hold: dispatch flip reads mode 0 (byte-identical)"
     );
-}
-
-/// A polled FF41 read on a bare line reads mode 0 from five dots before
-/// the render's flip (`254 + SCX&7`), the CPU-visible mode-0 edge SameBoy
-/// places at `flip - 5` in the cc+0 read frame — on BOTH models. The
-/// `gambatte/dma/{g,h}dma_cycles_*_scx{2,3}_{1,2}` pairs bracket it on CGB:
-/// the `_1` rung reads dot 248 and wants mode 3, its `_2` sibling reads dot
-/// 252 and wants mode 0 — which at SCX 2/3 only this edge separates. The
-/// DMG side is pinned by the wilbertpol `hblank_ly_scx_timing_variant_nops`
-/// matrix and gbmicrotest `ppu_sprite0_scx{3,7}_b`.
-#[test]
-fn polled_bare_mode0_edge_is_five_dots_before_the_flip_on_both_models() {
-    let read_mode = |model: Model, scx: u8, dot: u16| {
-        let mut p = Ppu::new(model);
-        p.write(0xFF40, 0x91); // LCD on, BG on
-        p.write(0xFF43, scx);
-        run_to(&mut p, 1, dot);
-        p.read(0xFF41) & 3
-    };
-    for model in [Model::Cgb, Model::Dmg] {
-        for scx in [0u8, 2, 3, 5] {
-            let edge = 254 + u16::from(scx) - 5;
-            assert_eq!(
-                read_mode(model, scx, edge - 1),
-                3,
-                "{model:?} SCX {scx}: one dot before"
-            );
-            assert_eq!(
-                read_mode(model, scx, edge),
-                0,
-                "{model:?} SCX {scx}: on the edge"
-            );
-        }
-    }
 }
 
 /// A mid-mode-3 LCDC write reaches the pixel pipeline's view in one piece,
