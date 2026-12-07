@@ -1,0 +1,97 @@
+# Names the docs cite that are real but not in this tree, for
+# `doc_symbols.rs`. One name per line (the part the lint prints in
+# parentheses, or the whole span); `#` starts a comment. Group every entry
+# under the reason it is external. An entry no doc uses any more fails the
+# test, so the list cannot outlive its references.
+
+# SameBoy source symbols and files (cross-check citations)
+CGB_D
+GB_BATCHABLE_STATE_MACHINE
+GB_CONFLICT_PALETTE_DMG
+GB_CONFLICT_STAT_CGB
+GB_display_run
+GB_random
+data_for_sel_glitch
+dma_sync
+effective_screen_buffer
+get_object_line_address
+hdma_on_hblank
+leave_stop_mode
+render_jingle
+reset_ram
+square_sweep_disable_stepping
+vram_transfer_countdown
+wave_form_just_read
+
+# gambatte source symbols
+dmgBgPaletteChange
+
+# Test-ROM names the shape rule in doc_symbols.rs does not catch
+_ds_lcdoffset1
+bgtiledata_spx09
+bgtilemap_spx09
+ch2_init_env_counter_timing
+channel_4_align
+channel_4_freq_change
+gdma_cycles_long
+gdma_cycles_short
+halt_op_dupe
+hblank_ly_scx_timing_nops
+hdma_late_disable
+hdma_late_enable
+hdma_transition_speedchange
+int_lyc_halt
+int_lyc_incs
+int_oam_halt
+int_oam_incs
+int_vblank2_halt
+int_vblank2_incs
+intr_0_timing
+line_153_lyc0_int_inc_sled
+lyc8fint_m1stat
+m2irq_count
+m2stat_count
+m3_lcdc_obj_size_change_scx
+m3_scy_change2
+m3stat_count
+
+# Files and symbols inside the external ROM bundles or test-ROM sources
+build.sh
+compact_results
+game-boy-test-roms-howto.md
+tests.md
+
+# The Pan Docs clone, gitignored and re-cloned per docs/reference/README.md
+docs/reference/pandocs/
+docs/reference/pandocs/src/
+Accessing_VRAM_and_OAM.md
+CGB_Registers.md
+Interrupt_Sources.md
+LCDC.md
+OAM_DMA_Transfer.md
+Rendering.md
+STAT.md
+Scrolling.md
+halt.md
+
+# Save-state fields of retired format versions (the version table in
+# docs/ui-state/save-states-and-link.md records what each version held)
+halt_ly_phase
+m0_access_edge
+m0_halt_hold
+wy2_delay
+
+# Names a doc cites as removed or rejected (the old pacing gate, theme roles
+# the theme loader refuses)
+bevel_dark
+bevel_light
+needs_more
+
+# Other external names (a boot-ROM disassembly label, a bgb.ini key, a macOS
+# Info.plist key, a rejected crate, an external program, a placeholder)
+CommitBGPalettes
+NSCameraUsageDescription
+RemoteJoy
+camera_capture
+foo.rs
+ssh_askpass

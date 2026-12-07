@@ -13,6 +13,7 @@ cargo test -p slopgb-core --lib <module>     # core unit tests
 cargo test -p slopgb-core --test mooneye     # mooneye matrix
 cargo test -p slopgb-core --test gbtr        # game-boy-test-roms battery + golden_fingerprint (~4 min)
 cargo test -p slopgb --bins                  # frontend
+cargo test -p slopgb-core --test doc_symbols # every code name / path the docs cite exists (allowlist: tests/doc_symbols.allow)
 cargo run -p slopgb-core --example run_mooneye -- <rom> [model]   # one ROM
 cargo run --release -- [game.gb]             # play
 ```
