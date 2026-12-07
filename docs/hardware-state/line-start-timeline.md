@@ -642,8 +642,10 @@ values, so a bit that rises shows one pixel before a bit that falls.
 | age `m3-bg-bgp-dmgC.png` | every pixel colour 0; `$FF` at `70 + 4n` and `$E4` 12 dots on, `n` = 4..12, each at SCX 0..7 | every pulse is black from the pixel popping on the `$FF` write's dot through the one popping on the `$E4` write's: thirteen pixels from x = `p - 97 - SCX` where the screen holds them all (lines 32, 33, 40-45, 48-79), and up to the closing write's pixel where the left edge cuts it (lines 8, 16-20, 24-31, 34-39, 46, 47) |
 | gambatte `dmgpalette_during_m3/dmgpalette_during_m3_{1..5}`, `_scx1_{1,4}`, `_scx2_1`, `scx3/dmgpalette_during_m3_{1..5}`, `lycint_dmgpalette_during_m3_{1..4}` [dmg08] | every pixel colour 0 under BGP `$FF`; `$00` at `86 + 4(n-1)` and `$FF` at `258 - 4(n-1)` (`lycint`: 90 and 254); line 0's handler four dots late | the `$00` → `$FF` edge is black from x = `p - 97 - SCX` on every rung (157, 153, 149, 145 at SCX 0; 148 at SCX 1; 159 at SCX 2; 158 to 142 at SCX 3) |
 
-**The first pixel is latched past the write.** Four captures put pixel 0
-after a write the other pixels are still inside:
+**The first pixel is latched past the write.** Four sources put pixel 0
+after a write the other pixels are still inside (the gambatte one is a
+picture checked by eye, below: what it holds is that no strip stands at the
+edge):
 
 | ROM | write | pixel 0 |
 |---|---|---|
@@ -668,35 +670,82 @@ object-palette bit falling on pixel 0. The LCDC.1 clear that reaches pixel
 
 **The `dmg08` palette references draw no blend.** On the `$FF` → `$00`
 edge the gambatte `_dmg08.png` is white from x = `p - 97 - SCX`, the pixel
-the photograph has still dark. Eight rows differ from the rule above by
+the photograph has still dark. Eight ROMs differ from the rule above by
 that one pixel a line and by nothing else:
 
-| row | lines whose `$00` write has `p - 97 - SCX` ≥ 1 | pixels |
+| ROM | lines whose `$00` write has `p - 97 - SCX` ≥ 1 | pixels |
 |---|---|---|
 | `dmgpalette_during_m3_3`, `_scx1_4`, `scx3/dmgpalette_during_m3_4` | line 0 (`$00` at 98, 102, 102) | 1 |
 | `dmgpalette_during_m3_{4,5}`, `scx3/dmgpalette_during_m3_5` | 0-143 | 144 |
 | `lycint_dmgpalette_during_m3_{3,4}` | 1-143 | 143 |
 
-A `_dmg08.png` is not a capture. It is gambatte's own frame, kept once it
-had been compared with the console by eye, and gambatte moves a DMG palette
-at one instant (`LCD::dmgBgPaletteChange`: `update(cc)`, then the new
-value), so its frame cannot hold the blend. The same ROM's `_gba.png`,
-where there is one (13 of the 17), is its exact negative: one picture for
-both consoles. What the eye checks on such a picture is whether a black
-strip stands at the screen edge, and there every rung agrees with the
-rule: a strip wherever `p - 97 - SCX` ≥ 1 and none at 0 (`_scx1_4`, the
-first pixel) or below. Only the strip's width, one pixel more on hardware,
-is not in the picture. Measured: with the palette moved at one instant on
-the blend dot all seventeen `_dmg08.png` of the directory match exactly,
-and mealybug `m3_bgp_change{,_sprites}` [Dmg] and age `m3-bg-bgp` [Dmg]
-fail (496, 388 and 62 pixels). The eight rows stay baselined: matching them
-takes the blend off a write the photograph shows it on (mealybug lines
-48-63: the same instruction, sampled at 98 under SCX 0, colour 0 going
-3 → 0).
+The kernel is `ei; jp $1000`, 10 to 14 NOPs (`_1` .. `_5`), `ldff(c),a`
+(`$00`), `dec a`, NOPs, `ldff(c),a` (`$FF`) at a fixed address, from a NOP
+sled. From the start of the dispatch to the end of the write M-cycle that
+is 88 to 104 dots for the `$00` and 260 to 244 for the `$FF`; the `lycint`
+kernels have no `ei` and a dispatch four dots later. `p` is that count less
+2. Three sources have a colour-0 3 → 0 write on the very dot of
+`dmgpalette_during_m3_4`'s `$00` (100 dots after a mode-2 dispatch from a
+NOP sled, SCX 0, opcode `$E2`):
+
+| source | console | x 0, 1, 2 |
+|---|---|---|
+| mealybug `m3_bgp_change`, the photograph, lines 48-63 and 112-127 (the `b + 1` write) | DMG-blob | dark, dark, light. Re-measured per LCD pixel (pitch 16.2 photo pixels, the mean of each pixel's middle half, red plus green): x 0-1 at 98 and 93, x 2-12 at 164-172, x 13 at 85 on lines 48-63; 72 and 66, 136-139, 58 on lines 112-127 |
+| age `m3-bg-bgp-dmgC.png` line 8 (`$FF` → `$E4`, LCDC `$91`) | DMG-CPU-08 board, CPU C blob, verified 2021-11-12 (the ROM's header comment) | black, black, white |
+| gambatte `dmgpalette_during_m3_4_dmg08.png` lines 1-143 (LCDC `$91`) | DMG-CPU-08 board, CPU not recorded | black, white, white |
+
+Lines 16-31 and 80-95 of the photograph (colour 0 going 1 → 2 → 1) have x 1
+and x 13 darker than either shade (lines 16-31: 104 and 98 against 116-121
+for the eleven pixels between and 167 past them): an OR of the two values,
+which no single instant draws. Age's author compared at one pixel: the unclipped
+pulse of line 52 is x 5-17 on `-dmgC`, 6-17 on `-ncmBC` and 5-16 on `-ncmE`.
+SameBoy stages the same OR for one cycle (`GB_CONFLICT_PALETTE_DMG`).
+
+A `_dmg08.png` is not a capture. In the history of
+pokemon-speedrunning/gambatte-core, which keeps the SVN log:
+
+- All 133 `_dmg08.png` were added by one commit (r246, 2011-07-23, "tons of
+  re (cgb _and_ dmg)", "Ran 2755 tests. 0 failures."). They and the 198
+  `_cgb04c.png` are written alike: RGBA, a 3780 px/m `pHYs`, no other
+  ancillary chunk. A DMG has no video output; one program wrote both
+  consoles' pictures, and gambatte draws every one.
+- The directory's older pictures, `<stem>.png` and `<stem>_gba.png`, are in
+  the 2007 import, carry `Created with The GIMP` and a November 2006 `tIME`.
+  Each `_dmg08.png` with a `_gba.png` beside it (13 of the 17) is that
+  file's exact negative: the 2011 `.asm` swaps the two palette values of
+  the 2007 binary (in `dmgpalette_during_m3_4` the set-up's `ld a, 00` /
+  `dec a` is `ld a, ff` / `inc a`, and the handler's `inc a` at `$100E` and
+  `dec a` at `$1032` change places). One picture for the DMG and the GBA.
+- gambatte moves a DMG palette at one instant (`LCD::dmgBgPaletteChange`:
+  `update(cc)`, then the new value), so its frame cannot hold the blend.
+
+What the eye checks on such a picture is whether a black strip stands at
+the screen edge, and there every rung agrees with the rule: a strip
+wherever `p - 97 - SCX` ≥ 1 and none at 0 (`_scx1_4`, the first pixel) or
+below. Only the strip's width, one pixel more on hardware, is not in the
+picture: the `$FF` edge is at x = `p - 97 - SCX` on every rung, so the
+picture's white run is as long as the two writes are apart (148 pixels for
+148 dots on `_4`) where the photograph's is a pixel shorter (eleven for
+twelve). Measured: with the palette moved at one instant on the blend dot
+all seventeen `_dmg08.png` of the directory match exactly, and mealybug
+`m3_bgp_change{,_sprites}` [Dmg] and age `m3-bg-bgp` [Dmg] fail (496, 388
+and 62 pixels).
+
+The eight ROMs are out of the gambatte matrix (`tests/gbtr/gambatte/dmg_palette.rs`,
+`NO_BLEND_PIXEL`). Their test holds each frame to its `_dmg08.png` with the
+first pixel of every white run that starts at x ≥ 1 black, and to differ
+from the picture as shipped. Not known: the CPU of gambatte's console.
+gbhwdb lists DMG-CPU-08 boards with CPU C blobs (seven of nine), one
+unlettered blob and one CPU B blob; mealybug's blob is unlettered too, and
+no source has a palette write on a CPU A or B. A photograph of
+`dmgpalette_during_m3_4` on a CPU B console would say whether the blend is
+every DMG's.
 
 **`halt/lycint_dmgpalette_during_m3_{1..4}` are CGB pictures.** These four
-have no `_dmg08` reference; the harness judges `Model::Dmg` against the
-untagged `.png`, which upstream's runner never opens. `Model::Cgb`
+have no `_dmg08` reference, no hex sibling and no case in upstream's runner,
+which opens only `_dmg08.png`, `_cgb04c.png` and `_dmg08_cgb04c.png`. The
+harness judged `Model::Dmg` against the untagged `.png`, a 2006 GIMP file
+like the others; the handler's bytes are the 2007 binary's. `Model::Cgb`
 reproduces all four pixel for pixel. The picture holds the CGB HALT wake,
 one M-cycle after the running dispatch (D2), where the DMG wakes on the
 running dispatch (`halt/lycirq_m2stat_2_dmg08_out2_cgb04c_out3`): four
@@ -704,9 +753,26 @@ pixels on every edge. It also holds CPU CGB C's palette instant, the
 written value from the pixel popping on dot `p + 1` and no blend, a fifth
 pixel on the edge that darkens; `_gba.png` is the same picture one pixel to
 the left, the later revisions' instant
-([CGB E and the AGB](#cgb-e-and-the-agb)). On the DMG the kernel writes
-`$FF` at `86 + 4(n-1)` and `$00` at `250 - 4(n-1)`, on the CGB four dots
-later. They stay baselined as a revision difference.
+([CGB E and the AGB](#cgb-e-and-the-agb)).
+
+The kernel halts over BGP `$00`, wakes on LYC = LY and runs `jp $1000`,
+`9 + n` NOPs, `ldff(c),a` (`$FF`), `inc a`, NOPs, `ldff(c),a` (`$00`). On
+the DMG it writes `$FF` at `86 + 4(n-1)` and `$00` at `250 - 4(n-1)`
+(`k + 26`, the LYC rung), on the CGB four dots later. A DMG therefore
+draws lines 1-143 black from x = `p - 97` of the `$FF` write, or from 0,
+through x = `p - 97` of the `$00` write, the blend pixel:
+
+| ROM | `$FF`, `$00` at | DMG, lines 1-143 | the `.png` (CGB) |
+|---|---|---|---|
+| `_1` | 86, 250 | black x 0-153 | 0-157 |
+| `_2` | 90, 246 | 0-149 | 0-153 |
+| `_3` | 94, 242 | 0-145 | 2-149 |
+| `_4` | 98, 238 | 1-141 | 6-145 |
+
+LYC = 0 matches in line 153, where both writes then fall, so line 0 is
+white on both. The four ROMs are out of the matrix (`CGB_PICTURE` of the
+same file); their test holds `Model::Cgb` to the `.png` and `Model::Dmg` to
+the table.
 
 In code: `line_clock::dmg_palette_blend_lag` (the blend dot, one before
 `lcdc_pipe_lag`'s landing), `Ppu::strobe_tick` (the OR),
@@ -971,10 +1037,10 @@ line").
   mealybug `m3_lcdc_obj_en_change{,_variant}`, `m3_lcdc_bg_en_change`,
   `m3_obp0_change` or `m3_bgp_change_sprites` [Dmg]. The MGB and the SGB
   have no palette capture at all and take the DMG's rule.
-- A photograph of a `$FF` → `$00` BGP write on a one-NOP ladder (the
-  gambatte `dmgpalette_during_m3` ROMs on a DMG): whether its black strip
-  is one pixel wider than the `_dmg08.png`'s closes the eight rows of
-  "Palette writes on the DMG" either way.
+- A DMG palette write on a CPU A or B console. Every capture of "Palette
+  writes on the DMG" is a blob (age's a CPU C); a photograph of gambatte
+  `dmgpalette_during_m3_4` on a CPU B would say whether its black strip is
+  two pixels wide there too.
 - The post-boot grid of `display_startstate/*` (which line/`p` the boot ROM
   hands over on).
 

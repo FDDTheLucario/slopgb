@@ -21,7 +21,7 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 17 baselined floor cases (per-suite below), all 229 suite tests green.
+- 5 baselined floor cases (per-suite below), all 231 suite tests green.
 - Four shipped ROMs cannot pass on hardware as built and are exempt, with the
   evidence at each list: gbmicrotest `dma_basic` (`TESTBENCHES`: it stores no
   verdict), `halt_op_dupe_delay` and `stat_write_glitch_l154_d`
@@ -31,6 +31,9 @@
   `roms/gbmicrotest-fixed/` (`corrected_fixtures_pass`); the blargg single
   passes with its text mirror stubbed
   (`oam_bug_timing_effect_single_overruns_its_text`).
+- Twelve gambatte DMG palette ROMs plan no matrix case: their reference is not
+  what a DMG shows, and `tests/gbtr/gambatte/dmg_palette.rs` judges them
+  ([`line-start-timeline.md`](line-start-timeline.md), "Palette writes on the DMG").
 - Every harness machine and the golden power up with
   `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); twenty DMG ROMs
   that depend on OAM they never write get an OAM-only clear (gbmicrotest
@@ -39,15 +42,16 @@
   rows that move.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
-  runs the harness on the legacy clock for A/B scoring: its census fails 244
-  cases, the 17 below plus 227 the derived rules recovered (the APU's derived
+  runs the harness on the legacy clock for A/B scoring: its census fails 232
+  cases, the 5 below plus 227 the derived rules recovered (the APU's derived
   rules ride the same switch), so that run trips the stale-entry ratchet by
-  design.
+  design, and the `dmg_palette` blend test with it (the first-pixel latch is
+  the derived clock's).
 
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7212 cases, 17 baselined. Re-count after any lift
+row is one rom×model case; 7200 cases, 5 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
@@ -55,7 +59,7 @@ row is one rom×model case; 7212 cases, 17 baselined. Re-count after any lift
 | acid | 4 | 0 |
 | age | 84 | 0 |
 | blargg | 81 | 0 |
-| gambatte | 5272 | 16 |
+| gambatte | 5260 | 4 |
 | gbmicrotest | 480 | 0 |
 | mealybug | 55 | 1 |
 | mooneye2022 | 559 | 0 |
@@ -71,7 +75,7 @@ row is one rom×model case; 7212 cases, 17 baselined. Re-count after any lift
 - Full gbtr run ≈230 s debug / ≈350 s release. Heavily machine-dependent — a slow
   box runs several times longer; treat these as a fast-workstation figure, not a
   budget.
-- Dominated by gambatte_matrix's 5272 frame-rendered cases (dev/test profiles already build core at opt-level 2).
+- Dominated by gambatte_matrix's 5260 frame-rendered cases (dev/test profiles already build core at opt-level 2).
 
 ## Unit tests & ROM availability
 

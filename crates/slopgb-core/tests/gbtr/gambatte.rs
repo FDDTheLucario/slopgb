@@ -41,6 +41,9 @@
 //!   `<stem>_dmg08.png`; the tagged reference wins there and the bare file
 //!   goes unused, exactly like in the upstream testrunner (which never
 //!   opens bare PNGs at all).
+//! * **DMG palette kernels** (12 ROMs): eight `_dmg08.png` and four bare
+//!   PNGs are not what a DMG shows. These ROMs plan no matrix case and are
+//!   judged by [`dmg_palette`]'s own tests.
 //! * **`_dmg08_cgb_blank`** (2 halt ROMs): no `_out` tag and no PNG — the
 //!   name documents that the ROM prints no result on either model (it
 //!   halts forever). Run on both models expecting the top tile row — the
@@ -437,6 +440,9 @@ fn suite_roms(root: &Path) -> Vec<PathBuf> {
 
 /// The planned (model, check) cases of one ROM.
 fn rom_cases(rom_path: &Path) -> Vec<(Model, Check)> {
+    if dmg_palette::judged_apart(rom_path) {
+        return Vec::new();
+    }
     let (dmg, cgb) = plan_rom_on_disk(rom_path);
     let mut cases = Vec::new();
     if let Some(check) = dmg {
@@ -468,7 +474,8 @@ pub fn inventory() -> (Vec<String>, Vec<String>) {
 /// The 50 ROMs that produce no machine-checkable case, by category. The
 /// howto defines exactly three verdict mechanisms (audio tag, hex tag,
 /// reference PNG); these ROMs have none, or only `x`-marked (unverified)
-/// ones the upstream testrunner never runs either.
+/// ones the upstream testrunner never runs either. The twelve of
+/// [`dmg_palette`] are exempt on top of these.
 const EXEMPT: &[&str] = &[
     // Fully x-marked PNG references (unverified `_xcgb.png` only).
     "gambatte/bgtiledata/bgtiledata_spx08_ds_1.gbc",
@@ -536,6 +543,9 @@ const EXEMPT: &[&str] = &[
 // tests
 // ---------------------------------------------------------------------------
 
+// The twelve DMG palette ROMs `rom_cases` plans no case for, and their tests.
+mod dmg_palette;
+
 // ---- pinned-behavior tests relocated to child modules (pure code motion) ----
 mod eager_web;
 mod misc;
@@ -554,7 +564,7 @@ fn gambatte_matrix() {
         .collect();
     let full = roms.len();
     // `SLOPGB_GBTR_FILTER=<substring>` narrows the run to matching paths — a
-    // developer loop over one family instead of the whole 5272-case matrix. The
+    // developer loop over one family instead of the whole 5260-case matrix. The
     // count pin below is skipped when it is set, so a filtered run can never be
     // mistaken for a clean matrix.
     let filter = std::env::var("SLOPGB_GBTR_FILTER").ok();
@@ -583,9 +593,9 @@ fn gambatte_matrix() {
             roms.len()
         );
     } else {
-        // Routing pin: 5272 cases = 4674 hex + 374 png + 220 audio + 4 blank
-        // over 3474 claimed ROMs (see module docs for the per-rule census).
-        assert_eq!(results.len(), 5272, "case-matrix drift");
+        // Routing pin: 5260 cases = 4674 hex + 362 png + 220 audio + 4 blank
+        // over 3462 claimed ROMs (see module docs for the per-rule census).
+        assert_eq!(results.len(), 5260, "case-matrix drift");
     }
     let passed = results.iter().filter(|c| c.result.is_ok()).count();
     println!("gambatte: {passed}/{} cases pass", results.len());
@@ -650,7 +660,7 @@ fn assert_pixel_leg(
 
 /// Self-verifying inventory: claimed ∩ exempted = ∅ and claimed ∪ exempted
 /// covers the on-disk ROM set exactly, with the exemptions pinned to the
-/// documented 50-entry list.
+/// documented lists: [`EXEMPT`] and the twelve of [`dmg_palette`].
 #[test]
 fn gambatte_inventory_is_exact() {
     let Some(root) = common::gbtr_root() else {
@@ -676,12 +686,14 @@ fn gambatte_inventory_is_exact() {
     let mut exempted_sorted = exempted.clone();
     exempted_sorted.sort();
     let mut expected: Vec<&str> = EXEMPT.to_vec();
+    expected.extend(dmg_palette::NO_BLEND_PIXEL);
+    expected.extend(dmg_palette::CGB_PICTURE);
     expected.sort_unstable();
     assert_eq!(
         exempted_sorted, expected,
         "exempt set drifted from the documented list"
     );
-    assert_eq!(claimed.len(), 3474, "claimed-ROM count drift");
+    assert_eq!(claimed.len(), 3462, "claimed-ROM count drift");
     assert_eq!(on_disk.len(), 3524, "gambatte suite ROM count drift");
 }
 

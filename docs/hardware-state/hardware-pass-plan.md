@@ -28,15 +28,16 @@ census loses nothing; deleting a legacy compensation counts as progress.
 | workstream | rows | outcome |
 |---|---|---|
 | A. APU event timing | 21 | all lifted |
-| B. DMG BGP writes during mode 3 | 12 | none lifted; the `2 + (dot & 1)` parity commit is replaced by a derived blend lag, the rows classified (see below) |
+| B. DMG BGP writes during mode 3 | 12 | none lifted, all exempt: the `2 + (dot & 1)` parity commit is replaced by a derived blend lag, and the references are not what a DMG shows (see below) |
 | C. Render-register writes | 17 | 12 lifted, 5 classified |
 | D. Line 0's dot before mode 2 on CPU CGB C | 4 | all lifted (DMG-cart boot hand-off 4 dots on) |
 | E. The speed switch's TIMA edge on CPU CGB E | 1 | lifted (one reset instant, the divider carry cut) |
 | F. DMG STAT / LYC writes | 4 | all lifted |
 
-The floor census holds 17 rows, all hardware-pass rows SameBoy also fails;
-the 4 asset defects are exempt ([`test-status.md`](test-status.md)). No
-failing row is one SameBoy passes.
+The floor census holds 5 rows, all hardware-pass rows SameBoy also fails;
+the 4 asset defects and the 12 DMG palette ROMs whose reference is not what a
+DMG shows are exempt ([`test-status.md`](test-status.md)). No failing row is
+one SameBoy passes.
 
 ## Test ROM sources
 
@@ -99,8 +100,9 @@ term — replace it. The `halt/` rows then also need the DMG HALT-wake rule
 age `m3-bg-bgp` [Dmg, CgbE] derives the same instant; start B from its
 result.
 
-**Status (2026-12-06): the rule is derived; none of the 12 rows can pass,
-all are classified.** The rule and its evidence are in
+**Status (2026-12-06): the rule is derived; none of the 12 references is
+what a DMG shows, and the 12 ROMs are judged apart from the matrix**
+(`tests/gbtr/gambatte/dmg_palette.rs`). The rule and its evidence are in
 [`line-start-timeline.md`](line-start-timeline.md), "Palette writes on the
 DMG". The register reads `old | new` on the dot the write is sampled on and
 the written value from the next, the dot an LCDC write lands on
@@ -114,13 +116,12 @@ fired, a DMG write M-cycle always starting on an even dot.
 
 | rows | outcome |
 |---|---|
-| `dmgpalette_during_m3/dmgpalette_during_m3_{3,4,5}`, `_scx1_4`, `scx3/dmgpalette_during_m3_{4,5}`, `lycint_dmgpalette_during_m3_{3,4}` [Dmg] | evidence conflict, decided against the reference. Each differs from the rule by the blend pixel of its `$FF` → `$00` write and by nothing else. A `_dmg08.png` is gambatte's own frame, checked against the console by eye, and gambatte moves a DMG palette at one instant; the photograph shows the blend on the same write (same instruction, same sample, same colour-0 bits). What the eye can check, whether a black strip stands at the screen edge, agrees on every rung, `_scx1_4`'s first pixel included |
-| `halt/lycint_dmgpalette_during_m3_{1..4}` [Dmg] | revision difference. No `_dmg08` reference exists; the untagged `.png` the harness falls back to is a CGB picture, which `Model::Cgb` reproduces pixel for pixel: the CGB HALT wake (one M-cycle after the running dispatch, where D2 puts the DMG's on it) and CPU CGB C's palette instant. Upstream's runner never opens these files |
+| `dmgpalette_during_m3/dmgpalette_during_m3_{3,4,5}`, `_scx1_4`, `scx3/dmgpalette_during_m3_{4,5}`, `lycint_dmgpalette_during_m3_{3,4}` [Dmg] | exempt: the reference is not a capture and two device sources contradict it. Each differs from the rule by the blend pixel of its `$FF` → `$00` write and by nothing else. A `_dmg08.png` is a picture gambatte draws (one PNG writer for all 133 and the 198 `_cgb04c.png`, one commit), the exact negative of the 2006 `_gba.png`, and gambatte moves a DMG palette at one instant. The mealybug photograph and age `m3-bg-bgp-dmgC.png` line 8 (a DMG-CPU-08 board, as gambatte's) have the same instruction on the same dot with the same colour-0 bits, and both keep x 1 dark. The test holds each frame to its `_dmg08.png` plus the blend pixel |
+| `halt/lycint_dmgpalette_during_m3_{1..4}` [Dmg] | exempt: no DMG reference exists. Upstream's runner has no case for these ROMs; the untagged 2006 `.png` the harness fell back to is a CGB picture, which `Model::Cgb` reproduces pixel for pixel: the CGB HALT wake (one M-cycle after the running dispatch, where D2 puts the DMG's on it) and CPU CGB C's palette instant. The test holds `Model::Cgb` to the `.png` and `Model::Dmg` to the stripe its own write dots give |
 
-What would settle the eight for good is a second photograph: any DMG
-capture of a `$FF` → `$00` BGP write on a kernel with a one-NOP ladder (the
-gambatte ROMs themselves, photographed) shows the strip one pixel wider
-than the `_dmg08.png` or it does not.
+Still open: the CPU of gambatte's DMG-CPU-08 console is not recorded, and
+no source has a palette write on a CPU A or B. A photograph of
+`dmgpalette_during_m3_4` on a CPU B says whether the blend is every DMG's.
 
 ### C. Render-register writes on single speed and with objects (14 rows)
 
