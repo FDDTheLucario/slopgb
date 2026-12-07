@@ -96,10 +96,7 @@ sides. Scores **+3/−0** (the DMG rungs; CGB was already right at 0).
 ## Derived instants: power-on and trigger restart (2026-12-06)
 
 Derived from the gambatte `dmg08` / `cgb04c` captures alone; SameBoy 1.0.2
-fails every row lifted here. These rules and the pulse step clock's below ride
-the derived line clock (`Apu::derived`, set by `GameBoy::set_line_clock`): the
-legacy clock keeps the rules it was measured with, so its census does not
-move. Instants are CPU-side: "a write ending at DIV = x" is a write whose
+fails every row lifted here. Instants are CPU-side: "a write ending at DIV = x" is a write whose
 machine cycle ends with the internal counter at x (the tick-then-access
 sample; `examples/probe_iotrace` prints the write's cycle). The DIV-APU bit
 (bit 12, bit 13 in double speed) falls at every multiple of `$2000` (`$4000`).

@@ -598,9 +598,8 @@ ported.
 
 ## An HBlank request in the M-cycle after HALT or STOP (derived clock, 2026-12-06, +15/−0)
 
-Derived from the gambatte `cgb04c` ladders and mealybug `hdma_timing-C` alone;
-`SLOPGB_LINE_CLOCK=legacy` keeps the previous behaviour. Four rules, each
-bracketed by captured rows. `P` is the M-cycle after the HALT / STOP opcode
+Derived from the gambatte `cgb04c` ladders and mealybug `hdma_timing-C` alone.
+Four rules, each bracketed by captured rows. `P` is the M-cycle after the HALT / STOP opcode
 fetch (HALT's prefetch, STOP's operand read); the request instant on a bare
 line is the HBlank start our trigger models (`Ppu::hdma_trigger_level`), seen
 by the M-cycle sampling `p = 258` at SCX 1 and `262` at SCX 2.
@@ -613,12 +612,12 @@ lets one in.
 | mealybug `dma/hdma_timing-C`, FF55 rungs (SCX 1 and SCX 2, single and double speed) | `ldh a,(FF55)` after 46, 47, 48, 49 `nop`s, one block armed | SCX 1: `00 FF FF FF`; SCX 2: `00 00 FF FF`. The rung whose *operand* cycle takes the request (SCX 1: 46; SCX 2: 47) still reads the block pending; the rung whose *opcode fetch* takes it reads it done |
 | `hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1` | an `ld a,(80FA)` whose first operand cycle takes line 2's request | `00`: read before the block that copies `$80FA` |
 
-`Bus::read` no longer services a request after a data read's tick
+`Bus::read` does not service a request after a data read's tick
 (`Bus::run_dma` after each opcode fetch is the one seam). The 2026-12-05
-measurement of this change on the legacy clock ("Measured, not shipped: no
-read yields at all") lost `hdma_m0speedchange_late_m3wakeup_scx2_1` to the
-post-STOP CPU frame; with the derived grid across `stop` and rule 4 that row
-holds.
+measurement of this change on the line clock that preceded the derived one
+("Measured, not shipped: no read yields at all") lost
+`hdma_m0speedchange_late_m3wakeup_scx2_1` to the post-STOP CPU frame; with
+the derived grid across `stop` and rule 4 that row holds.
 
 **2. STOP: a request in `P` runs the operand.** The operand is not skipped:
 after the pause one M-cycle passes and the byte runs as an opcode, with the
@@ -678,5 +677,5 @@ mealybug `dma/hdma_timing-C`. No `dma/` row is baselined.
 
 Sections above that describe a data read yielding to a block, the wake block
 costing nine M-cycles in every case, or `Bus::refetch` re-sampling the resumed
-opcode describe the legacy clock; under the derived clock the held wake does
-not re-sample.
+opcode describe the line clock that preceded the derived one (since deleted);
+the held wake does not re-sample.

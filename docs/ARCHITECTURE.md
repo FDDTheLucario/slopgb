@@ -152,44 +152,21 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   `mode_for_interrupt` carries a deliberate no-mode-source state
   (`MODE_FOR_INTERRUPT_NONE`) that holds the mode side low between
   transitions; the LYC input is the `Ppu::lyc_interrupt_line` latch,
-  re-derived from the delayed `Ppu::ly_for_comparison` whenever that is a
-  real line and held across those gaps. `Ppu::stat_update_half`
-  re-evaluates the level on the odd half-dot so a coincident FF41
-  write-commit / LYC re-latch / mode-0 rise resolves at its true sub-dot
-  phase (idempotent on the aligned grid). The mode-1/mode-2 pulses are
+  re-derived from the comparator (`Ppu::derived_lyc_compare`) whenever that
+  names a line and held while it holds. The mode-1/mode-2 pulses are
   direct pokes on top of that level (`stat_update_vblank_oam_pulses`).
-  The dot numbers that follow are the legacy line clock's (CGB E, AGB, the
-  LCD-on line, `SLOPGB_LINE_CLOCK=legacy`); the default `LineClock::Derived`
-  places the line-start events per `docs/hardware-state/line-start-timeline.md`
-  (`ppu/line_clock.rs`). Legacy:
-  OAM at line-start dot 0 on lines 1-143, at dot 4 on line 0, at 144:0
-  on both families, and on DMG again at dot 12 of every later vblank
-  line; mode 1 and the VBlank IF bit at 144:4. The *readable* FF41
-  mode/LYC bits are a separate path (`Ppu::refresh_cmp` →
-  `Ppu::vis_mode`/`vis_mode_read`), not the IRQ source. The dot-0
-  pulses stay second-half commits: IF reads back at once, but both the
-  halt-exit sampler (`Ppu::take_stat_halt_late` → `Interconnect::
-  if_late`) and the running CPU's same-cycle interrupt sample
-  (`Ppu::take_stat_late` → `if_stat_late`) miss them for one M-cycle —
-  the CGB 144:0 pulse is exempt. Those emission masks have no
-  `GB_STAT_update` equivalent and are set by
-  `Ppu::stat_update_halt_masks`. On the default clock a register write
-  only changes what is on the STAT line at the instant it takes effect
-  (`ppu/stat_write.rs`; rules and evidence in `line-start-timeline.md`,
-  "The CPU side" D3-D5), and the rest of this item is the legacy clock's
-  (`ppu/regs/legacy_stat.rs`). There, register writes raise IF only through
-  the ported trigger predicates: the DMG STAT-write glitch branch table
-  (`stat_write_trigger_dmg`) plus a dots-0/4 line-start pulse
-  re-decide, the CGB newly-enabled-bits table
-  (`stat_write_trigger_cgb`) plus a dot-0 re-decide, and the FF45
-  tables (`write_lyc_dmg`/`write_lyc_cgb`, gambatte
-  lycRegChangeTriggersStatIrq). The gambatte delayed event-register
-  copies survive on that write side only (`stage_stat_copies` +
-  `Ppu::m2_pulse_fires`, whose blocking the level-OR otherwise
-  reproduces): on CGB the FF41/FF45 copies land 6/6/8 dots after the
-  architectural commit — 2 in double speed — while DMG copies update
-  immediately. Double-speed/lcd-offset sub-cells stay
-  documented-swap baselines. (See the CGB-C deltas section in
+  The line-start events sit where
+  `docs/hardware-state/line-start-timeline.md` places them
+  (`ppu/line_clock.rs`). The *readable* FF41 mode/LYC bits are a separate
+  path (`Ppu::derived_stat`), not the IRQ source. The DMG line-start OAM
+  pulses of lines 1-143 stay second-half commits for the halt-exit
+  sampler (`Ppu::take_stat_halt_late` → `Interconnect::if_late`); a halted
+  CGB wakes on no PPU rise inside its M-cycle. Those emission masks have
+  no `GB_STAT_update` equivalent and are set by
+  `Ppu::stat_update_halt_masks`. A register write only changes what is on
+  the STAT line at the instant it takes effect (`ppu/stat_write.rs`;
+  rules and evidence in `line-start-timeline.md`, "The CPU side" D3-D5).
+  (See the CGB-C deltas section in
   `ppu/mod.rs` for the per-model timeline: readable-LYC holds, the
   delayed FF45 event copy, line-0 mode-1 tail, VRAM/OAM blocking
   shifts, the LY=153 windows, and the boot LCD phase.) The **mode-0 flip/IRQ
@@ -362,9 +339,7 @@ docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
 writes, no extra OAM RAM (`memory.c` `GB_read_oam`/`write_oam`, `CGB_E` case);
 FF56 RP bit 4 reads 0 (`memory.c` GB_IO_RP, `model != CGB_E`); CGB palette
 writes take the `>= CGB_D` conflict class (`sm83_cpu.c:206`; `Bus::write`
-does not consume the class yet); line 153's `ly_for_comparison` and LY wrap
-take the `model > CGB_C` schedule (`display.c:2272-2282`) on the legacy line
-clock.
+does not consume the class yet).
 
 Derived from CPU CGB E captures, not ported (the default line clock;
 [`docs/hardware-state/line-start-timeline.md`](hardware-state/line-start-timeline.md)

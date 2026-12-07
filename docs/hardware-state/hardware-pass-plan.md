@@ -20,8 +20,8 @@ port exists. Each workstream derives the mechanism from the captures the way
 (`_1`/`_2`/… differ by one NOP, `cmp -l`), `lcd_offset` / `_ds` / `scxN`
 variants to refine brackets to the dot, our emulator as the CPU-side
 instrument (`examples/probe_iotrace.rs`), and passing siblings as constraints.
-No row-fitted laws; every instant cites the rows that bracket it; the default
-census loses nothing; deleting a legacy compensation counts as progress.
+No row-fitted laws; every instant cites the rows that bracket it; the census
+loses nothing; deleting a compensating term counts as progress.
 
 ## Status (2026-12-06)
 
@@ -62,8 +62,7 @@ missing):
 
 All 21 rows pass; the derived instants and their evidence are in
 [`apu.md`](apu.md) ("Derived instants: power-on and trigger restart", "…: the
-pulse step clock"). The rules ride the derived line clock, so the legacy
-census is unchanged. Open: CPU CGB C's power-off anchor of the 1 MHz phase is
+pulse step clock"). Open: CPU CGB C's power-off anchor of the 1 MHz phase is
 inferred across two suites, not captured in one kernel (a CPU CGB C run of
 same-suite `channel_1_align_cpu` would settle it).
 
@@ -223,8 +222,8 @@ LCD-off comparator agent owns these; nothing to start until it reports.
 
 Each workstream ends with: its rows lifted from the baselines, the
 `floor-census.tsv` regenerated, the derived rules and their evidence written
-to the matching `docs/hardware-state/` file, and every legacy term it
-replaced deleted or gated.
+to the matching `docs/hardware-state/` file, and every compensating term
+it replaced deleted.
 
 ## Tasks
 

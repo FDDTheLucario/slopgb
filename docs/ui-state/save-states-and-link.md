@@ -325,10 +325,11 @@ fresh machine's value):
 | WY latches | 1-13 | Dropped: the sampled latches do not convert to `wy_check`'s; the new latch is set again at the next frame. |
 | noise counter flags | 1-21 | Dropped: none of the four maps onto 1.0.2's `delta`. |
 | `halt_entry_if`, `halt_exit_gate` | 2-25 | Dropped: up to v25 the bytes may hold the HALT state they replaced. |
-| line clock | 1-25 | Loads on the derived clock as saved: a state taken within the 2-4 dots where the legacy line-start events (VBlank IF, the LYC and OAM rises, the LY change) differ loses or repeats that one event. |
+| line clock | 1-25 | Loads on the derived clock as saved: a state taken within the 2-4 dots where the earlier clock's line-start events (VBlank IF, the LYC and OAM rises, the LY change) differ loses or repeats that one event. |
 | `lyc_interrupt_line`, STAT line | 1-28 | Converted (LCD off, derived clock): both take the comparator result `cmp` held. |
 | `obj_lo_at`, `obj_hi_at` | 21-30 | Converted (CGB, derived clock): one dot earlier, the address dot. |
 | `sel_glitch_data` | 24-30 | Dropped (derived clock): a high-plane byte cannot be told from a $8000-mode one. |
+| the earlier line clock's fields (`lcd_shift_dots`, `lcd_phase_hd`, `cmp`, `cmp_irq`, `stat_line`, the delayed enable copies, `lyc_event`, `eng_stat_half`, `ff41_ds_drop`, `stat_if_squash`, `lyc_if_delay`, `l153_lyc_write_dot`, `m0sh_*`, `halt_refetch`, `lyc_rise`, `m0_access_flip` / `m0_access_edge`, `vram_wr_*`, `obj_en_lag`, `lyc_ev_m`, the staged FF41 write's final value / level / mode) | 1-31 | Dropped: retired 2026-12-07 with that clock. They keep their slot (written as constants, read and ignored), so the layout is unchanged; v28's `cmp` still feeds the LCD-off conversion above. |
 | APU `lag`, pending edge offset | 18-30 | Kept: equal at single speed; in double speed an offset of 0 or 1 lands an edge in the same granule in cycles or dots. |
 
 **Not loadable:** layouts that only lived beside a version's main one — the

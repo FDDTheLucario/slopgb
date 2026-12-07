@@ -9,7 +9,7 @@ Per-subsystem state and hardware behavior: the timing rules, quirks, the test RO
 | [cpu-interrupts.md](cpu-interrupts.md) | dispatch-ack sync-ahead, interrupt sampling, halt wake, HALT/STOP gate, CGB speed switch |
 | [dma.md](dma.md) | OAM DMA bus conflicts, OAM×VRAM DMA composition, CGB VRAM (HBlank) DMA |
 | [ppu-timing.md](ppu-timing.md) | mode-3 write strobe, SCX hunt, STAT IRQ events, post-boot LCD phase, CGB-C LY/STAT timeline, mode-0 end-of-line grid |
-| [line-start-timeline.md](line-start-timeline.md) | The hardware-derived line-start / IRQ event timeline behind the default `LineClock::Derived` (per model, speed and post-STOP grid), CPU read / dispatch / HALT-wake / write sample instants, render-register writes, what still runs on legacy code |
+| [line-start-timeline.md](line-start-timeline.md) | The hardware-derived line-start / IRQ event timeline (per model, speed and post-STOP grid), CPU read / dispatch / HALT-wake / write sample instants, render-register writes, the read-law FF41 paths still reached |
 | [hardware-pass-plan.md](hardware-pass-plan.md) | The six-workstream plan for cases hardware passes and SameBoy fails, with each workstream's outcome and the 17 rows still open; the test-ROM source clones (§Test ROM sources) |
 | [ppu-render.md](ppu-render.md) | OAM scan, window machine, mode-3 fetch, mealybug, DMG OAM bug, boot VRAM, frame skip, IRQ drain, mid-mode-3 SCX / BG map column |
 | [ppu-window-wy.md](ppu-window-wy.md) | The window-Y trigger (SameBoy `wy_check` + its write-scheduled compare), what each FF41 read-law arm compensates for, and the state of the port that deletes them |

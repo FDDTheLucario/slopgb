@@ -6,13 +6,10 @@ save-state `Reader`/`Writer`/`StateError`, no chip code. Read
 
 ## Pitfalls
 
-- Line clock: `LineClock::Derived` is the default and the target. `Legacy`
-  (`SLOPGB_LINE_CLOCK=legacy`) is an A/B opt-out kept until its last shared
-  paths are ported; don't build on it. Compare legacy censuses from two
-  default-profile builds: `--release` hides overflow panics.
 - `ppu/stat_irq/read_laws{,_exit}.rs` is a compensating layer being retired arm
   by arm. Don't add arms; derive the mechanism
-  (`docs/hardware-state/line-start-timeline.md`).
+  (`docs/hardware-state/line-start-timeline.md`). Compare censuses from
+  default-profile builds: `--release` hides overflow panics.
 - Baselined rows are measured trades. Read the floor-class header in
   `tests/gbtr/baselines/gambatte.txt` before touching baselined behavior: a
   one-sided fix regresses green siblings. The ratchet fails a run that passes a

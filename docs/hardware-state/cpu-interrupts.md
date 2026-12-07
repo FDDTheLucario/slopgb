@@ -243,9 +243,7 @@ from there: its 0x7FFF M-cycles after the internal cycle are one short of the
 2^17 T-cycles from the reset, and entering double speed the PPU's +4 half-dots
 and the APU's extra granule make up the same M-cycle. The interrupt-pending
 one is a countdown to its own M-cycle
-(`Interconnect::stop_div_reset_step`, serialized). Derived clock only for the
-CPU CGB E parts: the legacy clock has B/C's carry on every revision and resets
-at the `stop` with an interrupt pending.
+(`Interconnect::stop_div_reset_step`, serialized).
 
 Not captured: the AGB (given CPU CGB E's carry and handler delay), STOP with a
 running timer on the DMG family (given B/C's carry), what CPU CGB E does in
@@ -302,8 +300,8 @@ seen at dot 252 against SameBoy's flip at 256). In double speed neither happens
 (`m0int_m0stat_ds_2`: seen at dot 254, SameBoy's flip at 254) and the DS laws
 are calibrated on time. A STOP carries the single-speed stream into double
 speed unchanged, so post-STOP DS reads are evaluated 8 half-dots early against
-the DS laws — which is what the post-switch exit table, `lcd_shift_dots` and
-`lcd_phase_hd` bridge.
+the DS laws — which is what the post-switch exit table and the earlier
+clock's shift terms (deleted 2026-12-07) bridged.
 
 The split reaches writes too. Two scan-side families calibrated at single
 speed sit one double-speed M-cycle late in double speed: the OAM-DMA scan

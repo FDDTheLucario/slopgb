@@ -17,33 +17,13 @@
 - SCY is **re-sampled at each fetcher VRAM access** (`bg_tile_addr`).
 - The discard is **not** latched at mode-3 start — mid-hunt SCX writes change mode-3 length.
 
-## STAT IRQs — per-source events with predicates
+## STAT IRQs — one line, rising edge
 
-STAT IRQs are **per-source events with predicates** (`Ppu::stat_update_tick` in `ppu/stat_irq/reclock.rs`, a function-by-function port of gambatte `mstat_irq.h` `MStatIrqEvent` + `lyc_irq.cpp` `LycIrq` — the truth table is the doc comment there).
-
-- There is **NO wired-OR STAT line on the IRQ side.**
-
-### Event dots (unchanged)
-
-| Source | Dot(s) |
-|---|---|
-| m2 pulses | line-start dot 0, lines 1-144; line-0 dot 4; DMG dot 12 lines 145-153 |
-| m1 | 144:4 |
-| LYC | (N,4) / (153,12) |
-| m0 | the flip dot |
-
-### Source gating via delayed FF41/FF45 copies
-
-- Each event is gated by the **OTHER** sources' enables through delayed FF41/FF45 copies.
-- Staging delays: `stat_ev` / `stat_lyc_ev` staged **6 dots**, `lyc_ev_m` **8 dots**, **ds 2 dots**.
-- The m0 event and the CGB pulse write-reach read fresher views — `stat_ev_fresh` / `lyc_ev_m_fresh`.
-
-### Key predicates
-
-- m0 blocked **ONLY** by a matching delayed LYC (never by m2en).
-- m1 blocked by delayed `m2en|m0en`.
-- Per-line m2 pulses don't exist while m0en is live, and are lyc-blocked against line−1.
-- LYC events blocked by m2en for values 1-144, by m1en otherwise.
+There is one STAT line with rising-edge detection (`Ppu::stat_update_tick` in
+`ppu/stat_irq/reclock.rs`, a port of SameBoy `GB_STAT_update`). Where its
+sources rise and how a register write meets it are in
+[`line-start-timeline.md`](line-start-timeline.md) ("The timeline", "The CPU
+side" D3-D5).
 
 ### Emission masks (unchanged)
 
@@ -86,11 +66,9 @@ wilbertpol `hblank_ly_scx_timing_variant_nops` [Cgb]/[Agb]); golden drift is 13
 cases confined to the CGB STAT-read cluster, no verdict changes. Unit test
 `polled_bare_cgb_mode0_edge_is_five_dots_before_the_flip`.
 
-One scope is load-bearing: a **post-STOP shifted frame** (`lcd_shift_dots != 0`)
-keeps `+2` — its flip sits a half-dot past the whole-dot sample and the
-shifted-frame arms in `read_laws.rs` already compensate; dropping that scope
-costs `lcd_offset/offset{1,2}_lyc99int_m0stat_count_scx{1,2}_1` (+10/−2 instead
-of +10/−0). Carried (ISR) reads are untouched — `isr_read_carry_hd` owns them.
+A **post-STOP shifted frame** kept `+2` on the earlier line clock, whose
+shifted-frame arms (deleted with it, 2026-12-07) compensated there. Carried
+(ISR) reads are untouched — `isr_read_carry_hd` owns them.
 
 **DMG takes the same constant (2026-08-06, +6/−0).** It was first landed
 CGB-only, on the reading that `gbmicrotest/ppu_sprite0_scx{2,6}_b` [Dmg] pinned
@@ -248,61 +226,14 @@ was vacuous. Separating these needs sub-dot read positions, not another arm.
 
 ### Line 0's dots 0-3 are VBLANK for a DMG STAT write (2026-08-06, +1/−0)
 
-`stat_write_trigger_dmg` classified a write in any line's dots 0-3 as the
-PREVIOUS line's hblank. That is right for lines 1-143 but wrong for line 0,
-whose predecessor is line **153** — vblank. `miscmstatirq/
+A STAT write in line 0's dots 0-3 meets the VBlank source, not an hblank:
+line 0's predecessor is line **153**. `miscmstatirq/
 lycstatwirq_trigger_ly00_10_50_1` [Dmg] is the pin: STAT `$50` over `$10` (so
 the VBlank source was already enabled and only LYC is newly enabled) at line 0
-dot 0 with LYC = LY = 0. Under the hblank branch the glitch fired (`E2`); under
-the vblank branch the already-enabled VBlank source suppresses it (`E0`, what
-hardware gives). Its `_2` sibling writes four dots later, in mode 2, and still
-fires. Pin `dmg_stat_write_at_line0_start_is_classified_as_vblank`.
-
-The row's [Cgb] leg still fails through a different path, now measured: on CGB
-the write instant is owned by the engine's two-phase FF41 view (`eng_boundary`
-in `stat_write_trigger_cgb`), and the two rungs stage at line 0 dot **5**
-(fails, wants no fire) and dot **9** (passes, fires) — both with
-`pre_high=false`, `mfi=NONE` and `lyc_interrupt_line=true`, i.e. identical
-except the dot. So on CGB a fresh LYC-source enable is silent for a few dots
-after the line-0 LYC event at dot 4 and fires beyond it; the engine currently
-fires at both.
-
-Where that fire actually comes from is NOT yet known. The obvious candidate —
-the `k >= 4` continuity arm of `stat_update_tick` — is refuted: suppressing a
-line-0 fresh-LYC rise there (windows `dot < 12` and `dot < 16`, unshifted CGB
-SS) changes nothing at all, so the level is being raised on some other path.
-Find the raise before proposing a window.
-
-Note also that the family pulls BOTH ways, so no single window can serve it:
-`_1` [Cgb] over-fires (we give `E2`, want `E0`) while `lcdoffset3_2` and
-`ds_lcdoffset1_2` under-fire (we give `E0`, want `E2`).
-
-### FF41 writes — DMG vs CGB
-
-The tables of this section and the next two are the legacy line clock's
-(`ppu/regs/legacy_stat.rs`, `SLOPGB_LINE_CLOCK=legacy`). The default
-`LineClock::Derived` has no write-instant trigger table: see
-[`line-start-timeline.md`](line-start-timeline.md), "The CPU side" D3-D5
-and "LCD off" (`ppu/stat_write.rs`).
-
-| Model | FF41-write behavior |
-|---|---|
-| DMG | the STAT-write glitch branch table (`stat_write_trigger_dmg`: hblank/vblank levels + held compare, old-enable suppression) **+** a dots-0/4 pulse re-decide (`m2_pulse_fires` retro; gbmicrotest `oam_int_if_level_d` is AGS-verified and reads the opposite way from the DMG-verified gambatte cell; it is no longer baselined — both sides pass) |
-| CGB | `stat_write_trigger_cgb` (newly-enabled bits only: m0 enables fire in hblank but defer to a pending in-line m0 event; m1 in vblank except mode-1's last M-cycle; m2 only in the last M-cycle before a pulse; lyc anywhere the held compare matches) **+** a dot-0 retro |
-
-### FF45 writes — DMG vs CGB
-
-Both port `lycRegChangeTriggersStatIrq` (held-compare target tables, m0/m1 blocking, the simultaneous-inc exception).
-
-| Model | FF45-write entry point | Extra |
-|---|---|---|
-| DMG | `write_lyc_dmg` | — |
-| CGB | `write_lyc_cgb` | keeps the **+1 M-cycle IF** |
-
-### Documented swaps & wired-OR survival
-
-- 10 ds/lcdoffset `_1` rounds are **documented swaps** (see the 2026-06 block in `baselines/gambatte.txt`).
-- The wired-OR level survives **only** for LCD-off writes (`legacy_level_edge`, `stat_lyc_onoff`).
+dot 0 with LYC = LY = 0. The already-enabled VBlank source suppresses the
+glitch (`E0`, what hardware gives); its `_2` sibling writes four dots later, in
+mode 2, and still fires. Both models pass. Pin
+`dmg_stat_write_at_line0_start_is_classified_as_vblank`.
 
 ## Post-boot LCD phase
 
@@ -528,7 +459,7 @@ So our rise sits ~1 step early at lcd offset 0 and ~1 step late at offset 3 — 
 two-step skew developing across the offset range, in single AND double speed,
 with every `[Dmg]` leg passing. A single constant cannot produce that: the
 defect is in how the LCD-enable offset scales the mode-2 rise relative to the
-read frame (`lcd_shift_dots` vs `read_pos_hd`), not in the rise position
+read frame (the post-STOP shift vs `read_pos_hd`), not in the rise position
 itself. Any fix has to move the two together — the offset-0 and offset-3 rows
 pin opposite ends and will trade against each other otherwise.
 

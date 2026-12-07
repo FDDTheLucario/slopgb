@@ -227,10 +227,9 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   (origin `WX - 7`) sets the tile phase for the whole line. Pinned by the
   gambatte `space/10spritesPrLine_wx{0..7}_m3stat_ds` ladder: ten sprites one
   tile apart shed exactly 10 dots per step of WX (5 dots each at WX 7 down to 0
-  at WX 2, floored), which fixes the origin two-sided. A window starting
-  mid-line keeps the BG phase on the legacy clock. Unit test:
+  at WX 2, floored), which fixes the origin two-sided. Unit test:
   `obj_alignment_follows_a_left_edge_window_grid`.
-- **Derived clock: a mid-line window start moves objects onto the window's
+- **A mid-line window start moves objects onto the window's
   grid, and the BG phase is the latched fine scroll.** A window start
   restarts the fetcher, so an object on the window's first pixel waits out a
   whole tile: `space/1pos8_8pos9_wx08_m3stat_ds_{1,2}` [Cgb] against
@@ -585,7 +584,8 @@ write a dot before the rest. The photos behind each cut-off are tabulated in
 [`line-start-timeline.md`](line-start-timeline.md), "Render-register
 writes"; that section replaces the per-speed delays and the SameBoy-shaped
 notes on LCDC.0, LCDC.2 and the single-speed `tile_sel` glitch further up
-this file, which describe the legacy clock. What `multiple_wx` [Dmg] still
+this file, which describe the line clock that preceded the derived one (since
+deleted). What `multiple_wx` [Dmg] still
 needs is under "Not derived in this pass" there.
 
 ## DMG OAM corruption bug
@@ -1451,8 +1451,7 @@ contents of the console the `cgb04c` captures come from. With
 rows match their captures pixel for pixel and `spx0` / `spx1` still do
 (measured on a scratch build). It is not applied: it is a power-on-state
 choice for one unit's undefined RAM, it changes the frame of every
-CGB-flagged ROM that draws an object before writing an OBJ palette, and it
-moves the legacy clock's census as well as the default one.
+CGB-flagged ROM that draws an object before writing an OBJ palette.
 
 **OBJ palette RAM is modelled (2026-12-06).** The `$FF` fill is gone: the 63
 bytes the boot ROM leaves are power-on noise at the two densities the dump

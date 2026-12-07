@@ -174,20 +174,6 @@ one single-speed M-cycle), else $FF.
   gambatte `scx_during_m3` and `window/late_wx_scx{3_2,5_1}` [dmg08] pin it
   over the dmg08 unit's real OAM (`dmg_obj_off_frame_ignores_power_on_oam`).
 
-### The legacy clock
-
-`SLOPGB_LINE_CLOCK=legacy` runs on the same power-on RAM, so its census
-moves with it: three DMG rows fail there that passed on zeroed RAM
-(gambatte `sprites/sprite_late_disable_spx19_2`,
-`sprite_late_late_disable_spx19_2`, `sprite_late_late_disable_spx1B_2`
-[dmg08]). The legacy clock's object-line timing was calibrated on empty
-OAM. `Ppu::line_fetches_objects` (a DMG with LCDC.1 clear fetches no
-objects) applies on both clocks: scoped to the derived clock only, the
-legacy census loses 20 rows instead (wilbertpol `intr_2_mode0_scx*_nops`
-on the DMG family), because a selection-only count times every OBJ-off
-line as if its garbage objects were fetched. The default (derived) census
-is unchanged.
-
 ## Seed sweep
 
 `SLOPGB_RAM_SEED=<seed> cargo test -p slopgb-core --test gbtr` (+ mooneye) at
