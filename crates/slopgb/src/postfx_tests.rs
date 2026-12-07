@@ -33,6 +33,7 @@ fn gbc_lcd_mutes_white_and_keeps_black() {
     // White is pulled below full brightness (the muted GBC-panel look).
     let white = gbc_lcd_px(0x00FF_FFFF);
     assert!((white & 0xFF) < 0xFF && ((white >> 16) & 0xFF) < 0xFF);
+    assert_eq!((white >> 16) & 0xFF, 240); // 31*32 -> min(960) -> >>2
 }
 
 #[test]

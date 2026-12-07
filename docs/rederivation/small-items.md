@@ -37,9 +37,15 @@ Item 14: the filter is cosmetic, so the gate does not constrain it. Either
 colour conversion (the test harness needs the same formula for a different
 reason: its reference images are encoded with it), or (b) replace it with a
 matrix computed from published measurements of the CGB panel's primaries.
-(b) removes the last gambatte-shaped expression from shipped code and is
-the plan's default; the picture changes slightly and the option's test
-(`postfx_tests.rs`) is updated.
+(b) would remove the last gambatte-shaped expression from shipped code, but
+it changes frontend code and the picture.
+
+**Decision (2026-12-07): (a).** The user's rule is that the rederivation
+makes no code change in the frontend (`crates/slopgb`, `slopfp`,
+`slopscript`, `slopcam`, `slopgb-plugin-host`), which must build and pass
+unmodified. The formula stays byte-identical and its comment cites the
+howto's "Screenshot Colors" table, which publishes it. The implementation
+session does not touch `postfx.rs` or `postfx_tests.rs`.
 
 ## Evidence map
 
@@ -117,7 +123,7 @@ if its layout is unchanged no version bump is needed.
     <done>gate green</done>
   </task>
   <task id="6" model="sonnet" deps="none">
-    <do>colour filter: replace the matrix per the decision (default: computed from published panel primaries), cite the source, update postfx_tests</do>
+    <do>colour filter: decided (a), done by the parent: the formula stays, its comment cites the howto; no session task</do>
     <test>gbc_lcd_px maps white, black and the three primaries to the values the cited measurement gives</test>
     <done>frontend tests pass; no gambatte-shaped weights in crates/slopgb</done>
   </task>
