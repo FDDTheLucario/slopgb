@@ -435,6 +435,8 @@ impl ApplicationHandler for App {
         // Apply deferred joypad input at its sub-frame offset before emulating,
         // so the joypad interrupt lands on a realistic, varied LCD line.
         self.apply_pending_input();
+        // A Game Boy Camera cart gets its sensor image (no-op otherwise).
+        self.feed_camera();
         let (frames, hit_bp) = if self.turbo {
             self.run_turbo()
         } else if audio_pacing(self.audio.is_some(), self.muted) {

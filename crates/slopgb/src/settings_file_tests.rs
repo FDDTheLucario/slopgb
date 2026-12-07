@@ -109,6 +109,20 @@ fn bookmarks_round_trip_and_survive_a_settings_save() {
 }
 
 #[test]
+fn camera_source_round_trips_and_survives_a_settings_save() {
+    let path = tmp("camera.conf");
+    assert_eq!(load_native(&path).camera, None);
+    save_camera_to(&path, "device:/dev/video0").unwrap();
+    save_native(&path, &Settings::default(), &[PathBuf::from("/r/a.gb")]).unwrap();
+    let loaded = load_native(&path);
+    assert_eq!(loaded.camera.as_deref(), Some("device:/dev/video0"));
+    assert_eq!(loaded.recent, vec![PathBuf::from("/r/a.gb")]);
+    save_camera_to(&path, "pattern").unwrap();
+    assert_eq!(load_native(&path).camera.as_deref(), Some("pattern"));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn an_unreadable_settings_file_is_never_replaced() {
     let path = tmp("unreadable.conf");
     // Not UTF-8: `read_to_string` fails, but the user's settings are in there.

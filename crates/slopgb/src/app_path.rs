@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use slopfp::Outcome as PickerOutcome;
 
+use crate::camera::Source;
 use crate::file_picker::FilePicker;
 use crate::ui::dialog::DialogResult;
 use crate::windows::mainwin::InfoBox;
@@ -269,6 +270,7 @@ impl App {
                 }
             }
             PathPurpose::SymbolFile => self.load_symbols(path),
+            PathPurpose::CameraImage => self.select_camera(Source::Image(path.into())),
             PathPurpose::CdlSave => {
                 // Encode into an owned buffer first so the `cdl_flags` borrow of
                 // `self` is released before a `show_error` (which needs `&mut self`).

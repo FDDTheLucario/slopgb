@@ -370,6 +370,8 @@ mod tests {
             mcp_port: None,
             plugins_dir: None,
             ram_init: None,
+            camera_image: None,
+            camera_device: None,
             plugin_flags: Vec::new(),
             headless: None,
             argv: Vec::new(),

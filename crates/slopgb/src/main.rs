@@ -29,6 +29,7 @@ mod app_path;
 mod app_run;
 mod audio;
 mod avi;
+mod camera;
 mod cdl;
 mod cheat;
 mod cheat_ui;
@@ -234,6 +235,8 @@ enum PathPurpose {
     CheatLoad,
     /// Save cheats to a cheat file at the typed path.
     CheatSave,
+    /// Feed a PGM/PPM/BMP still to the Game Boy Camera sensor.
+    CameraImage,
 }
 
 /// One row the live engaged coprocessor's manifest declares for the main menu
@@ -462,6 +465,9 @@ struct App {
     /// variant resolves against. Loaded once at startup; like every other
     /// persisted setting, a config edit needs a restart to take effect.
     custom_themes: ui::CustomThemes,
+    /// The Game Boy Camera's sensor source (right-click Camera menu,
+    /// `--camera-image` / `--camera-device`); fed only to a camera cart.
+    camera: camera::CameraInput,
 }
 
 impl App {
@@ -486,6 +492,11 @@ impl App {
         let loaded = settings_file::load();
         let recent = loaded.recent;
         let bookmarks = loaded.bookmarks;
+        let camera = camera::CameraInput::from_startup(
+            opts.camera_image.as_deref(),
+            opts.camera_device.as_deref(),
+            loaded.camera.as_deref(),
+        );
         let custom_themes = settings_file::load_custom_themes();
         let mut settings = windows::options::Settings {
             model: match opts.model {
@@ -592,6 +603,7 @@ impl App {
             window_size,
             game_cursor: (0, 0),
             custom_themes,
+            camera,
         };
         // Push the default DMG palette (bgb's pale green) onto the freshly-built
         // machine so loaded DMG games look like bgb out of the box, not the core's

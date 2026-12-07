@@ -405,3 +405,21 @@ fn help_includes_declared_flags_and_excludes_them_when_empty() {
     // Still doesn't invent a flag that wasn't declared.
     assert!(!with_msu1.contains("--sf2"));
 }
+
+#[test]
+fn parse_camera_image_and_device() {
+    let opts = parse_run(&[
+        "cam.gb",
+        "--camera-image",
+        "/pics/me.pgm",
+        "--camera-device",
+        "/dev/video0",
+    ])
+    .unwrap();
+    assert_eq!(opts.camera_image, Some(PathBuf::from("/pics/me.pgm")));
+    assert_eq!(opts.camera_device, Some(PathBuf::from("/dev/video0")));
+    let opts = parse_run(&["cam.gb"]).unwrap();
+    assert_eq!((opts.camera_image, opts.camera_device), (None, None));
+    assert!(parse(&["--camera-image"]).is_err());
+    assert!(parse(&["--camera-device"]).is_err());
+}

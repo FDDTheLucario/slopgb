@@ -118,6 +118,7 @@ fn menu_has_the_rc_main_rows_in_order() {
             "Link",
             "MCP",
             "Plugins",
+            "Camera",
             "Recent ROMs",
             "Exit",
         ]
@@ -153,7 +154,7 @@ fn supported_rows_run_their_action_window_size_opens_a_submenu_rest_none() {
         m.effects[7],
         MenuEffect::Run(Action::ToggleTool(ToolWindow::Debugger))
     );
-    assert_eq!(m.effects[16], MenuEffect::Run(Action::Quit));
+    assert_eq!(m.effects[17], MenuEffect::Run(Action::Quit));
     assert_eq!(
         m.effects[WINDOW_SIZE_ROW],
         MenuEffect::Submenu(SubKind::WindowSize)
@@ -180,7 +181,7 @@ fn supported_rows_run_their_action_window_size_opens_a_submenu_rest_none() {
     assert_eq!(m.effects[8], MenuEffect::Submenu(SubKind::State));
     // Load ROM (MN4) opens the path modal; Recent ROMs (MN4) opens its submenu.
     assert_eq!(m.effects[1], MenuEffect::Run(Action::MainLoadRom));
-    assert_eq!(m.effects[15], MenuEffect::Submenu(SubKind::RecentRoms));
+    assert_eq!(m.effects[16], MenuEffect::Submenu(SubKind::RecentRoms));
     // Link opens its submenu (rows grey by connection state — see
     // link_submenu_greys_rows_by_state).
     assert_eq!(m.effects[12], MenuEffect::Submenu(SubKind::Link));
@@ -188,6 +189,8 @@ fn supported_rows_run_their_action_window_size_opens_a_submenu_rest_none() {
     assert_eq!(m.effects[13], MenuEffect::Submenu(SubKind::Mcp));
     // Plugins opens its submenu (live status + Reload plugins).
     assert_eq!(m.effects[14], MenuEffect::Submenu(SubKind::Plugins));
+    // Camera opens the Game Boy Camera source submenu.
+    assert_eq!(m.effects[15], MenuEffect::Submenu(SubKind::Camera));
 }
 
 // --- Manifest-declared coprocessor menu rows (was the hardcoded "Export SPC"
@@ -258,7 +261,7 @@ fn submenu_rows_show_the_arrow_window_size_enabled_others_greyed() {
     );
     assert!(m.items[9].enabled, "Other is wired (MN5)");
     assert!(m.items[8].enabled, "State is wired (MN6)");
-    assert!(m.items[15].enabled, "Recent ROMs is wired (MN4)");
+    assert!(m.items[16].enabled, "Recent ROMs is wired (MN4)");
     assert!(m.items[14].enabled, "Plugins is wired");
     assert!(m.items[13].enabled, "MCP is wired");
     assert!(m.items[12].enabled, "Link is wired");
@@ -660,4 +663,40 @@ fn plugins_submenu_empty_shows_note_and_reload() {
     assert_eq!(s.choices[0], None);
     assert!(!s.items[0].enabled, "empty note is greyed");
     assert_eq!(s.choices[1], Some(SubChoice::ReloadPlugins));
+}
+
+#[test]
+fn camera_submenu_lists_sources_and_checks_the_active_one() {
+    use crate::camera::Source;
+    let labels = |s: &SubMenu| -> Vec<String> { s.items.iter().map(|i| i.label.clone()).collect() };
+    let devices = [(PathBuf::from("/dev/video0"), "1080P Pro Stream".to_string())];
+    let active = Source::Device(PathBuf::from("/dev/video0"));
+    let s = SubMenu::camera(PARENT, &active, &devices, true);
+    assert_eq!(s.kind, SubKind::Camera);
+    assert_eq!(
+        labels(&s),
+        [
+            "Test pattern",
+            "Still image...",
+            "1080P Pro Stream (/dev/video0)"
+        ]
+    );
+    assert_eq!(s.choices[2], Some(SubChoice::CameraDevice(0)));
+    assert!(s.items[2].checked && !s.items[0].checked);
+
+    let s = SubMenu::camera(PARENT, &Source::TestPattern, &[], false);
+    assert_eq!(
+        labels(&s),
+        [
+            "Test pattern",
+            "Still image...",
+            "(USB cameras: Linux build only)"
+        ]
+    );
+    assert!(s.items[0].checked);
+    assert_eq!(s.choices[2], None);
+    assert!(!s.items[2].enabled);
+    let s = SubMenu::camera(PARENT, &Source::Image(PathBuf::from("a.pgm")), &[], true);
+    assert_eq!(s.items[2].label, "(no USB cameras)");
+    assert!(s.items[1].checked);
 }

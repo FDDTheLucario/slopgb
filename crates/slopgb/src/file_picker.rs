@@ -205,6 +205,7 @@ pub(crate) fn filters(purpose: PathPurpose) -> &'static [&'static str] {
         PathPurpose::CdlLoad => &["cdl"],
         PathPurpose::CheatLoad => &["cht"],
         PathPurpose::SettingsImportBgb => &["ini"],
+        PathPurpose::CameraImage => &["pgm", "ppm", "pnm", "bmp"],
         _ => &[],
     }
 }

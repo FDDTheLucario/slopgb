@@ -47,6 +47,12 @@ OPTIONS:
                       manifests also contribute the flags listed below — each
                       exists only while its plugin is in the dir. See
                       docs/ui-state/plugin-api.md. Also via SLOPGB_PLUGINS_DIR
+    --camera-image <PATH>
+                      Game Boy Camera: what the sensor sees, from a PGM/PPM/BMP
+                      still (also the fallback for --camera-device)
+    --camera-device <PATH>
+                      Game Boy Camera: a live USB camera, e.g. /dev/video0
+                      (Linux). Both override the right-click Camera menu choice
     --headless <PATH> Run a slopscript (.slp) case non-interactively (no
                       window); trailing arguments land in the script's argv.
                       `-` reads the script from stdin. Exit 0 = every check
@@ -177,6 +183,12 @@ pub(crate) struct Options {
     /// `random[:seed]`). `None` = `GameBoy::new`'s default, the hardware power-on
     /// model at its fixed seed.
     pub(crate) ram_init: Option<RamInit>,
+    /// Game Boy Camera still image (`--camera-image`): the sensor input, and
+    /// the fallback when a `--camera-device` fails. `None` = the persisted
+    /// choice (default: the test pattern).
+    pub(crate) camera_image: Option<PathBuf>,
+    /// Game Boy Camera live USB camera node (`--camera-device`).
+    pub(crate) camera_device: Option<PathBuf>,
     /// Values for CLI flags a scanned plugin's manifest declared (present iff
     /// that plugin is in the resolved plugins dir — see the module doc), keyed
     /// by the flag's declared `name` (no dashes). The plugin consumes its own
@@ -222,6 +234,8 @@ impl Options {
         let mut mcp_port = None;
         let mut plugins_dir = None;
         let mut ram_init = None;
+        let mut camera_image = None;
+        let mut camera_device = None;
         let mut plugin_flags = Vec::new();
         let mut headless = None;
         // Every bare argument, in order; what it means (a ROM path, or the
@@ -232,14 +246,8 @@ impl Options {
             match arg.as_str() {
                 "-h" | "--help" => return Ok(ParseOutcome::Help),
                 "--mute" => mute = true,
-                "--boot" => {
-                    let v = args.next().ok_or("--boot requires a path")?;
-                    boot = Some(PathBuf::from(v));
-                }
-                "--sgb-bios" => {
-                    let v = args.next().ok_or("--sgb-bios requires a path")?;
-                    sgb_bios = Some(PathBuf::from(v));
-                }
+                "--boot" => boot = path_value(&mut args, "--boot")?,
+                "--sgb-bios" => sgb_bios = path_value(&mut args, "--sgb-bios")?,
                 "--mcp-port" => {
                     let v = args.next().ok_or("--mcp-port requires a port number")?;
                     mcp_port = Some(
@@ -251,6 +259,8 @@ impl Options {
                     let v = args.next().ok_or("--plugins requires a directory")?;
                     plugins_dir = Some(PathBuf::from(v));
                 }
+                "--camera-image" => camera_image = path_value(&mut args, "--camera-image")?,
+                "--camera-device" => camera_device = path_value(&mut args, "--camera-device")?,
                 "--headless" => {
                     let v = args.next().ok_or("--headless requires a script path")?;
                     headless = Some(PathBuf::from(v));
@@ -317,11 +327,24 @@ impl Options {
             mcp_port,
             plugins_dir,
             ram_init,
+            camera_image,
+            camera_device,
             plugin_flags,
             headless,
             argv,
         }))
     }
+}
+
+/// The path argument after `flag`, or the "`flag` requires a path" error.
+fn path_value(
+    args: &mut impl Iterator<Item = String>,
+    flag: &str,
+) -> Result<Option<PathBuf>, String> {
+    let v = args
+        .next()
+        .ok_or_else(|| format!("{flag} requires a path"))?;
+    Ok(Some(PathBuf::from(v)))
 }
 
 /// Default xorshift seed for a bare `--ram-init random` — a fixed value so

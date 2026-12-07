@@ -106,10 +106,10 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - MBC3/MBC30 (`$0F-$13`; RTC on `$0F/$10`)
 - MBC5 (`$19-$1E`; rumble bit latched on `$1C-$1E`)
 - MBC6 (`$20`)
+- Game Boy Camera (`$FC`; `docs/hardware-state/camera.md`)
 
 Every other mapper is rejected at load with
-`CartridgeError::UnsupportedMapper`. That covers MBC7, the Game Boy Camera,
-HuC1, HuC3 and TAMA5. The MBC5 rumble bit is latched in cartridge state, but
+`CartridgeError::UnsupportedMapper`. That covers MBC7, HuC1, HuC3 and TAMA5. The MBC5 rumble bit is latched in cartridge state, but
 no frontend output (controller rumble) is wired to it.
 
 | Title | Platform | Hardware | Runs in slopgb today | CRC32 | MD5 | SHA1 |
@@ -119,7 +119,7 @@ no frontend output (controller rumble) is wired to it.
 | Pokemon - Crystal Version (USA, Europe) (Rev 1) | Game Boy Color | MBC3 + real-time clock | Yes | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
 | Pocket Monsters - Crystal Version (Japan) | Game Boy Color | MBC30 (larger SRAM) + RTC + Mobile Adapter GB support | Yes (MBC30 + RTC); the Mobile Adapter is not emulated | 270C4ECC | 9C3AE66BFFB28EA8ED2896822DA02992 | 95127B901BBCE2407DAF43CCE9F45D4C27EF635D |
 | Pokemon - Gold Version (USA, Europe) | Game Boy Color | MBC3 + real-time clock | Yes | 6BDE3C3E | A6924CE1F9AD2228E1C6580779B23878 | D8B8A3600A465308C9953DFA04F0081C05BDCB94 |
-| Game Boy Camera (USA, Europe) | Game Boy | Mitsubishi M64282FP camera sensor (custom mapper) | No: camera mapper unsupported | 4640909F | 42D2F65E2549BE9D1D126A6828B5D1C1 | 461C3C37ED270681E3E94053EFB21504B600AEF5 |
+| Game Boy Camera (USA, Europe) | Game Boy | Mitsubishi M64282FP camera sensor (custom mapper) | Untested: the mapper, registers, capture timing and sensor model are built from documentation and unit-tested (`docs/hardware-state/camera.md`); no ROM dump has been run | 4640909F | 42D2F65E2549BE9D1D126A6828B5D1C1 | 461C3C37ED270681E3E94053EFB21504B600AEF5 |
 | Net de Get - Minigame @ 100 (Japan) | Game Boy Color | MBC6 (flash) + Mobile Adapter GB downloads | Loads (MBC6); the Mobile Adapter is not emulated | 6E33D509 | 77893D4574B1013A0699C4199C271B8A | 819EFDE3EBD0F52B080A8307979803914D029035 |
 | Robopon - Sun Version (USA) | Game Boy Color | HuC3: real-time clock + infrared | No: HuC3 unsupported | 32CAEF11 | 398F7B60EA114B90B24503178F47E8D8 | 399C928A38A3901B7A1093BD61F5A4D8C05B9771 |
 | Pokemon Card GB (Japan) | Game Boy Color | HuC1 with infrared (Card Pop!) | No: HuC1 unsupported | 1926F570 | 1633BEC4CABEC857C0EC67C99D2F982B | 2287627C5B4D56BD9A01AAB83408C301B9CF1A6C |
@@ -218,7 +218,10 @@ section has a pass signal a human can watch for.
   - **RTC:** the clock advances in real time and persists across resets.
   - **Rumble:** the bit latches on the expected events.
 
-  Where it doesn't run (MBC7, Camera, HuC1/HuC3, TAMA5), the row is a target to
+  - **Camera:** a shot taken from the still image, test pattern or webcam
+    shows the scene, and the album survives a reset in the `.sav`.
+
+  Where it doesn't run (MBC7, HuC1/HuC3, TAMA5), the row is a target to
   build toward.
 - **General regression titles:** boot to title and play without a visible
   glitch.

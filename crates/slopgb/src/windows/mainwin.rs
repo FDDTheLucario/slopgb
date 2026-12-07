@@ -13,6 +13,9 @@
 //! `run_action`, and the submenu rows (Window size / State / Other / Sound
 //! channel / Link / Recent ROMs) open their submenus.
 
+use std::path::PathBuf;
+
+use crate::camera::Source;
 use crate::input::Action;
 use crate::ui::canvas::{Canvas, Rect};
 use crate::ui::menu::{self, MenuItem};
@@ -30,6 +33,7 @@ pub enum SubKind {
     Link,
     Mcp,
     Plugins,
+    Camera,
 }
 
 /// What clicking a main-menu row does: run a shared frontend [`Action`], open a
@@ -194,6 +198,10 @@ fn entries(
             MenuEffect::Submenu(SubKind::Plugins),
         ),
         (
+            MenuItem::new("Camera").submenu(),
+            MenuEffect::Submenu(SubKind::Camera),
+        ),
+        (
             MenuItem::new("Recent ROMs").submenu(),
             MenuEffect::Submenu(SubKind::RecentRoms),
         ),
@@ -257,6 +265,12 @@ pub enum SubChoice {
     McpStop,
     /// Plugins → "Reload plugins": re-scan the plugins directory.
     ReloadPlugins,
+    /// Camera → "Test pattern": feed the built-in pattern to the sensor.
+    CameraPattern,
+    /// Camera → "Still image...": pick a PGM/PPM/BMP in the file picker.
+    CameraImage,
+    /// Camera → a USB camera, by index into the list the submenu showed.
+    CameraDevice(usize),
 }
 
 /// An open child submenu (Window size or Sound channel): its kind, box origin
@@ -340,6 +354,22 @@ impl SubMenu {
     pub fn plugins(parent_row: Rect, loaded: &[(String, bool)]) -> Self {
         let (items, choices) = plugins_items(loaded).into_iter().unzip();
         Self::hang(SubKind::Plugins, parent_row, items, choices)
+    }
+
+    /// Open the [`SubKind::Camera`] submenu (a slopgb addition; bgb's
+    /// "Camera control..." dialog is not captured): the Game Boy Camera's
+    /// sensor source — test pattern, still image, or one row per USB camera
+    /// (`(node, card name)`), the `active` one check-marked. `live` is false
+    /// when live capture is not built in.
+    #[must_use]
+    pub fn camera(
+        parent_row: Rect,
+        active: &Source,
+        devices: &[(PathBuf, String)],
+        live: bool,
+    ) -> Self {
+        let (items, choices) = camera_items(active, devices, live).into_iter().unzip();
+        Self::hang(SubKind::Camera, parent_row, items, choices)
     }
 
     /// Shared constructor: hang a submenu off the right edge of `parent_row`,
@@ -445,6 +475,42 @@ fn other_items() -> Vec<(MenuItem, Option<SubChoice>)> {
         greyed("Close screen"),
         live("About...", SubChoice::About),
     ]
+}
+
+/// The Camera rows: the two built-in sources, then the USB cameras (or a
+/// greyed note when there are none / live capture is not built).
+fn camera_items(
+    active: &Source,
+    devices: &[(PathBuf, String)],
+    live: bool,
+) -> Vec<(MenuItem, Option<SubChoice>)> {
+    let mut v = vec![
+        (
+            MenuItem::new("Test pattern").checked(*active == Source::TestPattern),
+            Some(SubChoice::CameraPattern),
+        ),
+        (
+            MenuItem::new("Still image...").checked(matches!(active, Source::Image(_))),
+            Some(SubChoice::CameraImage),
+        ),
+    ];
+    if devices.is_empty() {
+        let note = if live {
+            "(no USB cameras)"
+        } else {
+            "(USB cameras: Linux build only)"
+        };
+        v.push((MenuItem::new(note).disabled(), None));
+    }
+    for (i, (node, card)) in devices.iter().enumerate() {
+        let on = matches!(active, Source::Device(p) if p == node);
+        let label = format!("{card} ({})", node.display());
+        v.push((
+            MenuItem::new(label).checked(on),
+            Some(SubChoice::CameraDevice(i)),
+        ));
+    }
+    v
 }
 
 /// The State rows (`main-sub-state.png`): Quick Save / Quick Load are the

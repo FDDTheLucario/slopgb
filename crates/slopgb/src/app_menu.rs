@@ -407,7 +407,7 @@ impl App {
         }
     }
 
-    fn open_submenu(&self, kind: SubKind, row: Rect) -> SubMenu {
+    fn open_submenu(&mut self, kind: SubKind, row: Rect) -> SubMenu {
         match kind {
             SubKind::WindowSize => SubMenu::window_size(row, self.window_size),
             SubKind::SoundChannel => SubMenu::sound_channel(row, self.channel_mutes()),
@@ -417,6 +417,11 @@ impl App {
             SubKind::Link => SubMenu::link(row, self.link.is_active(), self.link.is_listening()),
             SubKind::Mcp => SubMenu::mcp(row, self.mcp.is_active()),
             SubKind::Plugins => SubMenu::plugins(row, &self.plugin_rows()),
+            SubKind::Camera => {
+                self.camera.refresh_devices();
+                let live = crate::camera::LIVE;
+                SubMenu::camera(row, self.camera.active(), &self.camera.devices, live)
+            }
         }
     }
 
@@ -592,6 +597,19 @@ impl App {
             }
             // Plugins submenu → re-scan the plugins directory.
             SubChoice::ReloadPlugins => self.reload_plugins(),
+            // Camera submenu: switch the Game Boy Camera's sensor source.
+            SubChoice::CameraPattern => self.select_camera(crate::camera::Source::TestPattern),
+            SubChoice::CameraImage => {
+                self.open_path_prompt(
+                    "Camera image (PGM/PPM/BMP)",
+                    crate::PathPurpose::CameraImage,
+                );
+            }
+            SubChoice::CameraDevice(i) => {
+                if let Some((node, _)) = self.camera.devices.get(i).cloned() {
+                    self.select_camera(crate::camera::Source::Device(node));
+                }
+            }
         }
     }
 

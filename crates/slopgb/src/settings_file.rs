@@ -26,6 +26,9 @@ pub struct Loaded {
     pub recent: Vec<PathBuf>,
     /// File-picker bookmarks (`[bookmarks]`, native file only — bgb has none).
     pub bookmarks: Vec<PathBuf>,
+    /// The Game Boy Camera source (`[camera] source`, native file only; see
+    /// `camera::Source::parse`).
+    pub camera: Option<String>,
 }
 
 /// The config directory: `$XDG_CONFIG_HOME/slopgb`, else `%APPDATA%\slopgb` on
@@ -111,6 +114,25 @@ pub fn save_bookmarks(bookmarks: &[PathBuf]) -> io::Result<()> {
     }
 }
 
+/// Persist the Game Boy Camera source (`camera::Source::to_setting`) as
+/// `[camera] source`, leaving every other key as it is. Inert under
+/// `cfg(test)`, like [`save`].
+pub fn save_camera(source: &str) -> io::Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    match native_path() {
+        Some(path) => save_camera_to(&path, source),
+        None => Ok(()),
+    }
+}
+
+fn save_camera_to(path: &Path, source: &str) -> io::Result<()> {
+    let mut doc = read_doc(path)?;
+    doc.set("camera", "source", source);
+    crate::session::write_atomic(path, doc.serialize().as_bytes())
+}
+
 fn save_bookmarks_to(path: &Path, bookmarks: &[PathBuf]) -> io::Result<()> {
     let mut doc = read_doc(path)?;
     doc.set_list("bookmarks", &path_strings(bookmarks));
@@ -191,6 +213,7 @@ fn load_from_paths(native: Option<&Path>, bgb: Option<&Path>) -> Loaded {
         settings: Settings::default(),
         recent: Vec::new(),
         bookmarks: Vec::new(),
+        camera: None,
     }
 }
 
@@ -235,6 +258,7 @@ fn load_native(path: &Path) -> Loaded {
             .into_iter()
             .map(PathBuf::from)
             .collect(),
+        camera: doc.get("camera", "source").map(str::to_string),
     }
 }
 
@@ -249,6 +273,7 @@ fn load_bgb(path: &Path) -> Loaded {
         settings: bgb::from_ini(&ini),
         recent,
         bookmarks: Vec::new(),
+        camera: None,
     }
 }
 

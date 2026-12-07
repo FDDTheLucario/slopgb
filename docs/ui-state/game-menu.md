@@ -81,6 +81,7 @@ Each child is one `SubMenu` type with a `SubChoice` variant per kind.
 | **Link** | see [save-states-and-link.md](save-states-and-link.md) |
 | **MCP** | Start server... (port modal → `PathPurpose::McpStart`) / Stop server; see [mcp-server.md](mcp-server.md) |
 | **Plugins** | one non-clickable status row per loaded plugin (checked while enabled, greyed while disabled) or `(no plugins)`, then live "Reload plugins" (`SubChoice::ReloadPlugins` → re-scan the plugins dir); see [plugin-api.md](plugin-api.md#managing-plugins-from-the-ui) |
+| **Camera** | slopgb addition: the Game Boy Camera sensor source — Test pattern / Still image... (file picker) / one row per USB camera, the active one checked; see [camera.md](camera.md). bgb's own Other → "Camera control..." stays greyed (its dialog is not captured) |
 
 - **Cart info** parses the header straight from `Session.rom_bytes`
   (`cart_info_lines`/`cart_type_name`).

@@ -19,5 +19,14 @@ softbuffer = "0.4"
 cpal = "0.16"
 gilrs = "0.11"
 
+# Live USB camera input for the Game Boy Camera (V4L2, Linux only). 0BSD, with
+# uoctl (0BSD), bitflags/libc/log (MIT OR Apache-2.0): GPL-2.0-compatible.
+[target.'cfg(target_os = "linux")'.dependencies]
+linuxvideo = { version = "0.3", optional = true }
+
+[features]
+default = ["webcam"]
+webcam = ["dep:linuxvideo"]
+
 [lints]
 workspace = true
