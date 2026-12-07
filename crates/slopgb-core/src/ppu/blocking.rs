@@ -456,8 +456,7 @@ impl Ppu {
     /// (T/4)*8, for T in 4..80. The row-per-cycle mapping is pinned by
     /// 8-instr_effect's OAM-dump CRCs and by 7-timing_effect's expected
     /// CRC $7D792E7C: the combined oam_bug.gb checks it as shipped, the
-    /// single once its text mirror is stubbed
-    /// (`oam_bug_timing_effect_single_overruns_its_text`,
+    /// single once its text mirror is stubbed (`DEFECTIVE`,
     /// tests/gbtr/blargg.rs). No scan runs on vblank lines or the
     /// 452-dot LCD-enable glitch line (lcdon_timing-GS), and rows 0xA0
     /// bytes apart never reach row 0 (Pan Docs: the first row is never

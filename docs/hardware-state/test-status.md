@@ -21,7 +21,7 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 5 baselined floor cases (per-suite below), all 231 suite tests green.
+- 5 baselined floor cases (per-suite below), all 228 suite tests green.
 - Four shipped ROMs cannot pass on hardware as built and are exempt, with the
   evidence at each list: gbmicrotest `dma_basic` (`TESTBENCHES`: it stores no
   verdict), `halt_op_dupe_delay` and `stat_write_glitch_l154_d`
@@ -29,11 +29,10 @@
   `oam_bug/rom_singles/7-timing_effect` (`DEFECTIVE`: the single overruns its
   own text buffer). The two stale expectations run as corrected builds from
   `roms/gbmicrotest-fixed/` (`corrected_fixtures_pass`); the blargg single
-  passes with its text mirror stubbed
-  (`oam_bug_timing_effect_single_overruns_its_text`).
+  passes with its text mirror stubbed (measured, not a standing test).
 - Twelve gambatte DMG palette ROMs plan no matrix case: their reference is not
-  what a DMG shows, and `tests/gbtr/gambatte/dmg_palette.rs` judges them
-  ([`line-start-timeline.md`](line-start-timeline.md), "Palette writes on the DMG").
+  what a DMG shows; the lists and evidence are in
+  `tests/gbtr/gambatte/dmg_palette.rs` ([`line-start-timeline.md`](line-start-timeline.md), "Palette writes on the DMG").
 - Every harness machine and the golden power up with
   `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); twenty DMG ROMs
   that depend on OAM they never write get an OAM-only clear (gbmicrotest

@@ -101,7 +101,7 @@ age `m3-bg-bgp` [Dmg, CgbE] derives the same instant; start B from its
 result.
 
 **Status (2026-12-06): the rule is derived; none of the 12 references is
-what a DMG shows, and the 12 ROMs are judged apart from the matrix**
+what a DMG shows, and the 12 ROMs are exempt from the matrix**
 (`tests/gbtr/gambatte/dmg_palette.rs`). The rule and its evidence are in
 [`line-start-timeline.md`](line-start-timeline.md), "Palette writes on the
 DMG". The register reads `old | new` on the dot the write is sampled on and

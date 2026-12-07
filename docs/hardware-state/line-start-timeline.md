@@ -732,9 +732,9 @@ all seventeen `_dmg08.png` of the directory match exactly, and mealybug
 and 62 pixels).
 
 The eight ROMs are out of the gambatte matrix (`tests/gbtr/gambatte/dmg_palette.rs`,
-`NO_BLEND_PIXEL`). Their test holds each frame to its `_dmg08.png` with the
-first pixel of every white run that starts at x ≥ 1 black, and to differ
-from the picture as shipped. Not known: the CPU of gambatte's console.
+`NO_BLEND_PIXEL`). Measured 2026-12-06: each frame equals its `_dmg08.png`
+once the first pixel of every white run that starts at x ≥ 1 is black, and
+differs from the picture as shipped. Not known: the CPU of gambatte's console.
 gbhwdb lists DMG-CPU-08 boards with CPU C blobs (seven of nine), one
 unlettered blob and one CPU B blob; mealybug's blob is unlettered too, and
 no source has a palette write on a CPU A or B. A photograph of
@@ -771,8 +771,8 @@ through x = `p - 97` of the `$00` write, the blend pixel:
 
 LYC = 0 matches in line 153, where both writes then fall, so line 0 is
 white on both. The four ROMs are out of the matrix (`CGB_PICTURE` of the
-same file); their test holds `Model::Cgb` to the `.png` and `Model::Dmg` to
-the table.
+same file). Measured 2026-12-06: `Model::Cgb` draws the `.png` pixel for
+pixel and `Model::Dmg` draws the table.
 
 In code: `line_clock::dmg_palette_blend_lag` (the blend dot, one before
 `lcdc_pipe_lag`'s landing), `Ppu::strobe_tick` (the OR),

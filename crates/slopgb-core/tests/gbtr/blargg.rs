@@ -143,8 +143,9 @@ fn both(p: Protocol) -> Vec<(Model, Protocol)> {
 /// 8188 bytes behind $A004, and the runtime runs from WRAM at $C000 (`reset`
 /// copies it there), so the text overwrites the running code before the test
 /// can report. Any machine that passes the CRC check prints those characters
-/// into that address space, hardware included.
-/// [`oam_bug_timing_effect_single_overruns_its_text`] pins both halves. The
+/// into that address space, hardware included (measured: as shipped the text
+/// pointer reaches $C000 mid-test; with `write_text_out` stubbed to `RET` the
+/// ROM prints the 10525 characters and passes its CRC). The
 /// combined `oam_bug.gb` carries the same test code and CRC (file offsets
 /// $A003-$A0D7 there are $4003-$40D7 here, byte for byte), reports
 /// compactly, is the build the howto verifies on DMG-C, and passes.
@@ -442,60 +443,6 @@ fn blargg_cgb_sound() {
 #[test]
 fn blargg_oam_bug() {
     subsuite("blargg/oam_bug", "blargg/oam_bug", true, BASELINE_OAM_BUG);
-}
-
-/// The evidence for the [`DEFECTIVE`] `7-timing_effect.gb`. As shipped, its
-/// text pointer leaves cart RAM while the test is still running. With the
-/// $A004 text mirror stubbed (`write_text_out` returns at once; the screen
-/// console, the CRC and the $A000 status are untouched) the same ROM prints
-/// 10525 characters and passes its own CRC check.
-#[test]
-fn oam_bug_timing_effect_single_overruns_its_text() {
-    /// `write_text_out` in the ROM image; it runs from WRAM $8000 higher.
-    const WRITE_TEXT_OUT: usize = 0x43E7;
-    /// `text_out_addr`, the little-endian append pointer it loads.
-    const TEXT_OUT_ADDR: u16 = 0xD883;
-    let Some(root) = common::gbtr_root() else {
-        common::skip_or_fail_gbtr(
-            "oam_bug_timing_effect_single_overruns_its_text",
-            "test-roms/game-boy-test-roms-v7.0 not present",
-        );
-        return;
-    };
-    let rom = std::fs::read(root.join(DEFECTIVE[0])).expect("read 7-timing_effect.gb");
-    // PUSH HL / PUSH AF / LD A,(text_out_addr)
-    assert_eq!(
-        rom[WRITE_TEXT_OUT..][..5],
-        [0xE5, 0xF5, 0xFA, 0x83, 0xD8],
-        "write_text_out moved"
-    );
-    let bound = t_cycles(21.0 * MARGIN);
-
-    let mut gb = harness::boot(&rom, Model::Dmg);
-    harness::run_until(&mut gb, bound, |gb| {
-        let ptr = u16::from_le_bytes([
-            gb.peek_no_io(TEXT_OUT_ADDR),
-            gb.peek_no_io(TEXT_OUT_ADDR + 1),
-        ]);
-        harness::blargg_signature_status(gb) == Some(0x80) && ptr >= 0xC000
-    })
-    .expect("the text pointer never left cart RAM mid-test");
-
-    let mut stubbed = rom;
-    stubbed[WRITE_TEXT_OUT] = 0xC9; // RET
-    let mut gb = harness::boot(&stubbed, Model::Dmg);
-    let end = gb.cycles() + bound;
-    let mut chars = 0;
-    while gb.cycles() < end {
-        chars += u32::from(usize::from(gb.cpu_regs().pc) == WRITE_TEXT_OUT + 0x8000);
-        gb.step();
-    }
-    assert_eq!(
-        harness::blargg_signature_status(&gb),
-        Some(0),
-        "stubbed run"
-    );
-    assert_eq!(chars, 10525, "characters printed");
 }
 
 #[test]

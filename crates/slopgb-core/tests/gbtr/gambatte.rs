@@ -42,8 +42,8 @@
 //!   goes unused, exactly like in the upstream testrunner (which never
 //!   opens bare PNGs at all).
 //! * **DMG palette kernels** (12 ROMs): eight `_dmg08.png` and four bare
-//!   PNGs are not what a DMG shows. These ROMs plan no matrix case and are
-//!   judged by [`dmg_palette`]'s own tests.
+//!   PNGs are not what a DMG shows. These ROMs plan no matrix case; the
+//!   evidence is at the lists in [`dmg_palette`].
 //! * **`_dmg08_cgb_blank`** (2 halt ROMs): no `_out` tag and no PNG — the
 //!   name documents that the ROM prints no result on either model (it
 //!   halts forever). Run on both models expecting the top tile row — the
