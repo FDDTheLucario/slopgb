@@ -195,20 +195,36 @@ Three roles, never combined in one session.
 Rules:
 
 1. **Forbidden to the first two roles:** SameBoy and gambatte source, any
-   other emulator's source, and the text of the ported code being replaced
-   (each plan lists the ranges).
-2. **Enforcement.** The implementer works in a worktree from which the
-   ported ranges have been removed by a preparation commit (signatures and
-   `todo!()` bodies remain). The session's permission settings deny reads
-   of `target/oracle*` sources, of history (`git show`/`git log -p` on the
-   ported paths), and of emulator trees. The test-ROM source clones are
-   reduced first: `~/.cache/slopgb-test-rom-src/gambatte/` currently holds
-   the whole emulator (`libgambatte/`, `test/testrunner.cpp`) beside
-   `test/hwtests/`, and the wilbertpol `mooneye-gb/` clone holds an
-   emulator beside its tests; only the test directories may remain.
+   other emulator's source (gate-level ones such as GateBoy and MetroBoy
+   included: the schematics are evidence, a transcription of them into an
+   emulator is not), and the text of the ported code being replaced (each
+   plan lists the ranges).
+2. **Enforcement.** Each session runs in its own depth-1 clone of a
+   preparation branch, under sandboxed settings that deny the main
+   checkout, the quarantined emulator sources and the shared temp
+   directories: [cleanroom/README.md](cleanroom/README.md), as built and
+   checked. The preparation branch (`rederive-prep/<plan>`, on `rederive`)
+   keeps only the ported module's boundary: the entry points the rest of
+   the emulator calls (names and signatures as callers use them, with
+   `todo!("rederive: <plan>")` bodies and a contract comment) and the
+   save-state call sites, whose portion of the stream becomes
+   `todo!("rederive: <plan> state")` without the old field order.
+   Everything internal goes: private fields, types, helpers and their
+   signatures, constants, state layout, fields an outside struct held only
+   for the mechanism (replaced by one opaque placeholder type), and the
+   comments and docs that describe them. A grep of the clone for the
+   removed names finds nothing.
 3. **Evidence over oracle.** A constant in the specification cites the rows
    that bracket it from both sides. If only the oracle fixes it, the
    specification says "oracle only" and names what would settle it.
+   Derive mechanisms from hardware-level evidence first (die-shot netlists
+   and schematics such as furrtek's read directly, gbctr, Pan Docs,
+   datasheets, captures, test-ROM sources); do not adopt an existing
+   emulator's architecture, state machines, event scheduling or
+   terminology. Where several mechanisms fit equally, prefer the one that
+   follows the hardware's structure and say why. The Design sections of
+   these plans were written with knowledge of the ports: hypotheses to
+   re-derive, not the design.
 4. **No upstream names** in new code, comments or tests: fields are named
    for what they hold.
 5. **Differential testing is allowed** until the port is deleted: the oracle
@@ -216,6 +232,10 @@ Rules:
 6. **Audit before deletion.** The auditor compares the new module with the
    deleted one and with the upstream file; a module that mirrors either is
    sent back.
+7. **Where the work lands.** Sessions leave their work uncommitted in the
+   clone; the parent session reviews it and commits it, signed, on the
+   `rederive` branch. Rederivation work reaches `main` only when the user
+   decides.
 
 Limits, stated once: the people and models doing this work have seen public
 emulator source before. The procedure gives a specification written from
@@ -251,7 +271,7 @@ SameBoy-derived and the rest. Arrows are hard dependencies.
 | Step | Plan | Size | Depends on | Gates the relicense |
 |---|---|---|---|---|
 | 0a | [inert-deletion](inert-deletion.md) (done: the inventory rows are removed) | M | none | its gambatte-framed stamp and the tooling: yes |
-| 0b | the oracle, the provenance and SPDX checks (done: [as built](#step-0b-as-built); task 4 is a proposal) | S | 0a | enables everything |
+| 0b | the oracle, the provenance and SPDX checks, the clean-room kit (done: [as built](#step-0b-as-built)) | S | 0a | enables everything |
 | 1a | [gambatte-suite-harness](gambatte-suite-harness.md) | S | none (tests only) | yes |
 | 1b | [oam-dma](oam-dma.md) | M | 0b | yes |
 | 1c | [vram-dma](vram-dma.md) | M | 1b | yes |
@@ -330,8 +350,8 @@ bsnes `instruction`/`algorithm` method names and `SMP::`; `snes_spc`
 mooneye-gb multicart heuristic ([small-items](small-items.md) item 9) and
 the "no emulator name" check of [snes-audio](snes-audio.md) stay those
 plans' own checks. The search below was tightened to match: as first
-written, `[oO]amDma[A-Z_]` also caught this project's `OamDmaRun` and
-`BreakOamDmaBad`, and `memory\.h\b` the field path `l.memory.h`.
+written, `[oO]amDma[A-Z_]` also caught two of this project's own
+identifiers, and `memory\.h\b` the field path `l.memory.h`.
 
 **SPDX** (task 3). `spdx_headers_are_uniform` (same file): every Rust file
 starts with `// SPDX-License-Identifier: GPL-2.0-only` and every shell script
@@ -340,8 +360,9 @@ scripts that had none got it). The one exception is a skill's reference
 snippet (`SPDX_EXCEPTIONS`). Assembly, Python, TOML and Markdown carry no
 header and are not checked. The value is the `LICENSE` constant.
 
-**Clone reduction and permission denials** (task 4): a proposal, not
-applied. Nothing under `~/.cache` has been changed.
+**Clone reduction and permission denials** (task 4): applied on
+2026-12-07 as below; the session settings and their check are
+[cleanroom/README.md](cleanroom/README.md).
 
 The test-source clones in `~/.cache/slopgb-test-rom-src/` are depth-1 git
 clones, so each `.git/` holds the whole cloned tree too:
@@ -357,56 +378,13 @@ Elsewhere on disk: `~/.cache/sbbuild/` holds the SameBoy 1.0.2 source
 `ftrun.c`, `hramdump.c`, `sbaudio.c` at its root and its `make tester`
 build in `build/`) and the same source as `sb.tgz`; `~/.cache/yay/sameboy/`
 holds the AUR package's SameBoy 1.0.1-1.0.3 source tarballs. No bsnes or
-`snes_spc` source was found under the home directory. Proposed: move the
-removed parts and both SameBoy caches into one quarantine directory,
-`~/.cache/rederive-quarantine/`, which the denials cover (or delete them:
-all of it is re-downloadable), keeping only `build/bin/tester/sameboy_tester`
-and `build/bin/BootROMs/` copied to `~/.cache/sameboy-bin/` for the audit role.
+`snes_spc` source was found under the home directory. The removed parts
+and both SameBoy caches now sit in one quarantine directory,
+`~/.cache/rederive-quarantine/`, which the denials cover; the SameBoy boot
+ROMs are copied to `~/.cache/sameboy-bin/BootROMs/` for the audit role.
 
-The specification and implementation roles would run with this in the
-session's settings. The sandbox is what makes the `Read` denials hold for
-Bash as well as for the Read, Grep and Glob tools; Bash rules match
-command text and are easy to get around, so the history rules are a
-convenience, and the enforcement for history is that the implementer works
-in a shallow clone (`git clone --depth 1 file://<repo> --branch
-<preparation branch>`) whose only commit is the preparation commit with the
-ported ranges removed, outside the main checkout, with its own
-`test-roms/download.sh` run and the oracle binary copied to
-`~/.cache/slopgb-oracle/` (a sandbox read denial also stops a binary from
-being executed, so it cannot stay under the denied checkout):
-
-```json
-{
-  "sandbox": { "enabled": true },
-  "permissions": {
-    "deny": [
-      "Read(~/personal_repos/slopgb/**)",
-      "Read(~/.cache/rederive-quarantine/**)",
-      "Read(~/.cache/sameboy-bin/**)",
-      "Read(~/.cache/sbbuild/**)",
-      "Read(~/.cache/yay/sameboy/**)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/libgambatte/**)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/common/**)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/test/testrunner.cpp)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/.git/**)",
-      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/src/**)",
-      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/.git/**)",
-      "Bash(git show *)",
-      "Bash(git log *)",
-      "Bash(git diff *)",
-      "Bash(git blame *)",
-      "Bash(git cat-file *)",
-      "Bash(git fetch *)",
-      "Bash(git worktree *)",
-      "WebFetch",
-      "WebSearch"
-    ]
-  }
-}
-```
-
-The `~/.cache/sbbuild` and `~/.cache/yay/sameboy` entries stay even after the
-move, in case either is recreated. What this breaks for those roles:
+The specification and implementation roles run under the settings in
+[cleanroom/](cleanroom/README.md). What the denials break for those roles:
 
 - The SameBoy tester (`sameboy_tester`), which
   `.claude/skills/rom-diff-weld/SKILL.md` uses to classify rows
@@ -422,11 +400,11 @@ move, in case either is recreated. What this breaks for those roles:
   "re-clone with `git clone --depth 1`" instruction: a re-clone brings the
   emulators back, so it becomes "re-clone, then strip as above", and the
   wilbertpol row's sources are `tests/` only (they already are).
-- Web access: Pan Docs is vendored (`docs/reference/`), the ROM bundles are
-  local; gbctr and datasheets must be fetched before the session starts.
+- Web access: Pan Docs (gitignored under `docs/reference/`) and the ROM
+  bundles are copied into the clone; gbctr and the schematics are fetched
+  before the session starts.
 - The main checkout, its history and `target/oracle*` are out of reach;
-  the parent session fetches the implementer's commits from the shallow
-  clone.
+  the parent session reviews and commits the work left in the clone.
 
 ## Relicense
 
