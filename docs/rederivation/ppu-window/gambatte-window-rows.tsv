@@ -1,0 +1,479 @@
+rom	model	expected	init	kernel writes (reg=val@line:p, d = double speed)	result read	predicted	agrees	rule / note
+arg/late_enable_afterVblank_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=91,STAT=20,WX=07,WY=01	LCDC=B1@1:450	STAT@3:258	3	yes	start T=97
+arg/late_enable_afterVblank_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=91,STAT=20,WX=07,WY=01	LCDC=B1@1:450	STAT@3:258	3	yes	start T=97
+arg/late_enable_afterVblank_4_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07,WY=01	LCDC=B1@1:454	STAT@3:258	0	yes	WY latch never after m=96: bare
+arg/late_enable_afterVblank_4_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=91,STAT=20,WX=07,WY=01	LCDC=B1@1:454	STAT@3:258	3	yes	start T=97
+arg/late_enable_afterVblank_5_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07,WY=01	LCDC=B1@2:2	STAT@3:258	0	yes	WY latch never after m=96: bare
+arg/late_enable_afterVblank_5_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=91,STAT=20,WX=07,WY=01	LCDC=B1@2:2	STAT@3:258	0	yes	WY latch never after m=96: bare
+arg/late_scx_late_wy_FFto4_ly4_wx00_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=01,STAT=40,WX=00,WY=FF	SCX=04@4:78 WY=04@4:86	STAT@4:262	3	yes	start T=94
+arg/late_scx_late_wy_FFto4_ly4_wx00_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=01,STAT=40,WX=00,WY=FF	SCX=04@4:78 WY=04@4:86	STAT@4:262	3	yes	start T=94
+arg/late_scx_late_wy_FFto4_ly4_wx00_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=01,STAT=40,WX=00,WY=FF	SCX=04@4:78 WY=04@4:90	STAT@4:262	0	yes	WY latch at 4:96 after m=93: bare
+arg/late_scx_late_wy_FFto4_ly4_wx00_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=01,STAT=40,WX=00,WY=FF	SCX=04@4:78 WY=04@4:90	STAT@4:262	3	yes	start T=94
+arg/late_scx_late_wy_FFto4_ly4_wx00_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=01,STAT=40,WX=00,WY=FF	SCX=04@4:78 WY=04@4:94	STAT@4:262	0	yes	WY latch at 4:100 after m=93: bare
+arg/late_scx_late_wy_FFto4_ly4_wx00_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=01,STAT=40,WX=00,WY=FF	SCX=04@4:78 WY=04@4:94	STAT@4:262	0	yes	WY latch at 4:96 after m=93: bare
+arg/late_scx_late_wy_FFto4_ly4_wx20_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=01,STAT=40,WX=20,WY=FF	SCX=04@4:90 WY=04@4:114	STAT@4:258	3	yes	start T=122
+arg/late_scx_late_wy_FFto4_ly4_wx20_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=01,STAT=40,WX=20,WY=FF	SCX=04@4:90 WY=04@4:114	STAT@4:258	3	yes	start T=122
+arg/late_scx_late_wy_FFto4_ly4_wx20_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=01,STAT=40,WX=20,WY=FF	SCX=04@4:90 WY=04@4:118	STAT@4:258	0	yes	WY latch at 4:124 after m=121: bare
+arg/late_scx_late_wy_FFto4_ly4_wx20_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=01,STAT=40,WX=20,WY=FF	SCX=04@4:90 WY=04@4:118	STAT@4:258	3	yes	start T=122
+arg/late_scx_late_wy_FFto4_ly4_wx20_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=01,STAT=40,WX=20,WY=FF	SCX=04@4:90 WY=04@4:122	STAT@4:258	0	yes	WY latch at 4:128 after m=121: bare
+arg/late_scx_late_wy_FFto4_ly4_wx20_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=01,STAT=40,WX=20,WY=FF	SCX=04@4:90 WY=04@4:122	STAT@4:258	0	yes	WY latch at 4:124 after m=121: bare
+arg/late_wx_late_wy_FFto2_ly2_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WX=02@2:90 WY=02@2:98	STAT@2:258	0	yes	WX=100 no match on the line: bare
+arg/late_wx_late_wy_FFto2_ly2_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WX=02@2:90 WY=02@2:98	STAT@2:258	0	yes	WY latch at 2:100 after m=91: bare
+arg/late_wx_late_wy_FFto2_ly2_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WX=17@2:86 WY=02@2:102	STAT@2:258	3	yes	start T=113
+arg/late_wx_late_wy_FFto2_ly2_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WX=17@2:86 WY=02@2:102	STAT@2:258	3	yes	start T=113
+arg/late_wy_10to0_ly1_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=00@0:450	STAT@1:258	3	yes	start T=97
+arg/late_wy_10to0_ly1_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=00@0:450	STAT@1:258	3	yes	start T=97
+arg/late_wy_10to0_ly1_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=00@0:454	STAT@1:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_10to0_ly1_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=00@0:454	STAT@1:258	3	yes	start T=97
+arg/late_wy_10to0_ly1_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=00@1:2	STAT@1:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_10to0_ly1_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=00@1:2	STAT@1:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_10to1_ly1_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=01@1:90	STAT@1:258	3	yes	start T=97
+arg/late_wy_10to1_ly1_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=01@1:90	STAT@1:258	3	yes	start T=97
+arg/late_wy_10to1_ly1_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=01@1:94	STAT@1:258	0	yes	WY latch at 1:100 after m=96: bare
+arg/late_wy_10to1_ly1_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=01@1:94	STAT@1:258	3	yes	start T=97
+arg/late_wy_10to1_ly1_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=01@1:98	STAT@1:258	0	yes	WY latch at 1:104 after m=96: bare
+arg/late_wy_10to1_ly1_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=10	WY=01@1:98	STAT@1:258	0	yes	WY latch at 1:100 after m=96: bare
+arg/late_wy_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:2	STAT@0:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:2	STAT@0:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_1toFF_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@0:454	STAT@1:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_1toFF_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@0:454	STAT@1:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_1toFF_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@1:2	STAT@1:258	3	yes	start T=97
+arg/late_wy_1toFF_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@1:2	STAT@1:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_1toFF_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@1:6	STAT@1:258	3	yes	start T=97
+arg/late_wy_1toFF_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@1:6	STAT@1:258	3	yes	start T=97
+arg/late_wy_1toFF_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@1:1d	STAT@1:259d	0	yes	WY latch never after m=95: bare
+arg/late_wy_1toFF_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	WY=FF@1:3d	STAT@1:259d	3	yes	start T=96
+arg/late_wy_1toFF_ds_lcdoffset1_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	IF=00@151:91d WY=FF@1:0d	STAT@1:260d	0	yes	WY latch never after m=95: bare
+arg/late_wy_1toFF_ds_lcdoffset1_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	IF=00@151:91d WY=FF@1:2d	STAT@1:260d	3	yes	start T=96
+arg/late_wy_1toFF_lcdoffset1_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	IF=00@151:182 WY=FF@1:1	STAT@1:257	0	yes	WY latch never after m=96: bare
+arg/late_wy_1toFF_lcdoffset1_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=01	IF=00@151:182 WY=FF@1:5	STAT@1:257	3	yes	start T=97
+arg/late_wy_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:6	STAT@0:258	3	yes	start T=97
+arg/late_wy_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:6	STAT@0:258	3	yes	start T=97
+arg/late_wy_2toFF_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=02	WY=FF@1:454	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_2toFF_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=02	WY=FF@1:454	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_2toFF_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=02	WY=FF@2:2	STAT@2:258	3	yes	start T=97
+arg/late_wy_2toFF_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=02	WY=FF@2:2	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_2toFF_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=02	WY=FF@2:6	STAT@2:258	3	yes	start T=97
+arg/late_wy_2toFF_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=02	WY=FF@2:6	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto0_ly0_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:90	STAT@0:258	3	yes	start T=97
+arg/late_wy_FFto0_ly0_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:90	STAT@0:258	3	yes	start T=97
+arg/late_wy_FFto0_ly0_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:94	STAT@0:258	0	yes	WY latch at 0:100 after m=96: bare
+arg/late_wy_FFto0_ly0_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:94	STAT@0:258	3	yes	start T=97
+arg/late_wy_FFto0_ly0_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:98	STAT@0:258	0	yes	WY latch at 0:104 after m=96: bare
+arg/late_wy_FFto0_ly0_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:98	STAT@0:258	0	yes	WY latch at 0:100 after m=96: bare
+arg/late_wy_FFto0_ly2_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:450	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto0_ly2_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:450	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto0_ly2_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:454	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_FFto0_ly2_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:454	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto0_ly2_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@1:2	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_FFto0_ly2_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@1:2	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_FFto0_ly2_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:453d	STAT@2:259d	3	yes	start T=96
+arg/late_wy_FFto0_ly2_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=00@0:455d	STAT@2:259d	0	yes	WY latch never after m=95: bare
+arg/late_wy_FFto1_ly2_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=01@1:450	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto1_ly2_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=01@1:450	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto1_ly2_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=01@1:454	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_FFto1_ly2_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=01@1:454	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto1_ly2_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=01@2:2	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_FFto1_ly2_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=01@2:2	STAT@2:258	0	yes	WY latch never after m=96: bare
+arg/late_wy_FFto2_ly2_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:90	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto2_ly2_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:90	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto2_ly2_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:258	0	yes	WY latch at 2:100 after m=96: bare
+arg/late_wy_FFto2_ly2_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:258	3	yes	start T=97
+arg/late_wy_FFto2_ly2_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:258	0	yes	WY latch at 2:104 after m=96: bare
+arg/late_wy_FFto2_ly2_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:258	0	yes	WY latch at 2:100 after m=96: bare
+arg/late_wy_FFto2_ly2_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:93d	STAT@2:259d	3	yes	start T=96
+arg/late_wy_FFto2_ly2_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07,WY=FF	WY=02@2:95d	STAT@2:259d	0	yes	WY latch at 2:99 after m=95: bare
+arg/late_wy_FFto2_ly2_scx2_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,SCX=02,STAT=40,WX=07,WY=FF	WY=02@2:90	STAT@2:262	3	yes	start T=99
+arg/late_wy_FFto2_ly2_scx2_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,SCX=02,STAT=40,WX=07,WY=FF	WY=02@2:90	STAT@2:262	3	yes	start T=99
+arg/late_wy_FFto2_ly2_scx2_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,SCX=02,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:262	0	yes	WY latch at 2:100 after m=98: bare
+arg/late_wy_FFto2_ly2_scx2_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,SCX=02,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:262	3	yes	start T=99
+arg/late_wy_FFto2_ly2_scx2_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,SCX=02,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:262	0	yes	WY latch at 2:104 after m=98: bare
+arg/late_wy_FFto2_ly2_scx2_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,SCX=02,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:262	0	yes	WY latch at 2:100 after m=98: bare
+arg/late_wy_FFto2_ly2_scx3_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,SCX=03,STAT=40,WX=07,WY=FF	WY=02@2:90	STAT@2:262	3	yes	start T=100
+arg/late_wy_FFto2_ly2_scx3_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,SCX=03,STAT=40,WX=07,WY=FF	WY=02@2:90	STAT@2:262	3	yes	start T=100
+arg/late_wy_FFto2_ly2_scx3_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,SCX=03,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:262	0	yes	WY latch at 2:100 after m=99: bare
+arg/late_wy_FFto2_ly2_scx3_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,SCX=03,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:262	3	yes	start T=100
+arg/late_wy_FFto2_ly2_scx3_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,SCX=03,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:262	0	yes	WY latch at 2:104 after m=99: bare
+arg/late_wy_FFto2_ly2_scx3_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,SCX=03,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:262	0	yes	WY latch at 2:100 after m=99: bare
+arg/late_wy_FFto2_ly2_scx5_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:262	3	yes	start T=102
+arg/late_wy_FFto2_ly2_scx5_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:94	STAT@2:262	3	yes	start T=102
+arg/late_wy_FFto2_ly2_scx5_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:262	0	yes	WY latch at 2:104 after m=101: bare
+arg/late_wy_FFto2_ly2_scx5_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:98	STAT@2:262	3	yes	start T=102
+arg/late_wy_FFto2_ly2_scx5_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:102	STAT@2:262	0	yes	WY latch at 2:108 after m=101: bare
+arg/late_wy_FFto2_ly2_scx5_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:102	STAT@2:262	0	yes	WY latch at 2:104 after m=101: bare
+arg/late_wy_FFto2_ly2_scx5_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:97d	STAT@2:265d	3	yes	start T=101
+arg/late_wy_FFto2_ly2_scx5_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,SCX=05,STAT=40,WX=07,WY=FF	WY=02@2:99d	STAT@2:265d	0	yes	WY latch at 2:103 after m=100: bare
+arg/late_wy_FFto2_ly2_wx00_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=00,WY=FF	WY=02@2:82	STAT@2:258	3	yes	start T=90
+arg/late_wy_FFto2_ly2_wx00_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=00,WY=FF	WY=02@2:82	STAT@2:258	3	yes	start T=90
+arg/late_wy_FFto2_ly2_wx00_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=00,WY=FF	WY=02@2:86	STAT@2:258	0	yes	WY latch at 2:92 after m=89: bare
+arg/late_wy_FFto2_ly2_wx00_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=00,WY=FF	WY=02@2:86	STAT@2:258	3	yes	start T=90
+arg/late_wy_FFto2_ly2_wx00_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=00,WY=FF	WY=02@2:90	STAT@2:258	0	yes	WY latch at 2:96 after m=89: bare
+arg/late_wy_FFto2_ly2_wx00_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=00,WY=FF	WY=02@2:90	STAT@2:258	0	yes	WY latch at 2:92 after m=89: bare
+arg/late_wy_FFto2_ly2_wx0f_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WY=02@2:98	STAT@2:258	3	yes	start T=105
+arg/late_wy_FFto2_ly2_wx0f_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WY=02@2:98	STAT@2:258	3	yes	start T=105
+arg/late_wy_FFto2_ly2_wx0f_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WY=02@2:102	STAT@2:258	0	yes	WY latch at 2:108 after m=104: bare
+arg/late_wy_FFto2_ly2_wx0f_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WY=02@2:102	STAT@2:258	3	yes	start T=105
+arg/late_wy_FFto2_ly2_wx0f_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WY=02@2:106	STAT@2:258	0	yes	WY latch at 2:112 after m=104: bare
+arg/late_wy_FFto2_ly2_wx0f_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=0F,WY=FF	WY=02@2:106	STAT@2:258	0	yes	WY latch at 2:108 after m=104: bare
+late_disable_0_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	LCDC=91@1:94	STAT@1:258	0	yes	clear lands 96 <= T=97: bare
+late_disable_0_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	LCDC=91@1:94	STAT@1:258	0	yes	clear p=94 <= T-1=96: bare
+late_disable_1_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	LCDC=91@1:98	STAT@1:258	0	yes	clear lands 100 = T+3: line +3
+late_disable_1_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:98	STAT@1:258	3	yes	clear p=98 >= T=97: restart run
+late_disable_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:102	STAT@1:258	3	yes	clear lands 104 = T+7: line +6
+late_disable_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:102	STAT@1:258	3	yes	clear p=102 >= T=97: restart run
+late_disable_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	LCDC=91@1:99d	STAT@1:259d	0	yes	clear lands 100 = T+4: line +4
+late_disable_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:101d	STAT@1:259d	3	yes	clear lands 102 = T+6: line +6
+late_disable_early_scx00_wx0f_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	SCX=00@0:127d LCDC=91@1:103d	STAT@1:255d	0	yes	clear lands 104 <= T=104: bare
+late_disable_early_scx00_wx0f_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0F	SCX=00@0:127d LCDC=91@1:105d	STAT@1:255d	3	yes	clear lands 106 = T+2: line +2
+late_disable_early_scx00_wx10_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=10	SCX=00@0:127d LCDC=91@1:103d	STAT@1:255d	0	yes	clear lands 104 <= T=105: bare
+late_disable_early_scx00_wx10_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=10	SCX=00@0:127d LCDC=91@1:105d	STAT@1:255d	3	yes	clear lands 106 = T+1: line +1
+late_disable_early_scx00_wx11_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=11	SCX=00@0:127d LCDC=91@1:105d	STAT@1:255d	0	yes	clear lands 106 <= T=106: bare
+late_disable_early_scx00_wx11_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=11	SCX=00@0:127d LCDC=91@1:107d	STAT@1:255d	3	yes	clear lands 108 = T+2: line +2
+late_disable_early_scx00_wx12_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=12	SCX=00@0:127d LCDC=91@1:105d	STAT@1:255d	0	yes	clear lands 106 <= T=107: bare
+late_disable_early_scx00_wx12_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=12	SCX=00@0:127d LCDC=91@1:107d	STAT@1:255d	3	yes	clear lands 108 = T+1: line +1
+late_disable_early_scx03_wx0f_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	SCX=03@0:178 LCDC=91@1:106	STAT@1:258	0	yes	clear lands 108 <= T=108: bare
+late_disable_early_scx03_wx0f_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=0F	SCX=03@0:198 LCDC=91@1:106	STAT@1:258	0	yes	clear p=106 <= T-1=107: bare
+late_disable_early_scx03_wx0f_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0F	SCX=03@0:178 LCDC=91@1:110	STAT@1:258	3	yes	clear lands 112 = T+4: line +4
+late_disable_early_scx03_wx0f_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=0F	SCX=03@0:198 LCDC=91@1:110	STAT@1:258	3	yes	clear p=110 >= T=108: restart run
+late_disable_early_scx03_wx10_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=10	SCX=03@0:178 LCDC=91@1:106	STAT@1:258	0	yes	clear lands 108 <= T=109: bare
+late_disable_early_scx03_wx10_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=10	SCX=03@0:198 LCDC=91@1:106	STAT@1:258	0	yes	clear p=106 <= T-1=108: bare
+late_disable_early_scx03_wx10_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=10	SCX=03@0:178 LCDC=91@1:110	STAT@1:258	3	yes	clear lands 112 = T+3: line +3
+late_disable_early_scx03_wx10_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=10	SCX=03@0:198 LCDC=91@1:110	STAT@1:258	3	yes	clear p=110 >= T=109: restart run
+late_disable_early_scx03_wx11_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=11	SCX=03@0:178 LCDC=91@1:106	STAT@1:258	0	yes	clear lands 108 <= T=110: bare
+late_disable_early_scx03_wx11_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=11	SCX=03@0:198 LCDC=91@1:106	STAT@1:258	0	yes	clear p=106 <= T-1=109: bare
+late_disable_early_scx03_wx11_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=11	SCX=03@0:178 LCDC=91@1:110	STAT@1:258	3	yes	clear lands 112 = T+2: line +2
+late_disable_early_scx03_wx11_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=11	SCX=03@0:198 LCDC=91@1:110	STAT@1:258	3	yes	clear p=110 >= T=110: restart run
+late_disable_early_scx03_wx12_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=12	SCX=03@0:178 LCDC=91@1:106	STAT@1:258	0	yes	clear lands 108 <= T=111: bare
+late_disable_early_scx03_wx12_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=12	SCX=03@0:198 LCDC=91@1:106	STAT@1:258	0	yes	clear p=106 <= T-1=110: bare
+late_disable_early_scx03_wx12_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=12	SCX=03@0:178 LCDC=91@1:110	STAT@1:258	3	yes	clear lands 112 = T+1: line +1
+late_disable_early_scx03_wx12_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=12	SCX=03@0:198 LCDC=91@1:110	STAT@1:258	0	yes	clear p=110 <= T-1=110: bare
+late_disable_early_scx03_wx12_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=12	SCX=03@0:178 LCDC=91@1:114	STAT@1:258	3	yes	clear lands 116 = T+5: line +5
+late_disable_early_scx03_wx12_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=12	SCX=03@0:198 LCDC=91@1:114	STAT@1:258	3	yes	clear p=114 >= T=111: restart run
+late_disable_late_scx00_wx0f_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	SCX=00@0:127d LCDC=91@1:107d	STAT@1:259d	0	yes	clear lands 108 = T+4: line +4
+late_disable_late_scx00_wx0f_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0F	SCX=00@0:127d LCDC=91@1:109d	STAT@1:259d	3	yes	clear lands 110 = T+6: line +6
+late_disable_late_scx00_wx10_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=10	SCX=00@0:127d LCDC=91@1:107d	STAT@1:259d	0	yes	clear lands 108 = T+3: line +3
+late_disable_late_scx00_wx10_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=10	SCX=00@0:127d LCDC=91@1:109d	STAT@1:259d	3	yes	clear lands 110 = T+5: line +5
+late_disable_late_scx03_wx0f_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	SCX=03@0:178 LCDC=91@1:106	STAT@1:262	0	yes	clear lands 108 <= T=108: bare
+late_disable_late_scx03_wx0f_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=0F	SCX=03@0:198 LCDC=91@1:106	STAT@1:262	0	yes	clear p=106 <= T-1=107: bare
+late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	SCX=03@0:178 LCDC=91@1:110	STAT@1:262	0	yes	clear lands 112 = T+4: line +4
+late_disable_late_scx03_wx0f_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=0F	SCX=03@0:198 LCDC=91@1:110	STAT@1:262	3	yes	clear p=110 >= T=108: restart run
+late_disable_late_scx03_wx0f_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0F	SCX=03@0:178 LCDC=91@1:114	STAT@1:262	3	yes	clear lands 116 = T+8: line +6
+late_disable_late_scx03_wx0f_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=0F	SCX=03@0:198 LCDC=91@1:114	STAT@1:262	3	yes	clear p=114 >= T=108: restart run
+late_disable_late_scx03_wx10_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=10	SCX=03@0:178 LCDC=91@1:106	STAT@1:262	0	yes	clear lands 108 <= T=109: bare
+late_disable_late_scx03_wx10_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=10	SCX=03@0:198 LCDC=91@1:106	STAT@1:262	0	yes	clear p=106 <= T-1=108: bare
+late_disable_late_scx03_wx10_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=10	SCX=03@0:178 LCDC=91@1:110	STAT@1:262	0	yes	clear lands 112 = T+3: line +3
+late_disable_late_scx03_wx10_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=10	SCX=03@0:198 LCDC=91@1:110	STAT@1:262	3	yes	clear p=110 >= T=109: restart run
+late_disable_late_scx03_wx10_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=10	SCX=03@0:178 LCDC=91@1:114	STAT@1:262	3	yes	clear lands 116 = T+7: line +6
+late_disable_late_scx03_wx10_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=10	SCX=03@0:198 LCDC=91@1:114	STAT@1:262	3	yes	clear p=114 >= T=109: restart run
+late_disable_late_scx03_wx11_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=11	SCX=03@0:178 LCDC=91@1:106	STAT@1:262	0	yes	clear lands 108 <= T=110: bare
+late_disable_late_scx03_wx11_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=11	SCX=03@0:198 LCDC=91@1:106	STAT@1:262	0	yes	clear p=106 <= T-1=109: bare
+late_disable_late_scx03_wx11_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=11	SCX=03@0:178 LCDC=91@1:110	STAT@1:262	0	yes	clear lands 112 = T+2: line +2
+late_disable_late_scx03_wx11_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=11	SCX=03@0:198 LCDC=91@1:110	STAT@1:262	3	yes	clear p=110 >= T=110: restart run
+late_disable_late_scx03_wx11_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=11	SCX=03@0:178 LCDC=91@1:114	STAT@1:262	3	yes	clear lands 116 = T+6: line +6
+late_disable_late_scx03_wx11_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=11	SCX=03@0:198 LCDC=91@1:114	STAT@1:262	3	yes	clear p=114 >= T=110: restart run
+late_disable_late_scx03_wx12_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=12	SCX=03@0:178 LCDC=91@1:110	STAT@1:262	0	yes	clear lands 112 = T+1: line +1
+late_disable_late_scx03_wx12_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=12	SCX=03@0:198 LCDC=91@1:110	STAT@1:262	0	yes	clear p=110 <= T-1=110: bare
+late_disable_late_scx03_wx12_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=12	SCX=03@0:178 LCDC=91@1:114	STAT@1:262	3	yes	clear lands 116 = T+5: line +5
+late_disable_late_scx03_wx12_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=12	SCX=03@0:198 LCDC=91@1:114	STAT@1:262	3	yes	clear p=114 >= T=111: restart run
+late_disable_scx2_0_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 LCDC=91@1:98	STAT@1:262	0	yes	clear lands 100 = T+1: line +1
+late_disable_scx2_0_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 LCDC=91@1:98	STAT@1:262	0	yes	clear p=98 <= T-1=98: bare
+late_disable_scx2_1_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 LCDC=91@1:102	STAT@1:262	0	yes	clear lands 104 = T+5: line +5
+late_disable_scx2_1_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 LCDC=91@1:102	STAT@1:262	3	yes	clear p=102 >= T=99: restart run
+late_disable_scx2_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 LCDC=91@1:106	STAT@1:262	3	yes	clear lands 108 = T+9: line +6
+late_disable_scx2_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 LCDC=91@1:106	STAT@1:262	3	yes	clear p=106 >= T=99: restart run
+late_disable_scx3_0_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 LCDC=91@1:98	STAT@1:262	0	yes	clear lands 100 <= T=100: bare
+late_disable_scx3_0_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 LCDC=91@1:98	STAT@1:262	0	yes	clear p=98 <= T-1=99: bare
+late_disable_scx3_1_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 LCDC=91@1:102	STAT@1:262	0	yes	clear lands 104 = T+4: line +4
+late_disable_scx3_1_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 LCDC=91@1:102	STAT@1:262	3	yes	clear p=102 >= T=100: restart run
+late_disable_scx3_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 LCDC=91@1:106	STAT@1:262	3	yes	clear lands 108 = T+8: line +6
+late_disable_scx3_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 LCDC=91@1:106	STAT@1:262	3	yes	clear p=106 >= T=100: restart run
+late_disable_scx5_0_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 LCDC=91@1:98	STAT@1:262	0	yes	clear lands 100 <= T=102: bare
+late_disable_scx5_0_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 LCDC=91@1:98	STAT@1:262	0	yes	clear p=98 <= T-1=101: bare
+late_disable_scx5_1_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 LCDC=91@1:102	STAT@1:262	0	yes	clear lands 104 = T+2: line +2
+late_disable_scx5_1_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 LCDC=91@1:102	STAT@1:262	3	yes	clear p=102 >= T=102: restart run
+late_disable_scx5_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 LCDC=91@1:106	STAT@1:262	3	yes	clear lands 108 = T+6: line +6
+late_disable_scx5_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 LCDC=91@1:106	STAT@1:262	3	yes	clear p=106 >= T=102: restart run
+late_disable_scx5_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d LCDC=91@1:105d	STAT@1:265d	0	yes	clear lands 106 = T+5: line +5
+late_disable_scx5_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d LCDC=91@1:107d	STAT@1:265d	3	yes	clear lands 108 = T+7: line +6
+late_disable_spx10_wx0f_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B7,STAT=20,WX=0F	LCDC=97@1:102	STAT@1:266		not modelled	objects on the line: object fetch cost is the pipeline plan
+late_disable_spx10_wx0f_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B7,STAT=20,WX=0F	LCDC=97@1:102	STAT@1:266		not modelled	objects on the line: object fetch cost is the pipeline plan
+late_disable_spx10_wx0f_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B7,STAT=20,WX=0F	LCDC=97@1:106	STAT@1:266		not modelled	objects on the line: object fetch cost is the pipeline plan
+late_disable_spx10_wx0f_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B7,STAT=20,WX=0F	LCDC=97@1:106	STAT@1:266		not modelled	objects on the line: object fetch cost is the pipeline plan
+late_disable_wx0f_0_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:102	STAT@1:258	0	yes	clear lands 104 <= T=105: bare
+late_disable_wx0f_0_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:102	STAT@1:258	0	yes	clear p=102 <= T-1=104: bare
+late_disable_wx0f_1_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:106	STAT@1:258	0	yes	clear lands 108 = T+3: line +3
+late_disable_wx0f_1_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:106	STAT@1:258	3	yes	clear p=106 >= T=105: restart run
+late_disable_wx0f_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:110	STAT@1:258	3	yes	clear lands 112 = T+7: line +6
+late_disable_wx0f_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:110	STAT@1:258	3	yes	clear p=110 >= T=105: restart run
+late_enable_afterVblank_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=91,STAT=20,WX=07	LCDC=B1@0:450	STAT@1:258	3	yes	start T=97
+late_enable_afterVblank_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=91,STAT=20,WX=07	LCDC=B1@0:450	STAT@1:258	3	yes	start T=97
+late_enable_afterVblank_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07	LCDC=B1@0:454	STAT@1:258	0	yes	WY latch never after m=96: bare
+late_enable_afterVblank_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=91,STAT=20,WX=07	LCDC=B1@0:454	STAT@1:258	3	yes	start T=97
+late_enable_afterVblank_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07	LCDC=B1@1:2	STAT@1:258	0	yes	WY latch never after m=96: bare
+late_enable_afterVblank_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=91,STAT=20,WX=07	LCDC=B1@1:2	STAT@1:258	0	yes	WY latch never after m=96: bare
+late_enable_afterVblank_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=91,STAT=20,WX=07	LCDC=B1@0:453d	STAT@1:259d	3	yes	start T=96
+late_enable_afterVblank_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07	LCDC=B1@0:455d	STAT@1:259d	0	yes	WY latch never after m=95: bare
+late_enable_afterVblank_ds_lcdoffset1_1_cgb04c_out3.gbc	cgb	3	LCDC=91,STAT=20,WX=07	IF=00@152:71d LCDC=B1@0:452d	STAT@1:260d	3	yes	start T=96
+late_enable_afterVblank_ds_lcdoffset1_2_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07	IF=00@152:71d LCDC=B1@0:454d	STAT@1:260d	0	yes	WY latch never after m=95: bare
+late_enable_afterVblank_lcdoffset1_1_cgb04c_out3.gbc	cgb	3	LCDC=91,STAT=20,WX=07	IF=00@152:142 LCDC=B1@0:453	STAT@1:257	3	yes	start T=97
+late_enable_afterVblank_lcdoffset1_2_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07	IF=00@152:142 LCDC=B1@1:1	STAT@1:257	0	yes	WY latch never after m=96: bare
+late_enable_ly0_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=91,STAT=20,WX=07	LCDC=B1@0:93d	STAT@0:259d	3	yes	start T=96
+late_enable_ly0_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=91,STAT=20,WX=07	LCDC=B1@0:95d	STAT@0:259d	0	yes	WY latch at 0:99 after m=95: bare
+late_reenable_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:74 LCDC=B1@1:94	STAT@1:258	3	yes	clear lands 76 <= T=97
+late_reenable_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:74 LCDC=B1@1:94	STAT@1:258	3	yes	clear p=74 <= T-1=96
+late_reenable_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	LCDC=91@1:78 LCDC=B1@1:98	STAT@1:258	0	yes	set p=98 late for T=97: bare
+late_reenable_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	LCDC=91@1:78 LCDC=B1@1:98	STAT@1:258	0	yes	set p=98 late for T=97: bare
+late_reenable_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:83d LCDC=B1@1:93d	STAT@1:259d	3	yes	clear lands 84 <= T=96
+late_reenable_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	LCDC=91@1:85d LCDC=B1@1:95d	STAT@1:259d	0	yes	set p=95 late for T=96: bare
+late_reenable_scx2_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 LCDC=91@1:74 LCDC=B1@1:94	STAT@1:262	3	yes	clear lands 76 <= T=99
+late_reenable_scx2_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 LCDC=91@1:74 LCDC=B1@1:94	STAT@1:262	3	yes	clear p=74 <= T-1=98
+late_reenable_scx2_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 LCDC=91@1:78 LCDC=B1@1:98	STAT@1:262	0	yes	set p=98 late for T=99: bare
+late_reenable_scx2_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 LCDC=91@1:78 LCDC=B1@1:98	STAT@1:262	3	yes	clear p=78 <= T-1=98
+late_reenable_scx2_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 LCDC=91@1:82 LCDC=B1@1:102	STAT@1:262	0	yes	set p=102 late for T=99: bare
+late_reenable_scx2_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 LCDC=91@1:82 LCDC=B1@1:102	STAT@1:262	0	yes	set p=102 late for T=99: bare
+late_reenable_scx3_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 LCDC=91@1:74 LCDC=B1@1:94	STAT@1:262	3	yes	clear lands 76 <= T=100
+late_reenable_scx3_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 LCDC=91@1:74 LCDC=B1@1:94	STAT@1:262	3	yes	clear p=74 <= T-1=99
+late_reenable_scx3_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 LCDC=91@1:78 LCDC=B1@1:98	STAT@1:262	0	yes	set p=98 late for T=100: bare
+late_reenable_scx3_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 LCDC=91@1:78 LCDC=B1@1:98	STAT@1:262	3	yes	clear p=78 <= T-1=99
+late_reenable_scx3_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 LCDC=91@1:82 LCDC=B1@1:102	STAT@1:262	0	yes	set p=102 late for T=100: bare
+late_reenable_scx3_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 LCDC=91@1:82 LCDC=B1@1:102	STAT@1:262	0	yes	set p=102 late for T=100: bare
+late_reenable_scx5_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 LCDC=91@1:78 LCDC=B1@1:98	STAT@1:262	3	yes	clear lands 80 <= T=102
+late_reenable_scx5_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 LCDC=91@1:78 LCDC=B1@1:98	STAT@1:262	3	yes	clear p=78 <= T-1=101
+late_reenable_scx5_2_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 LCDC=91@1:82 LCDC=B1@1:102	STAT@1:262	0	yes	set p=102 late for T=102: bare
+late_reenable_scx5_2_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 LCDC=91@1:82 LCDC=B1@1:102	STAT@1:262	3	yes	clear p=82 <= T-1=101
+late_reenable_scx5_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 LCDC=91@1:86 LCDC=B1@1:106	STAT@1:262	0	yes	set p=106 late for T=102: bare
+late_reenable_scx5_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 LCDC=91@1:86 LCDC=B1@1:106	STAT@1:262	0	yes	set p=106 late for T=102: bare
+late_reenable_scx5_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d LCDC=91@1:89d LCDC=B1@1:99d	STAT@1:265d	3	yes	clear lands 90 <= T=101
+late_reenable_scx5_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d LCDC=91@1:91d LCDC=B1@1:101d	STAT@1:265d	0	yes	set p=101 late for T=101: bare
+late_reenable_wx0f_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:82 LCDC=B1@1:102	STAT@1:258	3	yes	clear lands 84 <= T=105
+late_reenable_wx0f_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:82 LCDC=B1@1:102	STAT@1:258	3	yes	clear p=82 <= T-1=104
+late_reenable_wx0f_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:86 LCDC=B1@1:106	STAT@1:258	0	yes	set p=106 late for T=105: bare
+late_reenable_wx0f_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=0F	LCDC=91@1:86 LCDC=B1@1:106	STAT@1:258	0	yes	set p=106 late for T=105: bare
+late_scx_late_disable_0_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=27	SCX=04@1:90 LCDC=91@1:126	STAT@1:258	0	yes	clear lands 128 <= T=129: bare
+late_scx_late_disable_0_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=27	SCX=04@1:90 LCDC=91@1:126	STAT@1:258	0	yes	clear p=126 <= T-1=128: bare
+late_scx_late_disable_1_dmg08_out3_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=27	SCX=04@1:90 LCDC=91@1:130	STAT@1:258	0	yes	clear lands 132 = T+3: line +3
+late_scx_late_disable_1_dmg08_out3_cgb04c_out0.gbc	dmg	3	LCDC=B1,STAT=20,WX=27	SCX=04@1:90 LCDC=91@1:130	STAT@1:258	3	yes	clear p=130 >= T=129: restart run
+late_scx_late_disable_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=27	SCX=04@1:90 LCDC=91@1:134	STAT@1:258	3	yes	clear lands 136 = T+7: line +6
+late_scx_late_disable_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=27	SCX=04@1:90 LCDC=91@1:134	STAT@1:258	3	yes	clear p=134 >= T=129: restart run
+late_wx_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	WX=FF@1:94	STAT@1:258	0	yes	WX=FF no match on the line: bare
+late_wx_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	WX=FF@1:94	STAT@1:258	0	yes	WX=FF no match on the line: bare
+late_wx_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	WX=FF@1:98	STAT@1:258	3	yes	start T=97
+late_wx_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	WX=FF@1:98	STAT@1:258	3	yes	start T=97
+late_wx_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	WX=FF@1:93d	STAT@1:259d	0	yes	WX=FF no match on the line: bare
+late_wx_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	WX=FF@1:95d	STAT@1:259d	3	yes	start T=96
+late_wx_ff_07_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=FF	WX=07@1:94	STAT@1:258	3	yes	start T=97
+late_wx_ff_07_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=FF	WX=07@1:94	STAT@1:258	3	yes	start T=97
+late_wx_ff_07_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=FF	WX=07@1:98	STAT@1:258	0	yes	WX=100 no match on the line: bare
+late_wx_ff_07_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=FF	WX=07@1:98	STAT@1:258	0	yes	WX=100 no match on the line: bare
+late_wx_ff_0f_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=FF	WX=0F@1:102	STAT@1:258	3	yes	start T=105
+late_wx_ff_0f_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=FF	WX=0F@1:102	STAT@1:258	3	yes	start T=105
+late_wx_ff_0f_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=FF	WX=0F@1:106	STAT@1:258	0	yes	WX=100 no match on the line: bare
+late_wx_ff_0f_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=FF	WX=0F@1:106	STAT@1:258	0	yes	WX=100 no match on the line: bare
+late_wx_scx2_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 WX=FF@1:94	STAT@1:262	0	yes	WX=FF no match on the line: bare
+late_wx_scx2_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 WX=FF@1:94	STAT@1:262	0	yes	WX=FF no match on the line: bare
+late_wx_scx2_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:178 WX=FF@1:98	STAT@1:262	3	yes	start T=99
+late_wx_scx2_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:198 WX=FF@1:98	STAT@1:262	3	yes	start T=99
+late_wx_scx3_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 WX=FF@1:94	STAT@1:262	0	yes	WX=FF no match on the line: bare
+late_wx_scx3_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 WX=FF@1:94	STAT@1:262	0	yes	WX=FF no match on the line: bare
+late_wx_scx3_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 WX=FF@1:98	STAT@1:262	3	yes	start T=100
+late_wx_scx3_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 WX=FF@1:98	STAT@1:262	0	yes	WX=FF no match on the line: bare
+late_wx_scx3_3_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:178 WX=FF@1:102	STAT@1:262	3	yes	start T=100
+late_wx_scx3_3_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:198 WX=FF@1:102	STAT@1:262	3	yes	start T=100
+late_wx_scx5_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 WX=FF@1:98	STAT@1:262	0	yes	WX=FF no match on the line: bare
+late_wx_scx5_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 WX=FF@1:98	STAT@1:262	0	yes	WX=FF no match on the line: bare
+late_wx_scx5_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:178 WX=FF@1:102	STAT@1:262	3	yes	start T=102
+late_wx_scx5_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:198 WX=FF@1:102	STAT@1:262	3	yes	start T=102
+late_wx_scx5_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d WX=FF@1:99d	STAT@1:265d	0	yes	WX=FF no match on the line: bare
+late_wx_scx5_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d WX=FF@1:101d	STAT@1:265d	3	yes	start T=101
+late_wx_wx03_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=03	WX=FF@1:90	STAT@1:258	0	yes	WX=FF no match on the line: bare
+late_wx_wx03_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=03	WX=FF@1:90	STAT@1:258	0	yes	WX=FF no match on the line: bare
+late_wx_wx03_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=03	WX=FF@1:94	STAT@1:258	3	yes	start T=93
+late_wx_wx03_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=03	WX=FF@1:94	STAT@1:258	3	yes	start T=93
+late_wx_wx0f_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0F	WX=FF@1:102	STAT@1:258	0	yes	WX=FF no match on the line: bare
+late_wx_wx0f_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=0F	WX=FF@1:102	STAT@1:258	0	yes	WX=FF no match on the line: bare
+late_wx_wx0f_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0F	WX=FF@1:106	STAT@1:258	3	yes	start T=105
+late_wx_wx0f_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=0F	WX=FF@1:106	STAT@1:258	3	yes	start T=105
+late_wy_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:2	STAT@0:258	0	yes	WY latch never after m=96: bare
+late_wy_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:2	STAT@0:258	0	yes	WY latch never after m=96: bare
+late_wy_2_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:6	STAT@0:258	3	yes	start T=97
+late_wy_2_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:6	STAT@0:258	3	yes	start T=97
+late_wy_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:5d	STAT@0:259d	0	yes	WY latch never after m=95: bare
+late_wy_ds_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07	WY=FF@0:7d	STAT@0:259d	3	yes	start T=96
+late_wy_ds_lcdoffset1_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07	IF=00@151:81d WY=FF@0:4d	STAT@0:260d	0	yes	WY latch never after m=95: bare
+late_wy_ds_lcdoffset1_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07	IF=00@151:81d WY=FF@0:6d	STAT@0:260d	3	yes	start T=96
+late_wy_lcdoffset1_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,LYC=99,STAT=40,WX=07	IF=00@151:162 WY=FF@0:5	STAT@0:257	0	yes	WY latch never after m=96: bare
+late_wy_lcdoffset1_2_cgb04c_out3.gbc	cgb	3	LCDC=B1,LYC=99,STAT=40,WX=07	IF=00@151:162 WY=FF@0:9	STAT@0:257	3	yes	start T=97
+m2int_wx00_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=00	SCX=00@0:174	STAT@1:258	3	yes	start T=90
+m2int_wx00_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=00	SCX=00@0:194	STAT@1:258	3	yes	start T=90
+m2int_wx00_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=00	SCX=00@0:174	STAT@1:262	0	yes	start T=90
+m2int_wx00_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=00	SCX=00@0:194	STAT@1:262	0	yes	start T=90
+m2int_wx03_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=03	SCX=00@0:174	STAT@1:258	3	yes	start T=93
+m2int_wx03_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=03	SCX=00@0:194	STAT@1:258	3	yes	start T=93
+m2int_wx03_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=03	SCX=00@0:174	STAT@1:262	0	yes	start T=93
+m2int_wx03_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=03	SCX=00@0:194	STAT@1:262	0	yes	start T=93
+m2int_wx03_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=03	SCX=00@0:127d	STAT@1:259d	3	yes	start T=92
+m2int_wx03_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=03	SCX=00@0:127d	STAT@1:261d	0	yes	start T=92
+m2int_wx03_scx2_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=03	SCX=02@0:174	STAT@1:262	3	yes	start T=95
+m2int_wx03_scx2_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=03	SCX=02@0:194	STAT@1:262	3	yes	start T=95
+m2int_wx03_scx2_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=03	SCX=02@0:174	STAT@1:266	0	yes	start T=95
+m2int_wx03_scx2_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=03	SCX=02@0:194	STAT@1:266	0	yes	start T=95
+m2int_wx03_scx3_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=03	SCX=03@0:174	STAT@1:262	3	yes	start T=96
+m2int_wx03_scx3_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=03	SCX=03@0:194	STAT@1:262	3	yes	start T=96
+m2int_wx03_scx3_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=03	SCX=03@0:174	STAT@1:266	0	yes	start T=96
+m2int_wx03_scx3_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=03	SCX=03@0:194	STAT@1:266	0	yes	start T=96
+m2int_wx03_scx5_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=03	SCX=05@0:174	STAT@1:262	3	yes	start T=98
+m2int_wx03_scx5_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=03	SCX=05@0:194	STAT@1:262	3	yes	start T=98
+m2int_wx03_scx5_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=03	SCX=05@0:174	STAT@1:266	0	yes	start T=98
+m2int_wx03_scx5_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=03	SCX=05@0:194	STAT@1:266	0	yes	start T=98
+m2int_wx03_scx5_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=03	SCX=05@0:127d	STAT@1:265d	3	yes	start T=97
+m2int_wx03_scx5_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=03	SCX=05@0:127d	STAT@1:267d	0	yes	start T=97
+m2int_wx07_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07		STAT@1:258	3	yes	start T=97
+m2int_wx07_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07		STAT@1:258	3	yes	start T=97
+m2int_wx07_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07		STAT@1:262	0	yes	start T=97
+m2int_wx07_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07		STAT@1:262	0	yes	start T=97
+m2int_wx07_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07		STAT@1:259d	3	yes	start T=96
+m2int_wx07_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07		STAT@1:261d	0	yes	start T=96
+m2int_wx07_scx2_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:174	STAT@1:262	3	yes	start T=99
+m2int_wx07_scx2_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=02@0:194	STAT@1:262	3	yes	start T=99
+m2int_wx07_scx2_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:174	STAT@1:266	0	yes	start T=99
+m2int_wx07_scx2_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=02@0:194	STAT@1:266	0	yes	start T=99
+m2int_wx07_scx3_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:174	STAT@1:262	3	yes	start T=100
+m2int_wx07_scx3_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=03@0:194	STAT@1:262	3	yes	start T=100
+m2int_wx07_scx3_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:174	STAT@1:266	0	yes	start T=100
+m2int_wx07_scx3_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=03@0:194	STAT@1:266	0	yes	start T=100
+m2int_wx07_scx5_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:174	STAT@1:262	3	yes	start T=102
+m2int_wx07_scx5_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:194	STAT@1:262	3	yes	start T=102
+m2int_wx07_scx5_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:174	STAT@1:266	0	yes	start T=102
+m2int_wx07_scx5_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:194	STAT@1:266	0	yes	start T=102
+m2int_wx07_scx5_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d	STAT@1:265d	3	yes	start T=101
+m2int_wx07_scx5_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=07	SCX=05@0:127d	STAT@1:267d	0	yes	start T=101
+m2int_wx0C_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=0C		STAT@1:259d	3	yes	start T=101
+m2int_wx0C_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=0C		STAT@1:261d	0	yes	start T=101
+m2int_wx17_wxA5_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=17	WX=A5@1:166	STAT@1:258	3	yes	start T=113
+m2int_wx17_wxA5_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=17	WX=A5@1:166	STAT@1:258	3	yes	start T=113
+m2int_wx17_wxA5_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=17	WX=A5@1:166	STAT@1:262	0	yes	start T=113
+m2int_wx17_wxA5_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=17	WX=A5@1:166	STAT@1:262	0	yes	start T=113
+m2int_wx57_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=57		STAT@1:259d	3	yes	start T=176
+m2int_wx57_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=57		STAT@1:261d	0	yes	start T=176
+m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A5	SCX=00@0:174 STAT=08@1:54 IF=00@1:70	IF@1:258	0	yes	start T=255; mode-0 interrupt R=262
+m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A5	SCX=00@0:194 STAT=08@1:54 IF=00@1:70	IF@1:258	0	yes	start T=255; mode-0 interrupt R=262
+m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc	cgb	2	LCDC=B1,STAT=20,WX=A5	SCX=00@0:174 STAT=08@1:54 IF=00@1:70	IF@1:262	2	yes	start T=255; mode-0 interrupt R=262
+m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc	dmg	2	LCDC=B1,STAT=20,WX=A5	SCX=00@0:194 STAT=08@1:54 IF=00@1:70	IF@1:262	2	yes	start T=255; mode-0 interrupt R=262
+m2int_wxA5_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A5	SCX=00@0:174	STAT@1:258	3	yes	start T=255
+m2int_wxA5_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=A5	SCX=00@0:194	STAT@1:258	3	yes	start T=255
+m2int_wxA5_m3stat_2_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A5	SCX=00@0:174	STAT@1:262	0	yes	start T=255
+m2int_wxA5_m3stat_2_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A5	SCX=00@0:194	STAT@1:262	0	yes	start T=255
+m2int_wxA6_firstline_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=01	SCX=00@0:194	STAT@1:254	3	yes	start T=256
+m2int_wxA6_firstline_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=A6,WY=01	SCX=00@0:186	STAT@1:254	3	yes	DMG WX=166: line ends with the request
+m2int_wxA6_firstline_m3stat_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=01	SCX=00@0:194	STAT@1:258	3	yes	start T=256
+m2int_wxA6_firstline_m3stat_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=01	SCX=00@0:186	STAT@1:258	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_firstline_m3stat_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6,WY=01	SCX=00@0:194	STAT@1:262	0	yes	start T=256
+m2int_wxA6_firstline_m3stat_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=01	SCX=00@0:186	STAT@1:262	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:174 STAT=08@1:54 IF=00@1:70	IF@1:254	0	yes	start T=256; CGB WX=166 restart does not delay the interrupt; mode-0 interrupt R=256
+m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:194 STAT=08@1:54 IF=00@1:70	IF@1:254	0	yes	DMG WX=166: line ends with the request; mode-0 interrupt R=256
+m2int_wxA6_m0irq2_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:174 STAT=08@1:54 IF=00@1:70	IF@1:254	0	yes	start T=256; CGB WX=166 restart does not delay the interrupt; mode-0 interrupt R=256
+m2int_wxA6_m0irq2_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:194 STAT=08@1:54 IF=00@1:70	IF@1:254	0	yes	DMG WX=166: line ends with the request; mode-0 interrupt R=256
+m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2.gbc	cgb	2	LCDC=B1,STAT=20,WX=A6	SCX=00@0:174 STAT=08@1:54 IF=00@1:70	IF@1:258	2	yes	start T=256; CGB WX=166 restart does not delay the interrupt; mode-0 interrupt R=256
+m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2.gbc	dmg	2	LCDC=B1,STAT=20,WX=A6	SCX=00@0:194 STAT=08@1:54 IF=00@1:70	IF@1:258	2	yes	DMG WX=166: line ends with the request; mode-0 interrupt R=256
+m2int_wxA6_m0irq_2_dmg08_cgb04c_out2.gbc	cgb	2	LCDC=B1,STAT=20,WX=A6	SCX=00@0:174 STAT=08@1:54 IF=00@1:70	IF@1:258	2	yes	start T=256; CGB WX=166 restart does not delay the interrupt; mode-0 interrupt R=256
+m2int_wxA6_m0irq_2_dmg08_cgb04c_out2.gbc	dmg	2	LCDC=B1,STAT=20,WX=A6	SCX=00@0:194 STAT=08@1:54 IF=00@1:70	IF@1:258	2	yes	DMG WX=166: line ends with the request; mode-0 interrupt R=256
+m2int_wxA6_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=00@0:194	STAT@1:254	3	yes	start T=256
+m2int_wxA6_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=00@0:186	STAT@1:254	3	yes	DMG WX=166: line ends with the request
+m2int_wxA6_m3stat_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=00@0:194	STAT@1:258	3	yes	start T=256
+m2int_wxA6_m3stat_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=00@0:186	STAT@1:258	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_m3stat_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=00@0:194	STAT@1:262	0	yes	start T=256
+m2int_wxA6_m3stat_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=00@0:186	STAT@1:262	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6		STAT@1:259d	3	yes	start T=255
+m2int_wxA6_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6		STAT@1:261d	0	yes	start T=255
+m2int_wxA6_oambusyread_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:198	OAM@1:258		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_oambusyread_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:190	OAM@1:258		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_oambusyread_2_dmg08_out5_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:198	OAM@1:262		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_oambusyread_2_dmg08_out5_cgb04c_out0.gbc	dmg	5	LCDC=B1,STAT=20,WX=A6	SCX=00@0:190	OAM@1:262		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_oambusyread_3_dmg08_out5_cgb_xout1.gbc	dmg	5	LCDC=B1,STAT=20,WX=A6	SCX=00@0:190	OAM@1:266		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_oambusyread_4_dmg08_cgb04c_out5.gbc	cgb	5	LCDC=B1,STAT=20,WX=A6	SCX=00@0:198	OAM@1:270		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_oambusyread_4_dmg08_cgb04c_out5.gbc	dmg	5	LCDC=B1,STAT=20,WX=A6	SCX=00@0:190	OAM@1:270		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_scx2_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:194	STAT@1:254	3	yes	start T=258
+m2int_wxA6_scx2_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:186	STAT@1:254	3	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx2_m3stat_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:194	STAT@1:258	3	yes	start T=258
+m2int_wxA6_scx2_m3stat_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:186	STAT@1:258	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx2_m3stat_3_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:194	STAT@1:262	3	yes	start T=258
+m2int_wxA6_scx2_m3stat_3_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:186	STAT@1:262	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx2_m3stat_4_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:194	STAT@1:266	0	yes	start T=258
+m2int_wxA6_scx2_m3stat_4_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=02@0:186	STAT@1:266	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx3_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:194	STAT@1:254	3	yes	start T=259
+m2int_wxA6_scx3_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:186	STAT@1:254	3	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx3_m3stat_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:194	STAT@1:258	3	yes	start T=259
+m2int_wxA6_scx3_m3stat_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:186	STAT@1:258	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx3_m3stat_3_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:194	STAT@1:262	3	yes	start T=259
+m2int_wxA6_scx3_m3stat_3_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:186	STAT@1:262	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx3_m3stat_4_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:194	STAT@1:266	0	yes	start T=259
+m2int_wxA6_scx3_m3stat_4_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=03@0:186	STAT@1:266	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx5_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=05@0:194	STAT@1:258	3	yes	start T=261
+m2int_wxA6_scx5_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=05@0:186	STAT@1:258	3	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx5_m3stat_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=05@0:194	STAT@1:262	3	yes	start T=261
+m2int_wxA6_scx5_m3stat_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=05@0:186	STAT@1:262	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx5_m3stat_3_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=05@0:194	STAT@1:266	0	yes	start T=261
+m2int_wxA6_scx5_m3stat_3_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6,WY=00	SCX=05@0:186	STAT@1:266	0	yes	DMG WX=166: line ends with the request
+m2int_wxA6_scx5_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=A6	SCX=05@0:127d	STAT@1:265d	3	yes	start T=260
+m2int_wxA6_scx5_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6	SCX=05@0:127d	STAT@1:267d	0	yes	start T=260
+m2int_wxA6_spxA7_m0irq_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B7,STAT=20,WX=A6	STAT=08@1:54 IF=00@1:70	IF@1:254		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m0irq_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B7,STAT=20,WX=A6	STAT=08@1:54 IF=00@1:70	IF@1:254		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m0irq_2_dmg08_cgb04c_out2.gbc	cgb	2	LCDC=B7,STAT=20,WX=A6	STAT=08@1:54 IF=00@1:70	IF@1:258		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m0irq_2_dmg08_cgb04c_out2.gbc	dmg	2	LCDC=B7,STAT=20,WX=A6	STAT=08@1:54 IF=00@1:70	IF@1:258		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_1_dmg08_cgb04c_out3.gbc	cgb	3	LCDC=B7,STAT=20,WX=A6		STAT@1:258		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_1_dmg08_cgb04c_out3.gbc	dmg	3	LCDC=B7,STAT=20,WX=A6		STAT@1:258		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_2_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B7,STAT=20,WX=A6		STAT@1:262		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_2_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B7,STAT=20,WX=A6		STAT@1:262		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_4_dmg08_out0_cgb04c_out3.gbc	cgb	3	LCDC=B7,STAT=20,WX=A6		STAT@1:270		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_4_dmg08_out0_cgb04c_out3.gbc	dmg	0	LCDC=B7,STAT=20,WX=A6		STAT@1:270		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_5_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B7,STAT=20,WX=A6		STAT@1:274		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_spxA7_m3stat_5_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B7,STAT=20,WX=A6		STAT@1:274		not modelled	objects on the line: object fetch cost is the pipeline plan
+m2int_wxA6_vrambusyread_1_dmg08_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:198	VRAM@1:258		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_vrambusyread_1_dmg08_cgb04c_out0.gbc	dmg	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:190	VRAM@1:258		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_vrambusyread_2_dmg08_out5_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A6	SCX=00@0:198	VRAM@1:262		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_vrambusyread_2_dmg08_out5_cgb04c_out0.gbc	dmg	5	LCDC=B1,STAT=20,WX=A6	SCX=00@0:190	VRAM@1:262		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_vrambusyread_3_dmg08_cgb04c_out5.gbc	cgb	5	LCDC=B1,STAT=20,WX=A6	SCX=00@0:198	VRAM@1:266		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA6_vrambusyread_3_dmg08_cgb04c_out5.gbc	dmg	5	LCDC=B1,STAT=20,WX=A6	SCX=00@0:190	VRAM@1:266		consistent	OAM/VRAM read after mode 3 (result in the out value): unlocked in (258, 262] on DMG (WX=166 adds nothing), after 262 on CGB (the WX=166 restart adds 6); lock timing is the access-lock code
+m2int_wxA7_m3stat_ds_1_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A7		STAT@1:259d	0	yes	WX=A7 no match on the line: bare
+m2int_wxA7_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20,WX=A7		STAT@1:261d	0	yes	WX=A7 no match on the line: bare
+m2int_wxDefault_m3stat_ds_1_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20		STAT@1:259d	3	yes	start T=89
+m2int_wxDefault_m3stat_ds_2_cgb04c_out0.gbc	cgb	0	LCDC=B1,STAT=20		STAT@1:261d	0	yes	start T=89
+on_screen/late_wx_ds_1.gbc	cgb	picture	LCDC=F1,STAT=20,WX=07	WX=FF@1:93d WX=07@1:265d WX=FF@2:93d WX=07@2:265d WX=FF@3:93d WX=07@3:265d WX=FF@4:93d WX=07@4:265d WX=FF@5:93d WX=07@5:265d			yes (by hand)	WX 07->FF sampled at 93d lands on the match dot m=95: no start (lines 1-143); line 0 handler 2 dots late (95d): drawn
+on_screen/late_wx_ds_2.gbc	cgb	picture	LCDC=F1,STAT=20,WX=07	WX=FF@1:95d WX=07@1:265d WX=FF@2:95d WX=07@2:265d WX=FF@3:95d WX=07@3:265d WX=FF@4:95d WX=07@4:265d WX=FF@5:95d WX=07@5:265d			yes (by hand)	WX write at 95d lands at 96 = m+1: the start is taken on every line
+on_screen/weon_wx18_weoff_weon_wx80.gbc	cgb	picture	LCDC=F1,STAT=20,WX=18,WY=10	WX=18@1:54 LCDC=D1@1:182 WX=80@1:202 LCDC=F1@1:218 WX=18@2:54 LCDC=D1@2:182 WX=80@2:202 LCDC=F1@2:218 WX=18@3:54 LCDC=D1@3:182			yes (by hand)	two starts a line (WX 24, then WX 128 after the clear at 182 / set at 218): each starts at window column 0 (column counter cleared while LCDC.5 is clear); the row counter advances once per start: 2 rows a line
+on_screen/weon_wx18_weoff_weon_wx80.gbc	dmg	picture	LCDC=F1,STAT=20,WX=18,WY=10	WX=18@1:54 LCDC=D1@1:182 WX=80@1:202 LCDC=F1@1:218 WX=18@2:54 LCDC=D1@2:182 WX=80@2:202 LCDC=F1@2:218 WX=18@3:54 LCDC=D1@3:182			yes (by hand)	two starts a line (WX 24, then WX 128 after the clear at 182 / set at 218): each starts at window column 0 (column counter cleared while LCDC.5 is clear); the row counter advances once per start: 2 rows a line
+on_screen/wx17_weoff_wxA5_weon.gbc	cgb	picture	LCDC=F1,STAT=20,WX=17,WY=10	WX=A5@1:178 LCDC=D1@1:198 WX=17@1:410 LCDC=F1@1:430 WX=A5@2:178 LCDC=D1@2:198 WX=17@2:410 LCDC=F1@2:430 WX=A5@3:178 LCDC=D1@3:198			yes (by hand)	drawn window ends at x 112: the CGB clear lands after the number read of the tile at x 104
+on_screen/wx17_weoff_wxA5_weon.gbc	dmg	picture	LCDC=F1,STAT=20,WX=17,WY=10	WX=A5@1:178 LCDC=D1@1:198 WX=17@1:410 LCDC=F1@1:430 WX=A5@2:178 LCDC=D1@2:198 WX=17@2:410 LCDC=F1@2:430 WX=A5@3:178 LCDC=D1@3:198			yes (by hand)	drawn window ends at x 104: the clear sampled at 198 lands before the number read of the tile at x 104
+on_screen/wx17_wxA5.gbc	cgb	picture	LCDC=F1,STAT=20,WX=17,WY=10	WX=A5@1:178 WX=17@1:406 WX=A5@2:178 WX=17@2:406 WX=A5@3:178 WX=17@3:406 WX=A5@4:178 WX=17@4:406 WX=A5@5:178 WX=17@5:406			yes (by hand)	WX rewritten to 165 inside a drawn window: no restart, no inserted pixel (the match is not on a tile's last pixel)
+on_screen/wx17_wxA5.gbc	dmg	picture	LCDC=F1,STAT=20,WX=17,WY=10	WX=A5@1:178 WX=17@1:406 WX=A5@2:178 WX=17@2:406 WX=A5@3:178 WX=17@3:406 WX=A5@4:178 WX=17@4:406 WX=A5@5:178 WX=17@5:406			yes (by hand)	WX rewritten to 165 inside a drawn window: no restart, no inserted pixel (the match is not on a tile's last pixel)
+on_screen/wxA5_weoff_at_xposA5.gbc	cgb	picture	LCDC=F1,STAT=20,WX=A5,WY=10	LCDC=D1@1:178 LCDC=F1@1:406 LCDC=D1@2:178 LCDC=F1@2:406 LCDC=D1@3:178 LCDC=F1@3:406 LCDC=D1@4:178 LCDC=F1@4:406 LCDC=D1@5:178 LCDC=F1@5:406			yes (by hand)	a WX=165 request is dropped by the next pixel sample; the HBlank LCDC.5 set starts nothing
+on_screen/wxA5_weoff_at_xposA5.gbc	dmg	picture	LCDC=F1,STAT=20,WX=A5,WY=10	LCDC=D1@1:178 LCDC=F1@1:406 LCDC=D1@2:178 LCDC=F1@2:406 LCDC=D1@3:178 LCDC=F1@3:406 LCDC=D1@4:178 LCDC=F1@4:406 LCDC=D1@5:178 LCDC=F1@5:406			yes (by hand)	a WX=165 request is dropped by the next pixel sample; the HBlank LCDC.5 set starts nothing
+on_screen/wxA6_3.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_3.gbc	dmg	picture			LY@0:22		yes (by hand)	WY 72: line 0 carried, lines 73-78 rows 2-7 (two episodes before line 73)
+on_screen/wxA6_late_we_reenable_1.gbc	cgb	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:78 LCDC=D1@2:42 LCDC=F1@2:78 LCDC=D1@3:42 LCDC=F1@3:78 LCDC=D1@4:42 LCDC=F1@4:78 LCDC=D1@5:42 LCDC=F1@5:78			yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_late_we_reenable_1.gbc	dmg	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:78 LCDC=D1@2:42 LCDC=F1@2:78 LCDC=D1@3:42 LCDC=F1@3:78 LCDC=D1@4:42 LCDC=F1@4:78 LCDC=D1@5:42 LCDC=F1@5:78			yes (by hand)	carried request still held when LCDC.5 is set at 78 (line 0 at 80): window from the line start
+on_screen/wxA6_late_we_reenable_2.gbc	cgb	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:82 LCDC=D1@2:42 LCDC=F1@2:82 LCDC=D1@3:42 LCDC=F1@3:82 LCDC=D1@4:42 LCDC=F1@4:82 LCDC=D1@5:42 LCDC=F1@5:82			yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_late_we_reenable_2.gbc	dmg	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:82 LCDC=D1@2:42 LCDC=F1@2:82 LCDC=D1@3:42 LCDC=F1@3:82 LCDC=D1@4:42 LCDC=F1@4:82 LCDC=D1@5:42 LCDC=F1@5:82			yes (by hand)	set at 82 (line 0 at 84): still held
+on_screen/wxA6_late_we_reenable_3.gbc	cgb	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:86 LCDC=D1@2:42 LCDC=F1@2:86 LCDC=D1@3:42 LCDC=F1@3:86 LCDC=D1@4:42 LCDC=F1@4:86 LCDC=D1@5:42 LCDC=F1@5:86			yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_late_we_reenable_3.gbc	dmg	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:86 LCDC=D1@2:42 LCDC=F1@2:86 LCDC=D1@3:42 LCDC=F1@3:86 LCDC=D1@4:42 LCDC=F1@4:86 LCDC=D1@5:42 LCDC=F1@5:86			yes (by hand)	set at 86 catches the request (lines 17-143); line 0 at 88 does not: the line's first pixel sample clears it in (86, 88]
+on_screen/wxA6_late_we_reenable_4.gbc	cgb	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:90 LCDC=D1@2:42 LCDC=F1@2:90 LCDC=D1@3:42 LCDC=F1@3:90 LCDC=D1@4:42 LCDC=F1@4:90 LCDC=D1@5:42 LCDC=F1@5:90			yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_late_we_reenable_4.gbc	dmg	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:42 LCDC=F1@1:90 LCDC=D1@2:42 LCDC=F1@2:90 LCDC=D1@3:42 LCDC=F1@3:90 LCDC=D1@4:42 LCDC=F1@4:90 LCDC=D1@5:42 LCDC=F1@5:90			yes (by hand)	set at 90: request already cleared, no window
+on_screen/wxA6_scx7.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_scx7.gbc	dmg	picture			LY@0:22		yes (by hand)	carried start precedes the fine-scroll discard: 7 window pixels discarded (x 0 shows column 1 pixel 7)
+on_screen/wxA6_weoff_at_xposA6.gbc	cgb	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:178 LCDC=F1@1:406 LCDC=D1@2:178 LCDC=F1@2:406 LCDC=D1@3:178 LCDC=F1@3:406 LCDC=D1@4:178 LCDC=F1@4:406 LCDC=D1@5:178 LCDC=F1@5:406			yes (by hand)	LCDC.5 clear at the match: no start; no carried request
+on_screen/wxA6_weoff_at_xposA6.gbc	dmg	picture	LCDC=F1,STAT=20,WX=A6,WY=10	LCDC=D1@1:178 LCDC=F1@1:406 LCDC=D1@2:178 LCDC=F1@2:406 LCDC=D1@3:178 LCDC=F1@3:406 LCDC=D1@4:178 LCDC=F1@4:406 LCDC=D1@5:178 LCDC=F1@5:406			yes (by hand)	the WX=166 request survives the LCDC.5 clear at 178; the set at 406 starts an HBlank episode; two episodes a line from line 17 (2 rows a line); line 0 carried from line 143
+on_screen/wxA6_wy00.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_wy00.gbc	dmg	picture			LY@0:22		yes (by hand)	carried request: every line in window mode from its start, column 1 at x 0 (column 0 in the pre-display positions), line y row y; line 0 from line 143
+on_screen/wxA6_wy01.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_wy01.gbc	dmg	picture			LY@0:22		yes (by hand)	line 0 carried from line 143, line 1 bare (latch not set at line 0's end), line y >= 2 row y
+on_screen/wxA6_wy01_weoff_ly02.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_wy01_weoff_ly02.gbc	dmg	picture			LY@0:22		yes (by hand)	line 0 carried; the clear on line 2 ends the window before mode 3; LCDC.5 back on in VBlank
+on_screen/wxA6_wy01_weoff_ly02_weon_ly60.gbc	cgb	picture			LY@144:246		yes (by hand)	the WY latch survives the LCDC.5 clear on line 2: window at x 159 from line 96, row 8 on line 103
+on_screen/wxA6_wy01_weoff_ly02_weon_ly60.gbc	dmg	picture			LY@0:22		yes (by hand)	window back at LY 96 with row 3: the counter counted the line-2 episode cut by the clear
+on_screen/wxA6_wy01_wxA5_ly02.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_wy01_wxA5_ly02.gbc	dmg	picture			LY@0:22		yes (by hand)	line 2 carried from line 1; WX 165 from line 3: pixels 158-159, row 8 on line 9
+on_screen/wxA6_wy01_wxA7_ly02.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_wy01_wxA7_ly02.gbc	dmg	picture			LY@0:22		yes (by hand)	line 2 carried; WX 167 never matches
+on_screen/wxA6_wy8F.gbc	cgb	picture			LY@144:246		yes (by hand)	CGB WX=166: one window pixel at x 159, one row a line from the latch line, no carried request
+on_screen/wxA6_wy8F.gbc	dmg	picture			LY@0:22		yes (by hand)	only line 0 (carried from line 143, where LY = WY)
+reenable_ds_cgb04c_out3.gbc	cgb	3	LCDC=B1,STAT=20,WX=07	LCDC=91@1:27d LCDC=B1@1:37d	STAT@1:259d	3	yes	clear lands 28 <= T=96
