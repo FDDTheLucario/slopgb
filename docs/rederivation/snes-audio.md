@@ -49,8 +49,11 @@ The snes_spc copyright notice now travels with the ported files (a header
 line each) and `THIRD_PARTY_LICENSES.md`. bsnes's own `sfc/dsp` is the same
 snes_spc file under its LGPL notice; whether `dsp/echo.rs` came from that or
 from higan's GPL-3.0-or-later rewrite, its citation does not say. ares
-(`99a40a48`, ISC) has SPC700 routines of the same names as bsnes. The IPL
-ROM and the N-SPC data stay a decision for the user.
+(`99a40a48`, ISC) has SPC700 routines of the same names as bsnes. Decided
+by the user on 2026-12-07: the N-SPC volume chain and tables are kept, the
+disassembly accepted and recorded in `THIRD_PARTY_LICENSES.md`; the IPL ROM
+is replaced by a clean-room program with the same behaviour at the SPC700's
+boundary, and stays in the tree until that lands.
 
 SPC700 SingleStepTests baseline on `rederive` `1cd500b3`:
 `SPC700_TESTS_DIR=~/.cache/slopgb-evidence/spc700-singlestep/v1 cargo test -p
@@ -109,7 +112,7 @@ slopgb-snes-apu --test dsp_oracle -- --ignored` is the differential.
 | Key-on/key-off timing, ENDX, pitch counter | fullsnes; anomie | documented; per-sample ordering is **weak** (no vector suite for the DSP in this tree) |
 | Echo buffer, FIR, feedback, write-disable | fullsnes "SNES APU DSP Echo"; anomie | documented; ordering **weak** |
 | SPC700 arithmetic corner flags (ADDW, SUBW, DIV, DAA, DAS), BRK, reset | SingleStepTests vectors | pinned by vectors: the bsnes citations are unnecessary |
-| N-SPC volume chain and tables | Nintendo's ROM engine, by the spec's own account | not clean-room; a decision for the user (keep and say so, or re-derive by listening tests against the ROM engine as a black box) |
+| N-SPC volume chain and tables | Nintendo's ROM engine, by the spec's own account | not clean-room; kept by the user's decision of 2026-12-07 and said so in `THIRD_PARTY_LICENSES.md` |
 
 The DSP has no hardware test suite here: "documented" plus "identical to
 the oracle" is the strongest claim available, and the plan does not claim
