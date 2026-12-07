@@ -11,7 +11,9 @@ into; the implementation is the wasm coprocessor chain
 (`slopgb-sgb-coprocessor` driving `spc700.wasm` + `w65c816.wasm`). With nothing
 installed, the coprocessor slot is empty and the SNES side is silent and absent —
 while the SGB *presentation* side (border, palettes, MLT_REQ, ATTR/PAL
-colorization) is Game Boy-side PPU work and runs regardless ([sgb.md](sgb.md)).
+colorization) is Game Boy-side PPU work, being re-derived
+(`docs/rederivation/sgb-hle.md`; entry points are stubs) and independent of the
+coprocessor ([sgb.md](sgb.md)).
 
 Code: the SPC700 (`spc700/`) and the S-DSP (`dsp/`) live in
 `crates/slopgb-snes-apu`, the crate the `slopgb-spc700-plugin` wasm coprocessor
@@ -54,8 +56,7 @@ seam (golden-safe). Pinned by
 `GameBoy::step` ticks `Ppu::sgb_tick_trn` on every instruction independently of
 the slot — it is what completes a CHR_TRN/PCT_TRN/PAL_TRN/ATTR_TRN screen
 capture, so gating it on an installed coprocessor would silently kill SGB borders
-and palettes on a pluginless machine (`trn_capture_round_trips_bytes_through_the_real_renderer`,
-`enhanced_game_border_loads_and_renders_end_to_end` are the pins).
+and palettes on a pluginless machine (`enhanced_game_border_loads_and_renders_end_to_end` is the pin).
 
 ## SNES-side coprocessor plugins — status + the full-integration path
 
@@ -194,7 +195,7 @@ rederived: `slopgb-snes-apu`'s `dsp/` keeps only the `SDsp` entry points
 The Game Boy decodes and queues the SGB commands (`ppu/sgb/`); the installed
 coprocessor drains the seams each step through `SgbCommandSource`. **With an
 empty slot nothing drains them and nothing happens** — the queues are capped
-rings (`SOUND_QUEUE_CAP`, the 8-deep char-row ring, `SGB_PACKET_QUEUE_CAP`), so a
+rings (the sound and packet queues, the 8-deep char-row ring), so a
 reader-less run drops the oldest instead of growing
 (`sgb_commands_are_consumed_cleanly_with_no_coprocessor`).
 

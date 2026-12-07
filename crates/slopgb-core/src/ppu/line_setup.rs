@@ -39,10 +39,10 @@ impl Ppu {
                 self.ly = 144;
                 self.frame_count += 1;
                 self.sgb_stream_char_row(144);
-                // SGB MASK_EN: freeze holds the last presented frame (no swap);
-                // black/color-0 paint over it. Computed as owned values first
-                // to avoid aliasing the `self.front` fill below. `None` on
-                // every non-SGB model → byte-identical to the pre-SGB path.
+                // The SGB view may hold the last presented frame (no swap) or
+                // paint over it. Computed as owned values first to avoid
+                // aliasing the `self.front` fill below. `None` on every
+                // non-SGB model → byte-identical to the pre-SGB path.
                 let hold = self.sgb.as_ref().is_some_and(|s| s.holds_frame());
                 let mask_fill = self.sgb.as_ref().and_then(|s| s.mask_fill());
                 if self.frame_skip {
@@ -58,10 +58,9 @@ impl Ppu {
                 if let Some(c) = mask_fill {
                     self.front.fill(c);
                 }
-                // SGB frame-boundary work: consume a pending `*_TRN` screen
-                // capture (reads the just-rendered shade buffer) and recomposite
-                // the border from the freshly presented `front`. Inert off SGB
-                // (`self.sgb` is `None`) → byte-identical on DMG/CGB.
+                // SGB frame-boundary work: recomposite the border from the
+                // freshly presented `front`. Inert off SGB (`self.sgb` is
+                // `None`) → byte-identical on DMG/CGB.
                 self.sgb_frame_boundary();
             }
             _ => self.ly = self.line,

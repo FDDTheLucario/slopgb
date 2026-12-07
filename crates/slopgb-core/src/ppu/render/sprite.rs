@@ -446,8 +446,8 @@ impl Ppu {
                 !(sp.bg_priority && bg_c != 0)
             };
 
-        // On SGB the DMG output's 2-bit shade is captured (into the shade
-        // buffer) alongside the color, for the `*_TRN` screen-read transfers.
+        // On SGB the DMG output's 2-bit shade is recorded alongside the
+        // color, for the `*_TRN` screen-read transfers.
         // `None` on the CGB paths (SGB is never CGB) and on non-SGB DMG (where
         // `record_sgb_shade` is a no-op) — inert off SGB.
         let mut sgb_shade: Option<u8> = None;

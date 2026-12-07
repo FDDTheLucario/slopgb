@@ -120,7 +120,7 @@ with *host*-side effects (`$6003` reset bit) are capture-only.
 - **Core packet tee** (landed): every accepted 16-byte packet (MLT_REQ and
   mid-command packets included) is queued on the joypad's SGB state and
   drained via `SgbCommandSource::take_packet` (`sgb::SGB_PACKET_LEN`);
-  bounded at `SGB_PACKET_QUEUE_CAP` = 16, serialized (the machine stream is
+  the backlog is bounded and serialized (the machine stream is
   `STATE_VERSION` 33; a state from before v8 loads with an empty queue). The HLE
   presentation path is untouched — a tee, not a takeover.
 - **Core joypad return seam** (landed): `AudioCoprocessor::joypad_feed()

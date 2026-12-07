@@ -495,10 +495,9 @@ pub struct Ppu {
     /// (golden-safe). Not serialized; the frontend re-applies it on load.
     sgb_mono: bool,
 
-    /// Super Game Boy presentation state (palettes / attribute map / window
-    /// mask), `Some` only on `Model::Sgb`/`Sgb2`. Drives the DMG-output
-    /// colorization in [`Self::dmg_shade`] and the MASK_EN frame handling in
-    /// [`Self::start_line`]. `None` on every other model, so their output is
+    /// Super Game Boy presentation state, `Some` only on `Model::Sgb`/`Sgb2`
+    /// (or a border-only view). Drives the DMG-output colorization in
+    /// [`Self::dmg_shade`] and the frame handling in [`Self::start_line`]. `None` on every other model, so their output is
     /// byte-identical to the pre-SGB core (see `docs/hardware-state/sgb.md`).
     sgb: Option<SgbView>,
 }

@@ -19,7 +19,7 @@ Per-subsystem state and hardware behavior: the timing rules, quirks, the test RO
 | [camera.md](camera.md) | Game Boy Camera ($FC): MAC-GBD banking and registers, capture timing, the M64282FP sensor model, what is approximate |
 | [mappers.md](mappers.md) | special-hardware mappers: MBC7 (accelerometer + 93LC56 EEPROM), HuC1/HuC3 (IR, HuC3 RTC microcontroller) |
 | [power-on-ram.md](power-on-ram.md) | power-on contents of WRAM/HRAM/OAM/VRAM/wave/cart SRAM per model (hardware dumps, the `RamInit::PowerOn` model, boot ROM footprints and residue, quick power cycle, temperature), the cartridge open bus |
-| [sgb.md](sgb.md) | SGB presentation: palette/attr/mask commands (PAL01-12, ATTR_BLK, MASK_EN), colorization wiring, deferred commands |
+| [sgb.md](sgb.md) | SGB presentation: wiring, capture clock, default border, fade, SNES-side seams (the command handling is being re-derived) |
 | [sgb-audio.md](sgb-audio.md) | SGB audio: SNES S-DSP (BRR/envelope/Gaussian/echo/noise), SPC700↔DSP clocking, SGB sound-command routing, BIOS gating (what works without it) |
 | [sgb-icd2.md](sgb-icd2.md) | ICD2 bridge: SNES-side `$6000-$7FFF` register spec (fullsnes), packet mailbox / pad-latch semantics, the host-window plugin crossing design |
 | [sgb-arcade-takeover.md](sgb-arcade-takeover.md) | Full-takeover protocol black-box pinned from the pilot: the BIOS-runtime WRAM/entry-point contract, resident firmware, the IPL upload chains, the pad-latch phase machine |

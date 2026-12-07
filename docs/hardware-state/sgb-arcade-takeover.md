@@ -8,7 +8,7 @@ the pilot's uploaded code, quoted from the observed DATA_SND payloads.
 
 ## The observed upload sequence
 
-1. `MLT_REQ on` / `MLT_REQ off` (SGB detection, HLE handles it).
+1. `MLT_REQ on` / `MLT_REQ off` (SGB detection; the packet handling is being re-derived, `docs/rederivation/sgb-hle.md`).
 2. A DATA_SND series installs a **hook routine** at `$00:0800-$085D`
    (assembled tail-first, 11 bytes per packet) and a **dispatcher** at
    `$00:0A00-$0A53`; the last write plants `JMP $0A00` at the `$0800` slot.

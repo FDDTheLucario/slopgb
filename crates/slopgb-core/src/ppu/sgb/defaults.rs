@@ -10,8 +10,8 @@
 //! border at all. [`SgbView::default_composite`] instead draws an **original**
 //! neutral bezel (no Nintendo artwork embedded), shown from power-on and until
 //! a ROM sends its own `CHR_TRN`+`PCT_TRN`. A user-supplied BIOS's real border
-//! and title→palette table are installed through the seam in `bios.rs`; only
-//! *then* is anything Nintendo-derived, and only in the user's own copy — never
+//! and title→palette table are installed through `Ppu::sgb_install_border`
+//! and `Ppu::sgb_apply_bios_palette`; only *then* is anything Nintendo-derived, and only in the user's own copy — never
 //! committed to this repo.
 
 use super::*;

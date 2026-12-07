@@ -150,7 +150,7 @@ impl Ppu {
         match &self.sgb {
             Some(s) => {
                 w.bool(true);
-                s.write_state(w);
+                s.write_view_state(w);
             }
             None => w.bool(false),
         }
@@ -410,7 +410,7 @@ impl Ppu {
             return Err(StateError::ModelMismatch);
         }
         if let Some(s) = self.sgb.as_mut() {
-            s.read_state(r)?;
+            s.read_view_state(r)?;
         }
         Ok(())
     }

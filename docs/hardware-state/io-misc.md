@@ -17,15 +17,14 @@ row tables in `docs/rederivation/small-items/serial-*.tsv`), `src/serial.rs`:
 
 ## SGB joypad
 
-- `src/joypad.rs` `Sgb`: ICD2 command-packet receiver + MLT_REQ multiplexing.
+- `src/joypad.rs` `Sgb`: the ICD2 command-packet receiver and MLT_REQ
+  multiplexing, being re-derived (`docs/rederivation/sgb-hle.md`); only the
+  entry points remain.
 - Gated on Sgb/Sgb2 *and* the header SGB flag (`Cartridge::supports_sgb`: $146=$03 ∧ $14B=$33).
-- Joypad-ID increments on JOYP bit-5 rising edges.
-- The glitched MLT_REQ mode 2 is pinned by SameSuite sgb/ (both green).
-- Only MLT_REQ acts on the joypad. Every other completed command is teed out
-  twice and has no effect observable from the GB bus: to the core PPU's SGB
-  presentation layer (`Joypad::take_sgb_command` → `Ppu::sgb_command`, see
-  [sgb.md](sgb.md)) and, as the raw 16-byte packet, to the SNES-side
-  coprocessor's ICD2 mailbox (`Joypad::take_sgb_packet`).
+- Completed commands other than MLT_REQ reach the core PPU's SGB presentation
+  layer (`Joypad::take_sgb_command` → `Ppu::sgb_command`, see
+  [sgb.md](sgb.md)) and, as raw 16-byte packets, the SNES-side coprocessor's
+  ICD2 mailbox (`Joypad::take_sgb_packet`).
 
 ## MBC30
 

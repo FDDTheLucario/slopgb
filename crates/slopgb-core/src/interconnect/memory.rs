@@ -317,11 +317,11 @@ impl Interconnect {
                     // reset pulse. Gated (inert unless armed) — golden-safe.
                     self.sgb_transfer_exception();
                 }
-                // On SGB the ICD2 snoops the P1 write; a completed
-                // presentation command (palettes / attributes / mask) is
-                // forwarded to the PPU here. `None` unless the joypad is an
-                // SGB receiver, and `Ppu::sgb_command` is a no-op off SGB
-                // models — so this is inert on every DMG/CGB path.
+                // On SGB the ICD2 snoops the P1 write; a completed command
+                // for the presentation layer is forwarded to the PPU here.
+                // `None` unless the joypad is an SGB receiver, and
+                // `Ppu::sgb_command` is a no-op off SGB models — so this is
+                // inert on every DMG/CGB path.
                 if let Some(cmd) = self.joypad.take_sgb_command() {
                     self.ppu.sgb_command(&cmd);
                 }

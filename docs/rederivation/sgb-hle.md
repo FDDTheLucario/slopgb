@@ -26,6 +26,15 @@ Nintendo or SameBoy artwork), the fade, the coprocessor traits
 
 Live: on `Model::Sgb` / `Sgb2` with an SGB-flagged cart.
 
+## Preparation boundary
+
+The preparation branch keeps `joypad.rs` `Sgb` (entry points for the packet
+port, the joypad ID and the save-state pair) and `ppu/sgb/hle.rs` (the
+`SgbView` entry points: command dispatch, shade record and lookup, mask,
+capture routing, character-row streaming, border composite, snapshot,
+BIOS seams, save-state pair). The capture-window clock, the SNES-side
+queues, the fade and the default border stay as they are.
+
 ## Behaviour to preserve
 
 For any P1 write sequence: the packets accepted, the command state after

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Joypad matrix (FF00 P1) and the SGB command-packet/multiplayer port.
-//! Timer/serial/joypad work package.
+//! Joypad matrix (FF00 P1) and the SGB command-packet/multiplayer port
+//! (being re-derived, docs/rederivation/sgb-hle.md).
 //!
 //! P1 exposes a 2x4 key matrix: bit 4 selects the d-pad column, bit 5 the
 //! button column (both active low). The low nibble is the AND of all
@@ -11,11 +11,8 @@
 //! button press or by a select-line write that exposes an already-held
 //! button (Pan Docs "Joypad Input" / "INT $60").
 //!
-//! On SGB/SGB2 the ICD2 also listens to P1 writes: command packets arrive
-//! as pulse-coded bit streams on P14/P15 (Pan Docs "SGB Command Packet"),
-//! and after a MLT_REQ command the reads with both select lines high
-//! return the current joypad ID instead of key lines (Pan Docs "SGB
-//! Command $11 — MLT_REQ"). See [`Sgb`].
+//! On SGB/SGB2 the ICD2 also listens to P1 writes (command packets,
+//! multiplayer joypad IDs). See [`Sgb`].
 
 /// A Game Boy button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -55,259 +52,95 @@ impl Button {
     }
 }
 
-/// SGB command packets are 16 bytes; commands span 1-7 packets (the
-/// 3-bit length field of the first header byte).
+/// Bytes in one SGB command packet.
 const SGB_PACKET_BYTES: usize = crate::sgb::SGB_PACKET_LEN;
-const SGB_COMMAND_MAX: usize = SGB_PACKET_BYTES * 7;
-/// Max raw packets queued for the SNES-side coprocessor before the oldest is
-/// dropped: with no coprocessor attached nothing drains the tee, so it must
-/// stay bounded. Real titles space packets ~4 frames apart (Pan Docs "SGB
-/// Command Packet"), and the coprocessor pump drains far faster than that.
-const SGB_PACKET_QUEUE_CAP: usize = 16;
 
-/// ICD2-side state of the SGB: the command-packet receiver and the
-/// MLT_REQ multiplayer joypad multiplexer. Only MLT_REQ is executed — every other SGB command affects the
-/// SNES-side presentation (palettes, borders, sound) and has no effect
-/// observable from the Game Boy bus.
+/// The SGB command-packet receiver and the multiplayer joypad multiplexer.
+/// Defined by the rederivation.
+#[derive(Clone, Default)]
+struct SgbPort {}
+
+/// ICD2-side state of the SGB: the packet/multiplayer port being re-derived
+/// (docs/rederivation/sgb-hle.md) and the SNES-fed pad bytes.
 #[derive(Clone)]
 struct Sgb {
-    /// Accumulated command bits (LSB-first within each byte).
-    command: [u8; SGB_COMMAND_MAX],
-    /// Bits received into `command` so far.
-    write_index: usize,
-    /// A $30 write (both lines high) arms the next pulse.
-    ready_for_pulse: bool,
-    /// A $00 reset pulse opened a packet.
-    ready_for_write: bool,
-    /// 128 bits of the current packet received: the next pulse must be the
-    /// "0" stop bit ("1" is a corrupt packet).
-    ready_for_stop: bool,
-    /// Active controller count: 1, 2 or 4 — or the glitched 3 of the
-    /// unsupported MLT_REQ mode 2.
-    player_count: u8,
-    /// Currently selected controller, 0-based.
-    current_player: u8,
-    /// A completed non-MLT_REQ command awaiting forward to the PPU/SGB
-    /// presentation layer (drained by [`Joypad::take_sgb_command`]).
-    /// Transient — set in `command_ready` and drained within the same P1
-    /// write, so it is never serialized.
-    pending_cmd: Option<Vec<u8>>,
-    /// Raw 16-byte packets teed for the SNES-side coprocessor's ICD2 mailbox
-    /// (every accepted packet, MLT_REQ and mid-command packets included — the
-    /// real ICD2 latches each packet at `$7000-$700F`, fullsnes "SGB Port
-    /// 7000h"). Bounded; oldest dropped. Drained by
-    /// [`Joypad::take_sgb_packet`]; serialized (packets may await delivery).
-    packets: std::collections::VecDeque<[u8; SGB_PACKET_BYTES]>,
-    /// SNES-fed pad bytes, one per player — the ICD2 `$6004-$6007` controller
-    /// latches (fullsnes "SGB Port 6004h-6007h"): active low, high nibble
-    /// Start/Select/B/A (the GB button column), low nibble Down/Up/Left/Right
-    /// (the d-pad column). On real hardware these lines *are* the GB's pad, so
-    /// while fed (`Some`) they replace the local matrix; `None` until a
-    /// coprocessor's SNES program writes the latches (the local matrix — the
-    /// frontend's buttons — stays live before takeover). Transient like
-    /// `pending_cmd`, never serialized: it is a cache of *coprocessor* state
-    /// that a live coprocessor re-installs on the next `GameBoy::step`, and
-    /// persisting it would freeze the pads on a state loaded into a
-    /// plugins-less session (nothing there to ever clear it).
+    #[expect(
+        dead_code,
+        reason = "rederive: sgb-hle, read once the entry points are implemented"
+    )]
+    port: SgbPort,
+    /// SNES-fed pad bytes, one per player: the ICD2 `$6004-$6007` controller
+    /// latches (fullsnes "SGB Port 6004h-6007h"), active low, high nibble
+    /// Start/Select/B/A, low nibble Down/Up/Left/Right. While fed (`Some`)
+    /// they replace the local matrix; `None` until a coprocessor's SNES
+    /// program writes the latches. Transient, never serialized: a live
+    /// coprocessor re-installs it on the next `GameBoy::step`, and persisting
+    /// it would freeze the pads on a state loaded without one.
     feed: Option<[u8; 4]>,
 }
 
 impl Sgb {
     fn new() -> Self {
         Self {
-            command: [0; SGB_COMMAND_MAX],
-            write_index: 0,
-            // Idle line; the post-boot P1 = $30 hwio replay arms
-            // `ready_for_pulse` like the boot ROM's header transfer left it.
-            ready_for_pulse: false,
-            ready_for_write: false,
-            ready_for_stop: false,
-            player_count: 1,
-            current_player: 0,
-            pending_cmd: None,
-            packets: std::collections::VecDeque::new(),
+            port: SgbPort::default(),
             feed: None,
         }
     }
 
-    /// Tee the just-accepted 16-byte packet (its stop bit passed) for the
-    /// SNES-side coprocessor. `write_index` sits on the packet's end boundary.
-    fn tee_packet(&mut self) {
-        let end = self.write_index / 8;
-        if end < SGB_PACKET_BYTES {
-            return;
-        }
-        let mut p = [0u8; SGB_PACKET_BYTES];
-        p.copy_from_slice(&self.command[end - SGB_PACKET_BYTES..end]);
-        while self.packets.len() >= SGB_PACKET_QUEUE_CAP {
-            self.packets.pop_front();
-        }
-        self.packets.push_back(p);
+    /// The currently selected controller, 0-based (0 outside multiplayer).
+    /// Called by `Joypad::input_lines` to pick which fed pad byte supplies
+    /// the key lines.
+    fn current_player(&self) -> u8 {
+        todo!("rederive: sgb-hle")
     }
 
-    /// True when JOYP reads with both select lines high must return the
-    /// joypad ID instead of idle key lines.
-    fn multiplayer(&self) -> bool {
-        self.player_count > 1
+    /// The low nibble a P1 read returns when both select lines are high and
+    /// multiplayer is on (the joypad ID), or `None` when such a read gives
+    /// the idle key lines. Called by `Joypad::read` with `select == 0x30`.
+    fn joypad_id(&self) -> Option<u8> {
+        todo!("rederive: sgb-hle")
     }
 
-    /// Observe a P1 write: `old`/`new` are the select bits (masked 0x30).
-    /// Returns whether this write *started* a new command transfer (the first
-    /// reset pulse of a command) — the debugger's "SGB transfer start" edge.
-    fn joyp_write(&mut self, old: u8, new: u8) -> bool {
-        // Pan Docs MLT_REQ: "The next joypad is automatically selected
-        // when P15 goes from LOW (0) to HIGH (1)" — JOYP bit 5 rising.
-        // The increment is gated on an even player count (single player and
-        // the glitched 3-player mode never advance) and masks with count-1.
-        if new & 0x20 != 0 && old & 0x20 == 0 && self.player_count & 1 == 0 {
-            self.current_player = (self.current_player + 1) & (self.player_count - 1);
-        }
-        // Pulse decoding (Pan Docs "SGB Command Packet"): $00 = reset/start, $20 (P14 low) = "0" bit,
-        // $10 (P15 low) = "1" bit, $30 = idle between pulses.
-        match new >> 4 {
-            0x3 => {
-                self.ready_for_pulse = true;
-                false
-            }
-            0x2 => {
-                self.zero_pulse();
-                false
-            }
-            0x1 => {
-                self.one_pulse();
-                false
-            }
-            _ => self.reset_pulse(),
-        }
+    /// Observe a P1 write: `old` and `new` are the select bits (masked
+    /// `0x30`) before and after. Called by `Joypad::write` before `select`
+    /// is updated. Returns whether this write started a new command transfer
+    /// (the first reset pulse of a command), which the caller forwards as the
+    /// debugger's "SGB transfer start" edge.
+    fn joyp_write(&mut self, _old: u8, _new: u8) -> bool {
+        todo!("rederive: sgb-hle")
     }
 
-    /// Total bit length of the command being received, from the first
-    /// header byte's 3-bit length field (0 acts as 1). The SGB boot ROM's
-    /// $F1-family header commands are always a single packet despite their
-    /// length bits.
-    fn command_size_bits(&self) -> usize {
-        if self.command[0] & 0xF1 == 0xF1 {
-            return SGB_PACKET_BYTES * 8;
-        }
-        let packets = match self.command[0] & 7 {
-            0 => 1,
-            n => usize::from(n),
-        };
-        packets * SGB_PACKET_BYTES * 8
+    /// A completed command other than MLT_REQ, its bytes in full (header
+    /// byte included), or `None`. Called by `Joypad::take_sgb_command`
+    /// straight after each P1 write, which hands it to the PPU's SGB
+    /// presentation layer.
+    fn take_command(&mut self) -> Option<Vec<u8>> {
+        todo!("rederive: sgb-hle")
     }
 
-    fn discard_command(&mut self) {
-        self.write_index = 0;
-        self.command = [0; SGB_COMMAND_MAX];
+    /// The oldest accepted 16-byte packet not yet taken, or `None`. Called
+    /// by `Joypad::take_sgb_packet` for the SNES-side coprocessor's ICD2
+    /// mailbox; every accepted packet is delivered, MLT_REQ and mid-command
+    /// packets included (fullsnes "SGB Port 7000h"). With no coprocessor
+    /// nothing drains them, so the backlog must stay bounded.
+    fn take_packet(&mut self) -> Option<[u8; SGB_PACKET_BYTES]> {
+        todo!("rederive: sgb-hle")
     }
 
-    /// "0" pulse: a data bit, or the stop bit closing a packet.
-    fn zero_pulse(&mut self) {
-        if !self.ready_for_pulse || !self.ready_for_write {
-            return;
-        }
-        if self.ready_for_stop {
-            // The stop bit validated a full 16-byte packet: tee it for the
-            // coprocessor before `discard_command` can zero the accumulator.
-            self.tee_packet();
-            if self.write_index == self.command_size_bits() {
-                self.command_ready();
-                self.discard_command();
-            }
-            self.ready_for_pulse = false;
-            self.ready_for_write = false;
-            self.ready_for_stop = false;
-        } else if self.write_index < SGB_COMMAND_MAX * 8 {
-            self.write_index += 1;
-            self.ready_for_pulse = false;
-            if self.write_index.is_multiple_of(SGB_PACKET_BYTES * 8) {
-                self.ready_for_stop = true;
-            }
-        }
+    /// The port's portion of the joypad's save-state stream: it follows the
+    /// `bool` that says an SGB port exists and is the last thing in the
+    /// joypad's portion. `feed` is not saved.
+    fn write_sgb_state(&self, _w: &mut crate::state::Writer) {
+        todo!("rederive: sgb-hle state")
     }
 
-    /// "1" pulse: a data bit; in stop position it corrupts the packet.
-    fn one_pulse(&mut self) {
-        if !self.ready_for_pulse || !self.ready_for_write {
-            return;
-        }
-        if self.ready_for_stop {
-            // Corrupt packet: dropped wholesale.
-            self.ready_for_pulse = false;
-            self.ready_for_write = false;
-            self.discard_command();
-        } else if self.write_index < SGB_COMMAND_MAX * 8 {
-            self.command[self.write_index / 8] |= 1 << (self.write_index & 7);
-            self.write_index += 1;
-            self.ready_for_pulse = false;
-            if self.write_index.is_multiple_of(SGB_PACKET_BYTES * 8) {
-                self.ready_for_stop = true;
-            }
-        }
-    }
-
-    /// "$00" pulse: opens a packet; off a packet boundary it restarts the
-    /// whole command.
-    fn reset_pulse(&mut self) -> bool {
-        if !self.ready_for_pulse {
-            return false;
-        }
-        // A reset pulse that discards the accumulator opens a fresh command
-        // transfer (write_index 0 / mid-packet garbage / after a stop) — the
-        // "SGB transfer start" edge; an inter-packet reset mid-command does not.
-        let started = !self.write_index.is_multiple_of(SGB_PACKET_BYTES * 8)
-            || self.write_index == 0
-            || self.ready_for_stop;
-        self.ready_for_write = true;
-        self.ready_for_pulse = false;
-        if started {
-            self.discard_command();
-            self.ready_for_stop = false;
-        }
-        started
-    }
-
-    /// A complete command arrived; execute the ones with Game-Boy-visible
-    /// effects (header byte 0: command number * 8 + packet length).
-    fn command_ready(&mut self) {
-        if self.command[0] >> 3 != 0x11 {
-            // Every non-MLT_REQ command drives the SNES-side presentation
-            // (palettes, attributes, mask, borders, sound). Stash the
-            // completed bytes for the interconnect to forward to the PPU/SGB
-            // layer; MLT_REQ (the only Game-Boy-bus-visible command) is
-            // executed below. `discard_command` zeroes the buffer after this
-            // returns, so capture the exact command length now.
-            let len = self.command_size_bits() / 8;
-            self.pending_cmd = Some(self.command[..len].to_vec());
-            return;
-        }
-        // MLT_REQ (Pan Docs "SGB Command $11 — MLT_REQ"): data bit 0
-        // enables multiplayer, bit 1 selects four players; changing modes
-        // masks the current player with the new count - 1. Mode 2 is
-        // unsupported by the SGB system software and glitches: player
-        // count 3 (odd, so joypad-ID increments stop) with the current
-        // player mapped (p + 1) & 2 — pinned empirically by the
-        // hardware-verified expectations of SameSuite sgb/command_mlt_req
-        // ("glitched player 3" rows: at-command players 1,2,3,0 read back
-        // as IDs 2,2,0,0).
-        match self.command[1] & 3 {
-            0 => {
-                self.player_count = 1;
-                self.current_player = 0;
-            }
-            1 => {
-                self.player_count = 2;
-                self.current_player &= 1;
-            }
-            3 => {
-                self.player_count = 4;
-                self.current_player &= 3;
-            }
-            _ => {
-                self.player_count = 3;
-                self.current_player = (self.current_player + 1) & 2;
-            }
-        }
+    /// Reads what [`Self::write_sgb_state`] writes, for every stream version
+    /// that loads. A corrupt stream is an error, never a later panic.
+    fn read_sgb_state(
+        &mut self,
+        _r: &mut crate::state::Reader<'_>,
+    ) -> Result<(), crate::state::StateError> {
+        todo!("rederive: sgb-hle state")
     }
 }
 
@@ -348,12 +181,12 @@ impl Joypad {
     /// GB's pad lines (fullsnes "SGB Port 6004h-6007h").
     fn input_lines(&self) -> u8 {
         let (dpad, buttons) = match &self.sgb {
-            Some(Sgb {
-                feed: Some(pads),
-                current_player,
-                ..
-            }) => {
-                let b = pads[usize::from(current_player & 3)];
+            Some(
+                sgb @ Sgb {
+                    feed: Some(pads), ..
+                },
+            ) => {
+                let b = pads[usize::from(sgb.current_player() & 3)];
                 (b & 0x0F, b >> 4)
             }
             _ => (self.dpad, self.buttons),
@@ -439,25 +272,23 @@ impl Joypad {
     /// forward to the PPU/SGB presentation layer. `None` on a non-SGB joypad
     /// or when no command has completed since the last drain.
     pub(crate) fn take_sgb_command(&mut self) -> Option<Vec<u8>> {
-        self.sgb.as_mut().and_then(|s| s.pending_cmd.take())
+        self.sgb.as_mut().and_then(Sgb::take_command)
     }
 
     /// Drain one raw teed 16-byte packet for the SNES-side coprocessor's ICD2
     /// mailbox, oldest first. `None` on a non-SGB joypad or an empty queue.
     pub(crate) fn take_sgb_packet(&mut self) -> Option<[u8; SGB_PACKET_BYTES]> {
-        self.sgb.as_mut().and_then(|s| s.packets.pop_front())
+        self.sgb.as_mut().and_then(Sgb::take_packet)
     }
 
-    /// Read FF00. Unselected/unused bits read 1. In SGB multiplayer mode a
-    /// read with both select lines high returns the joypad ID in the low
-    /// nibble — $F for player 1 down to $C for player 4 (Pan Docs
-    /// "Reading Multiple Controllers").
+    /// Read FF00. Unselected/unused bits read 1; in SGB multiplayer mode a
+    /// read with both select lines high returns the joypad ID.
     pub fn read(&self) -> u8 {
         if self.select == 0x30
             && let Some(sgb) = &self.sgb
-            && sgb.multiplayer()
+            && let Some(id) = sgb.joypad_id()
         {
-            return 0xF0 | (0x0F - sgb.current_player);
+            return 0xF0 | id;
         }
         0xC0 | self.select | self.input_lines()
     }
@@ -494,17 +325,7 @@ impl Joypad {
         match &self.sgb {
             Some(s) => {
                 w.bool(true);
-                w.bytes(&s.command);
-                w.u32(s.write_index as u32);
-                w.bool(s.ready_for_pulse);
-                w.bool(s.ready_for_write);
-                w.bool(s.ready_for_stop);
-                w.u8(s.player_count);
-                w.u8(s.current_player);
-                w.u8(s.packets.len() as u8);
-                for p in &s.packets {
-                    w.bytes(p);
-                }
+                s.write_sgb_state(w);
             }
             None => w.bool(false),
         }
@@ -518,53 +339,9 @@ impl Joypad {
         self.buttons = r.u8()?;
         self.irq = r.u8()?;
         if r.bool()? {
-            let mut command = [0u8; SGB_COMMAND_MAX];
-            r.bytes_into(&mut command)?;
-            let write_index = r.u32()? as usize;
-            let ready_for_pulse = r.bool()?;
-            let ready_for_write = r.bool()?;
-            let ready_for_stop = r.bool()?;
-            let player_count = r.u8()?;
-            let current_player = r.u8()?;
-            // A corrupt save with player_count 0 would underflow `player_count
-            // - 1` in `joyp_write` (the SGB player-cycle mask) → a debug-build
-            // panic *after* a successful load. Reject out-of-range values so a
-            // bad state can never arm a later panic (state contract: never a
-            // panic on a corrupt save). Real SGB carts only ever store 1/2/4.
-            if player_count == 0 || player_count > 4 || current_player >= player_count {
-                return Err(crate::state::StateError::Truncated);
-            }
-            // The raw packet tee arrived in v8; an older state has none queued.
-            let n = if r.version() >= 8 {
-                usize::from(r.u8()?)
-            } else {
-                0
-            };
-            // A count past the cap cannot come from `write_state`; reject it
-            // rather than let a corrupt save allocate/loop on garbage.
-            if n > SGB_PACKET_QUEUE_CAP {
-                return Err(crate::state::StateError::Truncated);
-            }
-            let mut packets = std::collections::VecDeque::with_capacity(n);
-            for _ in 0..n {
-                let mut p = [0u8; SGB_PACKET_BYTES];
-                r.bytes_into(&mut p)?;
-                packets.push_back(p);
-            }
-            self.sgb = Some(Sgb {
-                command,
-                write_index,
-                ready_for_pulse,
-                ready_for_write,
-                ready_for_stop,
-                player_count,
-                current_player,
-                pending_cmd: None,
-                packets,
-                // Transient (see the field doc): a live coprocessor re-feeds
-                // on the next step; a plugins-less load gets the matrix back.
-                feed: None,
-            });
+            let mut sgb = Sgb::new();
+            sgb.read_sgb_state(r)?;
+            self.sgb = Some(sgb);
         } else {
             self.sgb = None;
         }

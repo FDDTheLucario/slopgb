@@ -6,8 +6,9 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   only, plus one in-tree path dep (`slopgb-snes-apu`, re-exported for the shared
   save-state `Reader`/`Writer`/`StateError`). `forbid(unsafe_code)`, deterministic.**
   It emulates no SNES chip: the SGB border, palettes and command-packet handling
-  are core-side HLE (`ppu/sgb.rs` + `ppu/sgb/`, `src/sgb/`; the packet *receiver*
-  is in `joypad.rs`), but every SNES-side *chip* arrives from outside as a wasm
+  are core-side (`ppu/sgb.rs` + `ppu/sgb/`, `src/sgb/`; the packet *receiver*
+  is in `joypad.rs`) and are being re-derived (`docs/rederivation/sgb-hle.md`; the
+  entry points are stubs), but every SNES-side *chip* arrives from outside as a wasm
   coprocessor plugin.
 - `crates/slopgb` — desktop frontend (winit + softbuffer + cpal + gilrs). Keeps deps
   minimal and pure-Rust.
@@ -447,7 +448,7 @@ evidence, in that suite's module. The history of the former failure floor
 | PPU | `src/ppu/mod.rs` (struct + driver) + submodules below, `src/stat_update.rs` |
 | APU | `src/apu/mod.rs` + `envelope`/`length`/`noise`/`output`/`pulse`/`wave` |
 | Interconnect | `src/interconnect.rs` (struct + sub-dot machinery) + submodules below, `src/model.rs`, `src/lib.rs` + `src/lib/`, `tests/` |
-| SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`commands`/`transfer`/`border`/`defaults`/`bios`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
+| SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`hle`/`transfer`/`fade`/`defaults`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
 
 Each god-file split keeps the struct, its fields, and shared consts in the
 parent; every submodule is a second `impl` block (`use super::*`) owning one
