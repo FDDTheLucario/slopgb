@@ -88,6 +88,13 @@ impl Cartridge {
                 }
             }
             Mapper::Mmm01(ref m) => m.rom_bank(low_area),
+            Mapper::Tama5(ref t) => {
+                if low_area {
+                    0
+                } else {
+                    t.rom_bank()
+                }
+            }
             Mapper::Mbc5 { romb0, romb1, .. } => {
                 if low_area {
                     0
@@ -380,6 +387,8 @@ impl Cartridge {
             Mapper::HuC1(h) => h.write_rom(addr, value),
             Mapper::HuC3(h) => h.write_rom(addr, value),
             Mapper::Mmm01(m) => m.write_rom(addr, value),
+            // Banked through A000; ROM-area writes reach no register.
+            Mapper::Tama5(_) => {}
             // Dispatched to mbc6_write_rom above.
             Mapper::Mbc6 { .. } => unreachable!("MBC6 writes handled by mbc6_write_rom"),
         }
@@ -431,7 +440,7 @@ impl Cartridge {
             }
             Mapper::Mbc5 { ramg, ramb, .. } => ramg.then_some(RamTarget::Ram(usize::from(*ramb))),
             // A register file, not RAM: read_ram/write_ram dispatch it.
-            Mapper::Mbc7(_) => None,
+            Mapper::Mbc7(_) | Mapper::Tama5(_) => None,
             Mapper::HuC1(h) => h.ram_bank().map(RamTarget::Ram),
             Mapper::HuC3(h) => h.ram_bank().map(RamTarget::Ram),
             Mapper::Mmm01(m) => m.ram_bank().map(RamTarget::Ram),
@@ -470,6 +479,7 @@ impl Cartridge {
             Mapper::Mbc7(m) => Some(m.read(addr).map_or((open_bus, false), |v| (v, true))),
             Mapper::HuC1(h) => h.read_ir().map(|v| (v, true)),
             Mapper::HuC3(h) => h.read_io(open_bus),
+            Mapper::Tama5(t) => Some(t.read(addr, open_bus)),
             _ => None,
         };
         if let Some(io) = io {
@@ -506,6 +516,7 @@ impl Cartridge {
             Mapper::Camera { .. } => return self.camera_write_ram(addr, value),
             Mapper::Mbc7(m) => return m.write(addr, value),
             Mapper::HuC3(h) if !h.ram_writable() => return h.write_io(value),
+            Mapper::Tama5(t) => return t.write(addr, value, &mut self.ram),
             _ => {}
         }
         match self.ram_target(addr) {

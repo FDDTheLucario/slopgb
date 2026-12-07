@@ -93,39 +93,22 @@ impl Cartridge {
             0xFE => Mapper::HuC3(Box::new(huc3::HuC3::new())),
             0xFF => Mapper::HuC1(huc1::HuC1::new()),
             0x0B..=0x0D => Mapper::Mmm01(mmm01::Mmm01::new()),
+            0xFD => Mapper::Tama5(Box::new(tama5::Tama5::new())),
             t => return Err(CartridgeError::UnsupportedMapper(t)),
         };
 
-        // MBC2 has 512 half-bytes built in; the header RAM size is 0.
-        let ram_len = if matches!(mapper, Mapper::Mbc2 { .. }) {
-            512
-        } else {
-            ram_len
+        // Built-in RAM the header does not size: MBC2's 512 nybbles, TAMA5's 32 bytes.
+        let ram_len = match mapper {
+            Mapper::Mbc2 { .. } => 512,
+            Mapper::Tama5(_) => tama5::TAMA5_RAM_LEN,
+            _ => ram_len,
         };
 
         Ok(Cartridge {
             rom,
             ram: vec![0xFF; ram_len],
             mapper,
-            // 0x20 (MBC6): the type byte doesn't say "+BATTERY", but the
-            // only MBC6 cart (Net de Get) has battery-backed SRAM. 0xFE
-            // (HuC3) likewise: its coin cell backs the RAM and the RTC.
-            has_battery: matches!(
-                cart_type,
-                0x03 | 0x06
-                    | 0x09
-                    | 0x0D
-                    | 0x0F
-                    | 0x10
-                    | 0x13
-                    | 0x1B
-                    | 0x1E
-                    | 0x20
-                    | 0x22
-                    | 0xFC
-                    | 0xFE
-                    | 0xFF
-            ),
+            has_battery: battery_backed(cart_type),
             gg: Vec::new(),
         })
     }
@@ -143,4 +126,28 @@ impl Cartridge {
     pub fn supports_sgb(&self) -> bool {
         crate::GameBoy::rom_supports_sgb(&self.rom)
     }
+}
+
+/// Types with a battery behind their RAM (or EEPROM, flash, clock). 0x20
+/// (MBC6): the type byte doesn't say "+BATTERY", but the only MBC6 cart
+/// (Net de Get) has battery-backed SRAM. 0xFE (HuC3) likewise: its coin cell
+/// backs the RAM and the RTC, as TAMA5's (0xFD) backs the MCU RAM and the RTC.
+fn battery_backed(cart_type: u8) -> bool {
+    matches!(
+        cart_type,
+        0x03 | 0x06
+            | 0x09
+            | 0x0D
+            | 0x0F
+            | 0x10
+            | 0x13
+            | 0x1B
+            | 0x1E
+            | 0x20
+            | 0x22
+            | 0xFC
+            | 0xFD
+            | 0xFE
+            | 0xFF
+    )
 }

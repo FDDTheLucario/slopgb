@@ -179,6 +179,7 @@ impl Mapper {
             Mapper::HuC1(h) => h.write_state(w),
             Mapper::HuC3(h) => h.write_state(w),
             Mapper::Mmm01(m) => m.write_state(w),
+            Mapper::Tama5(t) => t.write_state(w),
         }
     }
     fn read_state(
@@ -282,6 +283,7 @@ impl Mapper {
             Mapper::HuC1(h) => h.read_state(r)?,
             Mapper::HuC3(h) => h.read_state(r)?,
             Mapper::Mmm01(m) => m.read_state(r)?,
+            Mapper::Tama5(t) => t.read_state(r)?,
         }
         Ok(())
     }

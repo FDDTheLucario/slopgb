@@ -5,7 +5,8 @@
 //!
 //! Supported mappers: none (32 KiB), MBC1 (incl. 8 Mbit multicart detection),
 //! MBC2, MBC3 (+RTC), MBC5, MBC6 (+flash), MBC7 (+accelerometer, EEPROM),
-//! HuC1 (+IR), HuC3 (+RTC MCU, IR), Game Boy Camera, MMM01 (multicart).
+//! HuC1 (+IR), HuC3 (+RTC MCU, IR), Game Boy Camera, MMM01 (multicart), TAMA5
+//! (+RTC, MCU RAM).
 //! Mooneye `emulator-only/` is the oracle for banking edge cases (register bit
 //! widths, RAMG gating, bank-0 aliasing, mode 1 behavior, unused-bit masking);
 //! the committed `roms/mbc6` exerciser pins MBC6.
@@ -29,6 +30,7 @@ mod mmm01;
 mod rtc;
 mod save;
 mod state;
+mod tama5;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -291,6 +293,9 @@ enum Mapper {
     /// 0x0B-0x0D, detected from the header in the last 32 KiB: the MMM01
     /// multicart mapper (`mmm01.rs`).
     Mmm01(mmm01::Mmm01),
+    /// 0xFD: Bandai TAMA5, a nybble register interface to an MCU with 32
+    /// bytes of RAM and an RTC (`tama5.rs`).
+    Tama5(Box<tama5::Tama5>),
 }
 
 #[derive(Clone)]
@@ -354,6 +359,7 @@ fn detect_mbc1_multicart(rom: &[u8], orig_len: usize) -> bool {
 /// the last 32 KiB, which that mapper shows at power-up (Pan Docs "MMM01"),
 /// else the image itself. For the header-flag reads that run before a
 /// [`Cartridge`] exists.
+#[must_use]
 pub fn boot_header(rom: &[u8]) -> &[u8] {
     &rom[mmm01_header(rom).unwrap_or(0)..]
 }

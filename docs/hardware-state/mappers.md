@@ -1,6 +1,6 @@
 # Special-hardware mappers
 
-MBC7, HuC1, HuC3 and MMM01. MBC1-6 live in [io-misc.md](io-misc.md) and the
+MBC7, HuC1, HuC3, MMM01 and TAMA5. MBC1-6 live in [io-misc.md](io-misc.md) and the
 cartridge module docs, the Game Boy Camera in [camera.md](camera.md). No golden or suite ROM uses these mappers; each is
 pinned by its unit suite under `crates/slopgb-core/src/cartridge_tests/`.
 No hardware-verified test ROM exists for any of them (checked: the gbtr v7.0
@@ -157,8 +157,58 @@ SRAM, MM1026A supervisor).
   Variety Pack, Mani 4 in 1) is in the test library. A unit test boots a
   synthetic 128 KiB multicart whose menu maps its second game from HRAM.
 
-## Not implemented: TAMA5
+## TAMA5 (type $FD, `cartridge/tama5.rs`)
 
-Fails with `UnsupportedMapper`.
+No Pan Docs page (neither the pinned copy nor upstream as of 2026-12-07).
+Sources: the gbdev forum thread "TAMA5 (WIP)" (topic 469: endrift's
+register map and command list, skaman's cart-reader RAM sequences,
+CasualPokePlayer's and Lesserkuma's findings), tauwasser's DMG-AOMJ-JPN
+schematic, gbhwdb (TAMA5 + TAMA6 + TC8521AM). Two facts come only from an
+emulator's comments: MAME's `tama5.cpp` header notes trace the game reading
+register $C after an RTC read, and sending command $52. Nothing was taken
+from emulator code.
 
-- **TAMA5** ($FD): the pinned Pan Docs copy has no TAMA5 page.
+- **Board:** TAMA5 bus interface, TAMA6 (a Toshiba TMP47C243M 4-bit MCU
+  with mask ROM: RAM, clock logic, buzzer), TC8521AM RTC, TAMA7 ROM; a CR2016
+  backs the MCU and RTC. The schematic gives the TAMA5 only A15, A14, A0,
+  /CS, /RD, /WR and D0-D3, and five ROM lines RA14-RA18 (512 KiB).
+- **Interface:** A000-BFFF decoded on A0 alone. A001 writes select a
+  register (low nybble); A000 writes it or reads it, driving only D0-D3 (the
+  high nybble is open bus). Registers: 0 ROM bank RA14-17, 1 RA18 (bit 0),
+  4/5 data in low/high, 6/7 command high/low (the register 7 write runs it),
+  A status (reads 1, ready: the forum's $F1 / $A1), C/D data out low/high.
+  ROM-area writes do nothing; 0000-3FFF is bank 0.
+- **Commands:** $00-$1F write data in to RAM byte n, $20-$3F read RAM byte
+  n into data out (32 bytes; skaman's ranges, which his cart reader used).
+  $80-$87: transparent RTC access, bit 0 read, bits 1-2 page, register
+  number in $4, value in $5; a read lands in $C. TAMA6 commands, BCD with
+  tens in $5 and ones in $4: $40/$41 timer enable off/on ($41 also zeroes
+  the seconds), $44/$45 set minutes/hours, $46/$47 get them, $50/$51 alarm
+  enable off/on.
+- **TC8521AM:** four pages of registers 0-C. Page 0 is the clock (seconds,
+  minutes, hours, day of week, day, month, year as BCD digits), page 1 the
+  alarm (minutes to day, bit 0 of $A = 24-hour mode, $B the 2-bit leap-year
+  counter, a leap year when 0), pages 2-3 free nybbles. Unwired bits read 0.
+  The PAGE register ($D) reads the enable bits (2 alarm, 3 timer) over the
+  page; TEST ($E) and RESET ($F) read 0. The TAMA6 filters writes to $D and
+  $F; a TEST write is dropped too. With the timer enabled the clock counts
+  whole seconds from `tick_time` dots: 59 s carries into the minute, then
+  the hour (00-23, or 12, 1-11 with bit 1 of the hour tens as PM), the day
+  of week (0-6) and the date (month lengths, February 29 days at leap
+  counter 0), the year carry stepping the leap counter.
+- **Battery image:** the 32 RAM bytes, then 57 bytes: the four pages' 52
+  nybbles one per byte, the PAGE enable bits, the sub-second dot counter (LE
+  u32). A 32-byte `.sav` loads its RAM alone. No other emulator's TAMA5
+  clock footer is read (none is described in writing).
+- **Unknown, so absent or guessed (marked):** the power-on ROM bank (0
+  here) and whether bank 0 maps at 4000; reads of registers other than A, C,
+  D and of A001 (open bus here); where $46/$47 put their result (here tens
+  in D, ones in C, mirroring the input); D after an RTC read (0 here);
+  $43, $48-$4F, $52-$7F and $88-$FF (nothing here; the game sends $43
+  and $52, effects unknown; $70-$7F may echo the command); the TAMA6's minute/hour caching; the alarm (it drives the MCU
+  and buzzer, not the Game Boy); command latency (the status always reads
+  ready); invalid BCD digits (they count on in binary; endrift's unconfirmed
+  probes show other carries) and Lesserkuma's year-digit and leap-flag
+  observations.
+- **Real games:** none run; Game de Hakken!! Tamagotchi - Osutchi to
+  Mesutchi is not in the test library.

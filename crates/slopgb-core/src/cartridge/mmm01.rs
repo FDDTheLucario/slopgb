@@ -16,12 +16,14 @@
 
 use crate::state::{Reader, StateError, Writer};
 
-/// Register 0 (0000-1FFF): bits 0-3 RAM enable, 4-5 RAM bank mask.
+/// Register 0 (0000-1FFF) bit 6, mapping enable. Bits 0-3 are the RAM
+/// enable, 4-5 the RAM bank mask.
 const MAPPED: u8 = 0x40;
-/// Register 2 (4000-5FFF): bits 0-1 RAM bank low, 2-3 RAM bank high, 4-5
-/// ROM bank high.
+/// Register 2 (4000-5FFF) bit 6, MBC1 mode write lock. Bits 0-1 are RAM bank
+/// low, 2-3 RAM bank high, 4-5 ROM bank high.
 const MODE_LOCK: u8 = 0x40;
-/// Register 3 (6000-7FFF): bit 0 MBC1 mode, 1-5 ROM bank mask.
+/// Register 3 (6000-7FFF) bit 6, multiplex enable. Bit 0 is the MBC1 mode,
+/// 1-5 the ROM bank mask.
 const MULTIPLEX: u8 = 0x40;
 
 #[derive(Clone)]

@@ -46,7 +46,9 @@ impl Cartridge {
     /// high byte first — mGBA's MBC7 `.sav` layout. HuC3 appends its RTC
     /// microcontroller: the 256 memory nybbles packed two per byte (even
     /// address in the low half, mGBA's packing) and the sub-minute dot
-    /// counter as LE u32.
+    /// counter as LE u32. TAMA5 (32 bytes of RAM) appends its clock: the
+    /// TC8521's four pages of 13 nybbles one per byte, the PAGE enable bits
+    /// and the sub-second dot counter as LE u32.
     pub fn save_data(&self) -> Option<Vec<u8>> {
         if !self.has_battery {
             return None;
@@ -71,6 +73,9 @@ impl Cartridge {
         if let Mapper::HuC3(h) = &self.mapper {
             data.extend_from_slice(&h.save_block());
         }
+        if let Mapper::Tama5(t) = &self.mapper {
+            data.extend_from_slice(&t.save_block());
+        }
         Some(data)
     }
 
@@ -84,7 +89,7 @@ impl Cartridge {
     /// live registers, five 4-byte LE latched registers, 32/64-bit
     /// timestamp). An unknown trailer size skips only the RTC restore, so
     /// e.g. a Pokemon G/S/C save imported from another emulator never loses
-    /// its RAM. MBC6, MBC7 and HuC3 trailers parse the same way (see
+    /// its RAM. MBC6, MBC7, HuC3 and TAMA5 trailers parse the same way (see
     /// [`Self::save_data`]). Data shorter than the RAM is rejected.
     pub fn load_save_data(&mut self, data: &[u8]) -> bool {
         if !self.has_battery || data.len() < self.ram.len() {
@@ -95,7 +100,8 @@ impl Cartridge {
         let trailer_restored = self.load_rtc_trailer(trailer)
             || self.load_mbc6_trailer(trailer)
             || self.load_mbc7_trailer(trailer)
-            || self.load_huc3_trailer(trailer);
+            || self.load_huc3_trailer(trailer)
+            || self.load_tama5_trailer(trailer);
         !self.ram.is_empty() || trailer_restored
     }
 
@@ -136,6 +142,14 @@ impl Cartridge {
     fn load_huc3_trailer(&mut self, trailer: &[u8]) -> bool {
         match &mut self.mapper {
             Mapper::HuC3(h) => h.load_block(trailer),
+            _ => false,
+        }
+    }
+
+    /// Restore a TAMA5 clock block (see [`Self::save_data`]).
+    fn load_tama5_trailer(&mut self, trailer: &[u8]) -> bool {
+        match &mut self.mapper {
+            Mapper::Tama5(t) => t.load_block(trailer),
             _ => false,
         }
     }
@@ -192,7 +206,7 @@ impl Cartridge {
     /// Advance the cartridge's wall-time devices by `t_cycles` T-cycles
     /// (dots) of wall-clock time (4_194_304 per second; in CGB double speed
     /// mode pass dots, not CPU cycles, so wall time stays correct): the
-    /// MBC3 and HuC3 real-time clocks and the MBC6 flash / MBC7 EEPROM busy
+    /// MBC3, HuC3 and TAMA5 real-time clocks and the MBC6 flash / MBC7 EEPROM busy
     /// timers. Deterministic — never reads the host clock. No-op for carts
     /// without such a device.
     pub fn tick_time(&mut self, t_cycles: u32) {
@@ -203,6 +217,7 @@ impl Cartridge {
             }
             Mapper::Mbc7(m) => m.tick(t_cycles),
             Mapper::HuC3(h) => h.tick(t_cycles),
+            Mapper::Tama5(t) => t.tick(t_cycles),
             _ => {}
         }
     }

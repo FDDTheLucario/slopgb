@@ -51,6 +51,9 @@ mod huc3;
 #[path = "cartridge_tests/mmm01.rs"]
 mod mmm01;
 
+#[path = "cartridge_tests/tama5.rs"]
+mod tama5;
+
 // --- header parsing ---
 
 #[test]

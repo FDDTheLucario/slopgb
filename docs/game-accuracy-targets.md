@@ -109,12 +109,13 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - MBC6 (`$20`)
 - MBC7 (`$22`; tilt via `GameBoy::set_tilt`, EEPROM battery image)
 - Game Boy Camera (`$FC`; `docs/hardware-state/camera.md`)
+- TAMA5 (`$FD`; MCU RAM + RTC, from the forum's partial reverse engineering)
 - HuC3 (`$FE`; RTC microcontroller, IR with no partner)
 - HuC1 (`$FF`; IR with no partner)
 
 Every other mapper is rejected at load with
-`CartridgeError::UnsupportedMapper`. That covers TAMA5. Mapper
-detail: `docs/hardware-state/mappers.md`. The MBC5 rumble bit is latched in
+`CartridgeError::UnsupportedMapper`. Mapper detail:
+`docs/hardware-state/mappers.md`. The MBC5 rumble bit is latched in
 cartridge state, but no frontend output (controller rumble) is wired to it.
 
 | Title | Platform | Hardware | Runs in slopgb today | CRC32 | MD5 | SHA1 |
@@ -131,7 +132,7 @@ cartridge state, but no frontend output (controller rumble) is wired to it.
 | Pocket Bomberman (Japan) (SGB Enhanced) | Game Boy | HuC1 (wiki: obscure HuC mapper) | Mapper supported (HuC1); not run: the ROM is not in the test library | 212B47A5 | 50971F6CBB3E4395CB66213D7F096B46 | 83D1C2420AE69D2A7CA9880C9B84F0BA948E39EB |
 | Momotarou Collection 2 (Japan) (SGB Enhanced) | Game Boy | MMM01 multicart (8 KiB battery SRAM) | Mapper supported (MMM01); not run: the ROM is not in the test library | 562C8F7F | 2B589E58D8821C59B7AF702723361DB5 | 0D6BD573AE696B337D107EFF2AEE502BB240A40C |
 | Taito Variety Pack (Japan) | Game Boy | MMM01 multicart | Mapper supported (MMM01); not run: the ROM is not in the test library | 6DBAA5E8 | FC84B2E016917D5B0E7DE412D9F8C269 | 53995F1B9C8A0BF8545414BD5E5DEFEF617B7A55 |
-| Game de Hakken!! Tamagotchi - Osutchi to Mesutchi (Japan) | Game Boy | TAMA5 multi-chip mapper (wiki) | No: TAMA5 unsupported | 9694D69D | 3488999B749038EFA076EA7B2FCC99BC | E61F7FAAD888E5A1C56FFE66FA3C0330B5EE459B |
+| Game de Hakken!! Tamagotchi - Osutchi to Mesutchi (Japan) | Game Boy | TAMA5 multi-chip mapper (wiki) | Mapper supported (TAMA5, partly guessed: see mappers.md); not run: the ROM is not in the test library | 9694D69D | 3488999B749038EFA076EA7B2FCC99BC | E61F7FAAD888E5A1C56FFE66FA3C0330B5EE459B |
 | Pokemon Pinball (USA, Australia) (Rumble Version) | Game Boy Color | MBC5 + rumble motor | Plays; the rumble bit latches but drives no output | 03CE8D9A | FBE20570C2E52C937A9395024069BA3C | 9402014D14969432142ABFDE728C6F1A10EE4DAC |
 | Pocket Sonar (Japan) | Game Boy | Bandai cart with a sonar fish-finder transducer | Unverified: its mapper byte has not been checked against the supported set | D68C9F79 | E7E0943CB9B8D6DD29C18E6A41E8D346 | 788CDF148431B82B5308C68B3E45B133A7074196 |
 
@@ -231,8 +232,8 @@ section has a pass signal a human can watch for.
   - **Camera:** a shot taken from the still image, test pattern or webcam
     shows the scene, and the album survives a reset in the `.sav`.
 
-  Where it doesn't run (TAMA5), the row is a target to
-  build toward.
+  Where a supported mapper's game is not in the test library (MMM01,
+  TAMA5), the row is a target to run when one is.
 - **General regression titles:** boot to title and play without a visible
   glitch.
 - **Homebrew & demoscene:** effects render on the right line, FMV plays at the
