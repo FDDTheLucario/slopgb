@@ -157,19 +157,20 @@ from documents and vectors.
   for it, and its own licence does not cover it, under either version. It is
   a functional interface (a sound driver uploads itself through it, and
   programs jump into it), and fullsnes prints it as a disassembly. bsnes (at
-  `4412031b`) does not embed it: `SMP` reads it from a system file. The
-  choice of keeping it with this note, loading it from a user-supplied file,
-  or writing a replacement loader from fullsnes's protocol description (with
-  byte-compatible entry points) is the user's.
+  `4412031b`) does not embed it: `SMP` reads it from a system file. By the
+  user's decision of 2026-12-07 it is being replaced by a clean-room program
+  that behaves the same at the sound CPU's boundary (the comm ports, RAM and
+  the state handed to uploaded code; the snes-audio plan's IPL task). Until
+  that lands, the original 64 bytes remain in the tree under this note.
 - `veltab` and `quanttab` in `crates/slopgb-sgb-coprocessor/nspc/engine.asm`
   (24 bytes) are equal to the tables the Super Game Boy system ROM's N-SPC
   engine keeps at APU `$4C10`/`$4C18`, and the per-voice volume chain in
   `nspc/spec/SPEC.md` was taken from a disassembly of that engine's volume
   routine; SPEC.md says both. They are Nintendo's and unlicensed, like the IPL
-  ROM. The engine's code is this project's own, written from SPEC.md. The
-  [snes-audio](docs/rederivation/snes-audio.md) plan leaves this to the user:
-  keep it and say so, or re-derive the chain by listening against the ROM
-  engine as a black box.
+  ROM. The engine's code is this project's own, written from SPEC.md. By the
+  user's decision of 2026-12-07 the chain and the two tables are kept as
+  disassembled from the ROM engine, and this note says so; they are not
+  re-derived.
 
 ---
 

@@ -489,7 +489,8 @@ The last step, one commit, after every row marked "yes" above has landed.
   Expat notice stays for as long as any SameBoy-ported code remains and
   becomes a credit after phase 2; the "pending a decision" table is
   resolved; add what is missing today (the DejaVu-derived UI font, the IPL
-  ROM, any notice [snes-audio](snes-audio.md) task 1 finds due).
+  ROM while it is in the tree, any notice [snes-audio](snes-audio.md) task 1
+  finds due).
 - `README.md`: the licence section and the gambatte credit; the
   "clean-room" wording for the SNES cores once it is true.
 - `docs/ARCHITECTURE.md`'s Provenance section: the ported table shrinks to
@@ -520,3 +521,8 @@ under the licence it was published with.
    cite.
 7. **The N-SPC engine's provenance** ([snes-audio](snes-audio.md)): its
    specification says part was disassembled from Nintendo's ROM engine.
+   Decided 2026-12-07: kept, and said so in `THIRD_PARTY_LICENSES.md`.
+8. **The SPC700 IPL ROM** ([snes-audio](snes-audio.md)): 64 bytes of
+   Sony/Nintendo firmware under no licence. Decided 2026-12-07: replaced by
+   a clean-room program with the same behaviour at the SPC700's boundary;
+   the original stays until that lands.
