@@ -550,6 +550,357 @@ instruction by instruction, and reports each stretch that matches together
 with the constraint of the bar that forced it, or "not forced" where the
 specification allowed another encoding with the same behaviour.
 
+### IPL specification
+
+Written 2026-12-07 by the specification role, in a clean room on
+`rederive-prep/snes-audio`. Read: fullsnes "SNES APU Main CPU
+Communication Port" (the uploader, its caution, the boot listing and the
+notes on `$FFC0`, `$FFC9` and the fall from `$FFBF`), "SNES APU SPC700 I/O
+Ports" and "APU RAM"; `spc_trace` runs. Behaviour only: every cycle figure
+below is a measurement, made with the scripts in
+[snes-audio/ipl-spec](snes-audio/ipl-spec/) (each script's header says what
+it varies and which lines to read). Script names such as `rk2404` are the
+`script` names inside those files.
+
+#### Reading the timing
+
+A *cycle* is an SPC700 clock as `spc_trace` counts it, 0 at power-on. A
+*step* is what one `Spc700::step` runs: one instruction of the core, with
+the core's cycle count. The oracle applies a CPU-side port write before the
+first step that starts at or after the write's cycle, so a step that
+*samples* a port sees exactly the writes landed at or before the step's
+start. Every trace line carries the cycle at which the step that caused it
+ends.
+
+The step boundaries themselves are part of the bar. A port write's `io` line
+is printed at the end of the step that starts where the write landed, so
+every boundary inside a wait shows in a trace; and a sample shows as the
+boundary after which a write is no longer seen. The tables below therefore
+give every step: its start as an offset from the phase's anchor, its length,
+and what it samples or changes. A row with no effect still fixes two
+boundaries. Which instruction meets a row is the implementation's choice,
+within the register constraints of
+[Registers during a transfer](#registers-during-a-transfer) and
+[Handoff](#handoff).
+
+Where one row samples two ports, both are taken at that step's start (no
+boundary between them); where one row writes two RAM bytes, both lines carry
+the same cycle.
+
+**Accesses.** The program reads only the four input latches (`$F4-$F7`, the
+values the CPU side wrote to ports 0-3) and RAM `$0000-$0001`. It writes only
+output latches 0 and 1 (`$F4`, `$F5`), RAM `$0001-$00EF` (the zero-fill), RAM
+`$0000-$0001` (the address word, the page step) and each data byte's
+destination. It reads no other I/O register (a read of `$FD-$FF` clears a
+timer counter, one of `$F3` reads the S-DSP), never writes `$F1`, `$F2`,
+`$F3`, `$F6` or `$F7` itself, never uses the stack (a push is a visible RAM
+write in page 1), and leaves the PSW bits V, H, I, B and P as it found them.
+
+What the CPU side reads, per port (output latches are `$00` at power-on):
+
+| Port | Shows |
+|---|---|
+| 0 | `$AA` from each `$FFC9` entry (F+5); then each command's acknowledgement (T+19) and each data byte's index (C+12) |
+| 1 | `$BB` from each `$FFC9` entry (F+10) |
+| 2, 3 | never written by the program |
+| any | a data byte stored to `$00F4-$00F7` ([Data destination](#data-destination)) |
+
+#### Reset and the restart entry
+
+Reset reads the vector at `$FFFE-$FFFF` (little-endian) and must start the
+same behaviour as an entry at `$FFC0`; a vector pointing at `$FFC0` does
+that. Entering `$FFC0` by a jump from uploaded code, by an execute command,
+or by running on from `$FFBF` (ROM mapped) behaves identically. The program
+and its vector share the 64 bytes, so the code has `$FFC0-$FFFD`: 62 bytes,
+with the `$FFC9` behaviour starting at `$FFC9`.
+
+The core's reset state is A = X = Y = SP = 0, PSW = 0 (`Spc700::reset`); the
+program needs none of it. Anchor t0: the cycle at which the step that reached
+`$FFC0` ends (0 at reset).
+
+| Start | Length | Samples / effect |
+|---|---|---|
+| t0, t0+2, t0+4 | 2 each | SP ← `$EF` by the end of the third |
+| t0+6+10i, i = 0..238 | 4 | RAM `$00EF`−i ← `$00` (`ram` line at t0+10+10i) |
+| t0+10+10i | 2 | |
+| t0+12+10i | 4 for i < 238, 2 for i = 238 | |
+| t0+2394 | | the `$FFC9` behaviour starts: F = t0+2394 |
+
+So 239 bytes, `$00EF` down to `$0001`, one every 10 cycles, the last at
+t0+2390; `$0000`, `$00F0-$00FF` and the rest of RAM are not touched. A byte
+already zero gives no line (the hand trace `zero-fill`, random RAM).
+Measured: `reset-steps.script` (boundaries 0, 2, 4, 6, 10, 12, 16, 20, …,
+2386, 2390, 2392, 2394, 2399, 2404, then 2409, 2413, … alternating 5 and 4);
+`entries.script` `en-ffc0` (the jump ends at 3157, last zero-fill write at
+5547, `$AA` at 5556) and `en-fall` (`$FFBF` ends at 2980, last write 5370).
+
+#### The ready announcement and the wait for `$CC`
+
+Anchor F: the cycle at which the step that reached `$FFC9` ends (the
+zero-fill's last step, an execute command's, or uploaded code's jump).
+Nothing is required of the registers; SP is kept.
+
+| Start | Length | Samples / effect |
+|---|---|---|
+| F | 5 | port 0 ← `$AA` (line at F+5) |
+| F+5 | 5 | port 1 ← `$BB` (F+10; no line when it already shows `$BB`) |
+| R = F+10+9k | 5 | samples port 0 |
+| R+5 | 4 | value ≠ `$CC`: next sample at R+9 |
+| R+5 | 2 | value = `$CC` |
+| R+7 | 4 | a command begins at T = R+11 |
+
+Only `$CC` starts a command here; every other value, any number of times, is
+ignored (`ready-kick.script` `rk-wrong`: `$CD`, `$CB`, `$00`, then `$CC`).
+From reset: `$AA` at 2399, `$BB` at 2404, samples at 2404 + 9k. A `$CC`
+landing in (2404 + 9(k−1), 2404 + 9k] gives RAM `$0000-$0001` at 2425 + 9k
+and the acknowledgement at 2434 + 9k (`rk2395`-`rk2440`). A `$CC` written
+before the ready signal, even during the zero-fill, is taken by the first
+sample, after the announcement (`rk-early`).
+
+#### A command
+
+Anchor T.
+
+| Start | Length | Samples / effect |
+|---|---|---|
+| T | 5 | samples port 2 (address low) and port 3 (address high) |
+| T+5 | 5 | RAM `$0000` ← address low, `$0001` ← address high (lines at T+10) |
+| T+10 | 5 | samples port 0 (v) and port 1 (the command byte m) |
+| T+15 | 4 | port 0 ← v: the acknowledgement (T+19) |
+| T+19 | 2 | |
+| T+21 | 2 | |
+| T+23 | 4 | m ≠ 0, a transfer: wait for index 0, first sample at Z = T+27 |
+| T+23 | 2 | m = 0, execute |
+| T+25 | 6 | control passes to the address held in RAM `$0000-$0001`: its first step starts at T+31 |
+
+The acknowledgement is port 0 as sampled at T+10, not the value that started
+the command (`command.script` `cp0-*`: `$55` written up to 2425, with
+T = 2415, is acknowledged instead of `$CC`). The address is ports 2-3 at T
+(`cp2-*`: a write up to 2415 counts), the command byte port 1 at T+10
+(`cp1-*`: up to 2425; an execute of `$FFC9` shows as `$AA` at 2451). Step
+boundaries: `cbt-*` (transfer: 2420, 2425, 2430, 2434, 2436, 2438, 2442,
+then 2445, 2449, … alternating 3 and 4) and `cbx-*` (execute: 2434, 2436,
+2438, 2440, 2446, 2451, 2456). The fuzzer writes ports 1-3 in any order and
+spread over up to 60 cycles: each counts as it is at its sample.
+
+From the ready sample that sees `$CC`: RAM `$0000-$0001` at +21, the
+acknowledgement at +30, the first index-0 sample at +38, an execute target's
+first step at +42.
+
+#### Waiting for index 0
+
+| Start | Length | Samples / effect |
+|---|---|---|
+| Z = T+27+7k | 3 | samples port 0 |
+| Z+3 | 4 | ≠ 0: next sample at Z+7 |
+| Z+3 | 2 | = 0: compare with expected index y = 0 at C = Z+5 |
+
+Every non-zero value is ignored, `$CC` and kicks included (`zero-wait.script`
+`zw-junk`), so a transfer command is followed by at least its index-0 byte
+before anything else is recognised. Index 0 landing at or before 2442 gives
+the acknowledgement at 2459 and the store at 2466; each later window of 7
+cycles adds 7 (`zw2426`-`zw2470`).
+
+#### The transfer loop
+
+The program holds the expected index y (0-255) and compares port 0 with it.
+Anchor C:
+
+| Start | Length | Samples / effect |
+|---|---|---|
+| C | 3 | samples port 0: p |
+
+Then, by p.
+
+**p = y, a data byte:**
+
+| Start | Length | Samples / effect |
+|---|---|---|
+| C+3 | 2 | |
+| C+5 | 3 | samples port 1: the data byte d |
+| C+8 | 4 | port 0 ← y: the acknowledgement (C+12) |
+| C+12 | 7 | stores d at (the RAM word `$0000-$0001` + y) mod `$10000` (C+19) |
+| C+19 | 2 | y ← y+1 mod 256 |
+| C+21 | 4 | y ≠ 0: compare at C+25 |
+| C+21 | 2 | y = 0, the page's 256th byte |
+| C+23 | 4 | RAM `$0001` ← `$0001`+1 mod 256 (C+27) |
+| C+27 | 4 | new `$0001` < `$80`: compare at C+31 |
+| C+27 | 2 | new `$0001` ≥ `$80`: second sample at S = C+29 |
+
+**p behind**, (y − p) mod 256 in 1..127: steps of 4 and 4, compare again at
+C+11.
+
+**p ahead**, (p − y) mod 256 in 1..128: steps of 4 and 2, second sample at
+S = C+9.
+
+**Second sample**, anchor S:
+
+| Start | Length | Samples / effect |
+|---|---|---|
+| S | 3 | samples port 0: q |
+| S+3 | 4 | q = y or behind: compare at S+7 |
+| S+3 | 2 | q ahead: a command begins at T = S+5 |
+
+A command from the transfer loop is the [command](#a-command) above,
+unchanged: ports 2-3 at T, ports 0-1 at T+10.
+
+Measured. Classification, `kick.script` `kv*` (after 5 bytes, y = 5): `$05`
+is stored as byte 5; `$06`, `$07`, `$40`, `$84`, `$85` start a command;
+`$86`, `$87`, `$C0`, `$FF`, `$00`, `$04` are ignored. Data bytes,
+`byte-loop.script`: index 1 landing at or before the compare at 2472 gives
+the acknowledgement at 2484 and the store at 2491, each later window of 11
+adds 11 (`bl*`); port 1 written up to 2477 (C+5) is the byte stored, after it
+the old value is (`bd*`); boundaries `bb*` (2447, 2450, 2452, 2455, 2459,
+2466, 2468, 2472, then 2475, 2479, 2483, …). Kicks, `kt*`: `$07` seen by
+the compare at 2890 gives RAM `$0000-$0001` at 2914 (C+24) and the
+acknowledgement at 2923 (C+33); `kr*`: `$07` seen at 2890, then `$04`
+written by 2899 (the second sample) cancels the command, written later it
+does not. Page crossing, `page-cross.script`: byte 255 seen at 17863, its
+acknowledgement at 17875, store at 17882, `$0001` at 17890; then the compare
+at 17894 when the page becomes `$13` or `$00` (`pc13`, `pc00`), or the second
+sample at 17892 and the compare at 17899 when it becomes `$80` (`pc80`,
+`pcf0`); a kick in place of the next index 0 makes a command at T = 17935
+(`pk80`) or 17941 (`pk13`).
+
+Latencies, from the compare sample that sees the value: a data byte's
+acknowledgement +12, its store +19, the next sample +25 (+31 or +36 after a
+page); a kick's RAM `$0000-$0001` +24, acknowledgement +33, an execute
+target's first step +45. A write landing just after a sample waits for the
+next one: up to 11 more cycles in the transfer loop, 7 in the index-0 wait,
+9 in the ready wait.
+
+#### Data destination
+
+The address word lives only in RAM: `$0000` (low) and `$0001` (high),
+written by each command. Each store reads the word as RAM holds it at the
+store step and adds y; the page step increments RAM `$0001` in place. A
+block whose bytes land on `$0000` or `$0001` therefore moves its own
+destination at once: `stores.script` `st-ptr` (byte 0 to `$0000` makes the
+word `$0012`, so bytes 1-3 go to `$0013-$0015`) and `st-wrap` (from `$FFFE`:
+`$FFFE`, `$FFFF`, then `$0000` ← `$00` makes the word `$FF00`, and bytes 3-5
+go to `$FF03-$FF05`). The sum wraps at `$10000`.
+
+A store is an ordinary SPC700 write. `$00F0-$00FF` reach the I/O registers
+(`st-io`: TEST, CONTROL, `$F2`, then `$F3` gives one `dsp` line; `$F4-$F7`
+change the output ports, so a store to `$F5` replaces `$BB` until the next
+`$FFC9` entry; `$F8-$FC`; `$FD-$FF` change nothing). CONTROL bits 4-5 clear
+the input latches mid-block (`st-clear`: port 0 then reads `$00`, behind, and
+the program waits); CONTROL bit 7 clear unmaps the ROM, which the fuzzer
+stops at. `$FFC0-$FFFF` reach the RAM under the ROM, which keeps running
+(`st-rom`).
+
+#### Registers during a transfer
+
+A store to `$00F7` changes port 3, and the trace prints the registers then
+(`st-io`: `entry 3003 77 01 07 ef 01`; 117 of the 2570 `entry` lines of
+fuzz seeds 20-2019 are of this kind). At the end of every store step:
+A = the data byte d, X = the block's command byte m, Y = the byte's index y,
+SP unchanged, PSW N and Z from d, C = 1, the other bits as found.
+
+#### Handoff
+
+At the target's first step (T+31): A = X = Y = 0; SP = `$EF` if this boot
+session began at reset, `$FFC0` or the fall from `$FFBF`, else the value it
+had when `$FFC9` was entered; PSW N = 0, Z = 1, C = 1 when the command came
+from the ready wait, else C = 1 exactly when y ≥ q unsigned (y the expected
+index, q the second sample's value); V, H, I, B and P as found (0 in every
+bar case: nothing the fuzzer or the hand scripts run changes them).
+
+`handoff.script`: `ho-after-block` (5-byte stub, kick `$07`:
+`entry 2918 00 00 00 ef 02`); `ho-first` (an execute as the first command
+after uploaded code re-entered `$FFC9` with SP = `$55`:
+`entry 4754 00 00 00 55 03`); `ho-254` (254 bytes, the documented kick
+`$01`, y = 254 ≥ 1: PSW `$03`); `ht*` (the execute kick `$07` seen at 2890
+or 2901: target's first step at 2935 or 2946). The stubs start with a 5-cycle
+step that writes port 3, so their `entry` lines come at T+36. `entries.script`
+`en-ffc9`: SP `$55` kept into the next session.
+
+An execute of `$FFC9`, the documented dummy entry, is the
+[announcement](#the-ready-announcement-and-the-wait-for-cc) with F = T+31
+(`$AA` at T+36; `en-x-ffc9`), entered with the handoff registers above;
+only SP outlives the next command. The next command again needs `$CC`. If port 0
+still holds `$CC` (the execute was itself started with `$CC`), the first
+sample takes a command at once from whatever ports 1-3 hold: `en-stale`
+repeats the execute of `$FFC9` every 52 cycles until the CPU side changes
+port 1. An execute of `$FFC0` is the restart with t0 = T+31 (`en-x-ffc0`).
+
+#### Bad sequences
+
+Every case the fuzzer (`tests/spc_oracle/fuzz.rs`) and the hand scripts
+produce follows from the rules above:
+
+| Case | Behaviour | Script |
+|---|---|---|
+| start command before the ready signal | taken by the first ready sample, after `$AA`/`$BB` | `rk-early` |
+| wrong first kick | ignored | `rk-wrong`, hand `bad-sequences` |
+| junk on port 0 after a transfer command | ignored until `$00` | `zw-junk` |
+| index sent before its data byte | the data is port 1 at C+5: a later write is missed and the old port 1 stored | `bd*` |
+| repeated index, any value 1-127 behind | ignored | `kv04`, `kv00`, `kvc0`, `kv86` |
+| skipped index, junk 1-128 ahead, unacknowledged bytes that leave port 0 ahead | a command: address = ports 2-3 as they stand (often the block's own), command byte = port 1 (the pending data byte) | `kv06`, `kv40`, `kv85` |
+| kick equal to the next index | stored as one more data byte | `kv05`, hand `bad-sequences` |
+| zero kick | ahead when y ≥ 128 (a command), equal when y = 0 (data), else behind (ignored) | `kv00`, hand `bad-sequences` |
+| kick 129-254 ahead | behind, ignored | `kv86`, `kv87` |
+| ahead value replaced before the second sample | the second sample's value decides | `kr*` |
+| block over `$0000-$0001`, `$00F0-$00FF`, `$FFC0-$FFFF`, or wrapping `$FFFF` | [Data destination](#data-destination) | `stores.script` |
+| execute `$FFC9` between blocks; execute `$FFC0`; stub jumps to either; fall from `$FFBF` | [Handoff](#handoff), [Reset](#reset-and-the-restart-entry) | `entries.script`, hand `reenter`, `dummy-entry` |
+
+#### Outside the bar
+
+- Entering the program with P = 1, with the ROM unmapped, or anywhere but
+  `$FFC0`, `$FFC9` and the fall from `$FFBF`; uploaded code reading the ROM's
+  bytes. The fuzzer excludes these ([ipl-traces](snes-audio/ipl-traces/README.md)).
+- **An execute address in `$FFC1-$FFFF` other than `$FFC9`.** This one the
+  fuzzer does not exclude. When the CPU side leaves `$CC` in port 0 and then
+  rewrites ports 1-3 for its next command, the ready wait takes a command at
+  once from a mix of old and new values (the `en-stale` mechanism), and the
+  mix can be an execute inside the ROM. The ROM then runs from the middle of
+  itself, which depends on the original's layout: no replacement can match
+  it. It is most likely after an execute of `$FFC0`, which leaves `$CC` in
+  port 0, `$FF` in port 3 and `$00` in port 1, so the first new port-2 write
+  after the restart becomes an execute of `$FFxx`. Four of 5000 fuzz seeds,
+  each with the RAM `$0000-$0001` write that holds the address: 1182
+  (56601), 1761 (4890), 6020 (5258), 7575 (4871). 1182 and 1761 lie in the
+  default `ipl_matches_oracle` range (seeds 0-1999), so about 80 in the
+  100 000-script run are expected. The fuzzer's guard admits any
+  ROM address reached from the ROM itself. A layout-free cut: end the script
+  when the next step's PC is in `$FFC1-$FFFF`, is not `$FFC9`, equals the
+  word in RAM `$0000-$0001`, and the previous step was the ROM's. That can
+  also cut a script early when a ROM step happens to sit at the address word
+  during a transfer to that region; a shorter script is still a valid one.
+  Until the fuzzer changes, these seeds are expected differences.
+
+#### Evidence
+
+| Behaviour | Evidence | Status |
+|---|---|---|
+| `$AA`/`$BB` ready signal, `$CC` start, index echo, non-zero command = transfer and zero = execute, the kick rule ("bigger than last index+1, non-zero"), entries `$FFC0` and `$FFC9`, the fall from `$FFBF`, the last acknowledgement's short life | fullsnes "SNES APU Main CPU Communication Port" | documented |
+| Kick classification bounds (1-128 ahead), the second sample, the acknowledgement being port 0 resampled | `kick.script`, `command.script` | oracle only |
+| Zero-fill extent | fullsnes "APU RAM" (after reset `[0000h..0001h]` = entry point, `[0002h..00EFh]` = 0) | documented; the order, `$0001` cleared before being overwritten, and `$0000` kept are oracle only |
+| Handoff A = X = Y = 0, SP `$EF`, PSW `$02` | fullsnes boot listing's note on the handoff state | documented for the common path; the C = 1 cases and SP kept through `$FFC9` are oracle only |
+| Registers at a store | `st-io`, fuzz seeds | oracle only |
+| Every cycle figure | the core's per-opcode cycle table at instruction granularity | oracle only; hardware would need a CPU-side program timing the acknowledgements against a known SPC700 clock, or a capture of the port bus |
+
+No test ROM exercises the IPL, so no constant has bracketing rows.
+
+#### Checks
+
+An executable form of this section (the tables as a step-by-step Python
+program, plus the fuzzer stubs' instructions and the I/O effects of a store)
+reproduces `spc_trace` line for line on the seven hand scripts, the 20 fuzz
+seeds of `ipl-traces`, the 636 scripts of `ipl-spec`, and fuzz seeds
+20-2019 and 5000-7999 except the four layout-dependent seeds above (4996 of
+5000). It ran in the session's temporary directory and is not in the tree.
+
+Commands this section relies on:
+
+```sh
+O=~/.cache/slopgb-oracle/spc_trace
+$O docs/rederivation/snes-audio/ipl-spec/<name>.script        # every figure above
+$O docs/rederivation/snes-audio/ipl-traces/scripts/<name>.script
+$O --fuzz 20 2000 > fuzz20.script; $O fuzz20.script           # seeds 1182, 1761
+$O --fuzz 5000 3000 > fuzz5000.script; $O fuzz5000.script     # seeds 6020, 7575
+```
+
 ## Tasks
 
 ```xml
