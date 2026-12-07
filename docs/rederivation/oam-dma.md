@@ -111,6 +111,228 @@ store, last cycle's ownership. No class enum.
    keep loading; if the layout is unchanged no version bump is needed,
    otherwise one bump with an exact field-for-field translation.
 
+## Specification
+
+Written 2026-12-07 in the specification role, from Pan Docs, gbctr §3.1,
+§9.1 and Appendix C, the DMG-CPU-06 board schematic, the DMG die schematics
+(DMG-CPU-Inside pages 4, 8 and 28), the `oamdma` hwtests sources and file
+names, mooneye `oam_dma*`, and black-box runs of the oracle. Row tables:
+[`oam-dma/rows.tsv`](oam-dma/rows.tsv) (all 811 rows, parsed and
+classified), [`oam-dma/census.tsv`](oam-dma/census.tsv) (mutation census of
+this specification), [`oam-dma/dumpers.tsv`](oam-dma/dumpers.tsv) (the
+hardware memory dumps beside the rows).
+
+**Method.** For every row the oracle was run with `--dump` on each frame up
+to the one after the first FF46 write, giving every CPU M-cycle's access
+(address, read or write, value). A replay model of this specification walked
+that access stream: it tracks ROM (from the file), MBC5 RAM enable and
+banks, SVBK, VBK, WRAM, VRAM, cart RAM, HRAM and OAM, learns a cell's value
+from its first ordinary read, and predicts every later CPU read, including
+the reads of OAM after the transfer that the rows print. A row is
+**identical** when every predicted read equals the oracle's. Since the
+oracle passes all 811 rows and the printed values are CPU reads, an
+identical replay means the specification predicts the row. The replay does
+not model the PPU, so the `late_*` rows (which print a STAT mode) are
+CPU-identical but their verdict is the PPU view, below.
+
+Notation: **W** is the M-cycle in which the CPU writes FF46; offsets are CPU
+M-cycles in either speed. "Bus" is one of: *external* (cartridge pins, and on
+the DMG family the on-board WRAM), *VRAM*, *WRAM* (CGB only), *OAM*,
+*internal* (FF00-FFFF).
+
+### Mechanism
+
+1. **Controller.** (DMG die p.4.) The eight FF46 flip-flops drive the
+   transfer's address lines A8-A15 directly; an 8-bit counter drives A0-A7
+   and the OAM index. Writing FF46 sets a run latch; the counter resets and
+   then advances once per M-cycle; detecting count `$9F` clears the run
+   latch. A registered copy of the run latch selects the source bus and the
+   OAM address mux. Source decode on the address lines: `A15 & !A14 & !A13`
+   (pages `$80-$9F`) is the VRAM bus, everything else the external bus, and
+   on the external bus A15 high asserts /CS (gbctr Table 9.1). Because the
+   page comes straight from the register, a rewrite changes the source page
+   of the running transfer.
+2. **Timeline.** Byte *k* (0-159) is read from `page:k` in M-cycle W+2+k and
+   stored to OAM index *k*. The source bus is owned in W+2 … W+161. The CPU's
+   OAM gate is closed in W+2 … W+161. The stored byte *k* is in OAM by the
+   next M-cycle (W+3+k).
+3. **Bus map** (which bus a CPU address uses, and which device answers the
+   transfer for each page):
+
+   | | DMG family | CGB |
+   |---|---|---|
+   | CPU `0000-7FFF`, `A000-BFFF` | external | external |
+   | CPU `8000-9FFF` | VRAM | VRAM |
+   | CPU `C000-FDFF` | external (board WRAM: `/CE1=/CS`, `CE2=A14`, `/OE=/RD`, `/WE=/WR`, DMG-CPU-06) | WRAM |
+   | CPU `FE00-FEFF` | OAM | OAM |
+   | CPU `FF00-FFFF` | internal: never conflicts | internal |
+   | page `$00-$7F` | external, cartridge ROM (current bank mapping) | same |
+   | page `$80-$9F` | VRAM (VBK on CGB) | same |
+   | page `$A0-$BF` | external, cartridge RAM (enable and bank as for the CPU; disabled or absent reads `$FF`) | same |
+   | page `$C0-$DF` | external, board WRAM | WRAM bus (bank by A12 and SVBK, as for the CPU) |
+   | page `$E0-$FF` | external, board WRAM at `addr - $2000` (`$FE`/`$FF` read `DE00-DEFF`/`DF00-DFFF`) | external with /CS and A14 high: no device answers, reads `$FF` |
+
+4. **Conflict.** A CPU access in M-cycle W+2+k whose address is on the bus
+   the transfer owns that cycle:
+   - **read** returns the transfer's byte *k* (the source device's value
+     for `page:k`), not the addressed memory;
+   - **write** reaches no memory: on the DMG die /WR is gated off while the
+     transfer owns the external bus (p.8, `PUVA = NEVY | DMA_ADDR_EXT`), and
+     the rows show no write landing (MBC RAM-enable, cart RAM, WRAM, VRAM
+     cells all keep their old value). What OAM receives for byte *k*:
+
+     | Model, source bus | OAM byte *k* after a conflicting write of *d* |
+     |---|---|
+     | DMG, external, source device on the cartridge (pages `$00-$7F`, `$A0-$BF`) | *d* |
+     | DMG, external, source device the board WRAM (pages `$C0-$FF`) | *d* AND byte *k* |
+     | DMG, VRAM | *d* |
+     | CGB, external | *d* |
+     | CGB, WRAM | byte *k* (the write is lost) |
+     | CGB, VRAM | `$00`, and the same for a conflicting **read** (the CPU still reads byte *k*) |
+
+   External-source bytes reach OAM over the CPU's internal data bus (die
+   p.28, "CPU-to-OAM path"); VRAM-source bytes over the MD bus ("DMA
+   VRAM-to-OAM path"). The internal bus is precharged and its drivers pull
+   low (gbctr §3.1), so two drivers combine as AND: that is the DMG
+   board-WRAM case. Why the cartridge devices and the DMG VRAM lose outright
+   to the CPU's write data, and why CGB VRAM gives `$00`, is not derivable
+   from the schematics here (no series resistance on the DMG data lines);
+   both are measured, two-sided, by the rows in the census.
+5. **CPU OAM gate.** While closed, CPU reads of `FE00-FEFF` return `$FF` and
+   CPU writes there are dropped (OAM and the CGB `FEA0-FEFF` RAM alike).
+6. **CGB WRAM bank select while the transfer drives the external bus.** A
+   CPU access to `C000-FDFF` that does not conflict (the transfer is on the
+   external bus) uses bank `SVBK` when the transfer's address bit 12 (FF46
+   bit 4) is 1 and bank 0 when it is 0, whatever the CPU's own bit 12; the
+   low 12 bits are the CPU's. While the transfer is on the VRAM bus the CPU's
+   own bit 12 is used. Reading: the WRAM bank select is taken from the
+   external address lines, which carry the transfer's address while it owns
+   them and the CPU's otherwise. The census rejects the two predicates the
+   evidence might suggest instead: "always bank 0" (31 rows) and "also on
+   VRAM sources" (7 rows: `src8000`/`src9F00` push to `C001-F001`, `FE01`).
+7. **Restart and retarget.** A write to FF46 while a transfer runs moves the
+   page lines at once; the running count continues through W'+1; byte 0 of
+   the new transfer is read in W'+2, and both gates stay closed to W'+161.
+   Rows: `srcchange*` (4 ROMs), mooneye `oam_dma_restart`.
+8. **HALT and STOP.** Between the M-cycle that fetches the HALT or STOP
+   opcode and the next opcode fetch after the wake (or after the
+   speed-switch pause), the transfer advances in exactly one M-cycle; the
+   gates stay closed throughout. Recommended structure: the transfer's
+   clock stops one M-cycle after the CPU's and restarts with the CPU's first
+   fetch. The alternative (stop at once, one catch-up cycle at the wake)
+   gives the same CPU reads and the same OAM.
+9. **VRAM DMA steal (CGB).** In an M-cycle the VRAM DMA occupies, a running
+   OAM transfer does not read its source: it stores the last byte the VRAM
+   DMA moved in that M-cycle at OAM index = that byte's source address low
+   byte, and its count advances as usual. In single speed that is the second
+   byte of each pair, so only odd indices change. Checked by hand against
+   `oamdmasrcC000_hdmasrc0000` (OAM `$0B` = ROM `$000B` = `$94`, `$0A`,
+   `$0C`, `$0D` untouched) and `oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_1`
+   (odd indices take `C1xx` while the GDMA's second pass overlaps, even
+   indices from 6 keep the fill `$A0`); not yet replayed against the other
+   dumps or `dma/hdma_transition_oamdma_*`. The vram-dma plan owns the VRAM
+   DMA side and must agree with this.
+10. **CGB extra OAM RAM.** `FEA0-FEFF` is 24 bytes at index `addr & $E7`
+    (three 8-byte blocks, each mirrored four times), closed by the CPU OAM
+    gate. DMG family: reads `$00` while the gate is open (Pan Docs
+    Memory_Map "FEA0-FEFF range"; the gate-closed read and its OAM
+    corruption belong to the OAM-bug item).
+11. **PPU view.** While the transfer owns OAM the PPU's OAM scan reads `$FF`
+    (objects off-screen; Pan Docs "OAM DMA bus conflicts"). The edges are
+    the port's: one M-cycle after the CPU gate's (W+3 … W+162). The die has
+    the two candidate signals (the run latch gates CPU OAM access, p.28
+    `AJUJ`; its registered copy drives the OAM address mux, p.4 `MATU`), but
+    this specification did not replay the PPU. The implementation brackets
+    both edges with the `late_*` rows by moving each one M-cycle either way.
+
+Why buses and not page masks: the 13 × 12 push and pop matrices on both
+models follow from items 3-4 with no per-cell entry; a mask table would
+encode the same map without the reason. Where two mechanisms fit (item 6:
+"FF46 bit 4" against "the external address lines' A12"), the address-line
+form is taken because it also says why VRAM sources do not redirect.
+
+### Constants
+
+| Constant | Value | Bracketing rows |
+|---|---|---|
+| First byte read | W+2 | `busyread0000_1` reads byte `$9E` at W+160 (`out4`); start W+1 breaks 347 rows, W+3 breaks 360 (census); mooneye `oam_dma_start` |
+| Last source-bus conflict | W+161 | `src0000_busyread0000_2`/`_4`, `busyreadA000_1`, `src8000_busyread8000_1` conflict at W+161 (`out5`); `_3`, `busyreadA000_2`, `busyreadC000_2`, `busyread8000_2` are free at W+162 (`out1`) |
+| CPU OAM gate opens | W+2 | mooneye `oam_dma_start` round 1: the fetch at W+1 executes `INC B` (`$04`), the fetch at W+2 reads `$FF` (RST `$38`), `C = 1` |
+| CPU OAM gate closes | after W+161 | `busyreadFE00_1` reads `$FF` at W+161 (`out0`); `busyreadFE00_2` reads OAM at W+162 (`out2`) |
+| Bytes per M-cycle | 1, both speeds | `busyread0000_ds_{1,2,3}` equal the single-speed rows (`out4`, `5`, `1`) |
+| Advancing M-cycles inside a HALT span | 1 | `oamdmasrc80_halt_{m2irq,lycirq}_read8000` `out81`: byte `$1F` at W+120 (0 would print `82`, 2 `80`) |
+| Advancing M-cycles inside a speed-switch STOP span | 1 | `oamdmasrcC0_speedchange_readC000` `out11` (0 would print `10`, 2 `12`) |
+| CGB extra-RAM index mask | `$E7` | `fexx_ffxx_dumper_cgb.bin` (hwtests root): `FEA0-FEBF`, `FEC0-FEDF`, `FEE0-FEFF` each repeat one 8-byte block |
+| PPU disconnect edges | W+3 … W+162 | oracle only for this specification (the port's figure); to be bracketed by `late_sp*` `_1`/`_2` |
+
+### Evidence
+
+| Behaviour | Evidence | Status |
+|---|---|---|
+| Source decode per page and model (item 3) | push/pop matrix, 156 + 156 rows × 2 models, all identical; gbctr Table 9.1; DMG-CPU-06 WRAM pins | pinned two-sided |
+| Conflicting read returns byte *k* | `busypop*`, `busyread*` | pinned two-sided |
+| Conflicting write lands nowhere | `busypush{A001,C001}` (cart RAM keeps `$34`, `_2` keeps `$FF`), `busypush8001` src `$80` (VRAM keeps `$34`), `busywrite*`; die p.8 /WR gate | pinned |
+| DMG board-WRAM source: AND | 63 rows (`src{C0,DF,E0,EF,F0,FE,FF}` pushes), e.g. the `src{C000}` push to `0001`, `out4576…` (`$55 & $65`) | pinned two-sided (cartridge sources print *d*) |
+| CGB VRAM conflict stores `$00` | 12 rows (`src{8000,9F00}_busypop{7FFF,9FFF,9FFF_2}`, `busypush{8001,A001,A001_2}`) | pinned two-sided (DMG prints the byte) |
+| CGB WRAM-bus write lost | the `src{C000}` push to `C001`, `cgb04c_out6576AA34` | pinned |
+| CGB WRAM bank select (item 6) | 32 push rows with external sources; 7 VRAM-source rows reject the wider form | pinned two-sided |
+| CGB `$E0-$FF` source reads `$FF` | every `src{E0,EF,F0,FE,FF}` CGB row (cart RAM absent or the matching cell unwritten) | pinned for those carts; oracle only with cart RAM enabled and written (probe below) |
+| DMG `$FE`/`$FF` sources read `DE00-DEFF`/`DF00-DFFF` | 6 rows (`src{FE,FF}00_busyread{0000,A000,C000}`) agree only through the pinned power-on WRAM (`DE9x = $FF`, `DF9x = $00` in the oracle) | one-sided: depends on power-on data |
+| Banking live at the source | `rombankchange` (2), `srambankchange` (6), `vrambankchange` (4), `wrambankchange` (3) ROMs | pinned |
+| Restart and retarget | `srcchange*` (4 ROMs), mooneye `oam_dma_restart`; retarget 2 M-cycles late breaks the `src8000` `srcchange0000` `busyinc` row | pinned for "by W'+1"; within W' unobservable |
+| HALT freeze | `oamdmasrc80_halt_*_read8000` (4 rows); mooneye `madness/mgb_oam_dma_halt_sprites` | pinned (count) |
+| STOP freeze | `oamdmasrcC0_speedchange_readC000`, `dma/hdma_transition_speedchange_oamdma` | pinned (count) |
+| VRAM DMA steal | `oamdmasrcC000_hdmasrc0000` (1 row), `dma/hdma_transition_oamdma_{1,2}`; dumps in `dumpers.tsv` | one row by hand; rest open |
+| Extra OAM RAM gate | `busypush{FEA1,FF01}` CGB (`FEA0`, `FEFF` keep their old value) | pinned for those two cells |
+| PPU sees `$FF` while OAM is owned | `late_sp*` (46 rows), `oamdma_late_halt_stat_{1,2}`, `oamdma_late_speedchange_stat_{1,2}` (6 rows) | rows pass on the oracle; edges not replayed here |
+
+### Oracle-only behaviours
+
+| Behaviour | Oracle observation | What would settle it |
+|---|---|---|
+| Page change inside the rewrite cycle W' | unobservable: the restart rewrites every index | nothing CPU-visible; take the register-drives-lines structure |
+| Which M-cycle of a HALT or STOP span advances | unobservable to the CPU; OAM gate closed throughout | a PPU-visible probe mid-span |
+| CGB `$E0` source with MBC5 RAM enabled and `A000-A09F` written `$5A` | reads `$FF` (probe built for this session, all of `cgb`, `cgbe`) | the same probe on a CGB with an MBC5 cartridge |
+| Bank-select redirect at W+2 and W+161 | follows the source-bus window | a push at W+2/W+161 into `DFFF` |
+| VRAM DMA steal at indices ≥ `$A0`, and in double speed | per the oracle | GDMA sources whose low byte crosses `$A0` |
+| MGB, SGB, SGB2, DMG0 | DMG rules (only `dmg08` rows exist) | the `busy*` matrix on those models |
+| CGB E, AGB | CGB rules; Pan Docs says their `FEA0-FEFF` is not RAM | an AGB run of `busypush{FEA1,FF01}` |
+
+### Hardware dumps the oracle does not reproduce
+
+The `*_dumper` ROMs are not census rows; their `.dump` files are hardware
+memory images. Rebuilt from the oracle's SRAM writes
+([`dumpers.tsv`](oam-dma/dumpers.tsv); OAM bytes `$00-$9F` only, since
+`FEA0-FEFF` and VRAM past the GDMA length hold power-on data):
+
+- `oamdma_src80_oambusy_dumper_1` (DMG and CGB): a VRAM-source transfer
+  started in the mode-2 interrupt of line 2, so it overlaps the PPU's scan
+  and fetch. Hardware OAM is not the source data (DMG: in most 8-byte
+  groups bytes 0 and 2 hold the values of bytes 4 and 6; CGB: from index
+  `$06` on, small repeating values); the oracle stores the source bytes.
+  Candidate causes (the scan's OAM address against the transfer's, the
+  fetcher's VRAM reads against a VRAM source) are not derived here.
+- `oamdmasrc{8000,C000}_gdmasrcC000_2xgdmalen09_oamdumper_1`,
+  `oamdmasrcC000_gdmasrcC0F0_gdmalen13_oamdumper_1`: the oracle differs at
+  a few odd indices.
+
+The gate requires the oracle's behaviour (README, G8); these are findings
+to decide separately, not targets.
+
+### Families
+
+| Family | Rows | Predicted | Not predicted |
+|---|---|---|---|
+| `busy{push,pop,read,write,call,rst,int}` | 708 | all, CPU-trace identical | none |
+| `read{FE00,FE45}` (12), `busydelay` (2), `srcchange*` (8), `*bankchange*` (23) | 45 | all | none |
+| `oamdmasrc80_halt_{m2irq,lycirq}_read8000` | 4 | by item 8 (`$1F` at W+120 → `81`) | not replayed (the replay has no freeze) |
+| `oamdmasrcC0_speedchange_readC000` | 1 | by item 8 (`$11`) | not replayed |
+| `oamdmasrcC000_hdmasrc0000` | 1 | by item 9 | not replayed |
+| `late_sp*` (46), `oamdma_late_{halt,speedchange}_stat` (6) | 52 | CPU side identical | PPU view not replayed (item 11) |
+| mooneye `oam_dma_{start,restart,timing}`, `oam_dma/{basic,reg_read,sources-GS}` (DMG) | 6 ROMs | all, CPU-trace identical | none |
+| `dma/dma_oam_read` | 1 | identical | none |
+| `dma/hdma_transition_oamdma_{1,2}`, `hdma_transition_speedchange_oamdma` | 3 | | need items 8-9; not replayed |
+
 ## Tasks
 
 ```xml
