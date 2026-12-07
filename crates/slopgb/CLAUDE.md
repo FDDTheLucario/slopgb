@@ -12,7 +12,10 @@ The BGB-style player and debugger. Per-area state lives in
   FFI `unsafe` stay inside that crate (`crates/slopcam/CLAUDE.md`); this crate
   keeps `forbid(unsafe_code)`. A new dep needs the user's approval, and its
   whole subtree must be GPL-2.0 compatible: MIT, BSD, ISC, zlib, 0BSD, or
-  dual-licensed with one of those; no Apache-2.0-only crates.
+  dual-licensed with one of those; no Apache-2.0-only crates. `winit` and
+  `cpal` themselves, and part of `winit`'s subtree, are Apache-2.0-only:
+  pre-existing exceptions pending a licence decision
+  (`THIRD_PARTY_LICENSES.md`), not precedent.
 - Opt-in only: with `--mcp-port` and `--plugins` off, the run loop is
   byte-identical to the golden.
 - Plugin CLI flags (`--msu1`, `--sf2`) come from plugin manifests, not `cli.rs`:

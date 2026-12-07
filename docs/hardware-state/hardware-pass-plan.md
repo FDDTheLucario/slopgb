@@ -1,8 +1,9 @@
 # Plan: the failing cases hardware passes and SameBoy does not
 
-Every row of [`floor-census.tsv`](floor-census.tsv) whose SameBoy verdict is
-`FAIL` has a hardware-captured expectation (51 rows on 2026-12-06, after
-workstreams D and F are lifted):
+The plan covered every row of the floor census
+([`floor-census.tsv`](floor-census.tsv)) whose SameBoy verdict was `FAIL`,
+each with a hardware-captured expectation (51 rows on 2026-12-06). Every one
+now passes or is exempt with its evidence, and the census is empty:
 
 | provenance | rows |
 |---|---|
@@ -29,15 +30,14 @@ loses nothing; deleting a compensating term counts as progress.
 |---|---|---|
 | A. APU event timing | 21 | all lifted |
 | B. DMG BGP writes during mode 3 | 12 | none lifted, all exempt: the `2 + (dot & 1)` parity commit is replaced by a derived blend lag, and the references are not what a DMG shows (see below) |
-| C. Render-register writes | 17 | 12 lifted, 5 classified |
+| C. Render-register writes | 17 | 16 lifted, 1 out of the matrix (a superseded reference) |
 | D. Line 0's dot before mode 2 on CPU CGB C | 4 | all lifted (DMG-cart boot hand-off 4 dots on) |
 | E. The speed switch's TIMA edge on CPU CGB E | 1 | lifted (one reset instant, the divider carry cut) |
 | F. DMG STAT / LYC writes | 4 | all lifted |
 
-The floor census holds 3 rows, all hardware-pass rows SameBoy also fails;
-the 4 asset defects and the 12 DMG palette ROMs whose reference is not what a
-DMG shows are exempt ([`test-status.md`](test-status.md)). No failing row is
-one SameBoy passes.
+The floor census is empty: every matrix case passes. The 4 asset defects and
+the 12 DMG palette ROMs whose reference is not what a DMG shows are exempt
+([`test-status.md`](test-status.md)).
 
 ## Test ROM sources
 
@@ -92,12 +92,10 @@ Independent of every other workstream.
 
 Derive the DMG BGP write → pixel instant against the pixel pipe (which pixel
 is the first to use the new value, per SCX phase), from the gambatte PNG
-ladders plus mealybug `m3_bgp_change{,_sprites}` and age `m3-bg-bgp`. Today's
-rule (`2 + (dot & 1)` in `stage_write`, the EVEN-grid commit) is a fitted
-term — replace it. The `halt/` rows then also need the DMG HALT-wake rule
-(D2 table) to land the stream on the right rung. **In flight:** the agent on
-age `m3-bg-bgp` [Dmg, CgbE] derives the same instant; start B from its
-result.
+ladders plus mealybug `m3_bgp_change{,_sprites}` and age `m3-bg-bgp`. The
+rule at the plan's start (`2 + (dot & 1)` in `stage_write`, the EVEN-grid
+commit) was a fitted term to replace. The `halt/` rows also need the DMG
+HALT-wake rule (D2 table) to land the stream on the right rung.
 
 **Status (2026-12-06): the rule is derived; none of the 12 references is
 what a DMG shows, and the 12 ROMs are exempt from the matrix**
@@ -141,17 +139,17 @@ single-speed ladders) to every LCDC bit and to object lines: for each
 register bit, the fetcher step that samples it (tile number, data low, data
 high, object fetch), measured in `p`. The mealybug photos give per-pixel
 evidence on both models; the gambatte hex rows bracket the instants. Replace
-the fixed render-write staging delays (`RENDER_LCDC_DELAY{,_CGB}` in
-`ppu/regs/stage.rs`) with one sampled-at-fetch-step rule. Do the LCDC.2 /
+the fixed render-write staging delays in `ppu/regs/stage.rs` with one
+sampled-at-fetch-step rule. Do the LCDC.2 /
 LCDC.4 single-speed rows first (the double-speed cut-offs are already
 derived), then object lines, then the window-start cost.
 
-**Status (2026-12-06): 12 of 17 cases lifted, the rest classified.** The
-rules and their photo / hex evidence are in
+**Status: 16 of 17 cases lifted, one out of the matrix.** The rules and
+their photo / hex evidence are in
 [`line-start-timeline.md`](line-start-timeline.md), "Render-register
-writes" ("Every LCDC bit, and object lines"); `RENDER_LCDC_DELAY{,_CGB}` are
-gone (`line_clock::lcdc_pipe_lag`, one landing dot per model, each consumer
-reading at its own step).
+writes" ("Every LCDC bit, and object lines"); the fixed staging delays are
+replaced by `line_clock::lcdc_pipe_lag`, one landing dot per model, each
+consumer reading at its own step.
 
 | rows | outcome |
 |---|---|
@@ -210,20 +208,16 @@ leaving, the same count is one dot off the line clock's (the held dot).
 
 `lycEnable/lcdoff_lycirqen_4` [Dmg], `m0enable/lycdisable_ff41_scx3_2` [Dmg],
 `miscmstatirq/lycstatwirq_trigger_m0_late_ly44_lyc44_08_40_4` [Dmg],
-`lycEnable/lyc_ff45_trigger_delay_2` [Cgb]. **In flight:** the write-rules /
-LCD-off comparator agent owns these; nothing to start until it reports.
+`lycEnable/lyc_ff45_trigger_delay_2` [Cgb]. All four pass on the derived
+STAT / LYC write rules (`ppu/stat_write.rs`;
+[`line-start-timeline.md`](line-start-timeline.md), "The CPU side").
 
 ## Order
 
-1. A (independent, largest) and C (render; reuses the derived cut-offs) in
-   parallel.
-2. B after the BGP agent reports. D and E are done.
-3. F is done (the write-rules agent).
-
-Each workstream ends with: its rows lifted from the baselines, the
-`floor-census.tsv` regenerated, the derived rules and their evidence written
-to the matching `docs/hardware-state/` file, and every compensating term
-it replaced deleted.
+Every workstream is done: its rows lifted from the baselines or exempt with
+their evidence, the derived rules written to the matching
+`docs/hardware-state/` file, and the compensating terms they replaced
+deleted.
 
 ## Tasks
 
@@ -252,30 +246,30 @@ it replaced deleted.
     <done>twelve rows pass</done>
     <why>speed-switch clocking, coupled to the CPU grid</why>
   </task>
-  <analysis id="C0" model="fable" deps="none">
+  <analysis id="C0" model="fable" deps="none" status="done">
     <do>derive each LCDC bit's and SCX's fetch-step sampling instant at single speed and on object lines</do>
     <done>the Render-register writes table covers LCDC.0/.1/.2/.4/.5 and SCX on object lines, both speeds</done>
     <why>per-pixel derivation from photos and hex ladders</why>
   </analysis>
-  <task id="C1" model="fable" deps="C0">
+  <task id="C1" model="fable" deps="C0" status="done">
     <do>sample LCDC.2 / LCDC.4 at the derived fetch steps at single speed</do>
     <test>mealybug m3_lcdc_obj_size_change{,_scx}, m3_lcdc_tile_sel_{,win_}change{,2}, bgtiledata_spx08_ds_4 match their photos/PNGs</test>
     <done>those rows pass; the fixed RENDER_LCDC_DELAY staging they replace is gone</done>
     <why>render pipeline change</why>
   </task>
-  <task id="C2" model="fable" deps="C0">
+  <task id="C2" model="fable" deps="C0" status="done">
     <do>apply LCDC.0 / LCDC.5 and multiple-WX on DMG, and SCX on object lines</do>
     <test>m3_lcdc_bg_en_change, m3_lcdc_win_en_change_multiple_wx, scx_during_m3_spx2{,_ds}, scx_attrib_during_m3_spx2_ds, scx_during_m3/old/offset_3/_ds_3 match</test>
     <done>those rows pass</done>
     <why>render pipeline change</why>
   </task>
-  <task id="C3" model="fable" deps="C1,C2">
+  <task id="C3" model="fable" deps="C1,C2" status="done">
     <do>resolve the decided-start LCDC.5 cost and ten objects at X=167</do>
     <test>window/late_disable_late_scx03_wx0f_2 [Cgb], sprites/10spritesPrLine_10xposA7_m0irq_2 [Dmg, Cgb] read their captured hex</test>
     <done>three rows pass</done>
     <why>bracketed but unresolved instants</why>
   </task>
-  <task id="B1" model="fable" deps="C0">
+  <task id="B1" model="fable" deps="C0" status="superseded: the 12 rows are exempt, see B">
     <do>replace the DMG palette EVEN-grid commit with the derived BGP write-to-pixel instant</do>
     <test>the 8 dmgpalette_during_m3 rows and 4 halt/lycint_dmgpalette_during_m3 rows match their PNGs</test>
     <done>twelve rows pass; the 2+(dot&amp;1) term is deleted</done>

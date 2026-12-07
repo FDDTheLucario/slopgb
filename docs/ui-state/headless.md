@@ -230,10 +230,11 @@ ticks (`Interp::set_clock(CYCLES_PER_FRAME, || gb.cycles())` —
 `headless::build_interp`), so `gb:wait_cycles` also consumes it, not only
 `gb:wait_frames`.
 
-- Checked before every statement inside the body (`Ctx::exec_block`), and
-  again once the body finishes (`exec_within`'s `body_overran` check) — a
-  block whose own last statement is what pushed the clock past budget (e.g. a
-  lone trailing `gb:wait_cycles`) still counts as expired.
+- Checked before every statement inside the body (`Ctx::exec_block`). Only a
+  body cut short by that check has expired (`exec_within`): one that runs to
+  its last statement did everything it asked, even if that statement (e.g. a
+  lone trailing `gb:wait_cycles`) spent the budget's last tick or ran past it,
+  so `else` does not run.
 - **Nested bounds clamp**: pushing a `within` computes
   `min(own_deadline, enclosing_deadline)` (`within_stack`) — an inner `within`
   can only tighten the budget, never extend it, and the stack is **not** reset

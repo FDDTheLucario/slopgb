@@ -69,10 +69,10 @@ while the grid presents one frame per tick.
     burst of `MAX_FRAMES_PER_WAKE` to refill; a few dropped presents are acceptable
     transiently while audio continuity is restored, then Hold drains the overshoot.
 - **`wake_plan(queued, target, now, next_frame, interval)`** ties them together and
-  returns `(frames_budget, new_next_frame)`. Includes the backlog resync (fell more
+  returns the frame budget and the new `next_frame`. Includes the backlog resync (fell more
   than `MAX_FRAMES_PER_WAKE` intervals behind → snap the grid to `now` instead of
-  fast-forwarding the whole backlog). `run_audio_paced` emulates up to `frames_budget`
-  frames, `pump`ing the device ring after each (overflow is dropped by the ring).
+  fast-forwarding the whole backlog). `run_audio_paced` emulates up to that budget
+  of frames, `pump`ing the device ring after each (overflow is dropped by the ring).
 
 `resync_pacing()` (on pause/unpause, mute toggle, turbo exit, reset, load, focus
 resume) sets `next_frame = now` and resets the watchdog — it already covered every

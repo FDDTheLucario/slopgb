@@ -48,14 +48,21 @@ are pinned by `armed_debug_hooks_do_not_perturb_emulation` and
 - No row-fitted laws. A timing rule is a mechanism derived from hardware
   evidence (captures, test-ROM sources, Pan Docs, gbctr), not a predicate or
   offset that happens to match the failing rows. SameBoy and gambatte source
-  are a cross-check, never the thing ported. A row with no derivable mechanism
+  are a cross-check: never port new behaviour from them. The subsystems that
+  are ports (`docs/ARCHITECTURE.md` §Provenance) get replaced by derived
+  mechanisms over time, never extended. A row with no derivable mechanism
   stays baselined, with the reason documented.
-- No `unsafe` (workspace `forbid`). Two exceptions: the guest SDK's two wasm
-  linkage markers (`crates/slopgb-plugin-api/CLAUDE.md`) and the camera FFI in
-  `crates/slopcam` (`crates/slopcam/CLAUDE.md`). No new deps in core;
-  `wasmi` lives only in `crates/slopgb-plugin-host`; frontend deps are listed in
-  `crates/slopgb/CLAUDE.md`. Any dep's subtree must be GPL-2.0 compatible (the
-  project is GPL-2.0-only: no Apache-2.0-only crates).
+- No `unsafe` (workspace `forbid`). Seven crates set `unsafe_code = "deny"`
+  instead: `slopgb-plugin-api` and the five `slopgb-*-plugin` wasm wrappers,
+  for the guest SDK's two wasm linkage markers and no `unsafe` blocks
+  (`crates/slopgb-plugin-api/CLAUDE.md`), and `crates/slopcam`, whose camera
+  FFI holds the only `unsafe` blocks (`crates/slopcam/CLAUDE.md`).
+- No new deps in core; `wasmi` lives only in `crates/slopgb-plugin-host`;
+  frontend deps are listed in `crates/slopgb/CLAUDE.md`. A new dep's subtree
+  must be GPL-2.0 compatible (the project is GPL-2.0-only: no Apache-2.0-only
+  crates). `winit`, `cpal` and part of `winit`'s subtree are Apache-2.0-only:
+  pre-existing exceptions pending a licence decision
+  (`THIRD_PARTY_LICENSES.md`).
 - File caps: `.rs` under 1000 lines; test-only files (`tests/`, `*_tests.rs`,
   `*_tests/`) under 2000 (`tests/source_size.rs`). Split at 800 / 1600, when the
   pre-commit hook notes it: `foo.rs` + `foo/` with a second `impl` via

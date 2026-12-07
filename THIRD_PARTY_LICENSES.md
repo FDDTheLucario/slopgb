@@ -119,10 +119,34 @@ them, at the versions pinned in `Cargo.lock`:
 | `softbuffer` | 0.4.8 | MIT OR Apache-2.0 | `crates/slopgb` (software framebuffer) |
 | `cpal` | 0.16.0 | Apache-2.0 | `crates/slopgb` (audio out) |
 | `gilrs` | 0.11.2 | Apache-2.0/MIT | `crates/slopgb` (game controllers) |
+| `linuxvideo` | 0.3.5 | 0BSD | `crates/slopgb` on Linux (USB camera, `webcam` feature) |
 | `wasmi` | 1.1.0 | MIT/Apache-2.0 | `crates/slopgb-plugin-host` (the wasm engine) |
 | `wat` | 1.253.0 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | `crates/slopgb-plugin-host`, tests only |
+| `windows` | 0.54.0 | MIT OR Apache-2.0 | `crates/slopcam` on Windows (Media Foundation) |
+| `objc2`, `block2`, `objc2-foundation` | 0.6.4, 0.6.2, 0.3.2 | MIT | `crates/slopcam` on macOS (AVFoundation) |
+| `dispatch2`, `objc2-av-foundation`, `objc2-core-media`, `objc2-core-video` | 0.3.1, 0.3.2 | Zlib OR Apache-2.0 OR MIT | `crates/slopcam` on macOS |
 
 That is every external dependency any workspace crate declares — `slopgb-core`
 is std-only. Transitive dependencies are pinned in `Cargo.lock` and not
 enumerated here; generate that tree from the lock file when preparing a binary
 release.
+
+### Licence status: Apache-2.0-only crates (pending a decision)
+
+The project is GPL-2.0-only, and the Apache License 2.0 is not compatible with
+GPL-2.0. These crates in the frontend's dependency tree are licensed under
+Apache-2.0 alone (each crate's own manifest, at the version pinned in
+`Cargo.lock`):
+
+| Crate | Version | License | Reached through |
+|---|---|---|---|
+| `winit` | 0.30.13 | Apache-2.0 | `crates/slopgb`, direct |
+| `cpal` | 0.16.0 | Apache-2.0 | `crates/slopgb`, direct |
+| `dpi` | 0.1.2 | Apache-2.0 AND MIT | `winit`, every platform |
+| `ab_glyph`, `ab_glyph_rasterizer`, `owned_ttf_parser` | 0.2.32, 0.1.10, 0.25.1 | Apache-2.0 | `winit` → `sctk-adwaita` (Wayland window decorations), Linux |
+| `gethostname` | 1.1.0 | Apache-2.0 | `winit` → `x11rb`, Linux |
+
+No decision has been taken on how to resolve this. Until one is, these are
+recorded exceptions to the dependency licence rule in `CLAUDE.md` and
+`crates/slopgb/CLAUDE.md`, not approvals of Apache-2.0-only crates. The core,
+the plugin crates and `slopcam` have none in their trees.

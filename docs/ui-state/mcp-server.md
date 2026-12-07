@@ -34,7 +34,7 @@ The server binds `127.0.0.1` only (never `0.0.0.0`) — localhost, not the netwo
 | `expr` | `expression` | evaluates a bgb-style debugger expression (hex default, register names, `[addr]`) |
 | `memdump` | `from`, `to`, `file` | writes the range's raw bytes to a local `file` (feeds `simulate`); text confirms `N bytes … to file` |
 | `savestate` | `file` | writes a full savestate (CPU + VRAM + all machine state, **not** the ROM) to `file` — capture a checkpoint before a glitch |
-| `simulate` | `memdump_file`, `in_from`/`in_to`, `out_from`/`out_to`, `start`, `budget`; optional `end`, `savestate_file` | forks the live machine and runs the fork in the background; returns a `job_id` at once (see [Fork](#fork-simulate)) |
+| `simulate` | `memdump_file`, `in_from`/`in_to`, `out_from`/`out_to`, `start`, `budget`; optional `end`, `savestate_file` | forks the live machine and runs the fork in the background; returns its job number at once (see [Fork](#fork-simulate)) |
 | `sim-result` | `job` | polls a fork: `still running`, or `stop: <code>` + the `registers` line + an `out`-range hex dump |
 
 ### Image scale
@@ -86,15 +86,15 @@ the live machine (`GameBoy::clone` — a full independent GB incl. VRAM / PPU /
 banking / ROM), optionally rewinds that clone to a `savestate_file`
 (`load_state`), overlays the `memdump_file`'s bytes into the `in_from..in_to`
 range (`debug_write_banked`; the file's length must equal the range, else the
-call errors), sets `PC = start`, and registers the fork. It returns a `job_id`
-immediately — the fork never runs inline.
+call errors), sets `PC = start`, and registers the fork. It returns the job
+number immediately — the fork never runs inline.
 
 Why a fork you poll instead of a call that blocks: `tools/call` is served on the
 UI thread inside a 5 s reply window, so a run of any length can't answer on its
 own call. Instead `Mcp::pump` advances the fork **one bounded slice**
 (`SIM_SLICE`, ~one frame of instructions) per event-loop wake — cooperative, so
 a long run neither freezes the UI nor blocks the socket. `sim-result` polls by
-`job_id`. One fork at a time: starting another while one is still running is
+that number (`job`). One fork at a time: starting another while one is still running is
 rejected; a finished-but-unpolled fork is replaced.
 
 A fork stops with one of three codes (`run_until_breakpoint` on the clone, plus
@@ -146,6 +146,6 @@ on the fork) — the live machine never advances a cycle, verified by a unit tes
 that runs a fork and asserts the live `PC` is unmoved. Two core accessors back the banked tools —
 `GameBoy::debug_read_banked` and `cdl_flag_banked` (both cover ROMX/VRAM/SRAM/
 WRAMX via the cartridge `ram_read_banked` / `ram_offset_banked` helpers), all
-read-only `&self`, verified golden byte-identical + mooneye 439/439. The whole server is opt-in and
+read-only `&self`, verified golden byte-identical + mooneye 559/559. The whole server is opt-in and
 inert by default, so no golden path is touched. See the golden-safe law in the
 [README](README.md).

@@ -36,7 +36,8 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
    - mooneye-test-suite ROM **source** (`test-roms-src/` if present, or the
      GitHub repo) — each test's asm states exactly what it checks; read it when
      a test fails.
-   - SameBoy / mooneye-gb source — tie-breakers for undocumented corners.
+   - SameBoy / gambatte / mooneye-gb source — a cross-check for undocumented
+     corners, never ported for new behaviour (see Provenance below).
 4. No `unsafe`, no new external dependencies in core, rustfmt defaults, clippy clean
    (`cargo clippy --all-targets -- -D warnings`).
 5. Unit tests live in a `#[cfg(test)] #[path = "X_tests.rs"] mod tests;` sibling of
@@ -56,6 +57,34 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
    `lib/debug.rs`, `interconnect/{accessors,debug,link}.rs`, and the `debug/`
    module. See CLAUDE.md "The golden-safe law".
 
+## Provenance
+
+The core is a hybrid. New behaviour is derived from hardware evidence
+(captures, test-ROM asm, Pan Docs, gbctr) with SameBoy and gambatte as a
+cross-check only; nothing new is ported, and the ported pieces below are
+replaced by derived mechanisms over time. Each file's own comments name its
+source.
+
+| Derived from hardware evidence | Where |
+|---|---|
+| Line-start timeline: STAT mode / LY / LYC-flag reads, interrupt rise instants, write lags | `ppu/line_clock.rs` (each instant cites its bracketing ROM rungs in `docs/hardware-state/line-start-timeline.md`) |
+| The FF41 read, CPU and debugger alike | `Ppu::derived_stat` (`ppu/line_clock.rs`) |
+| VRAM / OAM / palette access locks | `ppu/access_lock.rs` |
+| Power-on RAM | `ram_init.rs` (`docs/hardware-state/power-on-ram.md`) |
+
+| Ported | From | Where |
+|---|---|---|
+| STAT IRQ engine: one level line, IF on its rising edge | SameBoy `GB_STAT_update` | `stat_update.rs`, `ppu/stat_irq/reclock.rs` |
+| Deferred-commit CPU clock and per-IO-write conflict classes (computed, not yet consumed: `interconnect/bus.rs` discards them) | SameBoy `pending_cycles` (`sm83_cpu.c`) | `cycle_clock.rs`, `interconnect/cycle.rs` |
+| APU: noise LFSR, channel-1 sweep, envelope write glitch, power-on DIV-event skip | SameBoy `apu.c` | `apu/noise.rs`, `apu/pulse.rs`, `apu/envelope.rs`, `apu/mod.rs` |
+| Window-Y latch (its compare instants are derived: `line_clock::wy_compare_dot`) | SameBoy `wy_check` | `Ppu::wy_check` (`ppu/engine.rs`) |
+| SGB command packets and screen composite (HLE) | SameBoy `Core/sgb.c` | `ppu/sgb.rs` |
+| SGB multiplayer joypad (MLT_REQ) | SameBoy | `joypad.rs` |
+| OAM DMA engine and its bus conflicts | gambatte `memory.cpp` `oamDma*` | `interconnect/oam_dma.rs` |
+| CGB VRAM DMA request engine | gambatte `memory.cpp` `dma()` | `interconnect/hdma.rs` |
+| Interrupt-acknowledge windows, STOP and the speed switch | gambatte `Memory::ackIrq`, `Memory::stop` | `interconnect/speed.rs` |
+| Window line counter | gambatte `winYPos` | `ppu/line_setup.rs`, `ppu/engine.rs` |
+
 ## Timing model (the contract everything hangs on)
 
 - 1 M-cycle = 4 T-cycles (dots). CGB double speed: CPU/timer/serial/DMA run
@@ -67,10 +96,10 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   2. then perform the memory access (if any).
   So a read observes peripheral state *after* the cycle's ticks; this is the
   same ordering mooneye-gb uses and the mooneye timing tests expect.
-  The CPU-side clock underneath is SameBoy's deferred-commit `pending_cycles`
-  clock (`crate::cycle_clock`, with SameBoy's per-IO-write `Conflict` classes),
-  which puts a bus access's *sample instant* at the M-cycle's leading edge
-  (cc+0). No register is read at that instant: every one, FF41 included
+  The bus also drives SameBoy's deferred-commit `pending_cycles` clock
+  (`crate::cycle_clock`, with its per-IO-write `Conflict` classes), but
+  nothing consumes the leading-edge sample or commit positions it returns
+  (`interconnect/bus.rs` discards them): every register read, FF41 included
   (`Ppu::derived_stat`), returns the post-tick value, and the debugger's
   views read the same functions.
 - `Bus::pending`/`pending_halt_wake`/`ack` are free (no time). The CPU samples
@@ -134,14 +163,10 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   fetch to 5. LCDC.1 also gates sprite pixels at the mix, not just the
   fetch trigger. Calibrated against the mealybug m3_lcdc_*/m3_scy/
   m3_scx/m3_bgp/m3_obp0 reference photographs.
-- One IF bit has sub-cycle dispatch semantics: the line-0 OAM STAT rise is
-  readable through FF0F immediately but misses the CPU's interrupt sample
-  for the M-cycle it was raised in (`Interconnect::if_stat_late`, the same
-  shape as the timer's `if_late` halt-wake mask), and it is blocked
-  entirely while the vblank source enable is set (both rules live in
-  `Ppu::stat_update_tick`) — gambatte
-  `mstat_irq.h doM2Event` and the mealybug handlers' "line 0 timing is
-  different by 4 cycles" compensation pin them.
+- The running CPU's interrupt dispatch samples plain `IF & IE`. Line 0's
+  OAM STAT rise raises no interrupt while the VBlank source is enabled: line
+  0 carries the VBlank source up to its OAM rise, so the STAT line is
+  already high (`Ppu::stat_update_tick`; `m1/m2m1irq_ifw_2`).
 - **The STAT IRQ side is a single level line with rising-edge detection**
   (`Ppu::stat_update_tick`, a port of SameBoy `GB_STAT_update`,
   `display.c:523`; the rising-edge core itself is the unit-tested
@@ -299,7 +324,7 @@ board, and mooneye's `-dmgABC` ROMs pass on this model. mealybug-tearoom is
 the one suite that also ships early-revision screenshots: its two
 `_dmg_b.png` references differ from the `_dmg_blob` series and stay
 **parked** — the policy picks blob for corpus consistency, exactly like the
-parked `_cgb_d.png` series. A future `Model::DmgB` split would follow the
+parked `_cgb_d.png` series. A future DMG-B model split would follow the
 same upgrade shape as the CGB one below.
 
 ### Reference selection per suite
@@ -365,8 +390,10 @@ its PPU/DMA timing is CGB C's:
   performs the write on E (our DMA conflict engine is gambatte's);
 - `memory.c:2008` — the single-speed HDMA address-conflict corruption,
   E-only ("unit specific" upstream);
-- `gb.c` `reset_ram` — per-revision power-on RAM patterns (no random RAM
-  init is modelled for any model).
+- `gb.c` `reset_ram` — per-revision power-on RAM patterns. slopgb's
+  power-on RAM is its own hardware-derived model (`ram_init.rs`,
+  [`power-on-ram.md`](hardware-state/power-on-ram.md)), and it gives CPU
+  CGB E the CGB C cells.
 
 The remaining `display.c`/`memory.c`/`timing.c`/`gb.c` splits (`<= E` /
 `> E`, `!= D`) separate the AGB or CGB-D from C and E alike.
@@ -412,22 +439,16 @@ implementing its suite's documented pass protocol (the
 `game-boy-test-roms-howto.md` inside each suite directory) and asserting
 its full rom×model matrix against an exact known-failure baseline
 (`gbtr/harness.rs::assert_against_baseline`): an unlisted failure is a
-regression, a now-passing or orphaned baseline entry fails the run too —
-shrinking the baselines is the tracked progress. A whole-collection
+regression, a now-passing or orphaned baseline entry fails the run too.
+Every baseline is empty: all 7,199 rom×model cases pass. A whole-collection
 inventory guard (`gbtr/inventory.rs`) pins that every `.gb`/`.gbc` on
 disk is claimed or documented-exempt by exactly one suite, so a re-pinned
 collection can never silently shrink coverage. `gbtr/golden.rs`'s
 `golden_fingerprint` is the byte-identity gate the golden-safe law above is
-verified against. The residual-failure floor
-is classified — classes A, B, C, E, F, G, H: double-speed sub-cycle phase,
-speed-switch/HDMA seams, APU write phase, 2016-era expectation chains,
-asset/build defects, upstream tie-breaks, one-dot conflicts (class D, the
-dot-serial OAM scan, was lifted) — in the
-index header of `tests/gbtr/baselines/gambatte.txt` with per-class lift
-conditions (several require sub-dot event modeling, i.e. a revision of
-the whole-dot timing contract above). Read that index before touching any
-baselined behavior: every cluster is an A/B-swept trade whose one-sided
-"fix" regresses now-green siblings.
+verified against. The ROMs a suite does not run are listed, with their
+evidence, in that suite's module. The history of the former failure floor
+(its classes and the approaches each refuted) is archived in
+[`floor-history.md`](hardware-state/floor-history.md).
 
 ## Work package file ownership (parallel development)
 
@@ -450,9 +471,9 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | `interconnect.rs` | `interconnect/bus.rs` | `impl Bus for Interconnect` (a trait impl cannot split across files, so its bodies live in the siblings below) |
 | | `interconnect/boot.rs` | power-on / post-boot state install |
 | | `interconnect/boot_rom.rs` | opt-in boot-ROM overlay (inert with none attached) |
-| | `interconnect/cycle.rs` | deferred-commit clock driving + leading-edge (cc+0) read helpers |
+| | `interconnect/cycle.rs` | deferred-commit clock helpers: write-conflict class, staged-write offset |
 | | `interconnect/phase.rs` | the eighth-grid sub-cc phase model (`EdgeKind`, the edge-stamp helpers) |
-| | `interconnect/speed.rs` | STOP / speed switch, halt-wake samplers, IF ack, dispatch retime |
+| | `interconnect/speed.rs` | STOP / speed switch, halt-wake samplers, IF ack, halt-entry view |
 | | `interconnect/oam_dma.rs` | OAM DMA engine + bus conflicts |
 | | `interconnect/hdma.rs` | CGB VRAM (HBlank/General) DMA request engine |
 | | `interconnect/memory.rs` | memory-map routing + IO register read/write |
@@ -461,7 +482,9 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `interconnect/accessors.rs`, `debug.rs`, `link.rs` | the golden-safe debug surface (see the golden-safe law above) |
 | `ppu/mod.rs` | `ppu/engine.rs` | the half-dot tick driver (`tick_half`) |
 | | `ppu/line_clock.rs` | the derived line timeline: FF41 (`derived_stat`), FF44, the LYC flag, the STAT write rules |
-| | `ppu/stat_irq.rs` | mode readout, FF41 write triggers, delayed event copies |
+| | `ppu/stat_irq.rs` | leading-edge mode view, mode-0 flip projection and halt-wake peeks, per-tick drains |
+| | `ppu/stat_write.rs` | FF41, FF45 and LCD on/off writes |
+| | `ppu/access_lock.rs` | the derived VRAM / OAM / palette access locks |
 | | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, the `GB_STAT_update` port) |
 | | `ppu/stat_irq/ff0f.rs` | the FF0F read-view / squash family |
 | | `ppu/blocking.rs` | mode/DMA access-block predicates |

@@ -39,11 +39,13 @@ Accuracy is validated against the
 (559/559 rom×model cases pass) and the
 [game-boy-test-roms](https://github.com/c-sp/game-boy-test-roms) v7.0
 collection (gambatte, blargg, mealybug-tearoom, SameSuite, age,
-gbmicrotest, the acid tests and more — run in full across every applicable
-hardware model, with all 215 suite tests green and every residual failure
-pinned in a documented known-failure baseline of 654 rom×model cases),
-achieved by emulating documented hardware behavior — never by special-casing
-test ROMs (see `docs/ARCHITECTURE.md`).
+gbmicrotest, the acid tests and more — run across every applicable hardware
+model: all 7,199 rom×model cases pass, none is baselined, and the few ROMs a
+suite does not run are listed with their evidence in its harness), achieved
+by emulating documented hardware behavior — never by special-casing test
+ROMs. Where each subsystem's behaviour comes from (derived from hardware
+evidence, or ported from SameBoy / gambatte) is in the Provenance section of
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Building
 
@@ -113,16 +115,19 @@ slopgb was built by studying — and validating against — the Game Boy
 reverse-engineering community's work. All trademarks and copyrights belong to
 their respective owners; none of the projects below are bundled here.
 
-**Reference implementations** (behaviour ported from or cross-checked against):
+**Reference implementations** (behaviour ported from or cross-checked against;
+the per-subsystem split is in `docs/ARCHITECTURE.md`, Provenance):
 
 - [**SameBoy**](https://github.com/LIJI32/SameBoy) (Lior Halphon, MIT) — the
-  core's cycle-exact timing is a port of SameBoy's sub-dot PPU / SM83 model
-  (`display.c`, `sm83_cpu.c`), and is the primary accuracy reference.
+  primary cross-check. The STAT interrupt engine, the deferred-commit CPU
+  clock, parts of the APU, the window-Y latch and the SGB HLE are ported from
+  it (`display.c`, `sm83_cpu.c`, `apu.c`, `sgb.c`); the line-start timeline
+  and the FF41 read are derived from hardware captures instead.
 - [**gambatte**](https://github.com/sinamas/gambatte) (Sindre Aamås, GPL-2.0) —
-  the reference for undocumented-corner timing and the source of the gambatte
-  hardware-test baselines. Parts of the HDMA/OAM-DMA engine and the STAT
-  interrupt model are **derived from** its source; this is why slopgb is
-  GPL-2.0.
+  a cross-check for undocumented-corner timing and the source of the gambatte
+  hardware tests. The OAM DMA and CGB VRAM DMA engines, the interrupt
+  acknowledge windows and the STOP / speed switch are **derived from** its
+  source; this is why slopgb is GPL-2.0.
 - [**mooneye-gb**](https://github.com/Gekkio/mooneye-gb) (Joonas Javanainen /
   Gekkio, MIT) — reference emulator and test methodology.
 
@@ -157,6 +162,7 @@ their respective owners; none of the projects below are bundled here.
 
 **GPL-2.0-only** — see [`LICENSE`](LICENSE). Parts of the core are derived from
 gambatte (GPL-2.0), which requires derivative works to carry the same licence;
-the SameBoy timing port is Expat/MIT and its notice is reproduced as that
-licence requires. Both, plus the reference-project attributions, are in
+the parts ported from SameBoy are Expat/MIT and its notice is reproduced as
+that licence requires. Both, plus the reference-project attributions and the
+licences of the frontend's dependencies, are in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).

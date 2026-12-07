@@ -19,10 +19,13 @@ stays dep-free. Guest SDK: `slopgb-plugin-api`. Human guide:
 - Every loader checks `ABI_VERSION`, then rejects a plugin asking for more
   capability than its tier serves; `host_set_breakpoint` no-ops unless the
   module declared `MUTATE`.
-- Coprocessors bind by the role their `Manifest` declares (`audio-coprocessor`,
-  `snes-cpu`, `snes-video`, `streaming-audio`, `sample-import`), never by
-  filename. Two units claiming one role is a hard
-  `RegistryError::DuplicateRole`.
+- Coprocessors bind by filename: the SGB coprocessor loads `spc700.wasm`,
+  `w65c816.wasm` and the optional `snes-ppu.wasm` / `msu1.wasm`, the frontend
+  `sf2.wasm`. The roles a `Manifest` declares (`audio-coprocessor`,
+  `snes-cpu`, `snes-video`, `streaming-audio`, `sample-import`) only feed
+  `PluginRegistry`, which collects each unit's flags and menu rows; two units
+  claiming one role is a hard `RegistryError::DuplicateRole`. Nothing looks a
+  unit up by role yet (`unit_for_role` serves only that duplicate check).
 - Guest memory crosses only through wasmi's bounds-checked `Memory::read`/`write`.
 
 ## Test

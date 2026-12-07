@@ -200,7 +200,7 @@ buildable control:
   policy (`resolve`: `GameBoy::auto_model` + `rom_supports_sgb`). Core does have
   `Model::Mgb`/`Sgb2`/`Agb` — reachable via CLI `--model mgb|sgb2|agb`, and SGB2 has
   its own live radio — but no `ModelChoice` variant routes to Mgb/Agb and
-  `from_model` folds them onto Dmg/Cgb. `Model::GbPlayer` does not exist.
+  `from_model` folds them onto Dmg/Cgb. There is no GB Player model.
 - **Waitloop detection** — a speed hack that skips CPU wait loops → perturbs
   emulated timing → forbidden by the golden-safe law.
 - **Hard-blocked**: `bpp`/`output`/`vsync` (DirectDraw-era concepts, no softbuffer
