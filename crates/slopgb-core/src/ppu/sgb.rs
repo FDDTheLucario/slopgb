@@ -386,7 +386,9 @@ impl SgbView {
         self.mask = r.u8()?;
         r.bytes_into(&mut self.shade_buf[..])?;
         self.pending_transfer = if r.bool()? { Some(r.u8()?) } else { None };
-        self.trn_countdown = r.u32()?;
+        if r.version() >= 9 {
+            self.trn_countdown = r.u32()?;
+        }
         r.bytes_into(&mut self.ram_palettes[..])?;
         r.bytes_into(&mut self.attr_files[..])?;
         r.bytes_into(&mut self.border_tiles[..])?;

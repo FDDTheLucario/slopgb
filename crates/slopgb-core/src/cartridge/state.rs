@@ -308,6 +308,14 @@ impl Cartridge {
         id
     }
 
+    /// The key v1 states carry: [`Self::rom_id`] without the three
+    /// mapper-shape bytes, which v2 added.
+    pub(crate) fn rom_id_v1(&self) -> Vec<u8> {
+        let mut id = self.rom_id();
+        id.drain(16..19);
+        id
+    }
+
     pub(crate) fn write_state(&self, w: &mut crate::state::Writer) {
         w.u32(self.ram.len() as u32);
         w.bytes(&self.ram);

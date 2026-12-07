@@ -612,8 +612,12 @@ impl Pulse {
         self.suppressed = r.bool()?;
         self.did_tick = r.bool()?;
         self.just_reloaded = r.bool()?;
-        self.delay = r.u16()?;
-        self.envelope_hold = r.u8()?;
+        if r.version() >= 22 {
+            self.delay = r.u16()?;
+        }
+        if r.version() >= 31 {
+            self.envelope_hold = r.u8()?;
+        }
         self.sweep_period = r.u8()?;
         self.sweep_negate = r.bool()?;
         self.sweep_shift = r.u8()?;

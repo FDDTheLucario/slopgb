@@ -153,8 +153,10 @@ pub const EXC_SGB_TRANSFER: u16 = 1 << 6;
 
 /// Leading bytes of a slopgb save state (see [`GameBoy::save_state`]).
 const STATE_MAGIC: &[u8; 4] = b"SLPS";
-/// Save-state format version, bumped on any layout change; an older state is
-/// rejected. History: docs/ui-state/save-states-and-link.md §Format versions.
+/// Save-state format version, bumped on any layout change. Every older version
+/// still loads: a new field is read behind `if r.version() >= N` and keeps a
+/// fresh machine's value otherwise (`lib/savestate.rs`). History:
+/// docs/ui-state/save-states-and-link.md §Format versions.
 const STATE_VERSION: u16 = 33;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
@@ -977,10 +979,14 @@ impl GameBoy {
 mod sgb_api;
 
 // The debugger/introspection accessor block (watchpoints, exception mask,
-// save-states, profiler, CDL, bank indicators) as a second `impl GameBoy`,
-// split out to keep this file under the 1000-line cap.
+// profiler, CDL, bank indicators) as a second `impl GameBoy`, split out to
+// keep this file under the 1000-line cap.
 #[path = "lib/debug.rs"]
 mod lib_debug;
+
+// Save and load state, with the migration of older versions.
+#[path = "lib/savestate.rs"]
+mod lib_savestate;
 
 #[path = "lib/camera.rs"]
 mod lib_camera;

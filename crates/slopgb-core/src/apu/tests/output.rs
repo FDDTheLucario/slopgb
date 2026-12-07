@@ -403,3 +403,16 @@ fn raw_tap_is_capped_and_draining_restarts_collection() {
     h.ticks(100);
     assert_eq!(h.apu.raw_samples.len(), 400);
 }
+
+#[test]
+fn v1_output_queues_are_skipped_whole() {
+    let mut w = crate::state::Writer::new();
+    w.u32(2);
+    w.bytes(&[0xAA; 16]);
+    w.u32(0);
+    w.u8(0x5A);
+    let bytes = w.into_vec();
+    let mut r = crate::state::Reader::new(&bytes);
+    crate::apu::state::skip_output_queues(&mut r).unwrap();
+    assert_eq!(r.u8().unwrap(), 0x5A, "the next field follows the queues");
+}

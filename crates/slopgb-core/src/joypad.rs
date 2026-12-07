@@ -538,7 +538,12 @@ impl Joypad {
             if player_count == 0 || player_count > 4 || current_player >= player_count {
                 return Err(crate::state::StateError::Truncated);
             }
-            let n = usize::from(r.u8()?);
+            // The raw packet tee arrived in v8; an older state has none queued.
+            let n = if r.version() >= 8 {
+                usize::from(r.u8()?)
+            } else {
+                0
+            };
             // A count past the cap cannot come from `write_state`; reject it
             // rather than let a corrupt save allocate/loop on garbage.
             if n > SGB_PACKET_QUEUE_CAP {

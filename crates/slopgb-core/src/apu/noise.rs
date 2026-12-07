@@ -329,7 +329,13 @@ impl Noise {
         self.divisor_code = r.u8()?;
         self.counter = r.u16()?;
         self.counter_countdown = r.u16()?;
-        self.delta = r.u8()?;
+        if r.version() >= 22 {
+            self.delta = r.u8()?;
+        } else {
+            // Up to v21: four counter run/step flags of the noise model v22
+            // replaced with SameBoy 1.0.2's; none maps onto `delta`.
+            r.skip(4)?;
+        }
         self.countdown_reloaded = r.bool()?;
         self.alignment = r.u8()?;
         self.dmg_delayed_start = r.u8()?;

@@ -2,14 +2,12 @@
 // Copyright (C) 2026 Richard Moch
 
 //! Debugger/introspection accessors on [`GameBoy`]: memory watchpoints, the
-//! exception-break mask, save-states, the execution profiler, the FCEUX-style
+//! exception-break mask, the execution profiler, the FCEUX-style
 //! code/data log (CDL), and the WRAM/VRAM bank indicators.
 //!
 //! A second `impl GameBoy` block, split out of `lib.rs` to keep it under the
-//! 1000-line cap. `use super::*` pulls in
-//! `GameBoy`, `Watchpoint`, `StateError`, and the save-state constants; as a
-//! child module it reaches `GameBoy`'s private `cpu`/`bus`/`sgb_apu` fields
-//! directly.
+//! 1000-line cap. `use super::*` pulls in `GameBoy` and `Watchpoint`; as a
+//! child module it reaches `GameBoy`'s private `cpu`/`bus` fields directly.
 //!
 //! Every accessor here is read-only `&self` introspection or a default-off
 //! mutating debug hook (never armed on a golden/test path), so it is
@@ -52,105 +50,6 @@ impl GameBoy {
         self.bus.take_watch_hit();
         self.bus.take_exc_hit();
         self.bus.take_prof_break_hit();
-    }
-
-    /// Serialize the whole machine to bytes (bgb's File → Save state). A
-    /// magic + version + ROM-fingerprint header precedes the volatile state
-    /// (CPU + all peripherals). ROM bytes are *not* included — a state restores
-    /// into a machine already built from the same ROM. `&self`/read-only, so it
-    /// is golden-safe (never reached on a golden/test path).
-    #[must_use]
-    pub fn save_state(&self) -> Vec<u8> {
-        let mut w = state::Writer::new();
-        w.bytes(STATE_MAGIC);
-        w.u16(STATE_VERSION);
-        let id = self.bus.cartridge().rom_id();
-        w.u32(id.len() as u32);
-        w.bytes(&id);
-        // Is-SGB-model flag: the ROM header pins the ROM but not the model, yet
-        // the same ROM runs as SGB (whose PPU carries the SGB view) or DMG/CGB.
-        // Record it so `load_state` can reject a cross-model load.
-        w.bool(self.model().is_sgb());
-        self.cpu.write_state(&mut w);
-        self.bus.write_state(&mut w);
-        // The installed SNES coprocessor's own state, appended only when the
-        // slot is filled — so `Dmg`/`Cgb` (and a pluginless SGB) states carry
-        // no tail at all. Its length is the coprocessor's business, so the
-        // reader can only consume it with the same kind of coprocessor
-        // installed; the flag lets a mismatch be rejected instead of misparsed.
-        w.bool(self.sgb_apu.is_some());
-        if let Some(apu) = &self.sgb_apu {
-            apu.write_state(&mut w);
-        }
-        w.into_vec()
-    }
-
-    /// Restore a machine from [`Self::save_state`] bytes (bgb's File → Load
-    /// state). Validates the magic/version/ROM fingerprint against the *loaded*
-    /// ROM, then restores the volatile state. The debugger state (breakpoints,
-    /// watchpoints, profiler, exception mask) is left untouched. Live-debugger/UI
-    /// only.
-    ///
-    /// **Atomic for the Game Boy itself**: CPU + bus land in a scratch machine
-    /// that only replaces `self` on full success, so any error leaves them
-    /// unchanged. The installed SGB coprocessor (if any) is *moved* into that
-    /// scratch machine rather than cloned — [`sgb::AudioCoprocessor::clone_box`]
-    /// re-instantiates a plugin-backed coprocessor's wasm, and the tail read
-    /// below overwrites the chips' state anyway, so the rebuild was pure waste on
-    /// a path the player rewind runs once per rewound frame. What that costs: a
-    /// state whose coprocessor tail is truncated leaves those chips part-restored
-    /// (the tail is read last, after the Game Boy side is already safely parsed),
-    /// and the next successful load overwrites them wholesale.
-    pub fn load_state(&mut self, bytes: &[u8]) -> Result<(), StateError> {
-        let apu = self.sgb_apu.take();
-        let mut restored = self.clone();
-        restored.sgb_apu = apu;
-        match restored.load_state_into(bytes) {
-            Ok(()) => {
-                *self = restored;
-                Ok(())
-            }
-            Err(e) => {
-                self.sgb_apu = restored.sgb_apu.take();
-                Err(e)
-            }
-        }
-    }
-
-    fn load_state_into(&mut self, bytes: &[u8]) -> Result<(), StateError> {
-        let mut r = state::Reader::new(bytes);
-        let mut magic = [0u8; 4];
-        r.bytes_into(&mut magic)?;
-        if &magic != STATE_MAGIC {
-            return Err(StateError::BadMagic);
-        }
-        if r.u16()? != STATE_VERSION {
-            return Err(StateError::BadVersion);
-        }
-        let id_len = r.u32()? as usize;
-        let id = r.bytes_vec(id_len)?;
-        if id != self.bus.cartridge().rom_id() {
-            return Err(StateError::RomMismatch);
-        }
-        // Reject a cross-model load before touching state: a DMG/CGB state
-        // restored into SGB would silently drop that machine's PPU SGB view
-        // (the PPU's own presence flag would clear it), and the reverse would
-        // load SGB-only payload into a machine that has none.
-        if r.bool()? != self.model().is_sgb() {
-            return Err(StateError::ModelMismatch);
-        }
-        self.cpu.read_state(&mut r)?;
-        self.bus.read_state(&mut r)?;
-        // The SNES-coprocessor tail is only readable by a coprocessor of the
-        // same kind: its length is opaque here, so a state whose tail presence
-        // disagrees with this machine's slot is rejected, never guessed at.
-        let has_tail = r.bool()?;
-        match (has_tail, self.sgb_apu.as_mut()) {
-            (true, Some(apu)) => apu.read_state(&mut r)?,
-            (false, None) => {}
-            _ => return Err(StateError::ModelMismatch),
-        }
-        Ok(())
     }
 
     /// Enable/disable the execution profiler (bgb's "logging mode"/"stop"): a

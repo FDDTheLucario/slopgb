@@ -9,7 +9,8 @@
 //! serialized in declaration order, so no field is silently dropped from a
 //! round-trip. A few fields are dead scratch (`lcd_regs_written`,
 //! `ack_squash_ppu*`) kept only for a stable serialized layout; they are
-//! serialized like the rest.
+//! serialized like the rest. An older stream's fields are read when its
+//! version has them (`lib/savestate.rs`).
 //! Live-debugger/UI only, so golden-safe.
 
 use super::*;
@@ -29,7 +30,8 @@ impl PipeRegs {
     }
     pub(super) fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         self.lcdc = r.u8()?;
-        self.render_lcdc = r.u8()?;
+        // v1's renderer read this one LCDC, so its own copy starts there.
+        self.render_lcdc = if r.version() >= 2 { r.u8()? } else { self.lcdc };
         self.scy = r.u8()?;
         self.scx = r.u8()?;
         self.bgp = r.u8()?;
@@ -221,39 +223,27 @@ impl Ppu {
         }
     }
 
+    /// Read [`Self::write_state`]'s fields, and of an older stream the ones
+    /// its version has (see `lib/savestate.rs`).
     #[expect(
         clippy::too_many_lines,
         reason = "reads every PPU field in format order"
     )]
     pub(crate) fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         self.frame_count = r.u64()?;
-        self.lcd_regs_written = r.bool()?;
+        if r.version() >= 2 {
+            self.lcd_regs_written = r.bool()?;
+        }
 
         self.lcdc = r.u8()?;
         self.stat_en = r.u8()?;
-        self.eng_stat = r.u8()?;
-        self.eng_stat_pending = r.read_opt(|r| {
-            Ok(EngStatPending {
-                phase1: r.u8()?,
-                fin: r.u8()?,
-                pre_high: r.bool()?,
-                mfi_t0: r.u8()?,
-                k: r.u8()?,
-            })
-        })?;
-        self.eng_stat_half = if r.bool()? {
-            Some((r.u8()?, r.u8()?))
+        if r.version() >= 2 {
+            self.read_stat_engine(r)?;
         } else {
-            None
-        };
-        self.eng_mfi_prev = r.u8()?;
-        self.ff41_ds_drop = r.read_opt(|r| Ok((r.u8()?, r.u16()?)))?;
-        self.stat_if_squash = r.u8()?;
-        self.ack_squash_ppu_mask = r.u8()?;
-        self.ack_squash_ppu = r.u8()?;
-        self.ly0_pulse_age = r.u8()?;
-        self.m0sh_age = r.u8()?;
-        self.m0sh_dot = r.u16()?;
+            // v1's STAT line read the register itself; the engine's view of
+            // it starts there (it only moves on a write).
+            self.eng_stat = self.stat_en;
+        }
         self.scy = r.u8()?;
         self.scx = r.u8()?;
         self.ly = r.u8()?;
@@ -281,38 +271,64 @@ impl Ppu {
         self.enabled = r.bool()?;
         self.line = r.u8()?;
         self.dot = r.u16()?;
-        self.dhalf = r.u8()?;
-        self.lcd_phase_hd = r.u16()? as i16;
-        self.sb_dsa8 = r.u8()?;
-        self.lcd_shift_dots = r.u16()?;
+        if r.version() >= 2 {
+            self.dhalf = r.u8()?;
+            self.lcd_phase_hd = r.u16()? as i16;
+            self.sb_dsa8 = r.u8()?;
+            self.lcd_shift_dots = r.u16()?;
+        }
         self.glitch_line = r.bool()?;
         self.frame_skip = r.bool()?;
         self.cmp = r.bool()?;
         self.stat_line = r.bool()?;
         self.pending_if = r.u8()?;
+        if r.version() <= 18 {
+            r.skip(1)?; // the retired late STAT flag
+        }
         self.stat_halt_late = r.bool()?;
-        self.stat_rise_oam = r.bool()?;
-        self.stat_rise_m0 = r.bool()?;
-        self.read_carried = r.bool()?;
-        self.halt_refetch = r.bool()?;
+        if r.version() >= 2 {
+            self.stat_rise_oam = r.bool()?;
+            self.stat_rise_m0 = r.bool()?;
+            self.read_carried = r.bool()?;
+        }
+        if r.version() >= 5 {
+            self.halt_refetch = r.bool()?;
+        }
         self.line_render_done = r.bool()?;
-        self.irq_done = r.bool()?;
-        self.flip_dot = r.u16()?;
-        self.vis_early = r.bool()?;
-        self.vis_hold_until = r.u16()?;
+        if r.version() >= 17 {
+            self.irq_done = r.bool()?;
+        }
+        if r.version() >= 2 {
+            self.flip_dot = r.u16()?;
+            self.vis_early = r.bool()?;
+            self.vis_hold_until = r.u16()?;
+        }
         self.m0_src = r.bool()?;
         self.m0_rise_dot = r.bool()?;
-        self.mode_for_interrupt = r.u8()?;
-        self.mfi_m0_prev = r.bool()?;
-        self.stat_update.read_state(r)?;
-        self.lyc_interrupt_line = r.bool()?;
+        if r.version() >= 2 {
+            self.mode_for_interrupt = r.u8()?;
+            self.mfi_m0_prev = r.bool()?;
+            self.stat_update.read_state(r)?;
+            self.lyc_interrupt_line = r.bool()?;
+        }
+        if (2..=5).contains(&r.version()) {
+            r.skip(2)?; // two retired clock-mode flags
+        }
         self.m0_rise = r.bool()?;
-        self.lyc_rise = r.bool()?;
-        self.m0_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
-        self.pal_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
-        self.m0_stat_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
+        if r.version() >= 11 {
+            self.lyc_rise = r.bool()?;
+        }
+        if r.version() >= 2 {
+            self.m0_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
+            self.pal_access_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
+            self.m0_stat_flip = r.read_opt(|r| Ok(r.u8()? as i8))?;
+        } else {
+            r.skip(3)?; // v1 kept the three as flags, not dot offsets
+        }
         self.lyc_if_delay = r.u8()?;
-        self.l153_lyc_write_dot = r.u16()?;
+        if r.version() >= 5 {
+            self.l153_lyc_write_dot = r.u16()?;
+        }
         self.lyc_event = r.u8()?;
         self.cmp_irq = r.bool()?;
         self.stat_ev = r.u8()?;
@@ -323,18 +339,11 @@ impl Ppu {
         self.stat_lyc_ev_staged = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
         self.render_finished = r.bool()?;
         self.hdma_lead = r.bool()?;
-        self.pal_open_dot = r.u16()?;
+        if r.version() >= 2 {
+            self.pal_open_dot = r.u16()?;
+        }
 
-        self.wy_triggered = r.bool()?;
-        self.wy_trig_dot = r.u16()?;
-        self.wy_check_in = r.u8()?;
-        self.stop_anchor_set = r.bool()?;
-        self.stop_anchor_midframe = r.bool()?;
-        self.stop_leave_lcd_on = r.bool()?;
-        self.stop_leave_k = r.u8()?;
-        self.lcd_enable_in_ds = r.bool()?;
-        self.vram_wr_line = r.u8()?;
-        self.vram_wr_dot = r.u16()?;
+        self.read_window_y(r)?;
         self.staged_ds = r.bool()?;
         self.ds = r.bool()?;
         self.win_line = r.u8()?;
@@ -346,29 +355,112 @@ impl Ppu {
         } else {
             None
         };
-        self.render_lcdc_pending = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
-        self.tile_sel_glitch = r.u8()?;
-        self.obj_en_lag = r.u8()?;
-        self.scan_obj_size = r.bool()?;
-        self.render.read_state(r)?;
+        if r.version() >= 2 {
+            self.render_lcdc_pending = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
+        }
+        if r.version() >= 20 {
+            self.tile_sel_glitch = r.u8()?;
+        }
+        if r.version() >= 12 {
+            self.obj_en_lag = r.u8()?;
+        }
+        if r.version() >= 13 {
+            self.scan_obj_size = r.bool()?;
+        }
+        self.render
+            .read_state(r, self.derived_grid(), self.model.is_cgb())?;
 
         r.u32_slice_into(&mut self.front[..])?;
         r.u32_slice_into(&mut self.back[..])?;
         r.u32_slice_into(&mut self.dmg_palette)?;
-        // The `sgb` presence is model-fixed (set by `Ppu::new`), but the flag
-        // is written for a self-describing stream; load into the existing view
-        // if both agree, else honor the serialized shape.
-        self.sgb = if r.bool()? {
-            let mut s = self.sgb.take().unwrap_or_else(SgbView::new);
-            s.read_state(r)?;
-            Some(s)
-        } else {
-            None
-        };
+        if r.version() >= 4 {
+            self.read_sgb_view(r)?;
+        }
+        if r.version() <= 28 && !self.enabled && self.derived_grid() {
+            // Up to v28 the LCD-off comparator result lived in `cmp` alone,
+            // the LYC latch and STAT line held low; they now hold it.
+            self.derived_lcd_off(self.cmp);
+        }
         // The border surface is derived (not serialized); recomposite it from
         // the loaded `front` so `sgb_border()` is valid immediately after a
         // load, before the next frame renders. No-op off SGB / no border.
         self.sgb_composite_border();
         Ok(())
     }
+
+    /// The FF41 write engine and the fields after it (v2 on).
+    fn read_stat_engine(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        self.eng_stat = r.u8()?;
+        self.eng_stat_pending = r.read_opt(|r| {
+            Ok(EngStatPending {
+                phase1: r.u8()?,
+                fin: r.u8()?,
+                pre_high: r.bool()?,
+                mfi_t0: r.u8()?,
+                k: r.u8()?,
+            })
+        })?;
+        if r.version() >= 5 {
+            self.eng_stat_half = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
+        }
+        self.eng_mfi_prev = r.u8()?;
+        self.ff41_ds_drop = r.read_opt(|r| Ok((r.u8()?, r.u16()?)))?;
+        self.stat_if_squash = r.u8()?;
+        self.ack_squash_ppu_mask = r.u8()?;
+        self.ack_squash_ppu = r.u8()?;
+        self.ly0_pulse_age = r.u8()?;
+        self.m0sh_age = r.u8()?;
+        self.m0sh_dot = r.u16()?;
+        Ok(())
+    }
+
+    /// The window-Y condition and the STOP / VRAM-write fields between its
+    /// parts. v14 replaced the sampled latches (`wy_latch`, the lagged `wy2`
+    /// copy and its shadows) with SameBoy's `wy_check`; nothing converts
+    /// between the two, so an older state's are dropped and the new latch
+    /// keeps the fresh value until the next frame sets it.
+    fn read_window_y(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let v = r.version();
+        if v >= 14 {
+            self.wy_triggered = r.bool()?;
+            if v >= 16 {
+                self.wy_trig_dot = r.u16()?;
+            }
+            self.wy_check_in = r.u8()?;
+        } else {
+            r.skip(if v >= 2 { 7 } else { 3 })?;
+        }
+        if v >= 2 {
+            self.stop_anchor_set = r.bool()?;
+            self.stop_anchor_midframe = r.bool()?;
+            self.stop_leave_lcd_on = r.bool()?;
+            self.stop_leave_k = r.u8()?;
+            self.lcd_enable_in_ds = r.bool()?;
+        }
+        if (2..=13).contains(&v) {
+            r.skip(2)?;
+        }
+        if v >= 2 {
+            self.vram_wr_line = r.u8()?;
+            self.vram_wr_dot = r.u16()?;
+        }
+        Ok(())
+    }
+
+    /// The SGB view (v4 on). Its presence is the model's (`Ppu::new`), which
+    /// the header's model flag checks; v4-v6 have no such flag, so a state
+    /// whose view presence disagrees with this machine is rejected here.
+    fn read_sgb_view(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        if r.bool()? != self.sgb.is_some() {
+            return Err(StateError::ModelMismatch);
+        }
+        if let Some(s) = self.sgb.as_mut() {
+            s.read_state(r)?;
+        }
+        Ok(())
+    }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

@@ -66,14 +66,40 @@ impl Writer {
 
 /// Cursor over a save-state byte buffer. Every `take` is bounds-checked, so a
 /// truncated/corrupt file is a [`StateError::Truncated`], never a panic.
+///
+/// It also carries the format version of the stream it reads, so a reader
+/// can skip a field an older stream lacks (`if r.version() >= N`). A reader
+/// never told a version reads the newest layout.
 pub struct Reader<'a> {
     buf: &'a [u8],
     pos: usize,
+    version: u16,
 }
 
 impl<'a> Reader<'a> {
     pub fn new(buf: &'a [u8]) -> Self {
-        Self { buf, pos: 0 }
+        Self {
+            buf,
+            pos: 0,
+            version: u16::MAX,
+        }
+    }
+    /// The format version of the stream ([`u16::MAX`], the newest, unless
+    /// [`Self::set_version`] said otherwise).
+    pub fn version(&self) -> u16 {
+        self.version
+    }
+    /// Read the rest of the stream as format `version`.
+    pub fn set_version(&mut self, version: u16) {
+        self.version = version;
+    }
+    /// Bytes not read yet.
+    pub fn remaining(&self) -> usize {
+        self.buf.len() - self.pos
+    }
+    /// Discard the next `n` bytes (a field this build no longer keeps).
+    pub fn skip(&mut self, n: usize) -> Result<(), StateError> {
+        self.take(n).map(|_| ())
     }
     fn take(&mut self, n: usize) -> Result<&[u8], StateError> {
         let end = self.pos.checked_add(n).ok_or(StateError::Truncated)?;

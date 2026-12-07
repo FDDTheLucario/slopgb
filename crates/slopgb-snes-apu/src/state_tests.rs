@@ -49,6 +49,24 @@ fn reading_past_the_end_is_truncated_not_a_panic() {
 }
 
 #[test]
+fn version_skip_and_remaining() {
+    let bytes = [1u8, 2, 3, 4];
+    let mut r = Reader::new(&bytes);
+    assert_eq!(
+        r.version(),
+        u16::MAX,
+        "an untold reader reads the newest layout"
+    );
+    r.set_version(7);
+    assert_eq!(r.version(), 7);
+    r.skip(3).unwrap();
+    assert_eq!(r.remaining(), 1);
+    assert_eq!(r.skip(2), Err(StateError::Truncated));
+    assert_eq!(r.u8().unwrap(), 4);
+    assert_eq!(r.remaining(), 0);
+}
+
+#[test]
 fn state_error_displays() {
     // Pin the exact human message per variant (shown by the UI on a failed
     // load) so a swapped or garbled string is caught, not just an empty one.

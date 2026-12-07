@@ -497,11 +497,15 @@ impl Session {
 
     /// Load state from disk (bgb File / State → Load state): read `path` and
     /// restore the machine. The restore is atomic — a bad/foreign/corrupt file
-    /// leaves the running machine intact ([`GameBoy::load_state`]). Returns an
-    /// error string (logged by the caller) on I/O or validation failure.
+    /// leaves the running machine intact ([`GameBoy::load_state`]); a state
+    /// from an older version is migrated, and says so. Returns an error string
+    /// (logged by the caller) on I/O or validation failure.
     pub(crate) fn load_state_from(&mut self, path: &Path) -> Result<(), String> {
         let bytes = fs::read(path).map_err(|e| format!("{e}"))?;
         self.gb.load_state(&bytes).map_err(|e| format!("{e}"))?;
+        if let Some(v) = GameBoy::state_migrated_from(&bytes) {
+            println!("slopgb: migrated a v{v} save state from {}", path.display());
+        }
         // Re-anchor autosave to the restored (earlier) cycle counter, as in
         // `quick_load` / `reset`.
         self.next_autosave = self.gb.cycles().saturating_add(AUTOSAVE_CYCLES);

@@ -237,7 +237,15 @@ impl Interconnect {
         self.joypad.read_state(r)?;
 
         self.cycles = r.u64()?;
-        self.clock.read_state(r)?;
+        if r.version() >= 2 {
+            self.clock.read_state(r)?;
+        }
+        // Two retired clock-mode flags: v2-v4 had both, v5 the first.
+        match r.version() {
+            2..=4 => r.skip(2)?,
+            5 => r.skip(1)?,
+            _ => {}
+        }
         self.double_speed = r.bool()?;
         self.dot_phase = r.u8()?;
         self.key1_armed = r.bool()?;
@@ -249,26 +257,28 @@ impl Interconnect {
         r.bytes_into(&mut self.wram)?;
         self.svbk = r.u8()?;
         r.bytes_into(&mut self.hram)?;
-        self.ext_bus = r.u8()?;
-        self.ext_bus_at = r.u64()?;
+        if r.version() >= 30 {
+            self.ext_bus = r.u8()?;
+            self.ext_bus_at = r.u64()?;
+        }
         self.intf = r.u8()?;
         self.ie = r.u8()?;
         self.if_late = r.u8()?;
-        self.halt_entry_if = r.u8()?;
-        self.ack_squash_deadline_t = r.u64()?;
-        self.wake_skew = r.u32()?;
-        self.machine_now = r.u64()?;
-        self.vram_dma_req_pre = r.bool()?;
-        self.stat_vis_from_t = r.u64()?;
-        self.halt_exit_gate = r.u8()?;
-        self.stop_div_reset_in = r.u8()?;
+        if r.version() >= 2 {
+            self.read_halt_latches(r)?;
+        }
+        if r.version() <= 18 {
+            r.skip(1)?; // the retired late STAT IF copy
+        }
         self.m0_access_edge = r.read_opt(Reader::u8)?;
         self.pal_access_edge = r.read_opt(Reader::u8)?;
         self.stat_mode_edge = r.read_opt(Reader::u8)?;
         self.ack_squash_mask = r.u8()?;
         self.ack_squash_ticks = r.u8()?;
         self.ack_squash_dots = r.u8()?;
-        self.deferred_squash = r.u8()?;
+        if r.version() >= 2 {
+            self.deferred_squash = r.u8()?;
+        }
 
         self.dma_reg = r.u8()?;
         self.dma_run = if r.bool()? {
@@ -312,4 +322,31 @@ impl Interconnect {
         self.ff75 = r.u8()?;
         Ok(())
     }
+
+    /// The HALT-entry IF latch, the HALT-exit HDMA gate and the fields around
+    /// them (v2 on). Both bytes held other HALT state until they were re-meant
+    /// in place late in v25, so up to v25 they are dropped and keep the fresh
+    /// value.
+    fn read_halt_latches(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let current = r.version() >= 26;
+        let halt_entry_if = r.u8()?;
+        self.ack_squash_deadline_t = r.u64()?;
+        self.wake_skew = r.u32()?;
+        self.machine_now = r.u64()?;
+        self.vram_dma_req_pre = r.bool()?;
+        self.stat_vis_from_t = r.u64()?;
+        let halt_exit_gate = r.u8()?;
+        if current {
+            self.halt_entry_if = halt_entry_if;
+            self.halt_exit_gate = halt_exit_gate;
+        }
+        if r.version() >= 28 {
+            self.stop_div_reset_in = r.u8()?;
+        }
+        Ok(())
+    }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

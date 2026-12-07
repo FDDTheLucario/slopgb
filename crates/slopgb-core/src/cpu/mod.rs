@@ -379,8 +379,10 @@ impl Cpu {
         self.halt_bug = r.bool()?;
         self.debug_breakpoint = r.bool()?;
         self.locked = r.bool()?;
-        let (held, ir) = (r.bool()?, r.u8()?);
-        self.halt_ir = held.then_some(ir);
+        if r.version() >= 27 {
+            let (held, ir) = (r.bool()?, r.u8()?);
+            self.halt_ir = held.then_some(ir);
+        }
         Ok(())
     }
 }
