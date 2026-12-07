@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/slopgb-core",
     "crates/slopgb",
+    "crates/slopcam",
     "crates/slopfp",
     "crates/slopgb-msu1-plugin",
     "crates/slopgb-plugin-api",

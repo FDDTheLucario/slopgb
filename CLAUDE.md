@@ -50,8 +50,9 @@ are pinned by `armed_debug_hooks_do_not_perturb_emulation` and
   offset that happens to match the failing rows. SameBoy and gambatte source
   are a cross-check, never the thing ported. A row with no derivable mechanism
   stays baselined, with the reason documented.
-- No `unsafe` (workspace `forbid`); the guest SDK's two wasm linkage markers are
-  the one exception (`crates/slopgb-plugin-api/CLAUDE.md`). No new deps in core;
+- No `unsafe` (workspace `forbid`). Two exceptions: the guest SDK's two wasm
+  linkage markers (`crates/slopgb-plugin-api/CLAUDE.md`) and the camera FFI in
+  `crates/slopcam` (`crates/slopcam/CLAUDE.md`). No new deps in core;
   `wasmi` lives only in `crates/slopgb-plugin-host`; frontend deps are listed in
   `crates/slopgb/CLAUDE.md`. Any dep's subtree must be GPL-2.0 compatible (the
   project is GPL-2.0-only: no Apache-2.0-only crates).

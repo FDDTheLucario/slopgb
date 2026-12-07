@@ -1,0 +1,71 @@
+[package]
+name = "slopcam"
+description = "Minimal live camera capture as 8-bit luma: Media Foundation on Windows, AVFoundation on macOS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Every crate here is MIT, or dual/triple-licensed with MIT or Zlib:
+# GPL-2.0-compatible. docs/ui-state/camera.md has the audit.
+[target.'cfg(target_os = "windows")'.dependencies]
+# The version cpal and gilrs already pull in, so Windows adds no crate.
+windows = { version = "0.54", features = [
+    "Win32_Foundation",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSDictionary",
+    "NSEnumerator",
+    "NSError",
+    "NSObject",
+    "NSString",
+    "NSValue",
+    "objc2-core-foundation",
+] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = [
+    "block2",
+    "dispatch2",
+    "objc2-core-media",
+    "AVCaptureDevice",
+    "AVCaptureInput",
+    "AVCaptureOutputBase",
+    "AVCaptureSession",
+    "AVCaptureSessionPreset",
+    "AVCaptureVideoDataOutput",
+    "AVMediaFormat",
+] }
+objc2-core-media = { version = "0.3", default-features = false, features = [
+    "std",
+    "objc2-core-video",
+    "CMBase",
+    "CMSampleBuffer",
+] }
+objc2-core-video = { version = "0.3", default-features = false, features = [
+    "std",
+    "CVBase",
+    "CVBuffer",
+    "CVImageBuffer",
+    "CVPixelBuffer",
+    "CVReturn",
+] }
+
+# NOT `[lints] workspace = true`: the workspace forbids `unsafe`, and the OS
+# camera APIs are FFI. The crate denies it instead, so only the two backend
+# modules (`mf.rs`, `avf.rs`) can scope-allow it. See CLAUDE.md.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+too_many_lines = "warn"
+undocumented_unsafe_blocks = "deny"
