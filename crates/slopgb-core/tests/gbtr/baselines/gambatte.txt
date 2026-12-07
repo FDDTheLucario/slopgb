@@ -262,14 +262,11 @@
 # `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30; `scx_0761c0/_ds_5/_6`
 # [Cgb] by SameBoy's double-speed SCX instant with the map column formed on the
 # fetch step's first dot.
-# `old/offset_3/scx_during_m3_ds_3` is an evidence conflict: its ROM writes SCX
-# on the same dots as `scx_0360c0/scx_during_m3_ds_3` (the two differ only in
-# tile and map set-up, bytes $14E-$1E2), whose `_cgb04c` capture changes map
-# column at x = 144 on lines 1-143 and passes; this older, untagged capture
-# changes it at x = 141, in a white (#FFFFFF) gambatte's CGB conversion cannot
-# output (docs/hardware-state/line-start-timeline.md, "Render-register
-# writes").
-gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc [Cgb]
+# `old/offset_3/scx_during_m3_ds_3` [Cgb] is no longer a case: its bare picture
+# is a 2007 drawing superseded by the `_cgb04c` capture of the same kernel,
+# `scx_0360c0/scx_during_m3_ds_3`, which passes (`SUPERSEDED_BARE_PNG` in
+# gbtr/gambatte.rs; docs/hardware-state/line-start-timeline.md,
+# "Render-register writes").
 gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Cgb]
 gambatte/scx_during_m3/scx_during_m3_spx2.gbc [Cgb]
 gambatte/scx_during_m3/scx_during_m3_spx2_ds.gbc [Cgb]

@@ -44,6 +44,8 @@
 //! * **DMG palette kernels** (12 ROMs): eight `_dmg08.png` and four bare
 //!   PNGs are not what a DMG shows. These ROMs plan no matrix case; the
 //!   evidence is at the lists in [`dmg_palette`].
+//!   One bare picture is superseded by a tagged capture of the same kernel
+//!   and is no reference ([`SUPERSEDED_BARE_PNG`]).
 //! * **`_dmg08_cgb_blank`** (2 halt ROMs): no `_out` tag and no PNG — the
 //!   name documents that the ROM prints no result on either model (it
 //!   halts forever). Run on both models expecting the top tile row — the
@@ -438,12 +440,40 @@ fn suite_roms(root: &Path) -> Vec<PathBuf> {
     roms
 }
 
+/// Bare `<stem>.png` pictures that are not references: each is superseded by
+/// a tagged capture of the same kernel that this harness runs.
+///
+/// `old/offset_3/scx_during_m3_ds_3.png` is a 2007 drawing (svn r6, "Add
+/// hwtests"): alone among the directory's `_ds` pictures it carries GIMP's
+/// 72.009 dpi tag, and its white is #FFFFFF painted over a gambatte
+/// screenshot whose #F8F8F8 survives on two pixels of line 0. No upstream
+/// runner has ever opened it (`testrunner.cpp` reads only `_dmg08` / `_cgb`
+/// tagged PNGs, from its first PNG-reading revision, svn r246, on). That
+/// same r246 ("tons of re (cgb _and_ dmg)", 2011-07-23) moved the directory
+/// to `old/` and added `scx_0360c0/`, the same seven handlers rung for rung
+/// (SCX 3 at `$1000`, `$60` at `$101E + n`, `$C0` at `$106A - n`) over tiles
+/// that show the pixel grid, with `_cgb.png` references — `_cgb04c.png`
+/// since "hwtests: indicate cgb revision tested" (2015-03-23). Mapped onto
+/// the old ROM's two tiles, those captures equal the old pictures on six
+/// rungs and differ from this one on lines 1-143, x 141-143: it draws the
+/// tile grid three pixels left, where the `_cgb04c` capture has it on the
+/// 8-pixel grid. `scx_0360c0/scx_during_m3_ds_3` [Cgb] passes.
+const SUPERSEDED_BARE_PNG: &[&str] =
+    &["gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc"];
+
 /// The planned (model, check) cases of one ROM.
 fn rom_cases(rom_path: &Path) -> Vec<(Model, Check)> {
     if dmg_palette::judged_apart(rom_path) {
         return Vec::new();
     }
-    let (dmg, cgb) = plan_rom_on_disk(rom_path);
+    let (mut dmg, mut cgb) = plan_rom_on_disk(rom_path);
+    if SUPERSEDED_BARE_PNG
+        .iter()
+        .any(|rel| rom_path.ends_with(rel))
+    {
+        dmg = dmg.filter(|c| *c != Check::Png(""));
+        cgb = cgb.filter(|c| *c != Check::Png(""));
+    }
     let mut cases = Vec::new();
     if let Some(check) = dmg {
         cases.push((Model::Dmg, check));
@@ -471,10 +501,11 @@ pub fn inventory() -> (Vec<String>, Vec<String>) {
     (claimed, exempted)
 }
 
-/// The 50 ROMs that produce no machine-checkable case, by category. The
+/// The 51 ROMs that produce no machine-checkable case, by category. The
 /// howto defines exactly three verdict mechanisms (audio tag, hex tag,
 /// reference PNG); these ROMs have none, or only `x`-marked (unverified)
-/// ones the upstream testrunner never runs either. The twelve of
+/// ones the upstream testrunner never runs either, or only a bare picture
+/// that a tagged capture supersedes ([`SUPERSEDED_BARE_PNG`]). The twelve of
 /// [`dmg_palette`] are exempt on top of these.
 const EXEMPT: &[&str] = &[
     // Fully x-marked PNG references (unverified `_xcgb.png` only).
@@ -514,6 +545,8 @@ const EXEMPT: &[&str] = &[
     "gambatte/oamdma/oamdmasrcC000_gdmasrcC000_gdmalen13_vramdumper_ds_1.gbc",
     "gambatte/oamdma/oamdmasrcC000_gdmasrcC0F0_gdmalen13_oamdumper_1.gbc",
     "gambatte/oamdma/oamdmasrcC000_gdmasrcC0F0_gdmalen13_vramdumper_1.gbc",
+    // Its only picture is superseded (`SUPERSEDED_BARE_PNG`).
+    "gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc",
     // Fully x-marked audio tag on both sides (`_dmg08_cgb_xoutaudio1`).
     "gambatte/sound/ch1_duty0_to_duty3_pos3_1_dmg08_cgb_xoutaudio1.gbc",
     // Manual sprite-inspection ROMs: no tag, no reference image.
@@ -564,7 +597,7 @@ fn gambatte_matrix() {
         .collect();
     let full = roms.len();
     // `SLOPGB_GBTR_FILTER=<substring>` narrows the run to matching paths — a
-    // developer loop over one family instead of the whole 5260-case matrix. The
+    // developer loop over one family instead of the whole 5259-case matrix. The
     // count pin below is skipped when it is set, so a filtered run can never be
     // mistaken for a clean matrix.
     let filter = std::env::var("SLOPGB_GBTR_FILTER").ok();
@@ -593,9 +626,9 @@ fn gambatte_matrix() {
             roms.len()
         );
     } else {
-        // Routing pin: 5260 cases = 4674 hex + 362 png + 220 audio + 4 blank
-        // over 3462 claimed ROMs (see module docs for the per-rule census).
-        assert_eq!(results.len(), 5260, "case-matrix drift");
+        // Routing pin: 5259 cases = 4674 hex + 361 png + 220 audio + 4 blank
+        // over 3461 claimed ROMs (see module docs for the per-rule census).
+        assert_eq!(results.len(), 5259, "case-matrix drift");
     }
     let passed = results.iter().filter(|c| c.result.is_ok()).count();
     println!("gambatte: {passed}/{} cases pass", results.len());
@@ -693,7 +726,7 @@ fn gambatte_inventory_is_exact() {
         exempted_sorted, expected,
         "exempt set drifted from the documented list"
     );
-    assert_eq!(claimed.len(), 3462, "claimed-ROM count drift");
+    assert_eq!(claimed.len(), 3461, "claimed-ROM count drift");
     assert_eq!(on_disk.len(), 3524, "gambatte suite ROM count drift");
 }
 
