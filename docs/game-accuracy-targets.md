@@ -110,7 +110,7 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - MBC7 (`$22`; tilt via `GameBoy::set_tilt`, EEPROM battery image)
 - Game Boy Camera (`$FC`; `docs/hardware-state/camera.md`)
 - TAMA5 (`$FD`; MCU RAM + RTC, from the forum's partial reverse engineering and the game's own driver)
-- HuC3 (`$FE`; RTC microcontroller, IR with no partner)
+- HuC3 (`$FE`; RTC microcontroller, checked against Robopon's driver; IR with no partner)
 - HuC1 (`$FF`; IR with no partner)
 
 Every other mapper is rejected at load with
@@ -127,7 +127,7 @@ cartridge state, but no frontend output (controller rumble) is wired to it.
 | Pokemon - Gold Version (USA, Europe) | Game Boy Color | MBC3 + real-time clock | Yes | 6BDE3C3E | A6924CE1F9AD2228E1C6580779B23878 | D8B8A3600A465308C9953DFA04F0081C05BDCB94 |
 | Game Boy Camera (USA, Europe) | Game Boy | Mitsubishi M64282FP camera sensor (custom mapper) | Untested: the mapper, registers, capture timing and sensor model are built from documentation and unit-tested (`docs/hardware-state/camera.md`); no ROM dump has been run | 4640909F | 42D2F65E2549BE9D1D126A6828B5D1C1 | 461C3C37ED270681E3E94053EFB21504B600AEF5 |
 | Net de Get - Minigame @ 100 (Japan) | Game Boy Color | MBC6 (flash) + Mobile Adapter GB downloads | Loads (MBC6); the Mobile Adapter is not emulated | 6E33D509 | 77893D4574B1013A0699C4199C271B8A | 819EFDE3EBD0F52B080A8307979803914D029035 |
-| Robopon - Sun Version (USA) | Game Boy Color | HuC3: real-time clock + infrared | Yes: boots, passes the RTC status check, Set Date/Time and New Game reach gameplay (headless check); IR has no partner, the alarm tone is silent | 32CAEF11 | 398F7B60EA114B90B24503178F47E8D8 | 399C928A38A3901B7A1093BD61F5A4D8C05B9771 |
+| Robopon - Sun Version (USA) | Game Boy Color | HuC3: real-time clock + infrared | Yes: sets the clock, saves and continues with it running, and warns of an old cartridge battery at a 512-day count (headless check, `tests/huc3_game.rs`); IR has no partner, the event tone is silent | 32CAEF11 | 398F7B60EA114B90B24503178F47E8D8 | 399C928A38A3901B7A1093BD61F5A4D8C05B9771 |
 | Pokemon Card GB (Japan) | Game Boy Color | HuC1 with infrared (Card Pop!) | Mapper supported (HuC1); not run: the ROM is not in the test library; IR has no partner | 1926F570 | 1633BEC4CABEC857C0EC67C99D2F982B | 2287627C5B4D56BD9A01AAB83408C301B9CF1A6C |
 | Pocket Bomberman (Japan) (SGB Enhanced) | Game Boy | HuC1 (wiki: obscure HuC mapper) | Mapper supported (HuC1); not run: the ROM is not in the test library | 212B47A5 | 50971F6CBB3E4395CB66213D7F096B46 | 83D1C2420AE69D2A7CA9880C9B84F0BA948E39EB |
 | Momotarou Collection 2 (Japan) (SGB Enhanced) | Game Boy | MMM01 multicart (8 KiB battery SRAM) | Mapper supported (MMM01); not run: the ROM is not in the test library | 562C8F7F | 2B589E58D8821C59B7AF702723361DB5 | 0D6BD573AE696B337D107EFF2AEE502BB240A40C |

@@ -120,19 +120,25 @@ MBC7 game, is not in the test library, so nothing is cross-checked with it.
 
 ## HuC3 (type $FE, `cartridge/huc3.rs`)
 
-Sources: Pan Docs "HuC-3" and the gbdev forum thread it cites (topic 744:
+Sources: Pan Docs "HuC-3", the gbdev forum thread it cites (topic 744:
 endrift, CasualPokePlayer and cuavas hardware probes on Robopon and Pocket
-Family GB2).
+Family GB2), and the driver of Robopon - Sun Version (USA, CRC32 32CAEF11),
+disassembled. Addresses are bank:address in that ROM. The game was written
+against the hardware, so the protocol it relies on is evidence; what it
+never exercises stays unknown. Nothing was taken from emulator code.
 
 - **Banking:** 2000-3FFF is a 7-bit ROM bank, bank 0 maps as itself;
   4000-5FFF the RAM bank, mirrored at the RAM size.
 - **Modes** (0000-1FFF, low nibble): $0 RAM read-only, $A RAM read/write,
   $B mailbox write, $C mailbox read, $D semaphore, $E IR; any other value
   leaves A000-BFFF undriven and drops writes. A12-A0 are not decoded.
+  Robopon's RAM bank switch selects $A, or $0 when bit 7 of its argument
+  is set (00:03D5); every MCU exchange ends in mode $0 (1F:61CF).
 - **Register reads:** D7 is not connected, so bit 7 reads open bus. One
   7-bit mailbox backs $B and $C (command in bits 6-4, argument or response
   in 3-0). $D reads mailbox bits 6-2, bit 1 high and the ready bit 0; $E reads
-  mailbox bits 6-2 and bits 1-0 = 0.
+  mailbox bits 6-2 and bits 1-0 = 0. Robopon tests only bit 0 of $D and $E
+  and masks $C reads with $0F.
 - **MCU commands** (a $D write with bit 0 clear runs the mailbox): $0/$1
   read the nybble at the access address (into the response; $1 then
   increments), $2/$3 write the argument ($3 increments), $4/$5 set the
@@ -146,20 +152,80 @@ Family GB2).
   ($13-$15) that wraps, advanced from `tick_time` dots, never the host clock.
 - **Power-on memory:** all zero except the read-only constants seen in a
   hardware dump: $09 = 1, $1E = $E, $1F = 1.
-- **Approximations:** commands finish at once, so the semaphore never reads
-  busy (hardware latency varies and was never measured). The tone generator
-  is silent: no source gives its waveforms. Alarms are not modelled (they
-  fire off console power, or with $07 set). The other firmware bookkeeping in $08-$1F
-  (alarm pointers, last tone) is not modelled.
-- **IR:** no partner: bit 0 of $E reads 0. Writes to $E reach nothing.
 - **Battery image:** SRAM, then 132 bytes: the 256 nybbles packed two per
   byte (even address in the low half, mGBA's packing) and the sub-minute dot
   counter (LE u32). mGBA's 136-byte footer (same 128 bytes + a 64-bit host
   timestamp, ignored) also loads; an SRAM-only `.sav` loads its RAM alone.
-- **Real game:** Robopon Sun (USA) boots on CGB, passes the status check,
-  opens Set Date/Time and reaches gameplay from New Game. It writes 8 to
-  $72 (the alarm-list terminator the forum describes) and latches the
-  running clock: after about 160 s its $00 scratch holds minute 2.
+- **Driver (bank 1F, reached by `rst $08; db $80+n` through the table at
+  1F:4000):**
+
+  | Routine | Exchange |
+  |---|---|
+  | 1F:61AF | send: select $D, poll until bit 0 = 1, wait about 49 M-cycles (1F:61BF), $B = command, $D = $FE, mode $0 |
+  | 1F:61D7 | send, then poll $D again and read the response from $C |
+  | 1F:619B | access address: $5 (high nybble), then $4 (low) |
+  | 1F:6211 ($9E) | the frame-paced clock read: one step per call ($60, $50, $40, then $00-$05 by six $10), each step only when $D reads ready, else undone and retried on the next call (1F:6285, 1F:6243) |
+  | 1F:61F1 | runs that read to its end before any other exchange |
+  | 1F:64C2 ($99) | status: $62 until it answers 1, then reads $00-$06; Z when all seven are $F |
+  | 1F:62C4 ($92) / 1F:62E9 ($9A) | time ($60, $00-$05, or the frame-paced read's result) / MCU day count ($60, $03-$05) |
+  | 1F:631B ($9B) | set: $00-$05 by $3x (minute, day), $31 ($06 = 1), $61; first writes the game's day base to SRAM bank 0 $A000 |
+  | 1F:630C ($93) | set keeping the MCU day count: $9A, base = day - count, then the set at 1F:631E |
+  | 1F:6476 ($94) / 1F:6487 ($95) | read / write a run of nybbles |
+  | 1F:6603, 1E:690B, 1E:694B | IR: mode $E, LED $01/$00, light = bit 0 |
+
+  The game's date is the MCU day count plus that SRAM day base; the MCU
+  minute is its time of day. Callers:
+  - **Power-on** (24:7C22 from 01:4041): $99. All $F in $00-$06 means a
+    cold MCU: clear the alarm list and set day 0, minute 0 with base $6D66
+    (2000-11-03). Otherwise write $07 = 0 (24:7C3D) and read the day count;
+    at 512 or more it shows "Please replace Game Pak battery" and, on
+    "Changed.", moves the days into the base and sets the count to 0 ($92,
+    $9B). Then, with no "Robopon" signature in SRAM bank 2, it clears the
+    list, sets 2000-11-03 0:00 ($93) and writes the signature (24:70EA).
+  - **Every frame** the game waits on (00:0465 calls 00:1AF8, while
+    C3A3 is set): one step of the frame-paced read; each finished read
+    stores day and minute at C92C-C931 and starts the next (about every 11
+    frames). On a new minute
+    it compares the clock with its next event; when one is due it writes
+    the event's tone and enable nybbles to $26/$27 and sends $6E twice
+    (00:1B74-00:1B84), the tone call Pan Docs describes.
+  - **Set Date/Time** (24:7DA0): $93, three frames, $93 again with the same
+    time, then waits for a fresh frame-paced read (24:73C3).
+  - **Save** (24:745C): the event table goes to the MCU alarm list, 8
+    nybbles per entry from $20 (minute, day, tone, enable; entries 2-10 at
+    $30-$77 in the runs); entry 10's third nybble gets bit 3 (24:7481), so
+    a cleared list is 8 at $72, the
+    terminator CasualPokePlayer describes. The game never reads the list
+    back, nor any address past $06.
+- **Unknown, so absent or guessed (marked):**
+  - command latency: commands finish at once here, so $D never reads busy.
+    Robopon polls before every command and before every response, with no
+    timeout, and its frame-paced read is built to wait out a busy MCU, so
+    any latency works; its length is not visible;
+  - the tone generator: silent, no source gives its waveforms. The game's
+    request is $26 = tone, $27 = enable, then $6E twice; no event was
+    scheduled in the run, so the tone values it sends were not seen;
+  - alarms: not modelled (they fire off console power, or with $07 set).
+    Robopon clears $07 at power-on and rings its own events while
+    running, and emulated time passes only while powered, so for this game
+    the absence is exact;
+  - whether $61 moves the whole alarm list: in Robopon's layout $58-$5F
+    is list entry 7, so the "event time" is probably one entry. Only
+    $58-$5D moves here; the game never reads the list back, and its
+    512-day rebase leaves the list as it is;
+  - what a cold MCU holds: Robopon treats $F in all of $00-$06 as one, a
+    hint the firmware fills them with $F; both power-on paths leave a fresh
+    cart in the same state, so this stays zero;
+  - the firmware bookkeeping in $08-$1F (alarm pointers, last tone): not
+    modelled, never read by the game;
+  - IR: no partner, so bit 0 of $E reads 0 and writes reach nothing.
+- **Real game:** Robopon Sun (CGB, headless): the status check passes,
+  Set Date/Time sets 23:59 and the minute rolls into the next day, New
+  Game runs the intro to the first save, the battery image reloads with
+  Continue offered and the clock running on, and an image with a 512-day
+  count brings up the battery warning and its rebase.
+  `tests/huc3_game.rs` (`--ignored`, ROM from `SLOPGB_HUC3_ROM`) replays
+  this.
 
 ## HuC1 (type $FF, `cartridge/huc1.rs`)
 
