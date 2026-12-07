@@ -103,6 +103,7 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - ROM-only (`$00/$08/$09`)
 - MBC1 (`$01-$03`, multicart detected)
 - MBC2 (`$05/$06`)
+- MMM01 (`$0B-$0D`, read from the menu header in the last 32 KiB)
 - MBC3/MBC30 (`$0F-$13`; RTC on `$0F/$10`)
 - MBC5 (`$19-$1E`; rumble bit latched on `$1C-$1E`)
 - MBC6 (`$20`)
@@ -112,7 +113,7 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - HuC1 (`$FF`; IR with no partner)
 
 Every other mapper is rejected at load with
-`CartridgeError::UnsupportedMapper`. That covers TAMA5 and MMM01. Mapper
+`CartridgeError::UnsupportedMapper`. That covers TAMA5. Mapper
 detail: `docs/hardware-state/mappers.md`. The MBC5 rumble bit is latched in
 cartridge state, but no frontend output (controller rumble) is wired to it.
 
@@ -128,6 +129,8 @@ cartridge state, but no frontend output (controller rumble) is wired to it.
 | Robopon - Sun Version (USA) | Game Boy Color | HuC3: real-time clock + infrared | Yes: boots, passes the RTC status check, Set Date/Time and New Game reach gameplay (headless check); IR has no partner, the alarm tone is silent | 32CAEF11 | 398F7B60EA114B90B24503178F47E8D8 | 399C928A38A3901B7A1093BD61F5A4D8C05B9771 |
 | Pokemon Card GB (Japan) | Game Boy Color | HuC1 with infrared (Card Pop!) | Mapper supported (HuC1); not run: the ROM is not in the test library; IR has no partner | 1926F570 | 1633BEC4CABEC857C0EC67C99D2F982B | 2287627C5B4D56BD9A01AAB83408C301B9CF1A6C |
 | Pocket Bomberman (Japan) (SGB Enhanced) | Game Boy | HuC1 (wiki: obscure HuC mapper) | Mapper supported (HuC1); not run: the ROM is not in the test library | 212B47A5 | 50971F6CBB3E4395CB66213D7F096B46 | 83D1C2420AE69D2A7CA9880C9B84F0BA948E39EB |
+| Momotarou Collection 2 (Japan) (SGB Enhanced) | Game Boy | MMM01 multicart (8 KiB battery SRAM) | Mapper supported (MMM01); not run: the ROM is not in the test library | 562C8F7F | 2B589E58D8821C59B7AF702723361DB5 | 0D6BD573AE696B337D107EFF2AEE502BB240A40C |
+| Taito Variety Pack (Japan) | Game Boy | MMM01 multicart | Mapper supported (MMM01); not run: the ROM is not in the test library | 6DBAA5E8 | FC84B2E016917D5B0E7DE412D9F8C269 | 53995F1B9C8A0BF8545414BD5E5DEFEF617B7A55 |
 | Game de Hakken!! Tamagotchi - Osutchi to Mesutchi (Japan) | Game Boy | TAMA5 multi-chip mapper (wiki) | No: TAMA5 unsupported | 9694D69D | 3488999B749038EFA076EA7B2FCC99BC | E61F7FAAD888E5A1C56FFE66FA3C0330B5EE459B |
 | Pokemon Pinball (USA, Australia) (Rumble Version) | Game Boy Color | MBC5 + rumble motor | Plays; the rumble bit latches but drives no output | 03CE8D9A | FBE20570C2E52C937A9395024069BA3C | 9402014D14969432142ABFDE728C6F1A10EE4DAC |
 | Pocket Sonar (Japan) | Game Boy | Bandai cart with a sonar fish-finder transducer | Unverified: its mapper byte has not been checked against the supported set | D68C9F79 | E7E0943CB9B8D6DD29C18E6A41E8D346 | 788CDF148431B82B5308C68B3E45B133A7074196 |
@@ -201,7 +204,8 @@ the exact build you test.
   Boy"** and **"Nintendo - Game Boy Color"** as redistributed by
   **libretro-database**. On 2026-12-06 all 61 hash triples here (59 table rows plus 2 inline) were
   re-matched by CRC32 + MD5 + SHA1 together against v2026.11.14, with no
-  mismatches.
+  mismatches. The two MMM01 rows were added on 2026-12-07 from its master
+  branch.
 - The title column uses the exact DAT name where it differs from the common
   name. For example, the DAT has "Pocket Sonar (Japan)": the earlier "Game de
   Hakken!!" label belongs to the Tamagotchi series.

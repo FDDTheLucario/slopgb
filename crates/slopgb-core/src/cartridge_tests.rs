@@ -48,6 +48,9 @@ mod huc1;
 #[path = "cartridge_tests/huc3.rs"]
 mod huc3;
 
+#[path = "cartridge_tests/mmm01.rs"]
+mod mmm01;
+
 // --- header parsing ---
 
 #[test]
@@ -60,11 +63,11 @@ fn header_too_small_rejected() {
 
 #[test]
 fn header_unsupported_mapper_rejected() {
-    // 0x0B = MMM01, not supported.
-    let rom = make_rom(0x0B, 2, 0);
+    // 0x04 is not assigned.
+    let rom = make_rom(0x04, 2, 0);
     assert_eq!(
         Cartridge::from_bytes(rom).err(),
-        Some(CartridgeError::UnsupportedMapper(0x0B))
+        Some(CartridgeError::UnsupportedMapper(0x04))
     );
 }
 

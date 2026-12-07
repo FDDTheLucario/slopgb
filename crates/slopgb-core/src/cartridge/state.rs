@@ -178,6 +178,7 @@ impl Mapper {
             Mapper::Mbc7(m) => m.write_state(w),
             Mapper::HuC1(h) => h.write_state(w),
             Mapper::HuC3(h) => h.write_state(w),
+            Mapper::Mmm01(m) => m.write_state(w),
         }
     }
     fn read_state(
@@ -280,6 +281,7 @@ impl Mapper {
             Mapper::Mbc7(m) => m.read_state(r)?,
             Mapper::HuC1(h) => h.read_state(r)?,
             Mapper::HuC3(h) => h.read_state(r)?,
+            Mapper::Mmm01(m) => m.read_state(r)?,
         }
         Ok(())
     }
@@ -291,19 +293,21 @@ impl Cartridge {
     /// header bytes always exist — a cartridge under 0x150 fails construction.
     pub(crate) fn rom_id(&self) -> Vec<u8> {
         let mut id = Vec::with_capacity(26);
-        id.extend_from_slice(&self.rom[0x134..0x144]); // 16-byte title region
+        // The boot header: an MMM01's menu header, whose type pins the mapper.
+        let h = boot_header(&self.rom);
+        id.extend_from_slice(&h[0x134..0x144]); // 16-byte title region
         // Cartridge type + ROM/RAM size pin the *mapper shape* directly: the
         // mapper variant isn't serialized (read_state dispatches on the live
         // variant with a per-variant field count), so a different-mapper ROM
         // that collides on title+checksums+length would otherwise mis-decode.
         // The header checksum alone isn't enough — slopgb accepts ROMs with a
         // bad/zero header checksum.
-        id.push(self.rom[0x147]); // cartridge type
-        id.push(self.rom[0x148]); // ROM size
-        id.push(self.rom[0x149]); // RAM size
-        id.push(self.rom[0x14D]); // header checksum
-        id.push(self.rom[0x14E]); // global checksum hi
-        id.push(self.rom[0x14F]); // global checksum lo
+        id.push(h[0x147]); // cartridge type
+        id.push(h[0x148]); // ROM size
+        id.push(h[0x149]); // RAM size
+        id.push(h[0x14D]); // header checksum
+        id.push(h[0x14E]); // global checksum hi
+        id.push(h[0x14F]); // global checksum lo
         id.extend_from_slice(&(self.rom.len() as u32).to_le_bytes());
         id
     }

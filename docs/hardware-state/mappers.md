@@ -1,6 +1,6 @@
 # Special-hardware mappers
 
-MBC7, HuC1 and HuC3. MBC1-6 live in [io-misc.md](io-misc.md) and the
+MBC7, HuC1, HuC3 and MMM01. MBC1-6 live in [io-misc.md](io-misc.md) and the
 cartridge module docs, the Game Boy Camera in [camera.md](camera.md). No golden or suite ROM uses these mappers; each is
 pinned by its unit suite under `crates/slopgb-core/src/cartridge_tests/`.
 No hardware-verified test ROM exists for any of them (checked: the gbtr v7.0
@@ -115,13 +115,50 @@ Sources: Pan Docs "HuC1" and the jrra.zone article it cites.
 - **Real games:** none run; Pokémon Card GB and Pocket Bomberman (Japan)
   are not in the test library (their USA releases are MBC5).
 
-## Not implemented: MMM01, TAMA5
+## MMM01 (types $0B-$0D, `cartridge/mmm01.rs`)
 
-Both still fail with `UnsupportedMapper`; no test ROM or library game
-exercises either.
+Sources: Pan Docs "MMM01" (from tauwasser's wiki, which was unreachable),
+gbhwdb (Momotarou Collection 2: DMG-MC-SFCN-01 board, 8 Mbit ROM, 8 KiB
+SRAM, MM1026A supervisor).
 
-- **MMM01** ($0B-$0D): Pan Docs "MMM01" specifies it fully, but its
-  power-on header sits in the last 32 KiB (unmapped mode), so detection and
-  the header-flag reads (`supports_cgb`/`supports_sgb`, `GameBoy::auto_model`,
-  `rom_supports_sgb`) must look there instead of at $0100.
+- **Detection:** the mapper shows the last 32 KiB at power-up, so the header
+  the boot ROM checks sits at `(size - 32 KiB) + $100`; $0100 holds the first
+  game's. `cartridge::boot_header` returns that header when it has the
+  Nintendo logo and type $0B-$0D, else the image. The logo is required: the
+  test library holds nine MBC1/MBC5 games (Balloon Kid, Megalit, Operation C,
+  Pac-Attack, Tintin in Tibet, 1942, Spawn, Shadowgate Classic, The Jungle
+  Book) with $0B-$0D at that offset by chance. Type, ROM/RAM size codes,
+  `supports_cgb`, `supports_sgb`, `GameBoy::auto_model`, `rom_supports_sgb`,
+  the save-state ROM key and the frontend's Cart info box all read
+  `boot_header`. A $0B-$0D type at $0147 without that header also loads as
+  MMM01.
+- **Registers:** four 7-bit registers at 0000/2000/4000/6000, all $00 at
+  power-up. Unmapped, every bit is writable; writing bit 6 of 0000 enters
+  mapped mode, after which only the MBC1 fields (RAM enable, ROM bank low,
+  RAM bank low, mode) change. The ROM bank mask (6000 bits 1-5, lowest bit
+  read as 0) and RAM bank mask (0000 bits 4-5) lock their ROM/RAM bank low
+  bits in both modes; 4000 bit 6 locks the mode bit.
+- **Mapping:** unmapped, 0000-7FFF is the last 32 KiB. Mapped, the bank is
+  ROM bank high (4000 bits 4-5) : mid (2000 bits 5-6) : low (2000 bits 0-4);
+  0000-3FFF takes only the masked low bits, 4000-7FFF maps game bank 0 as 1
+  (the remap looks at the unmasked bits only). RAM: RAM bank high (4000 bits
+  2-3) : RAM bank low, whose unmasked bits read 0 in mode 0. Multiplex (6000
+  bit 6) swaps RAM bank low and ROM bank mid; its mode 0 locks 0000-3FFF to
+  game bank 0.
+- **Unverified:** RAM access while unmapped (the RAM enable governs it in
+  both modes here); whether ROM bank low bit 0 moves 4000-7FFF while
+  unmapped (always 1 here, per the diagram); whether the write that maps the
+  game also takes the RAM bank mask it carries (it does here; the one RAM
+  cart writes the same mask twice).
+- **Reset:** the registers only clear at power-up; a frontend reset rebuilds
+  the cartridge, so the menu runs again.
+- **Battery image:** plain SRAM ($0D only).
+- **Real games:** none run; no MMM01 cart (Momotarou Collection 2, Taito
+  Variety Pack, Mani 4 in 1) is in the test library. A unit test boots a
+  synthetic 128 KiB multicart whose menu maps its second game from HRAM.
+
+## Not implemented: TAMA5
+
+Fails with `UnsupportedMapper`.
+
 - **TAMA5** ($FD): the pinned Pan Docs copy has no TAMA5 page.

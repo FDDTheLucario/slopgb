@@ -5,10 +5,10 @@
 //!
 //! Supported mappers: none (32 KiB), MBC1 (incl. 8 Mbit multicart detection),
 //! MBC2, MBC3 (+RTC), MBC5, MBC6 (+flash), MBC7 (+accelerometer, EEPROM),
-//! HuC1 (+IR), HuC3 (+RTC MCU, IR), Game Boy Camera. Mooneye `emulator-only/`
-//! is the oracle for banking edge cases (register bit widths, RAMG gating, bank-0
-//! aliasing, mode 1 behavior, unused-bit masking); the committed `roms/mbc6`
-//! exerciser pins MBC6.
+//! HuC1 (+IR), HuC3 (+RTC MCU, IR), Game Boy Camera, MMM01 (multicart).
+//! Mooneye `emulator-only/` is the oracle for banking edge cases (register bit
+//! widths, RAMG gating, bank-0 aliasing, mode 1 behavior, unused-bit masking);
+//! the committed `roms/mbc6` exerciser pins MBC6.
 
 use std::fmt;
 
@@ -25,6 +25,7 @@ mod huc1;
 mod huc3;
 mod mbc6;
 mod mbc7;
+mod mmm01;
 mod rtc;
 mod save;
 mod state;
@@ -287,6 +288,9 @@ enum Mapper {
     HuC1(huc1::HuC1),
     /// 0xFE: Hudson HuC3, RAM + RTC microcontroller + IR (`huc3.rs`).
     HuC3(Box<huc3::HuC3>),
+    /// 0x0B-0x0D, detected from the header in the last 32 KiB: the MMM01
+    /// multicart mapper (`mmm01.rs`).
+    Mmm01(mmm01::Mmm01),
 }
 
 #[derive(Clone)]
@@ -344,6 +348,25 @@ fn detect_mbc1_multicart(rom: &[u8], orig_len: usize) -> bool {
         .filter(|chunk| chunk[0x104..0x104 + NINTENDO_LOGO.len()] == NINTENDO_LOGO)
         .count();
     logos >= 2
+}
+
+/// The ROM from the header the boot ROM sees on: an MMM01 multicart's in
+/// the last 32 KiB, which that mapper shows at power-up (Pan Docs "MMM01"),
+/// else the image itself. For the header-flag reads that run before a
+/// [`Cartridge`] exists.
+pub fn boot_header(rom: &[u8]) -> &[u8] {
+    &rom[mmm01_header(rom).unwrap_or(0)..]
+}
+
+/// Where an MMM01 multicart's power-up header starts: the last 32 KiB of the
+/// chip (the image padded to a power of two, as `from_bytes` pads it), when
+/// that header holds the Nintendo logo and an MMM01 type ($0B-$0D). The logo
+/// is required: a byte in that range sits at that offset by chance in
+/// several MBC1 and MBC5 games.
+fn mmm01_header(rom: &[u8]) -> Option<usize> {
+    let base = rom.len().next_power_of_two().max(0x8000) - 0x8000;
+    let header = rom.get(base..base + 0x150)?;
+    (header[0x104..0x134] == NINTENDO_LOGO && matches!(header[0x147], 0x0B..=0x0D)).then_some(base)
 }
 
 #[cfg(test)]

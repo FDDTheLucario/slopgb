@@ -698,6 +698,8 @@ pub(crate) fn cart_info_lines(rom: &[u8]) -> Vec<String> {
     if rom.len() < 0x150 {
         return vec!["(ROM too small for a header)".into()];
     }
+    // The header the boot ROM sees: an MMM01 multicart's menu header.
+    let rom = slopgb_core::boot_header(rom);
     let title: String = rom[0x134..0x143]
         .iter()
         .take_while(|&&b| b != 0)

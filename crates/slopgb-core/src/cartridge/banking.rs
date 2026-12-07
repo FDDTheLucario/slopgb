@@ -87,6 +87,7 @@ impl Cartridge {
                     h.rom_bank()
                 }
             }
+            Mapper::Mmm01(ref m) => m.rom_bank(low_area),
             Mapper::Mbc5 { romb0, romb1, .. } => {
                 if low_area {
                     0
@@ -378,6 +379,7 @@ impl Cartridge {
             Mapper::Mbc7(m) => m.write_rom(addr, value),
             Mapper::HuC1(h) => h.write_rom(addr, value),
             Mapper::HuC3(h) => h.write_rom(addr, value),
+            Mapper::Mmm01(m) => m.write_rom(addr, value),
             // Dispatched to mbc6_write_rom above.
             Mapper::Mbc6 { .. } => unreachable!("MBC6 writes handled by mbc6_write_rom"),
         }
@@ -432,6 +434,7 @@ impl Cartridge {
             Mapper::Mbc7(_) => None,
             Mapper::HuC1(h) => h.ram_bank().map(RamTarget::Ram),
             Mapper::HuC3(h) => h.ram_bank().map(RamTarget::Ram),
+            Mapper::Mmm01(m) => m.ram_bank().map(RamTarget::Ram),
             Mapper::Mbc6 {
                 ramg,
                 ramb_a,

@@ -11,21 +11,23 @@ impl Cartridge {
         if rom.len() < 0x150 {
             return Err(CartridgeError::TooSmall);
         }
-        let cart_type = rom[0x147];
+        // The header the boot ROM sees (an MMM01's is in the last 32 KiB).
+        let header = boot_header(&rom);
+        let (cart_type, rom_code, ram_code) = (header[0x147], header[0x148], header[0x149]);
         // ROM size code (0x148): banks = 2 << code, codes 0-8 are defined.
-        if rom[0x148] > 8 {
-            return Err(CartridgeError::BadHeader(rom[0x148]));
+        if rom_code > 8 {
+            return Err(CartridgeError::BadHeader(rom_code));
         }
         // RAM size code (0x149). Code 1 is officially unused, but a few
         // homebrew ROMs use it meaning 2 KiB; accept it for robustness.
-        let ram_len = match rom[0x149] {
+        let ram_len = match ram_code {
             0 => 0,
             1 => 0x800,
             2 => 0x2000,
             3 => 0x8000,
             4 => 0x20000,
             5 => 0x10000,
-            _ => return Err(CartridgeError::BadHeader(rom[0x149])),
+            _ => return Err(CartridgeError::BadHeader(ram_code)),
         };
 
         // Pad the image to a power of two so `bank & (banks - 1)` mirrors
@@ -90,6 +92,7 @@ impl Cartridge {
             0x22 => Mapper::Mbc7(Box::new(mbc7::Mbc7::new())),
             0xFE => Mapper::HuC3(Box::new(huc3::HuC3::new())),
             0xFF => Mapper::HuC1(huc1::HuC1::new()),
+            0x0B..=0x0D => Mapper::Mmm01(mmm01::Mmm01::new()),
             t => return Err(CartridgeError::UnsupportedMapper(t)),
         };
 
@@ -111,6 +114,7 @@ impl Cartridge {
                 cart_type,
                 0x03 | 0x06
                     | 0x09
+                    | 0x0D
                     | 0x0F
                     | 0x10
                     | 0x13
@@ -127,8 +131,9 @@ impl Cartridge {
     }
 
     /// True if this cartridge's header requests CGB mode (see [`cgb_flag`]).
+    /// Read from the header the boot ROM sees ([`boot_header`]).
     pub fn supports_cgb(&self) -> bool {
-        cgb_flag(self.rom[0x143])
+        cgb_flag(boot_header(&self.rom)[0x143])
     }
 
     /// True if the header unlocks SGB functions: SGB flag (0x146) == 0x03
@@ -136,6 +141,6 @@ impl Cartridge {
     /// SGB ignores command packets otherwise; SameBoy's HLE BIOS checks
     /// exactly these two header bytes, Core/sgb.c).
     pub fn supports_sgb(&self) -> bool {
-        self.rom[0x146] == 0x03 && self.rom[0x14B] == 0x33
+        crate::GameBoy::rom_supports_sgb(&self.rom)
     }
 }

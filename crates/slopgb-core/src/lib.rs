@@ -42,7 +42,7 @@ pub(crate) mod timer;
 pub(crate) use slopgb_snes_apu::state;
 
 pub use apu::DEFAULT_SAMPLE_RATE;
-pub use cartridge::{CAMERA_SENSOR_H, CAMERA_SENSOR_W, CartridgeError};
+pub use cartridge::{CAMERA_SENSOR_H, CAMERA_SENSOR_W, CartridgeError, boot_header};
 pub use cpu::Registers;
 pub use joypad::Button;
 pub use model::Model;
@@ -157,7 +157,7 @@ const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// still loads: a new field is read behind `if r.version() >= N` and keeps a
 /// fresh machine's value otherwise (`lib/savestate.rs`). History:
 /// docs/ui-state/save-states-and-link.md §Format versions.
-const STATE_VERSION: u16 = 33;
+const STATE_VERSION: u16 = 34;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/
@@ -317,7 +317,7 @@ impl GameBoy {
     /// same bit-7 predicate as the interconnect's CGB-mode gate
     /// (`cartridge::cgb_flag`), matching what the CGB boot ROM checks.
     pub fn auto_model(rom: &[u8]) -> Model {
-        match rom.get(0x143) {
+        match cartridge::boot_header(rom).get(0x143) {
             Some(&flag) if cartridge::cgb_flag(flag) => Model::Cgb,
             _ => Model::Dmg,
         }
@@ -326,12 +326,13 @@ impl GameBoy {
     /// True if the raw ROM header unlocks SGB functions: SGB flag (0x146) == 0x03
     /// *and* old licensee code (0x14B) == 0x33 (Pan Docs "SGB flag" — the SGB
     /// ignores command packets otherwise). The frontend's "automatic, prefer SGB"
-    /// policy uses this to pick [`Model::Sgb`]; mirrors
-    /// [`cartridge::Header::supports_sgb`] but is safe to call on any slice
-    /// (`.get()` — a truncated image is simply "no SGB").
+    /// policy uses this to pick [`Model::Sgb`], [`Cartridge::supports_sgb`] for
+    /// the SGB joypad. Safe on any slice (`.get()` — a truncated image is
+    /// simply "no SGB"); reads the header the boot ROM sees (`boot_header`).
     #[must_use]
     pub fn rom_supports_sgb(rom: &[u8]) -> bool {
-        rom.get(0x146) == Some(&0x03) && rom.get(0x14B) == Some(&0x33)
+        let h = cartridge::boot_header(rom);
+        h.get(0x146) == Some(&0x03) && h.get(0x14B) == Some(&0x33)
     }
 
     /// Execute one CPU instruction (or one halted/stopped M-cycle).

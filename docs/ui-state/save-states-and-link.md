@@ -317,7 +317,8 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 30 | `fd9483d4^` | IC: the cart data bus's last byte + its cycle (`ext_bus`, `ext_bus_at`). Late in v30, on a CGB, the object plane dots became the address dots and the tile-data latch the last $8000-mode byte. |
 | 31 | `2c4a54af^` | Pulse: `envelope_hold`. APU: `pulse_rise`; `lag` counted in dots. |
 | 32 | `48898c65^` | Cart: the Game Boy Camera mapper (Camera carts only). |
-| 33 | current | Cart: the MBC7 (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch, busy timer), HuC3 (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and HuC1 (IR mode, banks) mappers. Those carts were rejected before, so no older state holds them. |
+| 33 | `163f0fea` | Cart: the MBC7 (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch, busy timer), HuC3 (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and HuC1 (IR mode, banks) mappers. Those carts were rejected before, so no older state holds them. |
+| 34 | current | Cart: the MMM01 mapper (its four registers). MMM01 carts were rejected before, so no older state holds them. |
 
 **Migrations that are not a plain default** (everything else absent takes the
 fresh machine's value):
@@ -346,8 +347,8 @@ one, whose old SNES tail is dropped unchecked, may load wrong.
 **Fixtures:** `crates/slopgb-core/tests/savestate_fixtures/` holds a real state
 recorded by each version's own code (`regen.sh` extracts each commit above with
 `git archive`, builds `mkstate.rs` against it and runs the fixture ROM in
-`fixture.rs` to a mid-line save point) for v1-v32, both v2 layouts, DMG and CGB,
-plus SGB for v4, v7, v9 and v10: 70 states, packed by `mkstate.rs` to ~240 KB in
+`fixture.rs` to a mid-line save point) for v1-v33, both v2 layouts, DMG and CGB,
+plus SGB for v4, v7, v9 and v10: 72 states, packed by `mkstate.rs` to ~240 KB in
 all. `tests/savestate_migration.rs` loads each, checks it restores the recorded
 machine (counters, registers, frame, every RAM, the plain IO registers) and runs
 it 30 frames to the same frame, registers and cycle count as the newest
