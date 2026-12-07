@@ -11,7 +11,8 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use slopgb_core::{CLOCK_HZ, GameBoy, Model};
 
@@ -163,37 +164,64 @@ pub fn catch_panic<R>(f: impl FnOnce() -> R) -> Result<R, String> {
     crate::common::quiet_catch_unwind(f).map_err(|p| crate::common::panic_message(p.as_ref()))
 }
 
-/// One case body through [`catch_panic`]: a panicking case becomes a
-/// regular `Err("panicked: …")` [`CaseResult`] payload, so a core crash in
-/// one rom×model case can never abort a whole suite matrix.
-/// Run one closure per item across `min(cores, items)` scoped threads and
-/// concatenate the per-item results in input order. The suites' cases are
-/// independent (each builds its own `GameBoy`), so this is pure wall-clock:
-/// the gambatte matrix drops from minutes to well under one on a many-core box.
-/// Deterministic — the output order does not depend on completion order.
+/// Run every case on every hardware thread ([`par_map`]) and concatenate the
+/// per-item results in input order. The suites' cases are independent (each
+/// builds its own `GameBoy`), so this is pure wall-clock.
 pub fn run_cases_parallel<T: Sync>(
     items: &[T],
     run: impl Fn(&T) -> Vec<CaseResult> + Sync,
 ) -> Vec<CaseResult> {
-    let n = std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
-        .unwrap_or(1)
+    par_map(items, run).into_iter().flatten().collect()
+}
+
+/// `f` over `items` on every hardware thread, each worker taking the next item
+/// as it frees up, so a slice of slow ROMs (the 20-36 s blargg and sound runs)
+/// never holds one thread while the others idle. Results come back in input
+/// order. Holds [`cpu_lock`] throughout.
+pub fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let _cpu = cpu_lock();
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
         .min(items.len().max(1));
-    if n <= 1 {
-        return items.iter().flat_map(&run).collect();
-    }
-    let chunk = items.len().div_ceil(n);
-    let run = &run;
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(Vec::with_capacity(items.len()));
     std::thread::scope(|s| {
-        let handles: Vec<_> = items
-            .chunks(chunk)
-            .map(|c| s.spawn(move || c.iter().flat_map(run).collect::<Vec<_>>()))
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
-    })
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(i) else { break };
+                    let r = f(item);
+                    done.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push((i, r));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap_or_else(PoisonError::into_inner);
+    done.sort_unstable_by_key(|&(i, _)| i);
+    done.into_iter().map(|(_, r)| r).collect()
+}
+
+/// An exclusive lock on `<temp dir>/slopgb-gbtr.lock`, held while a matrix
+/// runs on every core. Matrices of this run and of any other gbtr run on the
+/// machine take turns: N runs fighting over the cores each take N times as
+/// long and all finish late, while taking turns finishes the first after one
+/// run's time. `None` (no waiting) under `SLOPGB_GBTR_NO_LOCK`, or when the
+/// file can't be opened or locked.
+fn cpu_lock() -> Option<std::fs::File> {
+    if std::env::var_os("SLOPGB_GBTR_NO_LOCK").is_some() {
+        return None;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(std::env::temp_dir().join("slopgb-gbtr.lock"))
+        .ok()?;
+    file.lock().ok()?;
+    Some(file)
 }
 
 pub fn catch_case(f: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
@@ -483,4 +511,16 @@ mod tests {
     fn rel_unix_panics_on_paths_outside_the_root() {
         rel_unix(Path::new("/a/b"), Path::new("/elsewhere/rom.gb"));
     }
+}
+
+#[test]
+fn par_map_returns_results_in_input_order() {
+    let items: Vec<u32> = (0..1000).collect();
+    let out = par_map(&items, |&x| {
+        // Uneven work, so workers finish out of order.
+        std::thread::sleep(std::time::Duration::from_micros(u64::from(x % 7)));
+        x * 2
+    });
+    assert_eq!(out, items.iter().map(|x| x * 2).collect::<Vec<_>>());
+    assert!(par_map(&[] as &[u32], |&x| x).is_empty());
 }

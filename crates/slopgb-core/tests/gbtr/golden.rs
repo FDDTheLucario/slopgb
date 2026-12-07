@@ -121,42 +121,25 @@ fn capture_with(root: &Path, fp: &CaseFingerprint) -> Vec<String> {
     let mut roms = Vec::new();
     common::collect_roms(root, true, &mut roms).expect("walk collection");
     roms.sort();
-    let n = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(4)
-        .min(16);
-    let chunks: Vec<&[PathBuf]> = roms.chunks(roms.len().div_ceil(n).max(1)).collect();
     // Silence the per-ROM panic spew from catch_unwind during the run.
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let lines: Vec<String> = std::thread::scope(|sc| {
-        let handles: Vec<_> = chunks
-            .iter()
-            .map(|chunk| {
-                sc.spawn(move || {
-                    let mut out = Vec::new();
-                    for path in *chunk {
-                        let rel = harness::rel_unix(root, path);
-                        let Ok(bytes) = std::fs::read(path) else {
-                            continue;
-                        };
-                        for model in [Model::Dmg, Model::Cgb] {
-                            let (h, a) = fp(&bytes, model);
-                            out.push(format!(
-                                "{} | {h:016x} | {a:016x}",
-                                harness::case_key(&rel, model)
-                            ));
-                        }
-                    }
-                    out
-                })
-            })
-            .collect();
-        handles
+    let lines: Vec<String> = harness::par_map(&roms, |path| {
+        let rel = harness::rel_unix(root, path);
+        let Ok(bytes) = std::fs::read(path) else {
+            return Vec::new();
+        };
+        [Model::Dmg, Model::Cgb]
             .into_iter()
-            .flat_map(|h| h.join().unwrap())
+            .map(|model| {
+                let (h, a) = fp(&bytes, model);
+                format!("{} | {h:016x} | {a:016x}", harness::case_key(&rel, model))
+            })
             .collect()
-    });
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     std::panic::set_hook(prev);
     let mut lines = lines;
     lines.sort();

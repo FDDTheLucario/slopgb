@@ -407,44 +407,26 @@ fn wilbertpol_matrix() {
         "{} exists but contains no .gb/.gbc ROMs — corrupt checkout?",
         suite_dir.display()
     );
-    // Hundreds of rom×model cases: spread the ROMs over worker threads.
-    // Case results are keyed, so collection order does not matter; they are
-    // sorted afterwards for deterministic failure listings.
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let results = std::sync::Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism()
-        .map_or(1, std::num::NonZeroUsize::get)
-        .min(roms.len());
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            s.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(rom_path) = roms.get(i) else { break };
-                    let rel = harness::rel_unix(&suite_dir, rom_path);
-                    // Catch per-ROM panics *inside* the worker loop: an
-                    // uncaught one would tear down thread::scope, poison
-                    // the results mutex and abort the whole matrix. The
-                    // panic is attributed to every rom×model case the ROM
-                    // classifies to, as keyed Err results the baseline
-                    // ratchet can report.
-                    let cases =
-                        harness::catch_panic(|| run_rom(rom_path, &rel)).unwrap_or_else(|msg| {
-                            let collection_rel = format!("{SUITE}/{rel}");
-                            case_models(&classify(&rel))
-                                .into_iter()
-                                .map(|model| CaseResult {
-                                    key: harness::case_key(&collection_rel, model),
-                                    result: Err(format!("panicked: {msg}")),
-                                })
-                                .collect()
-                        });
-                    results.lock().unwrap().extend(cases);
-                }
-            });
-        }
-    });
-    let mut results = results.into_inner().unwrap();
+    // Hundreds of rom×model cases over every core (`harness::par_map`).
+    // Per-ROM panics are caught inside the closure: the panic is attributed
+    // to every rom×model case the ROM classifies to, as keyed Err results the
+    // baseline ratchet can report.
+    let mut results: Vec<CaseResult> = harness::par_map(&roms, |rom_path| {
+        let rel = harness::rel_unix(&suite_dir, rom_path);
+        harness::catch_panic(|| run_rom(rom_path, &rel)).unwrap_or_else(|msg| {
+            let collection_rel = format!("{SUITE}/{rel}");
+            case_models(&classify(&rel))
+                .into_iter()
+                .map(|model| CaseResult {
+                    key: harness::case_key(&collection_rel, model),
+                    result: Err(format!("panicked: {msg}")),
+                })
+                .collect()
+        })
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     results.sort_by(|a, b| a.key.cmp(&b.key));
     println!("wilbertpol: {} rom×model cases executed", results.len());
     harness::assert_against_baseline(
