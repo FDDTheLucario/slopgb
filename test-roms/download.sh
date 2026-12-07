@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Richard Moch
 # Fetch the pinned test-ROM bundles into test-roms/:
 #  - the mooneye-test-suite prebuilt ROM bundle (gekkio.fi)
 #  - the c-sp/game-boy-test-roms aggregate collection (GitHub release zip)

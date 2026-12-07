@@ -1,4 +1,6 @@
 #!/usr/bin/env sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 Richard Moch
 # Pre-commit gate — rustfmt + clippy MUST pass or the commit is blocked.
 # Mirrors the CI checks (.github/workflows/ci.yml) so formatting/lint drift is
 # caught locally instead of on main. Uses the pinned toolchain

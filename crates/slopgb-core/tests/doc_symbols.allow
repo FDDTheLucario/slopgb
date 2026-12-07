@@ -4,24 +4,15 @@
 # under the reason it is external. An entry no doc uses any more fails the
 # test, so the list cannot outlive its references.
 
-# SameBoy source symbols and files (cross-check citations)
+# SameBoy source symbols and files (cross-check citations; the names
+# tests/provenance.rs lists as markers need no entry)
 CGB_D
-GB_BATCHABLE_STATE_MACHINE
 GB_CONFLICT_PALETTE_DMG
 GB_CONFLICT_STAT_CGB
 GB_display_run
 GB_random
-data_for_sel_glitch
 dma_sync
-effective_screen_buffer
-get_object_line_address
-hdma_on_hblank
-leave_stop_mode
-render_jingle
 reset_ram
-square_sweep_disable_stepping
-vram_transfer_countdown
-wave_form_just_read
 
 # gambatte source symbols
 dmgBgPaletteChange
