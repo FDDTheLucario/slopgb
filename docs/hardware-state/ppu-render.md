@@ -569,8 +569,7 @@ Status of the `m3_*` ppu_state tests:
 
 | Status | Tests |
 |---|---|
-| Pixel-perfect | every leg with a photo (`_dmg_blob` for [Dmg], `_cgb_c` for [Cgb]) but one |
-| Not pixel-perfect | m3_lcdc_win_en_change_multiple_wx [Dmg]: 175 px on ten lines |
+| Pixel-perfect | every leg with a reference (`_dmg_blob` for [Dmg], `_cgb_c` for [Cgb]) |
 
 On the derived line clock the mid-mode-3 LCDC legs follow one rule: the write
 reaches the pixel pipeline on one dot per model (`line_clock::lcdc_pipe_lag`)
@@ -1150,7 +1149,7 @@ interrupt: term 3 above.
 |---|---|---|
 | `old/offset_3/_ds_2` (8 px), `scx_0360c0/_ds_2` (160 px), `scx_0761c0/_ds_5` (8 px) | line 0 only | rungs that still straddle a fetch boundary after term 3 |
 | `scx_0761c0/_ds_6` | first tile, lines 1-143 | its `$61` write commits exactly on the hunt lock dot; see the ground truth below |
-| `old/offset_3/_ds_3` | 2723 px | EXCEED — SameBoy misses it too |
+| `old/offset_3/_ds_3` | 2723 px | out of the matrix: a 2007 drawing the `_cgb04c` capture of the same kernel supersedes (`line-start-timeline.md`, "Two pictures of one kernel") |
 
 ##### `scx_0761c0/_ds_6`: ground truth and four refuted levers (2026-07-31)
 

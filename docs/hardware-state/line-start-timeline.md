@@ -621,6 +621,7 @@ fetch (`p - 2`); a pixel "pops on dot `d`" (pixel `x` of a bare line on
 | LCDC.2 → an object's low / high plane | a write sampled by `p = e - 6` / `e - 4`. `m3_lcdc_obj_size_change_scx_cgb_c.png` (8x16 → 8x8 at 138; X 32 object, `e` = 143 on lines 64-79 and 142 on lines 80-127): low 8x16 and high 8x8 on both. `m3_lcdc_obj_size_change_cgb_c.png` (8x8 → 8x16 at 150; X 32 / 33 object, `e` = 154 on lines 0-15, 152 on lines 16-31): low 8x8 / high 8x16, then both 8x8 | by `p = e - 3` / `e - 1`. `m3_lcdc_obj_size_change_dmg_blob.png` (8x8 → 8x16 at 126; `e` = 127 for the X 16 object of lines 0-15, 126 for the X 17 one of lines 16-31): low 8x8 / high 8x16, then both 8x8. `..._scx_dmg_blob.png` (8x16 → 8x8 at 138; X 32 object, `e` = 139 on lines 0-15, 138 on lines 16-31): low 8x16 / high 8x8, then both 8x16 |
 | LCDC.0 → the pixel popping on dot `d` | a write sampled by `p = d - 2` (`m3_lcdc_bg_en_change{,2}_cgb_c.png`, exact with the fetch rows' landing dot) | by `p = d - 1`, either direction, and pixel 0 by `p = d`. `m3_lcdc_bg_en_change_dmg_blob.png` (off at 106 and 126, on at 118 and 134): lines 0-7, where pixel `x` pops on dot `108 + x`, are blank on x 0-10 and 19-26; with an X 2 object (lines 16-23) pixel 0 pops on dot 106 and is blank, with an X 3 one (lines 24-31) pixel 1 pops there and is drawn |
 | LCDC.5 cleared → the tile a drawing window ends before | — (the rows above) | sampled with LCDC.6, on the tile-number read's cut-off. `m3_lcdc_win_en_change_multiple_wx_dmg_blob.png` (WX = LY; clear at 98 and 126): line 1 keeps a second window tile and line 2 does not; lines 17-21 show three window tiles and line 22 two; lines 23-29 two and line 30 one |
+| LCDC.5 → the window start at WX = `w`, on dot `T` | — (the rows above) | a clear sampled by `p = T` stops it, a set sampled by `p = T` starts it. See "The DMG window start" below |
 
 Read together: a CGB write reaches the pixel pipeline two dots after its
 sample (`p + 2` as a line dot) and a DMG one a dot after; a CGB fetch step,
@@ -629,6 +630,82 @@ read dot, and the DMG's object planes and first pixel see a write a dot
 before its other consumers do. One landing dot per model
 (`line_clock::lcdc_pipe_lag`) and each consumer's own step replace the
 per-speed delays the legacy clock staged LCDC by.
+
+**The DMG window start.** One ROM scans both LCDC.5 edges across the start
+a dot a line: mealybug `m3_lcdc_win_en_change_multiple_wx` writes WX = LY at
+`p` = 86, clears LCDC.5 at 98 and 126 and sets it at 106 and 134, over a
+light BG and a black window. The repository has it on two consoles,
+photographed and redrawn (`photos/` and `expected/`, `DMG-blob` and
+`DMG-CPU B`). The `expected/` PNGs are screenshots of the author's emulator,
+which he believes correct, and `photos/` the consoles themselves (README),
+so the photographs were read directly: fitted to the 160 × 144 grid, each
+LCD pixel about 14 photo pixels wide on the blob and 10 on the CPU B. The
+two `expected/` PNGs differ on lines 16 and 44 only. With `T = 90 + w` the dot
+a WX `w` window starts on (pixel `w - 7` pops there on a bare line):
+
+| lines | write against `T` | DMG-blob photograph | DMG-CPU B (its PNG; the photograph where a number is given) |
+|---|---|---|---|
+| 6, 34 | clear at `p = T + 2` | one window tile (`w + 1` pixels on line 6), then BG | the same |
+| 7, 35 | clear at `p = T + 1` | one window tile: 8 dark pixels from 0 and from 28 | the same |
+| 8, 36 | clear at `p = T` | no window | the same |
+| 15, 43 | set at `p = T + 1` | no window | the same |
+| 16, 44 | set at `p = T` | the window one pixel late: line 16's left edge on line 17's (9.7 and 9.7, where lines 17-29 step a pixel a line), line 44's on line 45's (37.9 and 38.1) | in time: line 16's edge 0.8 pixel left of line 17's (8.9 and 9.7). Line 44, the first dark row under a light one, is too blurred to place; the PNG has both in time |
+| 17, 45 | set at `p = T - 1` | in time | the same |
+| 15, 39 | a match with LCDC.5 clear, `w - 7` a multiple of 8 | one lighter pixel on `w - 7` = 8 (5.6 σ above its neighbourhood, the strongest outlier of lines 9-15) and 32 (in the PNG; not resolved in the photograph) | the same in the PNG |
+| 0, 1 | clear at `p` = 98, `T` = 90, 91 | `w + 9` window pixels: a second window tile | the same |
+| 2-7 | clear at 98, `T` = 92..97 | `w + 1` window pixels: the first tile, cut at the left edge | the same |
+
+Gambatte's hex rows put the same set cut-off on `dmg08`: a WX 7 window has
+`T = 97 + SCX`, and `window/late_reenable_{1,2}` (set at `p` = 94 / 98),
+`_scx2_{1,2,3}` and `_scx3_{1,2,3}` (94 / 98 / 102), `_scx5_{1,2,3}` (98 /
+102 / 106) and `_wx0f_{1,2}` (WX 15, `T` = 105: 102 / 106) read the long
+line for every set sampled by `p = T` and the bare one after it.
+`late_reenable_scx5_2` is the set at `p = T` exactly, the lines 16 and 44
+of the photograph, and its `dmg08` value is the window's.
+
+One instant explains every line. An LCDC write sampled at `p` lands half a
+dot after the pixel of dot `p` pops, on the clock edge the window logic's
+own flip-flops take their inputs on, and loses to them:
+
+- the window-mode latch is set by a one-dot pulse starting on `T`, and held
+  clear while LCDC.5 is clear. A clear that has landed by `T` keeps it
+  clear. A set landing inside the pulse (`p = T`) sets it half a dot late,
+  after the pixel clock's next edge has begun: one more pixel is clocked
+  out before the fetcher restarts. That edge is what the two consoles
+  disagree on, the CPU B taking the write before it and the blob after.
+- the restarted fetcher latches its tile number a dot and a half after `T`.
+  A clear at `p = T + 1` lands on that latch and after it: the tile is the
+  window's (lines 7, 35). The same holds for every later tile, which is the
+  row above.
+- a clear landing between the start and that latch (`p = T`) ends the
+  window mode with the fetch running: it reads a BG tile, and the line is
+  still the restart longer.
+- the WX comparator's output also holds back the BG shifter's tile load
+  for the dot it is high. When the match starts no window and falls on a
+  tile boundary, the shifter runs one pixel empty and the tile follows a
+  pixel late (lines 15, 39; Pan Docs, "Pixel FIFO", has the same pixel for
+  a WX matched again inside a drawn window).
+- the pixel counter the comparator reads does not move with LCDC.5, so the
+  columns a WX < 7 window loses off the left edge stay lost when it is
+  switched off (lines 2-7).
+
+The five mechanisms are the DMG-CPU B netlist's (dmg-schematics, in
+GateBoy's transcription: the one-dot request `NUNU`, the window-mode latch
+`PYNU` held clear by `XOFO` = not LCDC.5, its delayed copy `NOPA` whose
+difference restarts the fetcher and stops the pixel clock, the tile-number
+flip-flops clocked by `LABU` on the half dot, and `PANY` keeping the
+comparator's match out of the tile-load trigger `RYFA`). The half-dot
+placement of the write is the one number taken from the captures, and it is
+the cut-off the LCDC.3 and LCDC.6 rows above already have.
+
+In code: `Ppu::dmg_window_enabled` (the window logic reads LCDC.5 from the
+pipeline's view, on the dot after the sample), the start request living
+through `T + 1` (`window_trigger_step`, `Render::win_pending_until`),
+`Ppu::dmg_window_match_holds_tile_load`, and the left-edge cut kept in
+`window_abort_render`. `Model::Dmg` is the blob. Unit test:
+`dmg_window_start_against_lcdc5_and_wx_writes`
+(`ppu/render_tests/window.rs`), the ROM's kernel on a bare `Ppu`, lines
+0-47 against the rows above.
 
 **Palette writes on the DMG.** A DMG palette register reads `old | new` on
 the dot its write is sampled on and the written value from the next dot,
@@ -811,23 +888,45 @@ line 0's row is the next rung's: all eight
 `scx_0360c0/scx_during_m3_ds_{2,3}`. `old/offset_3/scx_during_m3_ds_{1,2}`,
 whose two writes move apart, match with that timing and no line-0 term.
 
-**Two captures of one kernel.** `old/offset_3/scx_during_m3_ds_3` and
+**Two pictures of one kernel.** `old/offset_3/scx_during_m3_ds_3` and
 `scx_0360c0/scx_during_m3_ds_3` assemble the same handler (SCX 3 at `$1000`,
-`$60` at `$1020`, `$C0` at `$1068`) behind the same LCD-on write; their
-sources differ in the tile, map and palette set-up only. The `_cgb04c`
-capture of the second draws lines 1-143 on the 8-pixel grid from x 0 (the
-`$60` write beat the fine-scroll latch: no pixel dropped) and changes map
-column at x 144; it passes. The older, untagged capture of the first changes
-column at x 141 on the same lines, the grid of three dropped pixels, and
-its white from x 141 on is `#FFFFFF`, a colour gambatte's CGB conversion
-cannot produce (it tops out at `#F8F8F8`, the white of every other capture
-and of this one's two right-most pixels on line 0): that stretch was drawn
-in, not captured. One write instant cannot give both pictures, so the older
-row stays baselined as a conflict; its siblings `_ds_{1,2,4,5,6,7}` and all
-eight `scx_0360c0` rungs pass on one set of instants. (Upstream's
-`testrunner.cpp` compares frames under the mask `$F8F8F8`; ours compares
-exactly, so 2294 of this row's 2723 differing pixels are that white and 429,
-three a line, are the column.)
+`$60` at `$1020`, `$C0` at `$1068`: the three writes end on dots 22, 88 and
+238 in both) behind the same LCD-on write; their sources differ in the
+tile, map and palette set-up only, and so do all seven rungs of the two
+directories (`$60` at `$101E + n`, `$C0` at `$106A - n`). The `_cgb04c`
+capture of the second draws lines 1-143 on the 8-pixel grid from x 0 and
+changes map column at x 144; it passes. The untagged picture of the first
+changes column at x 141, the grid of three dropped pixels.
+
+The untagged picture is not a capture, and the tagged one supersedes it
+(gambatte-core's history, `test/hwtests`):
+
+| revision | what happened |
+|---|---|
+| svn r6, 2007-08-22, "Add hwtests" | `hwtests/scx_during_m3/offset_3/` added as ROM binaries and PNGs, no runner. `scx_during_m3_ds_3.png`, byte for byte today's file, is the one `_ds` picture of the directory with GIMP's 72.009 dpi tag (the DMG pictures `_2`, `_3`, `_4` carry it with "Created with The GIMP"); its 2723 white pixels are `#FFFFFF`, which gambatte's CGB conversion cannot output, and two pixels of line 0 keep the `#F8F8F8` of the screenshot it was painted over. The ROM shipped today is a later rebuild (`jp` → `jr` in the set-up, one `nop` less before the LCD-on write; the handler is the same) |
+| svn r245, 2011-01-06 | the first `testrunner.cpp`: `_out` hex names only |
+| svn r246, 2011-07-23, "tons of re (cgb _and_ dmg)" | the directory moved to `old/`; `scx_0360c0/` added, the same handlers over tiles that mark each tile's edge pixels, its `_ds` rungs with `_cgb.png` references. The runner opens tagged PNGs only (`_dmg08`, `_cgb`), as it does today |
+| 2015-03-23, "hwtests: indicate cgb revision tested" | `_cgb.png` → `_cgb04c.png` (CPU CGB C) |
+
+Mapped onto the old ROM's two tiles (columns 0-11 white, 12-31 black), the
+seven `_cgb04c` captures equal the old pictures on `_ds_{1,2,4,5,6,7}` and
+differ from `_ds_3.png` on lines 1-143, x 141-143, and nowhere else; our
+frame of the old ROM is the mapped capture exactly. A solid black/white
+edge three pixels off is what the 2011 tiles were drawn to show and the
+2007 ones could not. The hex pair `m2int_m3stat/scx/late_scx4_ds_{1,2}`
+[cgb04c] writes SCX on the samples `_ds_2` and `_ds_3` do (M-cycles ending
+on dots 86 and 88) and reads the line four dots longer after the first and
+not after the second: the `_ds_3` write lands inside the two dots after the
+fine-scroll compare's first step, so SCX & 7 is 0 by the step that would
+drop a third pixel. The three-pixel grid of the old picture needs the old
+value still there.
+
+The row is out of the matrix: `SUPERSEDED_BARE_PNG` in
+`tests/gbtr/gambatte.rs` drops the bare picture, and the ROM, which has no
+other, is counted among the exemptions. (Upstream's `testrunner.cpp`
+compares frames under the mask `$F8F8F8`; ours compares exactly, so 2294 of
+the row's 2723 differing pixels were that white and 429, three a line, the
+column.)
 
 In code: the map read of the line's first tile takes SCY from two fetcher
 steps back at both speeds (`map_scy_formed`). A double-speed WX write is held
@@ -1002,32 +1101,33 @@ line").
   [`ppu-timing.md`](ppu-timing.md#post-boot-lcd-phase) derives: DIV for a
   Nintendo licensee code (the palette-table search), and the DIV phase the
   CPU leaves reset with.
-- The DMG window start against LCDC.5 and WX writes below one dot. Mealybug
-  `m3_lcdc_win_en_change_multiple_wx_dmg_blob.png` (WX = LY written at
-  `p` = 86; LCDC.5 cleared at 98 and 126, set at 106 and 134; a WX `w`
-  window starts on pixel `w - 7`, a dot later per line) still differs on ten
-  lines, 175 px:
-  - a clear racing the start: lines 7 and 35 (`w - 7` = 0 and 28) draw one
-    window tile where ours draws none, and lines 8 and 36 draw none. The
-    start survives a clear one dot later than ours lets it.
-  - a set racing the start: lines 16 and 44 (`w - 7` = 9 and 37) start the
-    window one pixel late, on pixel 10 and 38, the pixel lines 17 and 45
-    start on in time; ours draws no window on 16 and 44. Both races fit a
-    write landing inside the match dot, after the start's first look at
-    LCDC.5 and before a second one a pixel later, but one photo cannot tell
-    that from two separate one-dot terms: a second DMG capture with the
-    writes one dot over (a `_scx` or NOP-shifted build of this ROM) would.
-  - a blank pixel: lines 15 and 39 show one colour-0 pixel on `w - 7` = 8
-    and 32, the two lines of each LCDC.5-clear stretch (lines 8-15, 36-43)
-    whose window would start on a BG tile boundary; nothing else on those
-    lines moves. Whether the pixel is inserted (a longer mode 3) or replaces
-    the BG pixel is not visible on a uniform background; an FF41 mode-3
-    length rung on such a line would settle it.
-  - a WX write against a WX ≤ 7 start: lines 0 and 1 show WX + 9 window
-    pixels (a second window tile) and lines 2-7 WX + 1; ours shows 13 and 14
-    on lines 0 and 1 and a whole tile on lines 5 and 6. The write (sampled at
-    86) lands as the first tile is fetched, and no other DMG row moves a WX
-    write across that fetch.
+- The DMG window start against LCDC.5 ([Render-register writes](#render-register-writes),
+  "The DMG window start"), where no capture reaches:
+  - the tile-load hold of a WX ≤ 7 match that starts no window: a window
+    at WX 7 switched off with LCDC.5 below its last line, the BG on a tile
+    boundary (SCX & 7 = 0). The netlist's gate does not know the position,
+    so pixel 0 would be colour 0 and the BG a pixel right on every such
+    line; but the match then falls among the eight pixels shifted out
+    ahead of pixel 0, where our comparator is a model of its own and the
+    captures (pixels 8 and 32) do not reach. The hold is taken for WX > 7
+    only (`Ppu::dmg_window_match_holds_tile_load`). Scribbltests
+    `fairylake` is that scene on lines 105-143 (WX 7, WY 96, LCDC.5 clear
+    from line 105, a black BG): a DMG photograph of its bottom-left corner
+    decides it. Its README lists an MGB and a CPU CGB D as verified and
+    shows an emulator recording with no such column.
+  - a WX < 7 window started a dot late: one more of its columns would
+    show. It is drawn in place.
+  - the same hold's place in the line's length. The uniform BG of
+    `m3_lcdc_win_en_change_multiple_wx` shows the pixel and not what
+    follows it; the netlist shifts the rest of the line right by a pixel
+    and leaves mode 3 its length, which is what is coded. An FF41 rung on
+    such a line would confirm it.
+  - a set landing inside the start's dot on the DMG-CPU B, which starts the
+    window in time (the mealybug CPU B photograph and PNG, lines 16 and 44).
+    `Model::Dmg` is the blob, and gambatte's `dmg08` rows cannot tell a
+    window a pixel late from one in time.
+  - the MGB and the SGB, which have no capture of any of it and take the
+    DMG's rules.
 - The DMG's first pixel beyond BGP and LCDC.0. An object-palette bit
   falling on pixel 0, and LCDC.1 set by a write landing the dot after
   pixel 0 pops, have no capture: `Ppu::mixer_palette` keeps the latch to BGP
@@ -1203,7 +1303,7 @@ Population B, 4:
 
 | rows | count | needs |
 |---|---|---|
-| `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | an evidence conflict with `scx_0360c0/scx_during_m3_ds_3` (see [Render-register writes](#render-register-writes), "Two captures of one kernel") |
+| `scx_during_m3/old/offset_3/scx_during_m3_ds_3` | 1 | out of the matrix: its picture is a drawing the `_cgb04c` capture of `scx_0360c0/scx_during_m3_ds_3` supersedes (see [Render-register writes](#render-register-writes), "Two pictures of one kernel") |
 | `scx_during_m3/scx_during_m3_spx2_ds`, `scx_attrib_during_m3_spx2_ds` (and single-speed `scx_during_m3_spx2` [Cgb]) | 2 | not timing: pixel 0 is an object pixel in OBJ palette 0 colour 2, which the ROM never writes (`ppu-render.md`, "two pixel rows decide on an unwritten palette entry") |
 | `bgtiledata/bgtiledata_spx08_ds_4` | 1 | lifted: the LCDC.4 write lands on a tile-data read ([Render-register writes](#render-register-writes)) |
 
