@@ -20,6 +20,9 @@ cartridge-bus read behaves (`interconnect/memory.rs` `ext_open_bus`).
 | CPP | CasualPokePlayer, "Initial GBA-GBC WRAM Visualized" — <https://web.archive.org/web/20220131221108/https://twitter.com/CasualPkPlayer/status/1409752977812852736> | Three 512x512 bit-maps of 32 KiB WRAM from three units: an 8-byte checkerboard inverted every 2 KiB with notches in the last 512 bytes of each bank (the GDMP CGB structure); near-uniform noise with the boot ROM's cleared bank 2; irregular horizontal row stripes. |
 | SB | SameBoy 1.0.2 `Core/gb.c` `reset_ram` (secondary: the author's per-model notes, several marked "Unverified") | Per-model bias recipes, listed below where they agree or conflict. |
 | IG | InsideGadgets, MBC5 cart part 2 — <https://www.insidegadgets.com/2018/06/30/building-a-2mb-mbc5-gameboy-cart-part-2adding-the-sram/> | "when the SRAM is powered up for the first time, all the data is pretty random". |
+| QPC | The quick-power-cycle reports. PD's "carry over RAM from one game to another" links MrCheeze, "A New Kind of Credits Warp" (2016, <https://www.youtube.com/watch?v=xayxmTLljr8>), which uses "memory manipulation glitches in Pokemon Red to take control of a different game entirely, Magi-Nation for the GBC". TASVideos #18607 (Patashu): "the RAM of a Gameboy Color does not clear instantly when taking out the game". CasualPokePlayer, BizHawk PR #2823 (2021, AGB): "the RAM state is consistent 99.9% of the time on hard reset (power off doesn't seem long enough for corruption in nearly every case)". | That RAM survives a short power-off, on the CGB and AGB. None gives an off-time, a decay rate, a temperature or which memories beyond WRAM were checked. |
+| SKO | Skorobogatov, "Low temperature data remanence in static RAM", Cambridge UCAM-CL-TR-536 (2002) — <https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-536.pdf> | Retention of eight external SRAM chips (1987-2000, none a Game Boy part) at 24 °C with the supply shorted / floating: 12 ms / 37 ms (D4364C) to 3.5 s / 13.1 s (TC5564). "Once information loss from an SRAM chip begins, it proceeds quickly"; the temperature at which 80% survives a minute "varies widely between devices". Below room temperature the curves are plots only. |
+| HBF | Holcomb, Burleson, Fu, "Power-Up SRAM State as an Identifying Fingerprint and Source of True Random Numbers", IEEE Trans. Computers 57(11) — generic SRAM | Power-up state shifts with temperature, monotonically per cell, in a direction that differs from cell to cell; min-entropy of a 512-byte image 189 / 202 / 219 bits at 273 / 293 / 323 K; "Temperature is only a minor concern". |
 | BOOT | Measured here: each official boot ROM (`dmg0`, `dmg`, `mgb`, `sgb`, `sgb2`, `cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`) run in this core over different fills, then diffed, and read in their code | Which bytes each boot ROM writes before the hand-off, and their values ("Boot ROM residue" below). Cross-checked against GDMP: the DMG stack bytes FFFA-FFFD (`39 01 2E 00`), the CGB HRAM logo copy and stack bytes FFF2-FFFD (`71 02 4D 01 C1 FF 0D 00 D3 05 F9 00`, a CGB-flagged cart), CGB wave `00 FF`, and all 4096 bytes of WRAM bank 2 (the CGB dump and the mem_dumps.h AGB image, each a cart with palette ID 0: D008 `1C`, D00B `03`, D840+ `FF 7F`, the D900 offsets and DA00 palettes) all match the dumps byte for byte. Palette RAM (`cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`, identical): each fade step sets BCPS and OCPS to `$80`, writes one `$00` to FF6B and 64 bytes to FF69, the last step all `FF 7F`. A CGB-flagged cart is handed off there: BCPS `$C0`, OCPS `$C1`, as GPAL's second capture reads them. For a DMG-flagged cart the boot ROM then writes KEY0, sets OPRI and loads the compatibility palettes it chose (16 bytes to OBJ 0-1, 8 to BG 0; BCPS `$C8` / OCPS `$D0`, mooneye `misc/boot_hwio-C`): KEY0 takes hold at FF50 ([ppu-render.md](ppu-render.md), "Frame skip and CGB boot palettes"). |
 | GAGB | gambatte-core `libgambatte/src/mem_dumps.h` `setInitialAgbIoamhram` (TiKevin83, 2020, commit f793fba9, no source given) | An "AGB" FE00-FFFF table. Its FF00-FFFF, HRAM included, is byte for byte the CGB table, down to FFFC `$F9`, the CGB boot ROM's return address; the AGB boot ROM leaves `$F8` there (BOOT). It is the CGB capture reused, not an AGB dump. |
 
@@ -156,7 +159,8 @@ one single-speed M-cycle), else $FF.
   boot footprint (palette RAM per cart flag, and `Fill` / `Random` reaching
   the rest of OBJ palette RAM), determinism per seed, and that a re-init
   depends only on the last choice, and that a seed draws one palette image
-  with and without a boot ROM. `tests/bootrom.rs` `cgb_boot_rom_hands_off_like_the_direct_install`
+  with and without a boot ROM, and that `retain_ram_from` carries every
+  byte over. `tests/bootrom.rs` `cgb_boot_rom_hands_off_like_the_direct_install`
   holds the installed palette RAM, HRAM and WRAM to the dumped CGB, CGB E and
   AGB boot ROMs' hand-off, `dmg_boot_rom_converges_to_post_boot` HRAM and
   WRAM to the DMG0, DMG, MGB, SGB and SGB2 ones; `lib_tests/boot.rs`
@@ -282,13 +286,42 @@ at 56-58%):
 The structured memories sit at that ceiling; the noise-only ones can only
 match in distribution, which the model tests check.
 
+## Quick power cycle
+
+QPC: RAM survives switching off and on again (PD; on the CGB, Patashu; on
+the AGB, "consistent 99.9% of the time on hard reset").
+`GameBoy::retain_ram_from(previous)` builds that machine: it fills
+the memory `init_ram` fills (cart RAM, WRAM, HRAM, VRAM, OAM, wave RAM, CGB
+palette RAM) from the previous machine, byte for byte, and the boot ROM or
+the post-boot install then writes its own footprint as at any power-on. A
+byte the previous machine lacks (another model's extra banks) keeps the fresh
+fill. Every cell is kept: no Game Boy measurement of off-time against loss
+exists, and SKO shows retention spanning 12 ms to 13 s across SRAM parts and
+collapsing quickly once it starts, so no decay curve is modelled. The QPC
+reports do not say which memories they checked; every array is kept alike.
+The frontend's `Shift+R` uses it
+([`../ui-state/startup-and-boot.md`](../ui-state/startup-and-boot.md), "Reset vs
+quick power cycle"); `R` keeps its meaning, a long power-off that re-draws RAM.
+
+## Temperature
+
+PD says power-on contents are "random nonetheless, even depending on factors
+such as the ambient temperature", with no source; the linked visualisation
+(CPP) does not mention temperature. HBF measures generic SRAM: the power-up state of individual cells
+shifts with temperature, in directions that differ per cell, and the image
+stays largely the same. SKO: remanence lengthens as temperature falls, by an
+amount that varies widely between chips. Nothing quantifies either for a Game
+Boy's RAM, so neither is modelled: the seed stands for one unit at one
+temperature.
+
 ## What remains unit-specific or unknown
 
 * Everything noisy is per unit: polarity of the DMG stripes (GDMP vs SB),
   the CGB-E and AGB structure, MGB/SGB/SGB2 WRAM, HRAM/OAM/wave bias (GDMP vs
   SB). MGB, SGB and SGB2 have no published dump of any memory; the AGB has
-  the mem_dumps.h WRAM image only (GAGB's HRAM is the CGB table). PD adds
-  temperature dependence and short power-cycle retention.
+  the mem_dumps.h WRAM image only (GAGB's HRAM is the CGB table).
+* How fast RAM decays with time off, and how temperature moves power-on
+  contents or remanence on Game Boy hardware: unmeasured.
 * CGB0's power-on wave RAM (its boot ROM leaves it): unknown; noise when the
   `cgb0` boot ROM runs.
 * OBJ palette RAM rests on one unit of unrecorded revision: whether the

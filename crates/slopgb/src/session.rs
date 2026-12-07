@@ -512,6 +512,14 @@ impl Session {
         Ok(())
     }
 
+    /// [`Self::reset`] after a moment off: RAM keeps what it held
+    /// ([`GameBoy::retain_ram_from`]).
+    pub(crate) fn quick_power_cycle(&mut self) {
+        let before = self.gb.clone();
+        self.reset();
+        self.gb.retain_ram_from(&before);
+    }
+
     /// Power-cycle: fresh machine, save RAM reloaded from disk. Re-runs the boot
     /// ROM (logo + chime) when one is configured for the model, like bgb.
     pub(crate) fn reset(&mut self) {

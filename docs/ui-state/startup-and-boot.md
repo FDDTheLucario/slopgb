@@ -59,6 +59,18 @@ every ROM load via `App.boot_rom`. `Session::reset`/`set_model` **re-run** the b
 ROM (re-resolve the per-model `OwnedBootSpec` through `build_gb`), so a power-cycle /
 model switch replays the logo+chime like bgb.
 
+### Reset vs quick power cycle
+
+`R` / "Reset gameboy" (`Action::Reset`, `Session::reset`) is a long power-off:
+fresh machine, power-on RAM re-drawn, `.sav` reloaded. `Shift+R`
+(`Action::QuickPowerCycle`, `Session::quick_power_cycle`, a slopgb-only hotkey with
+no menu entry: bgb has no such item) switches off and straight back on: the same
+rebuild, then `GameBoy::retain_ram_from` the previous machine, so every RAM cell
+keeps its value except what the boot ROM (or the post-boot install) writes. Pan
+Docs reports RAM surviving a quick power cycle; no decay rate has been measured,
+so nothing decays ([`../hardware-state/power-on-ram.md`](../hardware-state/power-on-ram.md)).
+A deferred model change applies on either key and then re-draws RAM.
+
 ### Manual CGB palette (`--cgb-palette`)
 
 `--cgb-palette <dir>[+a|+b]` (`cli::parse_cgb_palette`; `up`, `down`, `left`,

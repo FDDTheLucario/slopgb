@@ -86,6 +86,10 @@ pub enum Action {
     Pause,
     /// Power-cycle the machine, reloading save RAM (on press).
     Reset,
+    /// Switch the machine off and straight back on (Shift+R, on press): a
+    /// [`Self::Reset`] whose RAM keeps its contents, as static RAM does
+    /// through a short power cycle.
+    QuickPowerCycle,
     /// Quit the emulator (on press).
     Quit,
     /// Toggle the active colour theme Light↔Dark (on press) — the theming
@@ -275,6 +279,7 @@ pub fn map(code: KeyCode, mods: ModifiersState, focus: Focus) -> Option<Action> 
         // here.
         KeyCode::Backspace if !mods.control_key() && !mods.shift_key() => Some(Action::Rewind),
         KeyCode::KeyP => Some(Action::Pause),
+        KeyCode::KeyR if mods.shift_key() => Some(Action::QuickPowerCycle),
         KeyCode::KeyR => Some(Action::Reset),
         KeyCode::KeyT => Some(Action::ToggleTheme),
         // Escape is deliberately *not* bound here: bgb shows the debugger on Esc
@@ -460,6 +465,18 @@ mod tests {
         assert_eq!(map(KeyCode::Digit3, CTRL, Focus::Game), None);
         // No modifier: a bare digit is unmapped in the debugger.
         assert_eq!(d(KeyCode::Digit3), None);
+    }
+
+    /// R resets with fresh RAM, Shift+R power-cycles keeping it, in any focus.
+    #[test]
+    fn r_resets_and_shift_r_power_cycles_quickly() {
+        for f in [Focus::Game, Focus::Debugger, Focus::Viewer] {
+            assert_eq!(map(KeyCode::KeyR, NONE, f), Some(Action::Reset));
+            assert_eq!(
+                map(KeyCode::KeyR, ModifiersState::SHIFT, f),
+                Some(Action::QuickPowerCycle)
+            );
+        }
     }
 
     #[test]

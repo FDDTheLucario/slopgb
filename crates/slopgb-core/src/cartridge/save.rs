@@ -13,6 +13,11 @@ impl Cartridge {
         &mut self.ram
     }
 
+    /// The external RAM bytes, read-only.
+    pub(crate) fn ram(&self) -> &[u8] {
+        &self.ram
+    }
+
     fn rtc(&self) -> Option<&Rtc> {
         match &self.mapper {
             Mapper::Mbc3 { rtc, .. } => rtc.as_ref(),

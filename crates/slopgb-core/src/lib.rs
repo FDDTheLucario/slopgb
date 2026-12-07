@@ -234,18 +234,6 @@ impl GameBoy {
         Ok(Self::post_boot(model, cart, Button::boot_code(buttons)))
     }
 
-    /// Re-fill the memory the boot ROM leaves uninitialised per `init` (see
-    /// [`RamInit`]); the constructors already applied [`RamInit::default`].
-    /// Call this before the machine runs and before any `.sav` load, which
-    /// overwrites cartridge SRAM afterwards.
-    pub fn init_ram(&mut self, init: RamInit) {
-        let model = self.model();
-        let power_on = self.bus.boot_active();
-        let mut rng = init.rng();
-        self.bus
-            .fill_uninit(power_on, |mem, i| init.byte(model, &mut rng, mem, i));
-    }
-
     /// The direct post-boot machine (no boot ROM executed): registers, hardware
     /// registers and timers installed at the model's post-boot state. The shared
     /// body of [`Self::new`] and the [`Self::new_with_boot`] wrong-size fallback.
@@ -991,6 +979,10 @@ mod lib_savestate;
 
 #[path = "lib/camera.rs"]
 mod lib_camera;
+
+// Power-on RAM: the fill choice and a quick power cycle's retention.
+#[path = "lib/power_on.rs"]
+mod lib_power_on;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

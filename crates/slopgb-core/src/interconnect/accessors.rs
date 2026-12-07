@@ -98,13 +98,13 @@ impl Interconnect {
     }
 
     /// Overwrite the memory the boot ROM leaves uninitialised with
-    /// `f(mem, offset)`: cart SRAM, WRAM, HRAM, VRAM, OAM, wave RAM, then BG
-    /// and OBJ palette RAM.
+    /// `f(mem, offset, current byte)`: cart SRAM, WRAM, HRAM, VRAM, OAM, wave
+    /// RAM, then BG and OBJ palette RAM.
     /// `power_on`: the machine is about to run a boot ROM, so every byte is
     /// filled; otherwise it sits at the post-boot hand-off and the bytes the
     /// model's boot ROM wrote ([`ram_init::boot_writes`]) are kept. Called by
-    /// [`crate::GameBoy::init_ram`].
-    pub(crate) fn fill_uninit(&mut self, power_on: bool, mut f: impl FnMut(Mem, usize) -> u8) {
+    /// [`crate::GameBoy::init_ram`] and [`Self::retain_ram_from`].
+    pub(crate) fn fill_uninit(&mut self, power_on: bool, mut f: impl FnMut(Mem, usize, u8) -> u8) {
         let model = self.model;
         let cgb_cart = self.cart.supports_cgb();
         let manual = self.boot_manual_palette;
@@ -128,13 +128,38 @@ impl Interconnect {
             for (i, b) in bytes.iter_mut().enumerate() {
                 let kept = !power_on && ram_init::boot_writes(model, cgb_cart, manual, mem, i);
                 if !kept || always_drawn {
-                    let value = f(mem, i);
+                    let value = f(mem, i, *b);
                     if !kept {
                         *b = value;
                     }
                 }
             }
         }
+    }
+
+    /// [`Self::fill_uninit`] from `previous`'s RAM, byte for byte; a byte
+    /// `previous` lacks keeps its current value
+    /// ([`crate::GameBoy::retain_ram_from`]).
+    pub(crate) fn retain_ram_from(&mut self, power_on: bool, previous: &Interconnect) {
+        let (bg_pal, obj_pal) = previous.ppu.debug_palette_ram();
+        let pal_len = if previous.model.is_cgb() { 64 } else { 0 };
+        let wave = previous.apu.wave_ram();
+        let old: [(Mem, &[u8]); 8] = [
+            (Mem::CartRam, previous.cart.ram()),
+            (Mem::Wram, &previous.wram),
+            (Mem::Hram, &previous.hram),
+            (Mem::Vram, previous.ppu.debug_vram()),
+            (Mem::Oam, previous.ppu.debug_oam()),
+            (Mem::Wave, &wave),
+            (Mem::BgPalette, &bg_pal[..pal_len]),
+            (Mem::ObjPalette, &obj_pal[..pal_len]),
+        ];
+        self.fill_uninit(power_on, |mem, i, now| {
+            old.iter()
+                .find(|(m, _)| *m == mem)
+                .and_then(|(_, bytes)| bytes.get(i).copied())
+                .unwrap_or(now)
+        });
     }
 
     /// Drain captured serial output (test-harness hook; see

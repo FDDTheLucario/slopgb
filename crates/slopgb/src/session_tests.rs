@@ -902,6 +902,20 @@ fn reverse_to_breakpoint_lands_on_the_previous_hit() {
     assert_eq!(s.gb.cpu_regs().pc, 0x0150, "landed on the breakpoint PC");
 }
 
+/// Shift+R's quick power cycle restarts the machine with WRAM kept; R's reset
+/// re-draws it.
+#[test]
+fn quick_power_cycle_keeps_ram_and_reset_redraws_it() {
+    let mut s = played_forward(2);
+    let fresh = s.gb.debug_read(0xC123);
+    s.gb.debug_write(0xC123, !fresh);
+    s.quick_power_cycle();
+    assert_eq!(s.gb.cpu_regs().pc, 0x0100, "restarted at the hand-off");
+    assert_eq!(s.gb.debug_read(0xC123), !fresh, "RAM kept");
+    s.reset();
+    assert_eq!(s.gb.debug_read(0xC123), fresh, "RAM re-drawn");
+}
+
 #[test]
 fn reverse_returns_false_past_the_oldest_checkpoint() {
     // No forward play → no checkpoints → nothing to reverse into.

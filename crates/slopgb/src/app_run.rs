@@ -61,9 +61,9 @@ impl App {
                 }
                 self.update_title();
             }
-            Action::Reset => {
+            Action::Reset | Action::QuickPowerCycle => {
                 // A power-cycle re-draws the power-on RAM (a new seed when the
-                // UninitedWRAM toggle asks for one).
+                // UninitedWRAM toggle asks for one); a quick one keeps it.
                 self.session.set_ram_init(crate::cli::effective_ram_init(
                     self.opts.ram_init,
                     self.settings.uninited_wram,
@@ -72,7 +72,11 @@ impl App {
                 // changed model rebuilds via set_model, an unchanged one plain
                 // power-cycles.
                 if !self.session.set_model(self.settings.model) {
-                    self.session.reset();
+                    if action == Action::QuickPowerCycle {
+                        self.session.quick_power_cycle();
+                    } else {
+                        self.session.reset();
+                    }
                 }
                 // The cached SNES frame belongs to the pre-reset machine; the
                 // fresh coprocessor withholds frames until its display goes

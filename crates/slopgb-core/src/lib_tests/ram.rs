@@ -497,3 +497,33 @@ fn power_on_fills_banked_cgb_work_ram() {
         "bank 2 is the boot ROM's scratch"
     );
 }
+
+/// A quick power cycle keeps every cell (Pan Docs "Power Up Sequence"): the
+/// new machine reads what the old one held, its boot footprint aside (the
+/// same bytes on both, same cart); about to run a boot ROM, it reads all of
+/// it. A byte the old machine lacks keeps the new machine's fill.
+#[test]
+fn retain_ram_from_keeps_the_previous_contents() {
+    for model in [Model::Dmg, Model::Sgb, Model::Cgb] {
+        let mut old = machine(model, RamInit::PowerOn(1));
+        old.debug_write(0xC123, 0x5A);
+        let fresh = machine(model, RamInit::PowerOn(2));
+        assert_ne!(all_ram(&fresh), all_ram(&old));
+        let mut gb = machine(model, RamInit::PowerOn(2));
+        gb.retain_ram_from(&old);
+        assert_eq!(all_ram(&gb), all_ram(&old), "{model:?} post-boot");
+        let mut booting = boot_machine(model, RamInit::PowerOn(2));
+        booting.retain_ram_from(&old);
+        assert_eq!(all_ram(&booting), all_ram(&old), "{model:?} boot ROM");
+    }
+    let mut cgb = machine(Model::Cgb, RamInit::PowerOn(2));
+    let bank3: Vec<u8> = (0xD000u16..0xE000)
+        .map(|a| cgb.debug_read_banked(3, a))
+        .collect();
+    cgb.retain_ram_from(&machine(Model::Dmg, RamInit::Fill(0x33)));
+    assert_eq!(cgb.debug_read(0xC000), 0x33, "DMG WRAM carried over");
+    let after: Vec<u8> = (0xD000u16..0xE000)
+        .map(|a| cgb.debug_read_banked(3, a))
+        .collect();
+    assert_eq!(after, bank3, "a bank the DMG lacks keeps its fill");
+}
