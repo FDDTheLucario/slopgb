@@ -112,7 +112,6 @@ impl Ppu {
         // have activated. CGB only.
         if win_match && self.render.wx_match_dot == 0 {
             self.render.wx_match_dot = self.dot;
-            self.render.wx_match_scx = self.eff.scx & 7;
         }
         if win_match
             && !win_en_now

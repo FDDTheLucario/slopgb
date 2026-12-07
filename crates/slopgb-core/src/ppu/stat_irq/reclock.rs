@@ -46,9 +46,6 @@ impl Ppu {
             self.line_144_compare();
         }
         self.eng_mfi_prev = self.mode_for_interrupt;
-        // Drain the one-shot mode-0 event flag the gambatte engine would have
-        // consumed this dot, so it does not leak into a later tick.
-        let _ = std::mem::take(&mut self.m0_rise_dot);
         // `lyc_interrupt_line` latch: the previous match holds through the
         // gap and the line's own compare starts at `p (3, 4]` (line 153:
         // LYC=153, then LYC=0). The only hold left is the one after the LY
@@ -237,18 +234,10 @@ impl Ppu {
     /// against the whole-dot [`Self::vis_mode`]. Consumed every dot by the
     /// STAT engine ([`Self::stat_update_tick`]).
     pub(super) fn update_mode_for_interrupt(&mut self) {
-        // `mfi_m0_prev` lags `line_render_done` by one dot: read the previous
-        // dot's value for this dot's mode-0 decision, then latch this dot's.
-        self.mfi_m0_prev = self.line <= 143 && self.line_render_done;
-        // The mode-0 IRQ fires at `line_render_done` (our dot 254 = the
-        // gambatte-calibrated `m0_rise_dot` frame the mode-0 halt grids pin:
-        // gbmicrotest int_hblank_halt, mooneye hblank_ly_scx_timing), NOT the
-        // +1-dot `mfi_m0_prev` lag (255). The lag models SameBoy's mode-0 IRQ 1 dot
-        // after the visible flip (`display.c:2108` vs `:2091`), but over-applies
-        // here — `line_render_done` is ALREADY the gambatte IRQ dot, so the lag put
-        // the `StatUpdate` mode-0 STAT IF one dot late and broke
-        // `hblank_ly_scx_timing` (kernel `m0int` and the canonical both hold at
-        // 254). So `prev_done` reads `line_render_done` directly, no lag.
+        // The mode-0 IRQ fires at `irq_done` (dot 254, the dot the mode-0 halt
+        // grids pin: gbmicrotest int_hblank_halt, mooneye hblank_ly_scx_timing);
+        // a one-dot lag would put the mode-0 STAT IF a dot late and break
+        // `hblank_ly_scx_timing`.
         let prev_done = self.line <= 143 && self.irq_done;
         self.mode_for_interrupt = if self.glitch_line {
             // The LCD-on line: no mode source

@@ -101,7 +101,7 @@ fn stat_update_mode2_pulse_halt_mask_only_flag_on() {
 }
 
 /// The mode-0 (HBlank) source rise carries the half-cycle halt law
-/// (`m0_rise`), set on its `m0_rise_dot`.
+/// (`m0_rise`).
 #[test]
 fn stat_update_mode0_rise_takes_m0_rise_flag_on() {
     let mut p = dmg();

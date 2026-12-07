@@ -207,10 +207,7 @@ impl Bus for Interconnect {
     }
 
     fn fetch(&mut self, addr: u16) -> u8 {
-        self.hdma_opcode_fetch = true;
-        let v = self.read(addr);
-        self.hdma_opcode_fetch = false;
-        v
+        self.read(addr)
     }
 
     fn refetch(&mut self, addr: u16, _current: u8) -> u8 {

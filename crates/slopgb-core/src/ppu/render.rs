@@ -296,13 +296,6 @@ pub(super) struct Render {
     /// WY-trigger ([`Ppu::wy_trig_sb`]) only extends mode 3 on a line where
     /// it was set at/before this dot (the SameBoy activation deadline).
     pub(super) wx_match_dot: u16,
-    /// `scx & 7` at the WX-comparator match dot (the SCX effective at
-    /// the window's fetch/activation, which sets its mode-3 fine-scroll
-    /// length). Steady lines: equal to the read-time SCX. A mid-line SCX
-    /// rewrite (`late_scx_late_disable`) diverges — the DMG pre-draw-abort
-    /// exit must use THIS value, not the read-time SCX
-    /// (`late_scx_late_disable` fetch SCX 0 vs read SCX 4).
-    pub(super) wx_match_scx: u8,
 }
 
 impl Render {
@@ -379,7 +372,6 @@ impl Render {
             win_match_prev: false,
             prefill_pos: 0,
             wx_match_dot: 0,
-            wx_match_scx: 0,
             win_pending_until: 0,
         }
     }
@@ -447,7 +439,6 @@ impl Ppu {
         r.win_match_prev = false;
         r.prefill_pos = 0;
         r.wx_match_dot = 0;
-        r.wx_match_scx = 0;
         r.win_pending_until = 0;
         if self.glitch_line {
             // No OAM scan ran on the glitched LCD-enable line: no sprites.

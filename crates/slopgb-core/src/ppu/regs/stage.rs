@@ -92,11 +92,6 @@ impl Ppu {
         // (gambatte wxChange likewise updates wx one cycle later than
         // the dmg palette path).
         let dots = if addr == 0xFF4B { dots + 1 } else { dots };
-        // Speed hint for the FF4A wy2 scheduling below (1-dot staging
-        // only happens in double speed; the write-strobe stages 3
-        // dots at either speed, so there the hint comes from the live
-        // `ds` flag instead).
-        self.staged_ds = dots <= 1;
         // The write strobe advances per half-dot ([`Ppu::tick_half`]), so the
         // staged commit debt is measured in 8-MHz half-dots — double the
         // whole-dot offset. A run of aligned half-dots then still commits at the

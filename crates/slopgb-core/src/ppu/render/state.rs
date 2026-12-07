@@ -117,16 +117,13 @@ impl Render {
         w.bool(self.win_stalled);
         w.bool(self.win_aborted);
         w.bool(self.win_predraw_abort);
-        w.u16(0); // retired: `win_predraw_abort_dot`
         w.u16(self.win_reenable_dot);
         w.bool(self.win_disabled_line);
-        w.u16(0); // retired: `win_enable_dot`
         w.u16(self.wx_write_dot);
         w.u16(self.scx_write_dot);
         w.bool(self.win_match_prev);
         w.u8(self.prefill_pos);
         w.u16(self.wx_match_dot);
-        w.u8(self.wx_match_scx);
         w.u16(self.win_pending_until);
     }
 
@@ -207,14 +204,18 @@ impl Render {
         self.win_aborted = r.bool()?;
         if v >= 2 {
             self.win_predraw_abort = r.bool()?;
-            r.skip(2)?; // retired: `win_predraw_abort_dot`
+            if v < 36 {
+                r.skip(2)?; // retired: `win_predraw_abort_dot`
+            }
             self.win_reenable_dot = r.u16()?;
         }
         if v >= 15 {
             self.win_disabled_line = r.bool()?;
         }
         if v >= 2 {
-            r.skip(2)?; // retired: `win_enable_dot`
+            if v < 36 {
+                r.skip(2)?; // retired: `win_enable_dot`
+            }
             self.wx_write_dot = r.u16()?;
             self.scx_write_dot = r.u16()?;
         }
@@ -222,7 +223,9 @@ impl Render {
         self.prefill_pos = r.u8()?;
         if v >= 2 {
             self.wx_match_dot = r.u16()?;
-            self.wx_match_scx = r.u8()?;
+            if v < 36 {
+                r.skip(1)?; // retired: `wx_match_scx`
+            }
         }
         if v >= 14 {
             self.win_pending_until = r.u16()?;

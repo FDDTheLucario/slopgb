@@ -204,13 +204,6 @@ pub struct Interconnect {
     /// palette data ports are disabled (misc/boot_hwio-C).
     cgb_mode: bool,
     double_speed: bool,
-    /// CPU↔PPU sub-dot phase: which cc's of the M-cycle tick a PPU dot in
-    /// double speed. 0 = the fixed even-cc {2,4} alignment (single speed is
-    /// phase-independent); 1 = the odd-cc {1,3} offset a STOP speed switch
-    /// could establish. Held at 0 (`dot_phase_defaults_zero`): 0 is
-    /// bit-identical to the plain dot loop, and the m3stat/speedchange `_2`
-    /// reads need the pixel-pipe END dot to move, not the M-cycle sample phase.
-    dot_phase: u8,
     /// KEY1 bit 0: speed switch armed for the next STOP.
     key1_armed: bool,
 
@@ -249,19 +242,11 @@ pub struct Interconnect {
     /// M-cycles until the DIV reset of a speed switch taken with an interrupt
     /// pending (`stop_div_reset_step`). 0 when none is in flight.
     stop_div_reset_in: u8,
-    // Unused fields, always at their 0/false init — nothing reads them. Kept
-    // only so the save-state byte layout stays stable (dropping them would
-    // shift every following field). Serialized in `interconnect/state.rs`.
-    ack_squash_deadline_t: u64,
-    wake_skew: u32,
-    machine_now: u64,
-    vram_dma_req_pre: bool,
     /// The running CPU's interrupt dispatch is mid-sequence: a flagged VRAM
     /// DMA block must not steal the bus until it finishes (SameBoy calls
     /// `GB_hdma_run` only after an opcode fetch). Set and cleared inside one
     /// dispatch, so it is always false at an instruction boundary.
     dma_dispatch_hold: bool,
-    stat_vis_from_t: u64,
     /// The CGB palette-RAM unblock's commit phase for the current M-cycle
     /// (anchored at the pipe end / `render_finished`; [`event_phase`] gives
     /// `PalAccess` phase 8, the M-cycle end). Cleared every tick and saved in
@@ -289,10 +274,6 @@ pub struct Interconnect {
     ack_squash_mask: u8,
     ack_squash_ticks: u8,
     ack_squash_dots: u8,
-
-    // Unused, always 0 — the live timer/serial squash is recomputed per
-    // `tick_machine` call. Kept only for save-state layout stability.
-    deferred_squash: u8,
 
     /// FF46 readback is simply the last written value
     /// (acceptance/oam_dma/reg_read).
@@ -349,10 +330,6 @@ pub struct Interconnect {
     /// `reset_mcycle_edges`, so it never outlives its own cycle and needs no
     /// save-state slot.
     hdma_trigger_edge: Option<u8>,
-    /// The read in progress is an opcode fetch, which never yields to a
-    /// flagged block (see [`Bus::fetch`]). Scoped to one `Bus::read` call, so
-    /// it takes no save-state slot.
-    hdma_opcode_fetch: bool,
     /// The operand byte the switching STOP in progress keeps (see
     /// `stop_impl`). Set and taken inside one STOP instruction
     /// ([`Bus::stop_operand_kept`]), so it takes no save-state slot.
@@ -458,7 +435,6 @@ impl Interconnect {
             eager_wr_borrow: false,
             cgb_mode,
             double_speed: false,
-            dot_phase: 0,
             key1_armed: false,
             wram: vec![0; if model.is_cgb() { 0x8000 } else { 0x2000 }],
             svbk: 0,
@@ -469,19 +445,13 @@ impl Interconnect {
             ie: 0,
             if_late: 0,
             halt_entry_if: 0,
-            ack_squash_deadline_t: 0,
-            wake_skew: 0,
-            machine_now: 0,
-            vram_dma_req_pre: false,
             dma_dispatch_hold: false,
-            stat_vis_from_t: 0,
             halt_exit_gate: 0,
             stop_div_reset_in: 0,
             pal_access_edge: None,
             ack_squash_mask: 0,
             ack_squash_ticks: 0,
             ack_squash_dots: 0,
-            deferred_squash: 0,
             dma_reg: 0,
             dma_run: None,
             dma_start: None,
@@ -498,7 +468,6 @@ impl Interconnect {
             halt_hdma: HaltHdmaState::Low,
             hdma_prev_hblank: false,
             hdma_trigger_edge: None,
-            hdma_opcode_fetch: false,
             stop_operand_kept: None,
             halt_pc_held: false,
             vram_dma_stall: false,

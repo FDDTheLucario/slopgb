@@ -424,9 +424,8 @@ traced: `$8000 op=fa`, block, then `pc=$8003` with `A = ($FFFF) = IE = $02`
 sibling fetches one M-cycle later in mode 3, reads `$FF` and wants `00`).
 
 We serviced a pending block before ANY read sampled, the fetch included, so the
-fetch saw the copied byte (`rst $38`). `Bus::fetch` now marks the opcode fetch
-(`hdma_opcode_fetch`): it never yields, and the block follows it in
-`Bus::run_dma`. Data reads keep yielding (below).
+fetch saw the copied byte (`rst $38`). The opcode fetch never yields: the block
+follows it in `Bus::run_dma`. Data reads keep yielding (below).
 
 (The earlier "first FF55 write never happens for us" lead was SameBoy's boot
 ROM: its `val=$12` GDMA runs at ly 144 before the cartridge starts, which this

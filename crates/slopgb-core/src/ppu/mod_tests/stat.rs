@@ -218,9 +218,9 @@ fn mode0_irq_at_254_plus_scx_fine() {
     }
 }
 
-/// The mode-0 IRQ side fires at `line_render_done` (the gambatte-calibrated
-/// `m0_rise_dot` frame), NOT the +1-dot `mfi_m0_prev` lag — that lag would put
-/// the `StatUpdate` mode-0 STAT IF one dot late (`hblank_ly_scx_timing`).
+/// The mode-0 IRQ side fires at `line_render_done`, with no one-dot lag: a
+/// lag would put the `StatUpdate` mode-0 STAT IF one dot late
+/// (`hblank_ly_scx_timing`).
 /// Pinned by comparing the `mode_for_interrupt` 3→0 dot to the visible mode→0
 /// flip (= `line_render_done`).
 #[test]

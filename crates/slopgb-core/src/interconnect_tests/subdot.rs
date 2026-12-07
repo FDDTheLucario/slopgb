@@ -121,16 +121,6 @@ fn debug_ff41_view_equals_the_cpu_read() {
     }
 }
 
-/// `dot_phase` starts at 0 — the fixed even-cc {2,4} double-speed alignment —
-/// so a fresh interconnect (no speed switch yet) matches the plain dot loop. A
-/// speed switch is what would set it to the half-dot offset.
-#[test]
-fn dot_phase_defaults_zero() {
-    for model in [Model::Dmg, Model::Cgb] {
-        assert_eq!(ic(model).dot_phase, 0, "{model:?}: dot_phase starts at 0");
-    }
-}
-
 /// The eighth-grid sub-cc phase comparator (`obs_pre_edge` / `edge_eighth`)
 /// expresses each per-M-cycle event/observer timing in eighths of an M-cycle
 /// (8 eighths = 4 cc; MID = cc+2, END = cc+4), bit-exact equivalent to the
@@ -169,8 +159,7 @@ fn eighth_grid_predicate_matches_half_split() {
 #[test]
 fn event_phase_net_zero_except_pal() {
     // The dot-clocked kinds commit at their cc's `cc_eighth` for every cc on
-    // the 1..=4 grid (the cc already carries the `dot_phase` sub-dot offset, so
-    // there is no `i`/`dots` parameter).
+    // the 1..=4 grid (there is no `i`/`dots` parameter).
     for kind in [EdgeKind::M0Rise, EdgeKind::HdmaTrigger] {
         for cc in 1..=4u8 {
             assert_eq!(

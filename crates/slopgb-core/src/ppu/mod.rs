@@ -427,9 +427,6 @@ pub struct Ppu {
     /// blocking level gaplessly, and drops at dot 4 of the next line
     /// when the mode-2 window becomes visible.
     m0_src: bool,
-    /// `m0_src` rose on the current dot: the mode-0 event this tick carries the
-    /// half-cycle halt law (see [`Self::take_m0_rise`]).
-    m0_rise_dot: bool,
     /// The **interrupt-facing** mode, decoupled from the
     /// whole-dot `vis_mode` (SameBoy `mode_for_interrupt`, `gb.h:612`).
     /// On a visible line it diverges from the visible mode in two one-dot
@@ -442,11 +439,6 @@ pub struct Ppu {
     /// (`stat_update_tick`). Mirrors `vis_mode` on VBlank / glitch lines
     /// (anchor swing not modelled there yet).
     mode_for_interrupt: u8,
-    /// One-dot-delayed mirror of `line_render_done`, the substrate for the
-    /// mode-0 lag above: `line_render_done` rises on the visible 3→0 flip
-    /// dot, so its previous-dot value is still false there and true one dot
-    /// later — exactly the dot the IRQ-facing mode transitions to 0.
-    mfi_m0_prev: bool,
     /// SameBoy's `GB_STAT_update` rising-edge STAT interrupt line
     /// ([`StatUpdate`](crate::stat_update)), driven each dot from
     /// `mode_for_interrupt` | the LYC latch. This is the production STAT IRQ
@@ -521,9 +513,6 @@ pub struct Ppu {
     /// 0 = none: `engine::WY_LAG` / `engine::WIN_EN_LAG` plus the half-dots
     /// left (`line_clock::cgb_write_lag_hd`).
     wy_check_in: u8,
-    /// The most recent staged rendering write was double-speed (1-dot)
-    /// staging. Set by `stage_write` and saved in states; nothing reads it.
-    staged_ds: bool,
     /// CGB double speed is engaged (set by the interconnect at the STOP
     /// speed switch): the CPU's bus-access offset halves, so the mode-0
     /// flip/IRQ lead over the pipe end is 1 dot instead of 2 (see

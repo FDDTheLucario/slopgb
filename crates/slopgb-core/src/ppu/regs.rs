@@ -220,7 +220,6 @@ impl Ppu {
             self.vis_hold_until = 0;
             self.render_finished = true;
             self.m0_src = false;
-            self.m0_rise_dot = false;
             self.hdma_lead = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;
@@ -251,7 +250,6 @@ impl Ppu {
             self.vis_hold_until = 0;
             self.render_finished = false;
             self.m0_src = false;
-            self.m0_rise_dot = false;
             self.hdma_lead = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;

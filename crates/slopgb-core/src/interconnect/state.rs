@@ -4,8 +4,8 @@
 //! Interconnect save-state (de)serialization (a second `impl Interconnect`
 //! block; see `crate::state`). Delegates the peripherals to their own
 //! serializers and writes the interconnect's own volatile state (WRAM/HRAM, IF/
-//! IE, the deferred-commit clock, the STAT sub-dot edges, the unused
-//! layout-stability fields, the OAM-DMA + HDMA engines, CGB misc regs).
+//! IE, the deferred-commit clock, the STAT sub-dot edges, the OAM-DMA + HDMA
+//! engines, CGB misc regs).
 //!
 //! NOT serialized: `model`/`cgb_mode` (ROM-derived — a state loads into a
 //! same-model machine), `boot_rom`/`boot_active` (the opt-in boot-ROM
@@ -16,11 +16,8 @@
 //! `stop_operand_kept` and `halt_pc_held` (set and cleared inside a single
 //! interrupt dispatch / STOP instruction / halt wake, so always clear at the
 //! instruction boundary a state is taken on). Every other field is
-//! serialized, including the unused fields
-//! (`ack_squash_deadline_t`, `wake_skew`, `machine_now`, `vram_dma_req_pre`,
-//! `stat_vis_from_t`, `deferred_squash`) that always stay at
-//! their 0/false init — serializing them is harmless and guarantees no live
-//! field is silently dropped from a round-trip.
+//! serialized. Fields that stopped being written (v36) are skipped when an
+//! older stream carries them.
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
@@ -147,7 +144,6 @@ impl Interconnect {
         w.u64(self.cycles);
         self.clock.write_state(w);
         w.bool(self.double_speed);
-        w.u8(self.dot_phase);
         w.bool(self.key1_armed);
 
         w.u32(self.wram.len() as u32);
@@ -160,20 +156,12 @@ impl Interconnect {
         w.u8(self.ie);
         w.u8(self.if_late);
         w.u8(self.halt_entry_if);
-        w.u64(self.ack_squash_deadline_t);
-        w.u32(self.wake_skew);
-        w.u64(self.machine_now);
-        w.bool(self.vram_dma_req_pre);
-        w.u64(self.stat_vis_from_t);
         w.u8(self.halt_exit_gate);
         w.u8(self.stop_div_reset_in);
-        w.bool(false); // retired: the OAM/VRAM unblock stamp
         w.write_opt(&self.pal_access_edge, |w, &v| w.u8(v));
-        w.bool(false); // retired: the FF41 mode-bit stamp
         w.u8(self.ack_squash_mask);
         w.u8(self.ack_squash_ticks);
         w.u8(self.ack_squash_dots);
-        w.u8(self.deferred_squash);
 
         w.u8(self.dma_reg);
         match &self.dma_run {
@@ -247,7 +235,9 @@ impl Interconnect {
             _ => {}
         }
         self.double_speed = r.bool()?;
-        self.dot_phase = r.u8()?;
+        if r.version() < 36 {
+            r.skip(1)?; // retired: `dot_phase`
+        }
         self.key1_armed = r.bool()?;
 
         let wram_len = r.u32()? as usize;
@@ -270,14 +260,18 @@ impl Interconnect {
         if r.version() <= 18 {
             r.skip(1)?; // the retired late STAT IF copy
         }
-        r.read_opt(Reader::u8)?; // retired: the OAM/VRAM unblock stamp
+        if r.version() < 36 {
+            r.read_opt(Reader::u8)?; // retired: the OAM/VRAM unblock stamp
+        }
         self.pal_access_edge = r.read_opt(Reader::u8)?;
-        r.read_opt(Reader::u8)?; // retired: the FF41 mode-bit stamp
+        if r.version() < 36 {
+            r.read_opt(Reader::u8)?; // retired: the FF41 mode-bit stamp
+        }
         self.ack_squash_mask = r.u8()?;
         self.ack_squash_ticks = r.u8()?;
         self.ack_squash_dots = r.u8()?;
-        if r.version() >= 2 {
-            self.deferred_squash = r.u8()?;
+        if (2..36).contains(&r.version()) {
+            r.skip(1)?; // retired: `deferred_squash`
         }
 
         self.dma_reg = r.u8()?;
@@ -330,11 +324,11 @@ impl Interconnect {
     fn read_halt_latches(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let current = r.version() >= 26;
         let halt_entry_if = r.u8()?;
-        self.ack_squash_deadline_t = r.u64()?;
-        self.wake_skew = r.u32()?;
-        self.machine_now = r.u64()?;
-        self.vram_dma_req_pre = r.bool()?;
-        self.stat_vis_from_t = r.u64()?;
+        if r.version() < 36 {
+            // retired: `ack_squash_deadline_t` (8), `wake_skew` (4),
+            // `machine_now` (8), `vram_dma_req_pre` (1), `stat_vis_from_t` (8)
+            r.skip(29)?;
+        }
         let halt_exit_gate = r.u8()?;
         if current {
             self.halt_entry_if = halt_entry_if;

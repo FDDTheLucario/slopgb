@@ -121,7 +121,6 @@ impl Ppu {
                     // pipe end itself; also the safety net for any
                     // projection miss.
                     self.m0_src = true;
-                    self.m0_rise_dot = true;
                     self.line_render_done = true;
                     self.irq_done = true;
                     self.flip_dot = self.dot;
@@ -222,7 +221,6 @@ impl Ppu {
         }
         if proj <= lead {
             self.m0_src = true;
-            self.m0_rise_dot = true;
             self.line_render_done = true;
             self.irq_done = true;
             self.flip_dot = self.dot;
@@ -333,7 +331,6 @@ impl Ppu {
     pub(super) fn m0_unflip(&mut self) {
         if self.m0_src && self.render.active {
             self.m0_src = false;
-            self.m0_rise_dot = false;
             self.line_render_done = false;
             self.irq_done = false;
             self.flip_dot = 0;

@@ -311,7 +311,8 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 32 | `48898c65^` | Cart: the Game Boy Camera mapper (Camera carts only). |
 | 33 | `163f0fea` | Cart: the MBC7 (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch, busy timer), HuC3 (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and HuC1 (IR mode, banks) mappers. Those carts were rejected before, so no older state holds them. |
 | 34 | `6c9febf1` | Cart: the MMM01 (its four registers) and TAMA5 (register select, ROM bank, data in, command high nybble, data out, the clock block of the battery image) mappers. Those carts were rejected before, so no older state holds them. |
-| 35 | current | Cart: TAMA5 appends the TAMA6 minute/hour buffer and event table (18 bytes) to its clock block; an older stream leaves them fresh. |
+| 35 | `ae416de7` | Cart: TAMA5 appends the TAMA6 minute/hour buffer and event table (18 bytes) to its clock block; an older stream leaves them fresh. |
+| 36 | current | Stops writing retired fields (older streams carry them and the reader skips them). Interconnect: `dot_phase`, `ack_squash_deadline_t`, `wake_skew`, `machine_now`, `vram_dma_req_pre`, `stat_vis_from_t`, `deferred_squash`, and two retired stamps. PPU: `m0_rise_dot`, `mfi_m0_prev`, `staged_ds`, `wx_match_scx`, and the retired constant slots (`lcd_phase_hd`, `lcd_shift_dots`, `cmp`, `stat_line`, `stat_rise_*`, `read_carried`, `halt_refetch`, `lyc_*`, `stat_ev*`, `m0sh_*`, `ff41_ds_drop`, `stop_*`, `vram_wr_*`, `obj_en_lag`, `win_predraw_abort_dot`, `win_enable_dot`, and others). |
 
 **Migrations that are not a plain default** (everything else absent takes the
 fresh machine's value):
