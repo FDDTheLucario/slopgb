@@ -38,10 +38,11 @@ ROM (Nintendo logo scroll + chime) from power-on:
   256 B DMG-class → 0000-00FF; 2304 B CGB-class → 0000-00FF + 0200-08FF,
   0100-01FF=cart); FF50-bit0 write hands off (unmaps); no `apply_post_boot_state`.
 - A CGB/AGB machine enters true power-on **CGB mode** while booting
-  (`attach_boot_rom`→`set_cgb_mode(true)`) regardless of cart, so a DMG cart's
-  boot-ROM compat-palette/OPRI writes land; the boot ROM's KEY0/FF4C DMG-lock (bit 2,
-  gated on `boot_active`) re-locks DMG-compat before hand-off (converges to `new`'s
-  precomputed `cgb_mode`).
+  (`attach_boot_rom`→`set_cgb_mode(true)`) regardless of cart. The boot ROM writes
+  KEY0/FF4C bit 2 *before* OPRI and the compatibility palettes, which mooneye
+  `misc/boot_hwio-C` reads installed, so KEY0 is latched (`boot_key0_dmg`, writable
+  only while `boot_active`) and the FF50 write applies it: DMG-compat from hand-off,
+  converging to `new`'s precomputed `cgb_mode`.
 
 **Golden-safe by opt-in** — `new` is untouched (its post-boot body is the shared
 `GameBoy::post_boot`); `boot_active` defaults false so the boot-region read +

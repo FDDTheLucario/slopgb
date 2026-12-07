@@ -17,13 +17,13 @@ impl Interconnect {
         self.boot_rom = Some(boot_rom);
         self.boot_active = true;
         // Real CGB/AGB hardware powers up in full CGB mode regardless of the
-        // cart: the boot ROM writes the DMG-compat palettes + OPRI while still
-        // in CGB mode and only locks DMG-compatibility (KEY0/FF4C) at the very
-        // end. `new` precomputes the post-lock value, so for a DMG cart on CGB
+        // cart: the boot ROM writes the DMG-compat palettes + OPRI in CGB mode
+        // and DMG compatibility (KEY0/FF4C) takes hold at the FF50 hand-off.
+        // `new` precomputes the post-lock value, so for a DMG cart on CGB
         // those boot-ROM IO writes would be dropped (cgb_mode false). Enter true
-        // power-on CGB mode here so they land; the FF4C handler re-locks
-        // DMG-compat before hand-off. Only the boot path reaches this — `new` is
-        // untouched, so it stays golden-safe.
+        // power-on CGB mode here so they land; the FF50 write applies KEY0.
+        // Only the boot path reaches this — `new` is untouched, so it stays
+        // golden-safe.
         if self.model.is_cgb() {
             self.set_cgb_mode(true);
         }

@@ -439,6 +439,9 @@ pub struct Interconnect {
     /// Whether the boot ROM is currently mapped (false unless a boot ROM was
     /// attached and has not yet written FF50).
     boot_active: bool,
+    /// KEY0 (FF4C) bit 2 as the boot ROM wrote it: DMG compatibility mode,
+    /// which takes hold at the FF50 hand-off.
+    boot_key0_dmg: bool,
 }
 
 /// DMG-compat palettes installed by the CGB boot ROM for DMG carts. The
@@ -547,6 +550,7 @@ impl Interconnect {
             exc_hit: None,
             boot_rom: None,
             boot_active: false,
+            boot_key0_dmg: false,
         }
     }
 }

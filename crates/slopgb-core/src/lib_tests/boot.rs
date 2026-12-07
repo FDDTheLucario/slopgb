@@ -86,6 +86,44 @@ fn new_without_boot_is_unchanged() {
     );
 }
 
+/// The CGB boot ROM writes KEY0 = $04 (DMG compatibility) before OPRI and
+/// the compatibility palettes (`cgb_boot.bin` $05DE-$05F2), and mooneye
+/// `misc/boot_hwio-C` reads them installed: the CGB ports stay open until the
+/// FF50 write, from which a DMG cart's own palette writes are dropped.
+#[test]
+fn cgb_boot_rom_key0_takes_hold_at_hand_off() {
+    let mut boot = vec![0u8; 0x900];
+    boot[..20].copy_from_slice(&[
+        0x3E, 0x04, 0xE0, 0x4C, // KEY0 = $04
+        0x3E, 0x01, 0xE0, 0x6C, // OPRI = $01
+        0x3E, 0x80, 0xE0, 0x68, // BCPS = $80
+        0x3E, 0x12, 0xE0, 0x69, // BCPD = $12
+        0x3E, 0x11, 0xE0, 0x50, // hand off
+    ]);
+    let mut rom = rom_with_cgb_flag(0x00);
+    // The cart: BCPS = $80, BCPD = $34, spin.
+    rom[0x0100..0x010A]
+        .copy_from_slice(&[0x3E, 0x80, 0xE0, 0x68, 0x3E, 0x34, 0xE0, 0x69, 0x18, 0xFE]);
+    let mut gb = GameBoy::new_with_boot(Model::Cgb, rom, boot).unwrap();
+    while gb.boot_active() {
+        gb.step();
+    }
+    assert_eq!(
+        gb.cgb_palette_ram().0[0],
+        0x12,
+        "the boot ROM's palette write lands"
+    );
+    assert_eq!(gb.debug_read(0xFF6C), 0xFF, "and its OPRI write");
+    for _ in 0..4 {
+        gb.step();
+    }
+    assert_eq!(
+        gb.cgb_palette_ram().0[0],
+        0x12,
+        "the cart's palette write is dropped"
+    );
+}
+
 /// Hand-off palette RAM splits on the cart's CGB flag, not on the hardware.
 /// A DMG-flagged cart takes the compatibility palettes (BCPS $C8 / OCPS $D0,
 /// mooneye `misc/boot_hwio-C`, itself a DMG-flagged cart); a CGB-flagged cart
