@@ -21,7 +21,7 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 3 baselined floor cases (per-suite below), all 229 suite tests green.
+- 0 baselined floor cases (per-suite below), all 229 suite tests green.
 - Four shipped ROMs cannot pass on hardware as built and are exempt, with the
   evidence at each list: gbmicrotest `dma_basic` (`TESTBENCHES`: it stores no
   verdict), `halt_op_dupe_delay` and `stat_write_glitch_l154_d`
@@ -36,13 +36,15 @@
 - Every harness machine and the golden power up with
   `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); twenty DMG ROMs
   that depend on OAM they never write get an OAM-only clear (gbmicrotest
-  `OAM_CLEARED`, age `DMG_OAM_CLEARED`). `SLOPGB_RAM_SEED` re-runs at
+  `OAM_CLEARED`, age `DMG_OAM_CLEARED`), and the gambatte suite starts
+  CGB-flagged carts on its reference unit's OBJ palette RAM
+  (`REFERENCE_OBJ_PALETTE_RAM`). `SLOPGB_RAM_SEED` re-runs at
   another seed: [`power-on-ram.md`](power-on-ram.md) §Seed sweep lists the
   rows that move.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
-  runs the harness on the legacy clock for A/B scoring: its census fails 231
-  cases, the 3 below plus 228 the derived rules recovered (the APU's derived
+  runs the harness on the legacy clock for A/B scoring: its census fails 228
+  cases, the ones the derived rules recovered (the APU's derived
   rules ride the same switch), so that run trips the stale-entry ratchet by
   design, and the `dmg_palette` blend test with it (the first-pixel latch is
   the derived clock's).
@@ -50,7 +52,7 @@
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7199 cases, 3 baselined. Re-count after any lift
+row is one rom×model case; 7199 cases, 0 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
@@ -58,7 +60,7 @@ row is one rom×model case; 7199 cases, 3 baselined. Re-count after any lift
 | acid | 4 | 0 |
 | age | 84 | 0 |
 | blargg | 81 | 0 |
-| gambatte | 5259 | 3 |
+| gambatte | 5259 | 0 |
 | gbmicrotest | 480 | 0 |
 | mealybug | 55 | 0 |
 | mooneye2022 | 559 | 0 |

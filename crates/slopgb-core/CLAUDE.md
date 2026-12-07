@@ -47,7 +47,7 @@ Consult in order:
 ```sh
 cargo test -p slopgb-core --lib <module>
 cargo test -p slopgb-core --test mooneye     # 559/559
-cargo test -p slopgb-core --test gbtr        # 229/229 green, 3 baselined, ~4 min
+cargo test -p slopgb-core --test gbtr        # 229/229 green, 0 baselined, ~4 min
 SLOPGB_GBTR_CENSUS=<out.tsv> cargo test -p slopgb-core --test gbtr   # per-case verdicts, for A/B diffs
 SLOPGB_GOLDEN=capture cargo test -p slopgb-core --test gbtr golden_fingerprint   # recapture; explain every changed line
 cargo run -p slopgb-core --example run_mooneye -- <rom> [model]

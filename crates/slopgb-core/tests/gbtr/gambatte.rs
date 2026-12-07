@@ -382,8 +382,45 @@ fn run_to_dot(gb: &mut GameBoy, dot: u64) {
     }
 }
 
-fn run_case(rom: &[u8], model: Model, check: &Check, rom_path: &Path) -> Result<(), String> {
+/// OBJ palette RAM of the unit gambatte's CGB references are defined on:
+/// `cgbObjpDump` (`libgambatte/src/initstate.cpp`), read after boot through
+/// FF6B by hwtests `cgb_objp_dumper.asm`. gambatte starts every CGB run from
+/// these bytes and its reference PNGs are its own frames, so a ROM that shows
+/// an OBJ colour it never wrote shows them: `scx_during_m3_spx2*` want
+/// `#21926C` at x = 0, bytes 4-5 (`$4261`) through gambatte's colour
+/// conversion.
+const REFERENCE_OBJ_PALETTE_RAM: [u8; 64] = [
+    0x00, 0x00, 0xF2, 0xAB, 0x61, 0xC2, 0xD9, 0xBA, 0x88, 0x6E, 0xDD, 0x63, 0x28, 0x27, 0xFB, 0x9F,
+    0x35, 0x42, 0xD6, 0xD4, 0x50, 0x48, 0x57, 0x5E, 0x23, 0x3E, 0x3D, 0xCA, 0x71, 0x21, 0x37, 0xC0,
+    0xC6, 0xB3, 0xFB, 0xF9, 0x08, 0x00, 0x8D, 0x29, 0xA3, 0x20, 0xDB, 0x87, 0x62, 0x05, 0x5D, 0xD4,
+    0x0E, 0x08, 0xFE, 0xAF, 0x20, 0x02, 0xD7, 0xFF, 0x07, 0x6A, 0x55, 0xEC, 0x83, 0x40, 0x0B, 0x77,
+];
+
+/// Build the suite's machine. A CGB-flagged cart on CGB starts on the
+/// reference unit's OBJ palette RAM instead of the power-on model's draw for
+/// another unit (docs/hardware-state/power-on-ram.md): power-on palette cells
+/// are per unit, and the references show this one's. OCPS ends at the boot
+/// ROM's `$81`. A DMG-flagged cart cannot show them (the boot ROM loaded its
+/// two OBJ palettes).
+fn boot_on_reference_unit(rom: &[u8], model: Model) -> GameBoy {
     let mut gb = harness::boot(rom, model);
+    if model.is_cgb() && rom[0x143] & 0x80 != 0 {
+        gb.debug_write(0xFF6A, 0x80);
+        for byte in REFERENCE_OBJ_PALETTE_RAM {
+            gb.debug_write(0xFF6B, byte);
+        }
+        gb.debug_write(0xFF6A, 0x81);
+        assert_eq!(
+            gb.cgb_palette_ram().1,
+            &REFERENCE_OBJ_PALETTE_RAM,
+            "OBJ palette install dropped a write"
+        );
+    }
+    gb
+}
+
+fn run_case(rom: &[u8], model: Model, check: &Check, rom_path: &Path) -> Result<(), String> {
+    let mut gb = boot_on_reference_unit(rom, model);
     // 15 frames per the howto, then the testrunner's final loop iteration
     // (one more frame) whose frame/audio buffers are what gets evaluated.
     run_to_dot(&mut gb, RUN_DOTS);

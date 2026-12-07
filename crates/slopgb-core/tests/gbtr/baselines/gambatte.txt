@@ -22,7 +22,9 @@
 # (ten sound and eleven speedchange rows, docs/hardware-state/apu.md), and
 # 4 since the twelve DMG palette rows left the matrix, their reference not
 # being what a DMG shows (tests/gbtr/gambatte/dmg_palette.rs judges them):
-# scx_during_m3 4. The dated blocks
+# scx_during_m3 4, and none since the superseded scx picture left the matrix
+# and the suite starts CGB carts on the reference unit's OBJ palette RAM
+# (the three scx_during_m3 spx2 rows). The dated blocks
 # below were written against the
 # legacy line clock (still selectable with SLOPGB_LINE_CLOCK=legacy): their
 # row counts and "rows below" lists describe
@@ -249,16 +251,10 @@
 # (docs/hardware-state/cpu-interrupts.md "Line-start event placement
 # against SameBoy").
 #
-# The three `spx2` rows are one divergence, and it is POST-BOOT RESIDUE, not a
-# fetch or timing row: the failing pixel is OBJ palette 0 colour 2 (proved by
-# marking every palette slot), and the source (`scx_during_m3_spx2.asm`)
-# writes FF68/FF69 only — it never writes an OBJ palette, so the reference's
-# $4261 is what that console had in OBJ palette RAM at hand-off: bytes 4-5 of
-# the power-on dump gambatte itself starts from (`cgbObjpDump`, libgambatte
-# `initstate.cpp`). Ours is the power-on RAM model's draw for another unit
-# ($0462 at the pinned seed, docs/hardware-state/power-on-ram.md); started
-# from that dump the three rows match pixel for pixel. See
-# docs/hardware-state/ppu-render.md.
+# The three `spx2` rows [Cgb] show OBJ palette 0 colour 2, which their ROM
+# never writes: power-on palette RAM, per unit. They pass over the reference
+# unit's image, which the suite starts CGB carts on (`gambatte.rs`
+# `REFERENCE_OBJ_PALETTE_RAM`; docs/hardware-state/power-on-ram.md).
 # `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30; `scx_0761c0/_ds_5/_6`
 # [Cgb] by SameBoy's double-speed SCX instant with the map column formed on the
 # fetch step's first dot.
@@ -267,9 +263,6 @@
 # `scx_0360c0/scx_during_m3_ds_3`, which passes (`SUPERSEDED_BARE_PNG` in
 # gbtr/gambatte.rs; docs/hardware-state/line-start-timeline.md,
 # "Render-register writes").
-gambatte/scx_during_m3/scx_attrib_during_m3_spx2_ds.gbc [Cgb]
-gambatte/scx_during_m3/scx_during_m3_spx2.gbc [Cgb]
-gambatte/scx_during_m3/scx_during_m3_spx2_ds.gbc [Cgb]
 # The `scy_during_m3_*_ds_*` [Cgb] rows (spx09_ds_1/_2 lifted by the 6-dot CGB
 # object fetch): five missed by exactly ONE TILE
 # (8 px) and the rest by a few, so the mid-mode-3 SCY write reaches the map row

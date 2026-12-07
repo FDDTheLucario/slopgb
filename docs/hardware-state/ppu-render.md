@@ -269,7 +269,8 @@ palette RAM gambatte dumped from its CGB and starts every run from
 its `#F8F8F8`), so they show that unit. Ours is the power-on model's draw for
 another unit, `$0462` at the suites' pinned seed
 ([power-on-ram.md](power-on-ram.md)): the same 8 pixels differ, in colour
-only.
+only. The gambatte suite starts CGB carts on that unit's image instead, and
+there the row passes ("The residue is known", below).
 
 SameBoy does not reproduce it either — its tester disables `GB_random`, so its
 power-on palette fill is all zero and its pixel there is `(0,0,0)` against the
@@ -1460,6 +1461,11 @@ shows by address bit 1, drawn per seed like the rest of power-on RAM
 every unit, so the model does not copy the dump and these rows do not follow
 from it: the suites' pinned seed draws `$0462` for the word the references
 show as `$4261`, and the same 8 pixels differ.
+
+**Lifted in the harness (2026-12-06).** gambatte's references are its own
+frames over that dump, so the gambatte suite starts CGB-flagged carts on the
+reference unit's OBJ palette RAM (`gambatte.rs` `REFERENCE_OBJ_PALETTE_RAM`).
+All three rows pass, at every seed; the core and the golden keep the model.
 
 #### Measured dead end: the CGB LCDC render-view delay (2026-07-31)
 
