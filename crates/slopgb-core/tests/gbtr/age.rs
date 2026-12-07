@@ -28,7 +28,7 @@
 
 use std::path::{Path, PathBuf};
 
-use slopgb_core::{GameBoy, Model, RamInit};
+use slopgb_core::{GameBoy, Model};
 
 use crate::common;
 use crate::common::framecmp::CgbColorMap;
@@ -257,26 +257,32 @@ fn png_stems(dir: &Path) -> Vec<String> {
     stems
 }
 
-/// A machine for one case. DMG-family machines power up with zeroed RAM,
-/// not the harness's hardware model: `oam/oam-read`, `oam/oam-write` write
-/// only OAM entry 0 and touch OAM during mode 2, where the DMG OAM
-/// corruption bug (Pan Docs "OAM Corruption Bug") copies the unwritten rows
-/// into row 0, which they then read back; `stat-mode-sprites` writes 16 of
-/// the 40 entries and enables objects. Their dmgC expectations hold on a
-/// unit whose power-on OAM leaves those rows harmless, and zero is such a
-/// state. CGB/AGB boot ROMs clear OAM, so those machines keep the model.
-/// (docs/hardware-state/power-on-ram.md, "What remains unit-specific".)
-fn machine(rom: &[u8], model: Model) -> GameBoy {
+/// DMG ROMs that depend on OAM they never write. The DMG boot ROM leaves OAM
+/// as it found it. oam-write's line-start row-0 write glitch copies FE0C-FE0F
+/// into FE04-FE07, which its expectations need at 0; stat-mode-sprites times
+/// mode 3, which any unwritten entry with a visible Y and X < 168 lengthens
+/// (Pan Docs "Object Attribute Memory (OAM)", "Rendering overview"). The
+/// DMG-CPU-08 post-boot OAM (gambatte `fexx_ffxx_dumper_dmg08.bin`) fails
+/// both and a cleared OAM passes, so [`machine`] clears it. CGB boot ROMs
+/// clear OAM themselves.
+const DMG_OAM_CLEARED: &[&str] = &[
+    "age-test-roms/oam/oam-write-dmgC.gb",
+    "age-test-roms/stat-mode-sprites/stat-mode-sprites-dmgC-cgbBCE.gb",
+];
+
+/// A machine for the ROM at collection-relative `rel`: the harness boot with
+/// its power-on RAM model, OAM cleared for [`DMG_OAM_CLEARED`] on DMG.
+fn machine(rel: &str, rom: &[u8], model: Model) -> GameBoy {
     let mut gb = harness::boot(rom, model);
-    if !model.is_cgb() {
-        gb.init_ram(RamInit::Fill(0x00));
+    if !model.is_cgb() && DMG_OAM_CLEARED.contains(&rel) {
+        harness::clear_oam(&mut gb);
     }
     gb
 }
 
 /// Run one fib-protocol case: `LD B,B` then the Fibonacci signature.
-fn run_fib_case(rom: &[u8], model: Model) -> Result<(), String> {
-    let mut gb = machine(rom, model);
+fn run_fib_case(rel: &str, rom: &[u8], model: Model) -> Result<(), String> {
+    let mut gb = machine(rel, rom, model);
     harness::run_until_breakpoint(&mut gb, common::TIMEOUT_TCYCLES)?;
     harness::check_fib(&gb)
 }
@@ -284,8 +290,8 @@ fn run_fib_case(rom: &[u8], model: Model) -> Result<(), String> {
 /// Run one screenshot case: `LD B,B`, then advance to the next completed
 /// frame boundary before comparing — the breakpoint fires mid-frame and the
 /// test image is stable by the time the following frame completes.
-fn run_frame_case(rom: &[u8], model: Model, png: &Path) -> Result<(), String> {
-    let mut gb = machine(rom, model);
+fn run_frame_case(rel: &str, rom: &[u8], model: Model, png: &Path) -> Result<(), String> {
+    let mut gb = machine(rel, rom, model);
     harness::run_until_breakpoint(&mut gb, common::TIMEOUT_TCYCLES)?;
     harness::run_for_frames(&mut gb, 1);
     harness::expect_frame_png(&gb, png, CgbColorMap::Identity)
@@ -361,8 +367,8 @@ fn age_matrix() {
             .unwrap_or_else(|e| panic!("cannot read {}: {e}", rom_path.display()));
         for case in cases {
             let result = harness::catch_case(|| match &case.proto {
-                Proto::Fib => run_fib_case(&rom, case.model),
-                Proto::Frame(png) => run_frame_case(&rom, case.model, png),
+                Proto::Fib => run_fib_case(&rel, &rom, case.model),
+                Proto::Frame(png) => run_frame_case(&rel, &rom, case.model, png),
             });
             results.push(CaseResult {
                 key: harness::case_key(&rel, case.model),

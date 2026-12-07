@@ -7,40 +7,66 @@
 //! result to HRAM — $FF80 actual value, $FF81 expected value, $FF82 verdict
 //! ($01 pass, $FF fail). Only $FF82 may be trusted ("You should only check
 //! `0xFF82` when evaluating test results"); $FF80/$FF81 are reported in
-//! failure messages purely for triage. There is no completion signal; the
-//! howto's fixed-point semantics apply: run two frames — documented as
-//! sufficient for every test except `is_if_set_during_ime0.gb` (~380 ms
-//! emulated) — and read $FF82 *at that point* (never latch the first
-//! nonzero write: a ROM may store a provisional value before its real
-//! verdict). If $FF82 is still zero (no verdict yet), continue to a
-//! 0.6 emulated-second deadline — covering the outlier with >50% margin —
-//! and judge the final value read there.
+//! failure messages purely for triage. A test stores each byte once
+//! (`test_end2`, gbmicrotest `macros.inc`) and then loops forever; there is
+//! no completion signal and no "not done" value, since $FF82 holds power-on
+//! HRAM until the verdict store. So every ROM runs the howto's two frames,
+//! the [`LONG_RUNNERS`] on to [`DEADLINE_TCYCLES`], and then $FF82 is read
+//! once.
 //!
 //! Model routing: the howto pins the verified hardware to a DMG-CPU-08
 //! board, i.e. a DMG-CPU B or C SoC — every ROM therefore runs on
 //! [`Model::Dmg`] only (docs/ARCHITECTURE.md §CGB revision policy has no
 //! gbmicrotest row: the suite never touches a CGB model).
 
-use slopgb_core::{CLOCK_HZ, GameBoy, Model, RamInit};
+use slopgb_core::{CLOCK_HZ, Model};
 
 use crate::common;
 use crate::harness::{self, CaseResult};
 
-/// 0.6 emulated seconds (see module docs for the deadline rationale).
+/// 0.6 emulated seconds from boot: the [`LONG_RUNNERS`] run, the howto's
+/// ~380 ms with >50% margin.
 const DEADLINE_TCYCLES: u64 = CLOCK_HZ as u64 * 3 / 5;
 
-/// ROMs that never write a $FF82 verdict: testbenches/visual experiments
-/// shipped alongside the pass/fail tests (the howto's protocol section
-/// simply does not apply to them). Determined empirically by running all
-/// 513 ROMs to the deadline — exactly these 30 left $FF82 = $00 — and
-/// cross-checked statically: none of these images contains any
-/// $FF82-store instruction (`LDH ($82),A` = E0 82, `LD ($FF82),A` =
-/// EA 82 FF, or `LD HL,$FF82` = 21 82 FF), so no fix to the emulator can
-/// ever make them report. A 5-emulated-second probe confirmed they stay
-/// silent well past the deadline (`temp.gb` alone eventually clobbers
-/// $FF82 with a non-verdict code byte $29 at ~1.9 s, far outside the
-/// howto's two-frame completion window). Everything else on disk is
-/// claimed by the matrix.
+/// The howto's one exception to the two-frame run ("Exit Condition": about
+/// 380 ms emulated); it runs to [`DEADLINE_TCYCLES`].
+const LONG_RUNNERS: &[&str] = &["is_if_set_during_ime0.gb"];
+
+/// ROMs that depend on OAM they never write. Each writes at most four
+/// entries, enables objects and reads STAT on line 1 expecting mode 3 to have
+/// ended; any unwritten entry with a visible Y and X < 168 adds an object
+/// penalty that lengthens mode 3 (Pan Docs "Object Attribute Memory (OAM)",
+/// "Rendering overview"). The DMG boot ROM leaves OAM as it found it; the
+/// DMG-CPU-08 post-boot OAM (gambatte `fexx_ffxx_dumper_dmg08.bin`) fails all
+/// of them and a cleared OAM passes, so [`run_case`] clears it. The `_a`
+/// siblings expect mode 3 and need none.
+const OAM_CLEARED: &[&str] = &[
+    "ppu_sprite0_scx0_b.gb",
+    "ppu_sprite0_scx1_b.gb",
+    "ppu_sprite0_scx2_b.gb",
+    "ppu_sprite0_scx3_b.gb",
+    "ppu_sprite0_scx4_b.gb",
+    "ppu_sprite0_scx5_b.gb",
+    "ppu_sprite0_scx6_b.gb",
+    "ppu_sprite0_scx7_b.gb",
+    "sprite4_0_b.gb",
+    "sprite4_1_b.gb",
+    "sprite4_2_b.gb",
+    "sprite4_3_b.gb",
+    "sprite4_4_b.gb",
+    "sprite4_5_b.gb",
+    "sprite4_6_b.gb",
+    "sprite4_7_b.gb",
+    "sprite_0_b.gb",
+    "sprite_1_b.gb",
+];
+
+/// ROMs with no $FF82 verdict: testbenches/visual experiments shipped
+/// alongside the pass/fail tests (the howto's protocol does not apply).
+/// None uses `test_end2`, and no image stores a verdict to $FF82 (no
+/// `LDH ($82),A` = E0 82, `LD ($FF82),A` = EA 82 FF or `LD HL,$FF82` =
+/// 21 82 FF), so no emulator fix can make them report. Everything else on
+/// disk is claimed by the matrix.
 const TESTBENCHES: &[&str] = &[
     "000-oam_lock.gb",
     "000-write_to_x8000.gb",
@@ -74,17 +100,8 @@ const TESTBENCHES: &[&str] = &[
     "wave_write_to_0xC003.gb",
 ];
 
-/// The suite's power-on RAM: zero, not the harness's hardware model. The
-/// protocol reads $FF82 = 0 as "no verdict yet", and the sprite ROMs
-/// (`sprite_*`, `sprite4_*`, `ppu_sprite0_*`) write one OAM entry, enable
-/// objects and time line 0 — both hold only where HRAM and OAM come up
-/// clear, which real units do not promise (Pan Docs "Power Up Sequence":
-/// HRAM is random; DMG OAM is noise in gambatte's dmg08 dump). Zero is the
-/// state those expectations assume.
-const SUITE_RAM: RamInit = RamInit::Fill(0x00);
-
-/// Interpret the HRAM result block once $FF82 is nonzero. Only `status`
-/// ($FF82) decides pass/fail per the howto; `actual`/`expected` are
+/// Judge the HRAM result block: `status` ($FF82) $01 passes, $FF fails, any
+/// other byte is no verdict. `actual`/`expected` ($FF80/$FF81) are
 /// diagnostics only (some tests set $FF80 == $FF81 even on failure).
 fn verdict(actual: u8, expected: u8, status: u8) -> Result<(), String> {
     match status {
@@ -93,7 +110,7 @@ fn verdict(actual: u8, expected: u8, status: u8) -> Result<(), String> {
             "$FF82=$FF (fail): actual $FF80={actual:#04x}, expected $FF81={expected:#04x}"
         )),
         other => Err(format!(
-            "$FF82={other:#04x} (protocol violation, neither $01 pass nor $FF fail): \
+            "$FF82={other:#04x} (no verdict, neither $01 pass nor $FF fail): \
              actual $FF80={actual:#04x}, expected $FF81={expected:#04x}"
         )),
     }
@@ -104,28 +121,27 @@ fn verdict(actual: u8, expected: u8, status: u8) -> Result<(), String> {
 /// (`harness::assert_against_baseline`).
 const BASELINE_TXT: &str = include_str!("baselines/gbmicrotest.txt");
 
-/// Run one gbmicrotest ROM on DMG through the howto's fixed-point
-/// semantics (module docs): read $FF82 after two frames; if it is still
-/// zero, run to the 0.6 emulated-second deadline and read it once more —
-/// the *final* value decides, never the first nonzero write (a ROM whose
-/// verdict byte changes between a provisional store and the deadline must
-/// be judged by what it settles on). A ROM that never sets $FF82 is a
-/// failure here — the documented no-verdict testbenches are exempted
-/// before this runs.
-fn run_case(rom: &[u8]) -> Result<(), String> {
+/// Run the ROM at collection-relative `rel` on DMG per the howto (module
+/// docs): two frames, then on to [`long_run`]'s T-cycles from boot if it has
+/// any, then judge $FF82 once. [`OAM_CLEARED`] ROMs start with OAM zeroed.
+fn run_case(rel: &str, rom: &[u8]) -> Result<(), String> {
     let mut gb = harness::boot(rom, Model::Dmg);
-    gb.init_ram(SUITE_RAM);
-    let deadline = gb.cycles().saturating_add(DEADLINE_TCYCLES);
+    if OAM_CLEARED.contains(&file_name(rel)) {
+        harness::clear_oam(&mut gb);
+    }
+    let start = gb.cycles();
     harness::run_for_frames(&mut gb, 2);
-    if gb.peek_no_io(0xFF82) == 0 {
+    if let Some(run) = long_run(rel) {
+        let deadline = start.saturating_add(run);
         while gb.cycles() < deadline {
             gb.step();
         }
     }
-    match gb.peek_no_io(0xFF82) {
-        0 => Err("no $FF82 verdict within 0.6 emulated seconds".into()),
-        status => verdict(gb.peek_no_io(0xFF80), gb.peek_no_io(0xFF81), status),
-    }
+    verdict(
+        gb.peek_no_io(0xFF80),
+        gb.peek_no_io(0xFF81),
+        gb.peek_no_io(0xFF82),
+    )
 }
 
 /// Enumerate the suite directory as collection-relative forward-slash
@@ -150,9 +166,19 @@ fn suite_roms(root: &std::path::Path) -> Vec<String> {
         .collect()
 }
 
+fn file_name(rel: &str) -> &str {
+    rel.rsplit('/').next().unwrap_or(rel)
+}
+
 fn is_testbench(rel: &str) -> bool {
-    let name = rel.rsplit('/').next().unwrap_or(rel);
-    TESTBENCHES.contains(&name)
+    TESTBENCHES.contains(&file_name(rel))
+}
+
+/// T-cycles from boot to run a [`LONG_RUNNERS`] ROM; `None` = two frames.
+fn long_run(rel: &str) -> Option<u64> {
+    LONG_RUNNERS
+        .contains(&file_name(rel))
+        .then_some(DEADLINE_TCYCLES)
 }
 
 /// Inventory hook for the coverage guard: (claimed, exempted)
@@ -182,15 +208,15 @@ fn gbmicrotest_dmg_matrix() {
     let mut results: Vec<CaseResult> = Vec::new();
     for rel in suite_roms(&root) {
         if is_testbench(&rel) {
-            // Documented no-verdict testbench (see TESTBENCHES) — running it
-            // can only ever time out.
+            // Documented no-verdict testbench (see TESTBENCHES): $FF82 would
+            // be power-on HRAM.
             continue;
         }
         let path = root.join(&rel);
         let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         results.push(CaseResult {
             key: harness::case_key(&rel, Model::Dmg),
-            result: harness::catch_case(|| run_case(&rom)),
+            result: harness::catch_case(|| run_case(&rel, &rom)),
         });
     }
     harness::assert_against_baseline(
@@ -224,25 +250,7 @@ fn eager_dmg_sprite0_passes() {
     for name in ["ppu_sprite0_scx2_b", "ppu_sprite0_scx6_b"] {
         let rel = format!("gbmicrotest/{name}.gb");
         let rom = std::fs::read(root.join(&rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        // Same fixed-point protocol as `run_case`.
-        let mut gb =
-            GameBoy::new(Model::Dmg, rom).unwrap_or_else(|e| panic!("cartridge rejected: {e:?}"));
-        gb.init_ram(SUITE_RAM);
-        let deadline = gb.cycles().saturating_add(DEADLINE_TCYCLES);
-        harness::run_for_frames(&mut gb, 2);
-        if gb.peek_no_io(0xFF82) == 0 {
-            while gb.cycles() < deadline {
-                gb.step();
-            }
-        }
-        assert_eq!(
-            gb.peek_no_io(0xFF82),
-            0x01,
-            "{rel} (eager): FF82={:#04X} actual FF80={:#04X} expected FF81={:#04X}",
-            gb.peek_no_io(0xFF82),
-            gb.peek_no_io(0xFF80),
-            gb.peek_no_io(0xFF81),
-        );
+        assert_eq!(run_case(&rel, &rom), Ok(()), "{rel}");
     }
 }
 
@@ -298,13 +306,27 @@ mod tests {
     }
 
     #[test]
-    fn verdict_rejects_protocol_violations() {
-        let err = verdict(0x00, 0x00, 0x42).unwrap_err();
-        assert!(err.contains("protocol violation"), "{err}");
-        assert!(err.contains("0x42"), "{err}");
+    fn verdict_rejects_non_verdict_bytes() {
+        // $00 included: power-on HRAM, not a "not done yet" marker.
+        for status in [0x00, 0x42] {
+            let err = verdict(0x00, 0x00, status).unwrap_err();
+            assert!(err.contains("no verdict"), "{err}");
+            assert!(err.contains(&format!("$FF82={status:#04x}")), "{err}");
+        }
     }
 
-    // --- deadline constant ---
+    // --- run length ---
+
+    #[test]
+    fn only_the_howto_long_runner_gets_the_deadline_run() {
+        assert_eq!(LONG_RUNNERS, ["is_if_set_during_ime0.gb"]);
+        assert_eq!(
+            long_run("gbmicrotest/is_if_set_during_ime0.gb"),
+            Some(DEADLINE_TCYCLES)
+        );
+        assert_eq!(long_run("gbmicrotest/ppu_sprite0_scx2_b.gb"), None);
+        assert!(!is_testbench("gbmicrotest/is_if_set_during_ime0.gb"));
+    }
 
     #[test]
     fn deadline_covers_documented_outlier_with_margin() {

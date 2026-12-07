@@ -23,8 +23,9 @@
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
 - 21 baselined floor cases (per-suite below), all 226 suite tests green.
 - Every harness machine and the golden power up with
-  `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); gbmicrotest and
-  the DMG-family age machines pin zeroed RAM. `SLOPGB_RAM_SEED` re-runs at
+  `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); twenty DMG ROMs
+  that depend on OAM they never write get an OAM-only clear (gbmicrotest
+  `OAM_CLEARED`, age `DMG_OAM_CLEARED`). `SLOPGB_RAM_SEED` re-runs at
   another seed: [`power-on-ram.md`](power-on-ram.md) §Seed sweep lists the
   rows that move.
 - The counts are the default `LineClock::Derived` line clock's

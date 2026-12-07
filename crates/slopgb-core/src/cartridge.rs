@@ -117,7 +117,10 @@ struct Rtc {
     latch_prev: u8,
 }
 
-/// Write masks for the five RTC registers: unimplemented bits read back 0.
+/// Write masks for the five RTC registers: unimplemented bits read back 0
+/// (rtc3test `tests.md` "Valid bits": other bits "should always read back as
+/// 0"; passes on an original MBC3 per the krikzz forum thread "x7 MBC3 RTC
+/// implementation bugs").
 const RTC_MASKS: [u8; 5] = [0x3F, 0x3F, 0x1F, 0xFF, 0xC1];
 
 const RTC_DH: usize = 4;

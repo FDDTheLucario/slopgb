@@ -25,10 +25,9 @@
 # pin the 1-dot stalled-window lead we model — a documented one-dot
 # conflict (see baselines/gambatte.txt). lcdon_to_oam_int_l* and the
 # remaining oam_int/int_oam rows are line-0/lcd-enable OAM-pulse chains
-# not yet derived. dma_basic.gb can never report a verdict: it copies its
-# DMA-window routine over the HRAM result block, so $FF82 reads back a
-# code byte ($18, JR) — kept here as a permanent protocol-violation entry
-# because it does write $FF82 within the deadline (see suite module docs).
+# not yet derived. dma_basic.gb can never report a verdict: it overwrites
+# the HRAM result block with its DMA routine, so after two frames $FF82
+# reads a code byte ($18) — a permanent no-verdict entry.
 gbmicrotest/dma_basic.gb [Dmg]
 # oam_int_if_level_d: an m2 enable committing one M-cycle after the
 # line-start pulse re-decides it on DMG (gambatte m2enable/late_enable_1

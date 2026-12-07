@@ -82,7 +82,12 @@ one single-speed M-cycle), else $FF.
 * Not modelled: the analog, per-bit, temperature-dependent drain between one
   and two M-cycles (GBCTR, BH). Double speed keeps the same 4-dot hold, i.e.
   two CPU M-cycles; no measurement exists.
-* State: the byte and its cycle stamp are serialized (`STATE_VERSION` 30).
+* State: the byte and its cycle stamp are serialized (since `STATE_VERSION` 30).
+* MBC3 RTC registers are not open bus: their unused bits read 0. rtc3test
+  `tests.md` "Valid bits" ("should always read back as 0") passes on an
+  original MBC3 (krikzz forum, "x7 MBC3 RTC implementation bugs"); undriven
+  bits would carry the preceding opcode ($5E/$56/$4E/$7E/$0A) and fail it.
+  `RTC_MASKS`, pinned by `mbc3_rtc_register_write_masks`.
 
 ## Tests, golden and harness pins
 
@@ -102,14 +107,32 @@ one single-speed M-cycle), else $FF.
   `golden_fingerprint_is_independent_of_prior_ram_init` prove a default
   change or user setting (fills, noise, the model at five other seeds) moves
   nothing.
-* Suites that need a zeroed start, pinned to `RamInit::Fill(0x00)` with the
-  reason at the pin: gbmicrotest (its protocol reads HRAM $FF82 = 0 as "no
-  verdict yet"; its sprite ROMs write one OAM entry, enable objects and time
-  line 0) and the DMG-family age machines (`oam-read`/`oam-write` leave OAM
-  entries 1-39 unwritten and touch OAM in mode 2, where the OAM corruption bug
-  copies those rows into row 0; `stat-mode-sprites` leaves 24 entries
-  unwritten with objects on). On hardware these hold only for units whose
-  power-on OAM is harmless there.
+* No suite runs on zeroed RAM. Twenty DMG ROMs depend on OAM they never
+  write and get an OAM-only clear after boot (`harness::clear_oam`), listed
+  with the reason at the pin:
+  * gbmicrotest `ppu_sprite0_scx{0..7}_b`, `sprite4_{0..7}_b`,
+    `sprite_{0,1}_b` (`OAM_CLEARED`): they enable objects, write at most four
+    entries and read STAT on line 1 after an object-free mode 3; any
+    unwritten entry with a visible Y and X < 168 lengthens it (Pan Docs OAM,
+    "Rendering overview"). The DMG-CPU-08 post-boot OAM (GDMP
+    `fexx_ffxx_dumper_dmg08.bin`) fails all 18 (entry 37, Y 14 X 4, sits on
+    line 1); without entry 37 they pass. The suite's references came from a
+    flash cart that restarts the console through /RES without a power cycle
+    (MetroBoy README; gb-live32 `main.rs`), so they were never taken over
+    power-on OAM. Their `_a` siblings need no clear: extra objects only
+    lengthen mode 3 further, which `_a` expects.
+  * age `oam/oam-write-dmgC` and `stat-mode-sprites-dmgC-cgbBCE` [Dmg]
+    (`DMG_OAM_CLEARED`): oam-write's line-start row-0 write glitch copies
+    FE0C-FE0F, never written, into FE04-FE07, which its table needs at 0;
+    stat-mode-sprites leaves 24 entries unwritten with objects on. Both fail
+    over the dmg08 OAM and at every seed, and pass with OAM cleared. The age
+    capture setup is undocumented.
+* gbmicrotest's protocol: each verdict is one `test_end2` store to $FF82
+  (`macros.inc`) and an endless loop, with no "not done" value, so every ROM
+  runs the howto's two frames (`is_if_set_during_ime0`: 0.6 s) and $FF82 is
+  read once. Six `poweron_oam_*` ROMs read unwritten $FE35 and need it
+  non-$FF, and two `poweron_obp*` ROMs read registers `RamInit` does not
+  cover: per-unit values the pinned seed happens to satisfy.
 * `roms/mbc6` exerciser test 4 checked "disabled RAM reads $FF" with
   `ld a,[$A000]`, which on hardware reads its $A0 operand; it now checks the
   read misses the stored byte.
@@ -191,9 +214,9 @@ match in distribution, which the model tests check.
   `cgb0` boot ROM runs.
 * The open-bus drain profile between one and two M-cycles, and at double
   speed.
-* The DMG OAM-bug read corruption at the first M-cycle of mode 2 with
-  non-zero OAM: slopgb corrupts row 1 and, by the read pattern, row 0 there
-  (`Ppu::oam_bug_row`, calibrated on blargg's oam_bug ROMs, which initialise
-  OAM). age `oam-read`/`oam-write` [dmgC] pass on hardware over its power-on
-  OAM, which suggests either a harmless unit or that hardware is still on row
-  0 at that read; zero OAM cannot tell the two apart.
+* Whether the age DMG unit's OAM was power-on noise: `oam-write` and
+  `stat-mode-sprites` pass on hardware only over a harmless OAM, so the
+  capture likely ran after earlier code had cleared it. `oam-read` no longer
+  needs that: its failure came from the read corruption also writing the
+  preceding row, which Pan Docs does not describe ([ppu-render.md](ppu-render.md),
+  "DMG OAM corruption bug").

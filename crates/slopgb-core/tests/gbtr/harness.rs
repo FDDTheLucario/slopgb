@@ -25,6 +25,15 @@ pub fn boot(rom: &[u8], model: Model) -> GameBoy {
         .unwrap_or_else(|e| panic!("cartridge rejected ({model:?}): {e:?}"))
 }
 
+/// Zero OAM on a freshly booted machine, for the per-suite lists of ROMs
+/// that depend on OAM they never write. Panics if the PPU dropped a write.
+pub fn clear_oam(gb: &mut GameBoy) {
+    for addr in 0xFE00..0xFEA0 {
+        gb.debug_write(addr, 0);
+    }
+    assert_eq!(gb.oam(), &[0; 0xA0], "OAM clear dropped a write");
+}
+
 /// Step until `pred` is true, or `Err` after `timeout_tcycles` more T-cycles.
 /// `pred` is checked every instruction.
 pub fn run_until(
