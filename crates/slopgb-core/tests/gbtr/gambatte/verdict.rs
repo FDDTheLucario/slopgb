@@ -91,20 +91,8 @@ pub fn read_hex_screen(rom: &[u8], frame: &[u32]) -> String {
     row.trim_end().to_owned()
 }
 
-/// The `blank` verdict: the ROM never reaches its print routine, so the top
-/// tile row stays paper. Lines below show the boot ROM's leftover logo.
-pub fn check_blank(frame: &[u32]) -> Result<(), String> {
-    let marked = frame[..8 * SCREEN_W]
-        .iter()
-        .filter(|&&px| ink(px) != Some(false))
-        .count();
-    if marked == 0 {
-        Ok(())
-    } else {
-        Err(format!(
-            "{marked} non-white pixel(s) in the top tile row, want no printed result"
-        ))
-    }
+pub fn check_blank(_frame: &[u32]) -> Result<(), String> {
+    todo!("rederive: check_blank")
 }
 
 /// The `outaudio` verdict on the judged frame's raw stream (one stereo
