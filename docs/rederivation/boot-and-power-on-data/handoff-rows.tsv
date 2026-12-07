@@ -1,0 +1,63 @@
+rom	hardware	register	read_mcycle_n	want	sample_line	sample_p	p0_low	p0_high	consistent_at_spec
+gambatte/display_startstate/ly_dmg08_out00_cgb04c_out90	cgb04c	FF44	10	90	144	210	open	open	yes
+gambatte/display_startstate/stat_1_cgb04c_out87	cgb04c	FF41	1161	87	0	254	open	170	yes
+gambatte/display_startstate/stat_2_cgb04c_out84	cgb04c	FF41	1162	84	0	258	167	open	yes
+gambatte/display_startstate/stat_scx2_1_cgb04c_out87	cgb04c	FF41	1161	87	0	254	open	172	yes
+gambatte/display_startstate/stat_scx2_2_cgb04c_out84	cgb04c	FF41	1162	84	0	258	169	open	yes
+gambatte/display_startstate/stat_scx3_1_cgb04c_out87	cgb04c	FF41	1161	87	0	254	open	173	yes
+gambatte/display_startstate/stat_scx3_2_cgb04c_out84	cgb04c	FF41	1162	84	0	258	170	open	yes
+gambatte/display_startstate/stat_scx5_1_cgb04c_out87	cgb04c	FF41	1162	87	0	258	open	171	yes
+gambatte/display_startstate/stat_scx5_2_cgb04c_out84	cgb04c	FF41	1163	84	0	262	168	open	yes
+gambatte/display_startstate/ly_dmg08_out00_cgb04c_out90	dmg08	FF44	10	00	153	442	open	open	yes
+gambatte/display_startstate/stat_1_dmg08_out85	dmg08	FF41	13	85	153	454	open	405	yes
+gambatte/display_startstate/stat_2_dmg08_out84	dmg08	FF41	14	84	0	2	402	402	yes
+gbmicrotest/poweron_stat_000	dmg (DMG-CPU-08 per README)	FF41	8	85	153	434	open	425	yes
+gbmicrotest/poweron_stat_005	dmg (DMG-CPU-08 per README)	FF41	13	85	153	454	open	405	yes
+gbmicrotest/poweron_stat_006	dmg (DMG-CPU-08 per README)	FF41	14	84	0	2	402	402	yes
+gbmicrotest/poweron_stat_007	dmg (DMG-CPU-08 per README)	FF41	15	86	0	6	399	open	yes
+gbmicrotest/poweron_stat_026	dmg (DMG-CPU-08 per README)	FF41	34	86	0	82	open	402	yes
+gbmicrotest/poweron_stat_027	dmg (DMG-CPU-08 per README)	FF41	35	87	0	86	399	open	yes
+gbmicrotest/poweron_stat_069	dmg (DMG-CPU-08 per README)	FF41	77	87	0	254	open	402	yes
+gbmicrotest/poweron_stat_070	dmg (DMG-CPU-08 per README)	FF41	78	84	0	258	399	open	yes
+gbmicrotest/poweron_stat_119	dmg (DMG-CPU-08 per README)	FF41	127	84	0	454	open	405	yes
+gbmicrotest/poweron_stat_120	dmg (DMG-CPU-08 per README)	FF41	128	80	1	2	402	402	yes
+gbmicrotest/poweron_stat_121	dmg (DMG-CPU-08 per README)	FF41	129	82	1	6	399	open	yes
+gbmicrotest/poweron_stat_140	dmg (DMG-CPU-08 per README)	FF41	148	82	1	82	open	402	yes
+gbmicrotest/poweron_stat_141	dmg (DMG-CPU-08 per README)	FF41	149	83	1	86	399	open	yes
+gbmicrotest/poweron_stat_183	dmg (DMG-CPU-08 per README)	FF41	191	83	1	254	open	402	yes
+gbmicrotest/poweron_stat_184	dmg (DMG-CPU-08 per README)	FF41	192	80	1	258	399	open	yes
+gbmicrotest/poweron_stat_234	dmg (DMG-CPU-08 per README)	FF41	242	80	2	2	open	402	yes
+gbmicrotest/poweron_stat_235	dmg (DMG-CPU-08 per README)	FF41	243	82	2	6	399	open	yes
+gbmicrotest/poweron_ly_000	dmg (DMG-CPU-08 per README)	FF44	8	00	153	434	open	open	yes
+gbmicrotest/poweron_ly_119	dmg (DMG-CPU-08 per README)	FF44	127	00	0	454	open	403	yes
+gbmicrotest/poweron_ly_120	dmg (DMG-CPU-08 per README)	FF44	128	01	1	2	400	open	yes
+gbmicrotest/poweron_ly_233	dmg (DMG-CPU-08 per README)	FF44	241	01	1	454	open	403	yes
+gbmicrotest/poweron_ly_234	dmg (DMG-CPU-08 per README)	FF44	242	02	2	2	400	open	yes
+gbmicrotest/poweron_oam_000	dmg (DMG-CPU-08 per README)	OAM-locked	8	open	153	434	open	425	yes
+gbmicrotest/poweron_oam_005	dmg (DMG-CPU-08 per README)	OAM-locked	13	open	153	454	open	405	yes
+gbmicrotest/poweron_oam_006	dmg (DMG-CPU-08 per README)	OAM-locked	14	locked	0	2	402	open	yes
+gbmicrotest/poweron_oam_069	dmg (DMG-CPU-08 per README)	OAM-locked	77	locked	0	254	open	402	yes
+gbmicrotest/poweron_oam_070	dmg (DMG-CPU-08 per README)	OAM-locked	78	open	0	258	399	open	yes
+gbmicrotest/poweron_oam_119	dmg (DMG-CPU-08 per README)	OAM-locked	127	open	0	454	open	405	yes
+gbmicrotest/poweron_oam_120	dmg (DMG-CPU-08 per README)	OAM-locked	128	locked	1	2	402	open	yes
+gbmicrotest/poweron_oam_121	dmg (DMG-CPU-08 per README)	OAM-locked	129	locked	1	6	398	open	yes
+gbmicrotest/poweron_oam_183	dmg (DMG-CPU-08 per README)	OAM-locked	191	locked	1	254	open	402	yes
+gbmicrotest/poweron_oam_184	dmg (DMG-CPU-08 per README)	OAM-locked	192	open	1	258	399	open	yes
+gbmicrotest/poweron_oam_233	dmg (DMG-CPU-08 per README)	OAM-locked	241	open	1	454	open	405	yes
+gbmicrotest/poweron_oam_234	dmg (DMG-CPU-08 per README)	OAM-locked	242	locked	2	2	402	open	yes
+gbmicrotest/poweron_oam_235	dmg (DMG-CPU-08 per README)	OAM-locked	243	locked	2	6	398	open	yes
+gbmicrotest/002-vram_locked.s AGS note "474"	AGS (comment)	FF44	481	99	153	6	356	362	yes
+gbmicrotest/002-vram_locked.s AGS note "475"	AGS (comment)	FF44	482	00	153	10	359	open	yes
+gbmicrotest/002-vram_locked.s AGS note "0"	AGS (comment)	FF44	7	94	148	390	open	open	yes
+gbmicrotest/002-vram_locked.s AGS note "475"	AGS (comment)	FF41	482	81	153	10	open	365	yes
+gbmicrotest/002-vram_locked.s AGS note "476"	AGS (comment)	FF41	483	85	153	14	359	open	yes
+gbmicrotest/002-vram_locked.s AGS note "587"	AGS (comment)	FF41	594	85	0	2	open	365	yes
+gbmicrotest/002-vram_locked.s AGS note "588"	AGS (comment)	FF41	595	86	0	6	359	open	yes
+gbmicrotest/000-oam_lock.s AGS note "585"	AGS (comment)	OAM-locked	593	open	153	454	open	365	yes
+gbmicrotest/000-oam_lock.s AGS note "586"	AGS (comment)	OAM-locked	594	locked	0	2	362	open	yes
+gbmicrotest/000-oam_lock.s AGS note "649"	AGS (comment)	OAM-locked	657	locked	0	254	open	363	yes
+gbmicrotest/000-oam_lock.s AGS note "650"	AGS (comment)	OAM-locked	658	open	0	258	360	open	yes
+mooneye-test-suite/acceptance/boot_hwio-dmgABCmgb	DMG ABC, MGB (source: verified)	FF41	1138	80	9	394	262	466	yes
+mooneye-test-suite/acceptance/boot_hwio-dmgABCmgb	DMG ABC, MGB (source: verified)	FF44	1189	0A	10	142	260	716	yes
+mooneye-test-suite/acceptance/boot_hwio-dmg0	DMG 0 (source: verified); p0 on line 145	FF41	1138	83	1	170	90	262	yes
+mooneye-test-suite/acceptance/boot_hwio-dmg0	DMG 0 (source: verified); p0 on line 145	FF44	1189	01	1	374	-196	260	yes
