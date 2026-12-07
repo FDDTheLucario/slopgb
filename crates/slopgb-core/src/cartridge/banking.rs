@@ -73,6 +73,13 @@ impl Cartridge {
                     m.rom_bank()
                 }
             }
+            Mapper::HuC1(ref h) => {
+                if low_area {
+                    0
+                } else {
+                    h.rom_bank()
+                }
+            }
             Mapper::HuC3(ref h) => {
                 if low_area {
                     0
@@ -369,6 +376,7 @@ impl Cartridge {
                 _ => {}
             },
             Mapper::Mbc7(m) => m.write_rom(addr, value),
+            Mapper::HuC1(h) => h.write_rom(addr, value),
             Mapper::HuC3(h) => h.write_rom(addr, value),
             // Dispatched to mbc6_write_rom above.
             Mapper::Mbc6 { .. } => unreachable!("MBC6 writes handled by mbc6_write_rom"),
@@ -422,6 +430,7 @@ impl Cartridge {
             Mapper::Mbc5 { ramg, ramb, .. } => ramg.then_some(RamTarget::Ram(usize::from(*ramb))),
             // A register file, not RAM: read_ram/write_ram dispatch it.
             Mapper::Mbc7(_) => None,
+            Mapper::HuC1(h) => h.ram_bank().map(RamTarget::Ram),
             Mapper::HuC3(h) => h.ram_bank().map(RamTarget::Ram),
             Mapper::Mbc6 {
                 ramg,
@@ -459,6 +468,7 @@ impl Cartridge {
             return m.read(addr).map_or((open_bus, false), |v| (v, true));
         }
         if let Some(io) = match &self.mapper {
+            Mapper::HuC1(h) => h.read_ir().map(|v| (v, true)),
             Mapper::HuC3(h) => h.read_io(open_bus),
             _ => None,
         } {

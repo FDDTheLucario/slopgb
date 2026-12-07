@@ -176,6 +176,7 @@ impl Mapper {
                 cam.write_state(w);
             }
             Mapper::Mbc7(m) => m.write_state(w),
+            Mapper::HuC1(h) => h.write_state(w),
             Mapper::HuC3(h) => h.write_state(w),
         }
     }
@@ -277,6 +278,7 @@ impl Mapper {
                 cam.read_state(r)?;
             }
             Mapper::Mbc7(m) => m.read_state(r)?,
+            Mapper::HuC1(h) => h.read_state(r)?,
             Mapper::HuC3(h) => h.read_state(r)?,
         }
         Ok(())

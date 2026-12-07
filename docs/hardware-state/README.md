@@ -16,7 +16,7 @@ Per-subsystem state and hardware behavior: the timing rules, quirks, the test RO
 | [apu.md](apu.md) | post-boot warmup, SameBoy countdown model, ch1 sweep |
 | [io-misc.md](io-misc.md) | serial clock, SGB joypad, MBC30, MBC6 (+flash), public API facade, audio frontend |
 | [camera.md](camera.md) | Game Boy Camera ($FC): MAC-GBD banking and registers, capture timing, the M64282FP sensor model, what is approximate |
-| [mappers.md](mappers.md) | special-hardware mappers: MBC7 (accelerometer + 93LC56 EEPROM), HuC3 (RTC microcontroller, IR) |
+| [mappers.md](mappers.md) | special-hardware mappers: MBC7 (accelerometer + 93LC56 EEPROM), HuC1/HuC3 (IR, HuC3 RTC microcontroller) |
 | [power-on-ram.md](power-on-ram.md) | power-on contents of WRAM/HRAM/OAM/VRAM/wave/cart SRAM per model (hardware dumps, the `RamInit::PowerOn` model, boot ROM footprints), the cartridge open bus |
 | [sgb.md](sgb.md) | SGB presentation: palette/attr/mask commands (PAL01-12, ATTR_BLK, MASK_EN), colorization wiring, deferred commands |
 | [sgb-audio.md](sgb-audio.md) | SGB audio: SNES S-DSP (BRR/envelope/Gaussian/echo/noise), SPC700↔DSP clocking, SGB sound-command routing, BIOS gating (what works without it) |

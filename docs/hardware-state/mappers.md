@@ -1,6 +1,6 @@
 # Special-hardware mappers
 
-MBC7 and HuC3. MBC1-6 live in [io-misc.md](io-misc.md) and the
+MBC7, HuC1 and HuC3. MBC1-6 live in [io-misc.md](io-misc.md) and the
 cartridge module docs. No golden or suite ROM uses these mappers; each is
 pinned by its unit suite under `crates/slopgb-core/src/cartridge_tests/`.
 No hardware-verified test ROM exists for any of them (checked: the gbtr v7.0
@@ -93,3 +93,20 @@ Family GB2).
   byte (even address in the low half, mGBA's packing) and the sub-minute dot
   counter (LE u32). mGBA's 136-byte footer (same 128 bytes + a 64-bit host
   timestamp, ignored) also loads; an SRAM-only `.sav` loads its RAM alone.
+
+## HuC1 (type $FF, `cartridge/huc1.rs`)
+
+Sources: Pan Docs "HuC1" and the jrra.zone article it cites.
+
+- **Banking:** 2000-3FFF is a 6-bit ROM bank, 4000-5FFF a 2-bit RAM bank
+  (Pan Docs: "at least" 6 and 2 bits). Bank 0 maps as itself at 4000
+  (unverified; HuC3, its successor, does so). 6000-7FFF does nothing.
+- **No RAM enable:** 0000-1FFF only picks the A000-BFFF mode, comparing the
+  full byte: $0E is IR, anything else RAM (so the $0A/$00 some games write
+  both mean RAM).
+- **IR register:** reads $C1 when light is seen, $C0 when not; with no
+  partner it always reads $C0. Writes ($01 transmitter on, $00 off) reach no
+  receiver and never touch RAM.
+- **Battery image:** plain SRAM (type $FF is HuC1+RAM+BATTERY).
+- **Real games:** none run; Pokémon Card GB and Pocket Bomberman (Japan)
+  are not in the test library (their USA releases are MBC5).

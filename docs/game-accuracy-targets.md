@@ -109,24 +109,25 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - MBC7 (`$22`; tilt via `GameBoy::set_tilt`, EEPROM battery image)
 - Game Boy Camera (`$FC`; `docs/hardware-state/camera.md`)
 - HuC3 (`$FE`; RTC microcontroller, IR with no partner)
+- HuC1 (`$FF`; IR with no partner)
 
 Every other mapper is rejected at load with
-`CartridgeError::UnsupportedMapper`. That covers HuC1 and TAMA5.
+`CartridgeError::UnsupportedMapper`. That covers TAMA5.
 Mapper detail: `docs/hardware-state/mappers.md`. The MBC5 rumble bit is latched in cartridge state, but
 no frontend output (controller rumble) is wired to it.
 
 | Title | Platform | Hardware | Runs in slopgb today | CRC32 | MD5 | SHA1 |
 |---|---|---|---|---|---|---|
 | Kirby - Tilt 'n' Tumble (USA) | Game Boy Color | MBC7 tilt cartridge (ADXL202 accelerometer + rumble) | Yes: boots, saves to EEPROM, rolls with tilt (headless check); rumble not modelled | E541ACF1 | F2E24776D93082362C9B435ABC167D89 | 6AB8D666E2BEBBB3FEE7796C8968AAB2EA21B8F9 |
-| Command Master (Japan) | Game Boy Color | MBC7 tilt cartridge | Loads (MBC7); not run, the ROM is not in the test library | D10B5645 | 4D3E8BF64B69EB56C5F1786CEF422C59 | F1D3A1FF7A76C49CE3E094CA994D488DBDADF9A2 |
+| Command Master (Japan) | Game Boy Color | MBC7 tilt cartridge | Mapper supported (MBC7); not run: the ROM is not in the test library | D10B5645 | 4D3E8BF64B69EB56C5F1786CEF422C59 | F1D3A1FF7A76C49CE3E094CA994D488DBDADF9A2 |
 | Pokemon - Crystal Version (USA, Europe) (Rev 1) | Game Boy Color | MBC3 + real-time clock | Yes | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
 | Pocket Monsters - Crystal Version (Japan) | Game Boy Color | MBC30 (larger SRAM) + RTC + Mobile Adapter GB support | Yes (MBC30 + RTC); the Mobile Adapter is not emulated | 270C4ECC | 9C3AE66BFFB28EA8ED2896822DA02992 | 95127B901BBCE2407DAF43CCE9F45D4C27EF635D |
 | Pokemon - Gold Version (USA, Europe) | Game Boy Color | MBC3 + real-time clock | Yes | 6BDE3C3E | A6924CE1F9AD2228E1C6580779B23878 | D8B8A3600A465308C9953DFA04F0081C05BDCB94 |
 | Game Boy Camera (USA, Europe) | Game Boy | Mitsubishi M64282FP camera sensor (custom mapper) | Untested: the mapper, registers, capture timing and sensor model are built from documentation and unit-tested (`docs/hardware-state/camera.md`); no ROM dump has been run | 4640909F | 42D2F65E2549BE9D1D126A6828B5D1C1 | 461C3C37ED270681E3E94053EFB21504B600AEF5 |
 | Net de Get - Minigame @ 100 (Japan) | Game Boy Color | MBC6 (flash) + Mobile Adapter GB downloads | Loads (MBC6); the Mobile Adapter is not emulated | 6E33D509 | 77893D4574B1013A0699C4199C271B8A | 819EFDE3EBD0F52B080A8307979803914D029035 |
 | Robopon - Sun Version (USA) | Game Boy Color | HuC3: real-time clock + infrared | Yes: boots, passes the RTC status check, Set Date/Time and New Game reach gameplay (headless check); IR has no partner, the alarm tone is silent | 32CAEF11 | 398F7B60EA114B90B24503178F47E8D8 | 399C928A38A3901B7A1093BD61F5A4D8C05B9771 |
-| Pokemon Card GB (Japan) | Game Boy Color | HuC1 with infrared (Card Pop!) | No: HuC1 unsupported | 1926F570 | 1633BEC4CABEC857C0EC67C99D2F982B | 2287627C5B4D56BD9A01AAB83408C301B9CF1A6C |
-| Pocket Bomberman (Japan) (SGB Enhanced) | Game Boy | HuC1 (wiki: obscure HuC mapper) | No: HuC1 unsupported | 212B47A5 | 50971F6CBB3E4395CB66213D7F096B46 | 83D1C2420AE69D2A7CA9880C9B84F0BA948E39EB |
+| Pokemon Card GB (Japan) | Game Boy Color | HuC1 with infrared (Card Pop!) | Mapper supported (HuC1); not run: the ROM is not in the test library; IR has no partner | 1926F570 | 1633BEC4CABEC857C0EC67C99D2F982B | 2287627C5B4D56BD9A01AAB83408C301B9CF1A6C |
+| Pocket Bomberman (Japan) (SGB Enhanced) | Game Boy | HuC1 (wiki: obscure HuC mapper) | Mapper supported (HuC1); not run: the ROM is not in the test library | 212B47A5 | 50971F6CBB3E4395CB66213D7F096B46 | 83D1C2420AE69D2A7CA9880C9B84F0BA948E39EB |
 | Game de Hakken!! Tamagotchi - Osutchi to Mesutchi (Japan) | Game Boy | TAMA5 multi-chip mapper (wiki) | No: TAMA5 unsupported | 9694D69D | 3488999B749038EFA076EA7B2FCC99BC | E61F7FAAD888E5A1C56FFE66FA3C0330B5EE459B |
 | Pokemon Pinball (USA, Australia) (Rumble Version) | Game Boy Color | MBC5 + rumble motor | Plays; the rumble bit latches but drives no output | 03CE8D9A | FBE20570C2E52C937A9395024069BA3C | 9402014D14969432142ABFDE728C6F1A10EE4DAC |
 | Pocket Sonar (Japan) | Game Boy | Bandai cart with a sonar fish-finder transducer | Unverified: its mapper byte has not been checked against the supported set | D68C9F79 | E7E0943CB9B8D6DD29C18E6A41E8D346 | 788CDF148431B82B5308C68B3E45B133A7074196 |
@@ -226,7 +227,7 @@ section has a pass signal a human can watch for.
   - **Camera:** a shot taken from the still image, test pattern or webcam
     shows the scene, and the album survives a reset in the `.sav`.
 
-  Where it doesn't run (HuC1, TAMA5), the row is a target to
+  Where it doesn't run (TAMA5), the row is a target to
   build toward.
 - **General regression titles:** boot to title and play without a visible
   glitch.
