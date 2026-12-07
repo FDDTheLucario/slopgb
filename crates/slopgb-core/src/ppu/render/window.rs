@@ -567,11 +567,27 @@ impl Ppu {
         } else {
             7u8.saturating_sub(self.eff.wx)
         };
+        // DMG: a WX 7 window starts once the BG's `SCX & 7` fine-scroll
+        // pixels are dropped (SameBoy display.c compares WX with
+        // `position_in_line + 7`, which reaches 7 after the drop); our
+        // comparator matches at the start of the drop and carries it into
+        // the window fetch. Only a clear inside those dots lands before the
+        // start; after it the window's first tile ships like any drawn tile.
+        // dmg08 `window/late_disable_scx{2,3,5}_{0,1,2}`: a clear one dot past
+        // the match leaves a bare line, five and nine dots past it the window
+        // line's length (`late_disable_scx5_2` still has a pixel to drop).
+        let unstarted = {
+            let r = &self.render;
+            !tileno_pending
+                && !latched
+                && r.discard > cut
+                && (cgb || self.dot < r.wx_match_dot + u16::from(r.hunt_fine & 7))
+        };
         let abandons = {
             let r = &self.render;
             (self.ds && cgb && !tileno_pending && !latched && r.bg_count == 0)
                 || (cgb && tileno_pending && r.discard > 0 && r.lx == 0)
-                || (!tileno_pending && !latched && r.discard > cut)
+                || unstarted
         };
         // The DMG takes LCDC.5 on the tile-number read's own dot, as it does
         // the map selects (`Ppu::fetcher_step`); a CGB on the step's first.
@@ -602,12 +618,13 @@ impl Ppu {
         // finishing the abandoned row. A latched row (`Push`) still ships, so
         // its line is untouched.
         //
-        // Scoped to a fetch still owing a discard: `discard > 0` means the
-        // window had not begun putting its own tile out, so nothing of it
+        // Scoped to a window not yet started (`unstarted`): `discard > 0` means
+        // the window had not begun putting its own tile out, so nothing of it
         // survives the clear. `late_disable_scx5_ds_1` aborts at `HiWait` with
         // lx 0, SCX&7 5 and one pixel still to drop, giving a boundary of lx 3;
         // `late_disable_scx{2,3}_2` abort at the same phase with the discard
-        // already spent and keep their full line.
+        // already spent and keep their full line, as does the DMG
+        // `late_disable_scx5_2`, whose window has started.
         // The clear landing before the window's first tile-number read leaves
         // nothing of it at all: the fetch it was about to make never happens, so
         // the pending fine-scroll discard is dropped and output resumes at the
@@ -634,7 +651,7 @@ impl Ppu {
             r.discard = 0;
             r.win_stalled = false;
         }
-        if !tileno_pending && !latched && r.discard > cut {
+        if unstarted {
             let fine = self.eff.scx & 7;
             let to_boundary = (8 - (fine.wrapping_add(r.lx) & 7)) & 7;
             r.lx = r.lx.saturating_add(to_boundary);

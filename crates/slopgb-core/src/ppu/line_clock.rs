@@ -482,13 +482,6 @@ impl Ppu {
         let mode = match line_start_mode(self.ly_late(), self.line, self.dot) {
             Some(m) => m,
             None => {
-                if self.render.win_aborted {
-                    // DMG, LCDC.5 cleared under a drawing window: the line's
-                    // length after the clear is not placed on this clock
-                    // (`window/late_disable_scx5_2` [dmg08] reads mode 3 a
-                    // dot past our pipe's exit).
-                    return None;
-                }
                 // Mode 0 reads from three dots before the pixel pipe ends
                 // (two in double speed), whatever lengthened the line. On
                 // a bare line that is `p (254, 255] + SCX`

@@ -328,3 +328,36 @@ fn cgb_window_start_is_called_off_for_four_dots_past_the_stop_cut_off() {
         }
     }
 }
+
+/// DMG: a WX 7 window starts once the `SCX & 7` fine-scroll pixels are
+/// dropped, and an LCDC.5 clear after that start leaves the window line's
+/// length; one before it leaves a bare line. Gambatte
+/// `window/late_disable_scx{2,3,5}_{0,1,2}` [dmg08], clear sampled at
+/// `p` = 98 / 102 / 106: mode 0 at 260 for `_0`, mode 3 there for `_1` and
+/// `_2`; `late_disable_{0,1,2}` (SCX 0) at 94 / 98 / 102, read at 256.
+#[test]
+fn dmg_window_disable_after_the_fine_scroll_keeps_the_window_length() {
+    for scx in [0u8, 2, 3, 5] {
+        let mut bare = on(Model::Dmg, 0x91, false);
+        bare.write(0xFF43, scx);
+        let bare = pipe_end(&mut bare);
+        let mut drawn = on(Model::Dmg, 0xB1, false);
+        drawn.write(0xFF43, scx);
+        window(&mut drawn, 7);
+        let drawn = pipe_end(&mut drawn);
+        let first = if scx == 0 { 94 } else { 98 };
+        for (at, started) in [(first, false), (first + 4, true), (first + 8, true)] {
+            let mut p = on(Model::Dmg, 0xB1, false);
+            p.write(0xFF43, scx);
+            window(&mut p, 7);
+            ss_write(&mut p, at, 0xFF40, 0x91);
+            let end = pipe_end(&mut p);
+            let what = format!("SCX {scx}, clear at p={at}");
+            if started {
+                assert_eq!(end, drawn, "{what}: the window line");
+            } else {
+                assert!(end <= bare, "{what}: bare ({end} against {bare})");
+            }
+        }
+    }
+}
