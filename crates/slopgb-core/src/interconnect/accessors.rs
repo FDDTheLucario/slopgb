@@ -98,26 +98,39 @@ impl Interconnect {
     }
 
     /// Overwrite the memory the boot ROM leaves uninitialised with
-    /// `f(mem, offset)`: cart SRAM, WRAM, HRAM, VRAM, OAM, then wave RAM.
+    /// `f(mem, offset)`: cart SRAM, WRAM, HRAM, VRAM, OAM, wave RAM, then BG
+    /// and OBJ palette RAM.
     /// `power_on`: the machine is about to run a boot ROM, so every byte is
     /// filled; otherwise it sits at the post-boot hand-off and the bytes the
     /// model's boot ROM wrote ([`ram_init::boot_writes`]) are kept. Called by
     /// [`crate::GameBoy::init_ram`].
     pub(crate) fn fill_uninit(&mut self, power_on: bool, mut f: impl FnMut(Mem, usize) -> u8) {
         let model = self.model;
-        let (vram, oam) = self.ppu.video_ram_mut();
-        let regions: [(Mem, &mut [u8]); 6] = [
+        let cgb_cart = self.cart.supports_cgb();
+        let [vram, oam, bg_pal, obj_pal] = self.ppu.video_ram_mut();
+        // A DMG has no palette RAM.
+        let pal_len = if model.is_cgb() { 64 } else { 0 };
+        let regions: [(Mem, &mut [u8]); 8] = [
             (Mem::CartRam, self.cart.ram_mut()),
             (Mem::Wram, &mut self.wram),
             (Mem::Hram, &mut self.hram),
             (Mem::Vram, vram),
             (Mem::Oam, oam),
             (Mem::Wave, self.apu.wave_ram_mut()),
+            (Mem::BgPalette, &mut bg_pal[..pal_len]),
+            (Mem::ObjPalette, &mut obj_pal[..pal_len]),
         ];
         for (mem, bytes) in regions {
+            // Palette RAM is drawn for every byte, kept or not, so its image
+            // is the same with and without a boot ROM run.
+            let always_drawn = matches!(mem, Mem::BgPalette | Mem::ObjPalette);
             for (i, b) in bytes.iter_mut().enumerate() {
-                if power_on || !ram_init::boot_writes(model, mem, i) {
-                    *b = f(mem, i);
+                let kept = !power_on && ram_init::boot_writes(model, cgb_cart, mem, i);
+                if !kept || always_drawn {
+                    let value = f(mem, i);
+                    if !kept {
+                        *b = value;
+                    }
                 }
             }
         }

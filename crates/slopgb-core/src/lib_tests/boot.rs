@@ -129,7 +129,8 @@ fn cgb_boot_rom_key0_takes_hold_at_hand_off() {
 /// mooneye `misc/boot_hwio-C`, itself a DMG-flagged cart); a CGB-flagged cart
 /// skips that code entirely and inherits the boot logo's last frame: every
 /// BG palette faded to white (BCPS wrapped to $C0) and one OBJ byte cleared
-/// (OCPS $C1), what `bootroms/cgb_boot.bin` leaves.
+/// (OCPS $C1), what `bootroms/cgb_boot.bin` leaves. The rest of OBJ palette
+/// RAM is power-on contents (`lib_tests/ram.rs`).
 #[test]
 fn cgb_flagged_cart_keeps_the_boot_logo_palettes() {
     let words = |ram: &[u8; 64], i: usize| u16::from(ram[i * 2]) | (u16::from(ram[i * 2 + 1]) << 8);
@@ -140,11 +141,7 @@ fn cgb_flagged_cart_keeps_the_boot_logo_palettes() {
         (0..32).all(|i| words(bg, i) == 0x7FFF),
         "CGB cart BG palettes are white"
     );
-    assert_eq!(words(obj, 0), 0xFF00, "CGB cart OBJ palette 0 colour 0");
-    assert!(
-        (1..32).all(|i| words(obj, i) == 0xFFFF),
-        "CGB cart OBJ RAM keeps its power-on fill past the one cleared byte"
-    );
+    assert_eq!(obj[0], 0x00, "CGB cart OBJ byte 0 is cleared");
     assert_eq!((gb.debug_read(0xFF68), gb.debug_read(0xFF6A)), (0xC0, 0xC1));
 
     let gb = GameBoy::new(Model::Cgb, rom_with_cgb_flag(0x00)).unwrap();

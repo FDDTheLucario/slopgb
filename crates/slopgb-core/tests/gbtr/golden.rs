@@ -252,6 +252,8 @@ fn ram_image(gb: &GameBoy) -> Vec<u8> {
     for bank in 1..8 {
         out.extend((0xD000u16..0xE000).map(|a| gb.debug_read_banked(bank, a)));
     }
+    let (bg, obj) = gb.cgb_palette_ram();
+    out.extend(bg.iter().chain(obj));
     out
 }
 
@@ -286,7 +288,8 @@ fn golden_machine_applies_the_pinned_power_on_ram() {
 /// Collection ROMs whose fingerprint changes with the power-on seed
 /// ([`golden_seed_sweep`]): they show power-on RAM, so they are the sharpest
 /// probe that the golden's own init overrides every prior.
-const SEED_SENSITIVE: [&str; 4] = [
+const SEED_SENSITIVE: [&str; 5] = [
+    "gambatte/scx_during_m3/scx_during_m3_spx2.gbc",
     "gbmicrotest/sprite_0_b.gb",
     "mooneye-test-suite/utils/dump_boot_hwio.gb",
     "gambatte/oamdma/oamdma_srcFF00_readFE00_dmg08_out1_cgb04c_out0.gbc",

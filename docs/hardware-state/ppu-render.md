@@ -257,16 +257,19 @@ white. Traced through the mixer, the pipeline is right and the palette is not:
   x=0 can show it;
 - at the pop (line 0 dot 105) the mixer has `sp0=2`, `sp_bgprio=false`,
   `bg_attr=00`, LCDC `93`, so the sprite legitimately wins;
-- but BOTH lookups return white: `objcol` (OBJ palette 0, colour 2) and `bgcol`
-  (BG palette 0, colour 3) are `FFFFFF` in our palette RAM at that dot.
+- so the pixel is `objcol`, OBJ palette 0 colour 2.
 
 The palette RAM is what differs. The reference pixel is the 15-bit word
-`$4261`, which appears NOWHERE in our palette RAM: the ROM's only palette writes
-are at line 0 dot 0 with the LCD off (traced, none blocked), and they set BG
-palette 0 to `0000 5294 2108 FFFF`; the boot ROM's own hand-off leaves every BG
-palette white and one OBJ byte cleared (see "Frame skip and CGB boot palettes").
-OBJ palette 0 colour 2 is never written by the boot ROM or the ROM, so it holds
-**power-on** contents: `$FFFF` here, `$4261` on the CGB that was captured.
+`$4261`. The ROM writes BG palette 0 (`0000 5294 2108 FFFF`, through
+FF68/FF69) and no OBJ palette, and the boot ROM writes one OBJ byte (see
+"Frame skip and CGB boot palettes"), so OBJ palette 0 colour 2 holds
+**power-on** contents: a per-unit word. `$4261` is bytes 4-5 of the OBJ
+palette RAM gambatte dumped from its CGB and starts every run from
+(`cgbObjpDump`), and the reference PNGs are gambatte's own frames (white is
+its `#F8F8F8`), so they show that unit. Ours is the power-on model's draw for
+another unit, `$0462` at the suites' pinned seed
+([power-on-ram.md](power-on-ram.md)): the same 8 pixels differ, in colour
+only.
 
 SameBoy does not reproduce it either — its tester disables `GB_random`, so its
 power-on palette fill is all zero and its pixel there is `(0,0,0)` against the
@@ -609,7 +612,7 @@ needs is under "Not derived in this pass" there.
   - **Logo map** (`$05F5`): a Nintendo cart whose checksum is `$58` or `$43` also gets the DMG logo's tile map (`$03DA`: tiles `$01-$0C` at `$9904`, `$0D-$18` at `$9924`, `$19` at `$9910`), and hands off with HL `$991A`. B holds the checksum for any Nintendo cart (`$00` otherwise); the AGB's `inc b` adds 1 and sets Z/H from it.
   - The choice runs for every cart before the LCD is on and its tail after the last frame wait, so it moves the hand-off: [`ppu-timing.md`](ppu-timing.md), "The palette choice".
   - Left unmodelled: HRAM `$FF80-$FFAF` (the boot ROM's copy of the cart logo) and WRAM bank 2 (its scratch: a DMG cart cannot select bank 2).
-- Hand-off palette RAM splits on the **cart's** CGB flag, not the hardware (`apply_post_boot_state`). A DMG-flagged cart takes the compatibility palettes and leaves BCPS `$C8` / OCPS `$D0`; a CGB-flagged cart never reaches that code and inherits the logo's last frame (`$0262` in the fade at `$031C`, in vblank): every BG palette white, BCPS wrapped to `$C0` by its 64 writes, one OBJ byte cleared (`FF00` in palette 0 colour 0), OCPS `$C1`. `misc/boot_hwio-C` is itself DMG-flagged, so it pins only the compat arm; `tests/bootrom.rs` holds both to the dumped boot ROMs, and `cgb_flagged_cart_keeps_the_boot_logo_palettes` to the values. (A CGB cart's BG palette 0 had been `0000 5294 2108 FFFF`, BCPS `$C8`: what the gambatte ROMs write themselves at line 0 dot 0, not the hand-off.)
+- Hand-off palette RAM splits on the **cart's** CGB flag, not the hardware (`apply_post_boot_state`). A DMG-flagged cart takes the compatibility palettes and leaves BCPS `$C8` / OCPS `$D0`; a CGB-flagged cart never reaches that code and inherits the logo's last frame (`$0262` in the fade at `$031C`, in vblank): every BG palette white, BCPS wrapped to `$C0` by its 64 writes, one OBJ byte cleared (byte 0, the low byte of palette 0 colour 0), OCPS `$C1`. The OBJ bytes the boot ROM never writes (all but byte 0 for a CGB-flagged cart, palettes 2-7 for a DMG one) hold power-on contents, drawn by the power-on RAM model ([power-on-ram.md](power-on-ram.md)). `misc/boot_hwio-C` is itself DMG-flagged, so it pins only the compat arm; `tests/bootrom.rs` holds both to the dumped boot ROMs, and `cgb_flagged_cart_keeps_the_boot_logo_palettes` to the values. (A CGB cart's BG palette 0 had been `0000 5294 2108 FFFF`, BCPS `$C8`: what the gambatte ROMs write themselves at line 0 dot 0, not the hand-off.)
 - `tests/bootrom.rs` (`cgb_boot_rom_hands_off_like_the_direct_install`) runs the dumped CGB, CGB E and AGB boot ROMs from power-on over a cart down each path above, and on the CGB over every palette ID and held combination, and holds the post-boot install to their hand-off: registers, LCD position, DIV, I/O, VRAM, OAM and palette RAM. Pan Docs' "If the ID is either $43 or $58" is the title checksum (`$D000`), not the ID.
 
 ## PPU interrupt raising
@@ -1449,6 +1452,14 @@ rows match their captures pixel for pixel and `spx0` / `spx1` still do
 choice for one unit's undefined RAM, it changes the frame of every
 CGB-flagged ROM that draws an object before writing an OBJ palette, and it
 moves the legacy clock's census as well as the default one.
+
+**OBJ palette RAM is modelled (2026-12-06).** The `$FF` fill is gone: the 63
+bytes the boot ROM leaves are power-on noise at the two densities the dump
+shows by address bit 1, drawn per seed like the rest of power-on RAM
+([power-on-ram.md](power-on-ram.md)). One unit's cells are not a law for
+every unit, so the model does not copy the dump and these rows do not follow
+from it: the suites' pinned seed draws `$0462` for the word the references
+show as `$4261`, and the same 8 pixels differ.
 
 #### Measured dead end: the CGB LCDC render-view delay (2026-07-31)
 

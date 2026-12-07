@@ -65,8 +65,18 @@ fn all_ram(gb: &GameBoy) -> Vec<u8> {
     out.extend(vram(gb, 0));
     if gb.model().is_cgb() {
         out.extend(vram(gb, 1));
+        let (bg, obj) = gb.cgb_palette_ram();
+        out.extend(bg.iter().chain(obj));
     }
     out
+}
+
+/// A CGB-flagged ROM-only cart: the boot ROM hands it off without loading the
+/// compatibility palettes.
+fn cgb_cart() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x8000];
+    rom[0x143] = 0x80;
+    rom
 }
 
 /// Fraction of 1 bits.
@@ -289,6 +299,91 @@ fn wave_ram_is_noise_on_dmg_and_the_boot_pattern_on_cgb() {
         for init in [RamInit::PowerOn(1), RamInit::Fill(0x12), RamInit::Random(2)] {
             let gb = machine(model, init);
             assert_eq!(range(&gb, 0xFF30, 0xFF40), cgb_boot, "{model:?} {init:?}");
+        }
+    }
+}
+
+/// CGB OBJ palette RAM, gambatte `initstate.cpp` `cgbObjpDump` (the image
+/// hwtests `cgb_objp_dumper.asm` reads through FF6B after boot, on a
+/// CGB-flagged cart): byte 0 is the boot ROM's $00; of the other 63 bytes the
+/// two whose address bit 1 is clear in every four hold 32.3% 1-bits, the two
+/// whose bit 1 is set 63.3%, bit 15 of each colour included. No other
+/// address bit shows a dependence.
+#[test]
+fn cgb_obj_palette_ram_density_follows_address_bit_1() {
+    for model in [Model::Cgb, Model::CgbE, Model::Agb] {
+        let (mut low, mut high) = (Vec::new(), Vec::new());
+        let (mut even, mut odd) = (Vec::new(), Vec::new());
+        let mut gb = GameBoy::new(model, cgb_cart()).unwrap();
+        for seed in 0..32 {
+            gb.init_ram(RamInit::PowerOn(seed));
+            let (_, obj) = gb.cgb_palette_ram();
+            assert_eq!(obj[0], 0x00, "{model:?} boot byte kept");
+            for (i, &b) in obj.iter().enumerate().skip(1) {
+                if i & 2 == 0 { &mut low } else { &mut high }.push(b);
+                if i & 1 == 0 { &mut even } else { &mut odd }.push(b);
+            }
+        }
+        let (l, h) = (density(&low), density(&high));
+        assert!((0.30..0.345).contains(&l), "{model:?} bit 1 clear {l}");
+        assert!((0.61..0.655).contains(&h), "{model:?} bit 1 set {h}");
+        assert!(
+            (density(&even) - density(&odd)).abs() < 0.03,
+            "{model:?} parity"
+        );
+    }
+}
+
+/// The boot ROM's palette footprint, measured over all five CGB/AGB boot ROMs
+/// (`tests/bootrom.rs` repeats it against the real images): every BG byte on
+/// both paths; OBJ byte 0 for a CGB-flagged cart, the two compatibility
+/// palettes (bytes 0-15) for a DMG-flagged one. Everything else in OBJ palette
+/// RAM is what the init chose.
+#[test]
+fn palette_ram_keeps_the_boot_footprint_and_fills_the_rest() {
+    for model in [Model::Cgb, Model::CgbE, Model::Agb] {
+        for (rom, obj_kept) in [(cgb_cart(), 1), (ram_cart(), 16)] {
+            let mut gb = GameBoy::new(model, rom).unwrap();
+            let (ref_bg, ref_obj) = gb.cgb_palette_ram();
+            let (ref_bg, ref_obj) = (*ref_bg, *ref_obj);
+            assert!(
+                ref_bg[8..].chunks(2).all(|c| c == [0xFF, 0x7F]),
+                "{model:?} BG 1-7 white"
+            );
+            for init in [RamInit::PowerOn(3), RamInit::Fill(0xA5), RamInit::Random(4)] {
+                gb.init_ram(init);
+                let (bg, obj) = gb.cgb_palette_ram();
+                assert_eq!(*bg, ref_bg, "{model:?} {init:?} BG");
+                assert_eq!(obj[..obj_kept], ref_obj[..obj_kept], "{model:?} {init:?}");
+                if init == RamInit::Fill(0xA5) {
+                    assert!(obj[obj_kept..].iter().all(|&b| b == 0xA5), "{model:?}");
+                }
+            }
+            let mut random = |seed| {
+                gb.init_ram(RamInit::Random(seed));
+                gb.cgb_palette_ram().1[obj_kept..].to_vec()
+            };
+            assert_eq!(random(4), random(4), "{model:?} Random is per seed");
+            assert_ne!(random(4), random(6), "{model:?} Random covers OBJ");
+            let d = density(&(0..32).flat_map(&mut random).collect::<Vec<u8>>());
+            assert!((0.47..0.53).contains(&d), "{model:?} Random density {d}");
+        }
+    }
+}
+
+/// A seed stands for one unit on both paths: the OBJ palette bytes the boot
+/// ROM leaves are the same in a machine about to run it and in one at the
+/// hand-off, under every init.
+#[test]
+fn palette_ram_image_is_the_same_with_and_without_a_boot_rom() {
+    for model in [Model::Cgb, Model::Agb] {
+        for init in [RamInit::PowerOn(7), RamInit::Random(8), RamInit::Fill(0x3C)] {
+            let (direct, booting) = (machine(model, init), boot_machine(model, init));
+            assert_eq!(
+                booting.cgb_palette_ram().1[16..],
+                direct.cgb_palette_ram().1[16..],
+                "{model:?} {init:?}"
+            );
         }
     }
 }

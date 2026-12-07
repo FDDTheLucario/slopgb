@@ -255,10 +255,10 @@
 # writes FF68/FF69 only — it never writes an OBJ palette, so the reference's
 # $4261 is what that console had in OBJ palette RAM at hand-off: bytes 4-5 of
 # the power-on dump gambatte itself starts from (`cgbObjpDump`, libgambatte
-# `initstate.cpp`). Ours is $7FFF, the $FF fill `Ppu::new` gives RAM the boot
-# ROM leaves alone; started from that dump the three rows match pixel for
-# pixel. Seeding it is a power-on-state choice that moves both line clocks'
-# censuses, so it is left open. See docs/hardware-state/ppu-render.md.
+# `initstate.cpp`). Ours is the power-on RAM model's draw for another unit
+# ($0462 at the pinned seed, docs/hardware-state/power-on-ram.md); started
+# from that dump the three rows match pixel for pixel. See
+# docs/hardware-state/ppu-render.md.
 # `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30; `scx_0761c0/_ds_5/_6`
 # [Cgb] by SameBoy's double-speed SCX instant with the map column formed on the
 # fetch step's first dot.

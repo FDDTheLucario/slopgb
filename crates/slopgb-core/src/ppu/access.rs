@@ -92,10 +92,15 @@ impl Ppu {
         self.oam[usize::from(addr - 0xFE00)]
     }
 
-    /// VRAM (both CGB banks) and OAM, for the power-on fill
-    /// ([`crate::GameBoy::init_ram`]).
-    pub(crate) fn video_ram_mut(&mut self) -> (&mut [u8], &mut [u8]) {
-        (&mut self.vram[..], &mut self.oam[..])
+    /// VRAM (both CGB banks), OAM, and BG and OBJ palette RAM, for the
+    /// power-on fill ([`crate::GameBoy::init_ram`]).
+    pub(crate) fn video_ram_mut(&mut self) -> [&mut [u8]; 4] {
+        [
+            &mut self.vram[..],
+            &mut self.oam,
+            &mut self.bg_pal_ram,
+            &mut self.obj_pal_ram,
+        ]
     }
 
     /// Whole 16 KiB VRAM for the debug VRAM viewer (bank 0 in `[..0x2000]`,

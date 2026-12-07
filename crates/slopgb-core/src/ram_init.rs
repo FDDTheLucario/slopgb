@@ -12,15 +12,17 @@ use crate::model::Model;
 pub const DEFAULT_POWER_ON_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
 /// How to fill the memory the boot ROM leaves uninitialised: cartridge SRAM,
-/// work RAM, HRAM, OAM, video RAM and wave RAM. [`GameBoy::new`] applies
+/// work RAM, HRAM, OAM, video RAM, wave RAM and CGB palette RAM.
+/// [`GameBoy::new`] applies
 /// [`RamInit::default`]; [`GameBoy::init_ram`] re-fills with another choice.
 ///
 /// Every variant writes the same set of bytes. On a machine built at the
 /// post-boot hand-off ([`GameBoy::new`]) the bytes the model's boot ROM
 /// overwrote keep their post-boot values (`boot_writes`: VRAM, the HRAM
 /// stack bytes, the SGB header packets, and on CGB/AGB also OAM, wave RAM,
-/// WRAM bank 2 and the HRAM logo buffer). On a machine about to run a boot
-/// ROM ([`GameBoy::new_with_boot`]) every byte is filled.
+/// WRAM bank 2, the HRAM logo buffer, BG palette RAM and the first bytes of
+/// OBJ palette RAM). On a machine about to run a boot ROM
+/// ([`GameBoy::new_with_boot`]) every byte is filled.
 ///
 /// [`GameBoy::new`]: crate::GameBoy::new
 /// [`GameBoy::init_ram`]: crate::GameBoy::init_ram
@@ -45,25 +47,31 @@ impl Default for RamInit {
 }
 
 impl RamInit {
-    /// The stream this choice draws from (unused by [`Self::Fill`]).
+    /// The streams this choice draws from (unused by [`Self::Fill`]).
     /// [`Self::PowerOn`] spreads its seed with the splitmix64 finaliser
     /// first, so small or adjacent seeds give unrelated images;
-    /// [`Self::Random`] seeds xorshift64 directly.
-    pub(crate) fn rng(self) -> XorShift64 {
-        match self {
-            Self::Fill(_) => XorShift64::new(0),
-            Self::Random(seed) => XorShift64::new(seed),
-            Self::PowerOn(seed) => {
-                let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-                XorShift64::new(z ^ (z >> 31))
-            }
+    /// [`Self::Random`] seeds xorshift64 directly. Palette RAM draws from a
+    /// second stream of the same seed.
+    pub(crate) fn rng(self) -> Streams {
+        let seed = match self {
+            Self::Fill(_) => 0,
+            Self::Random(seed) | Self::PowerOn(seed) => seed,
+        };
+        Streams {
+            ram: XorShift64::new(match self {
+                Self::PowerOn(seed) => splitmix64(seed),
+                _ => seed,
+            }),
+            palette: XorShift64::new(splitmix64(!seed)),
         }
     }
 
     /// The power-on byte at `offset` of `mem` on `model`.
-    pub(crate) fn byte(self, model: Model, rng: &mut XorShift64, mem: Mem, offset: usize) -> u8 {
+    pub(crate) fn byte(self, model: Model, rng: &mut Streams, mem: Mem, offset: usize) -> u8 {
+        let rng = match mem {
+            Mem::BgPalette | Mem::ObjPalette => &mut rng.palette,
+            _ => &mut rng.ram,
+        };
         match self {
             Self::Fill(byte) => byte,
             Self::Random(_) => rng.next_u8(),
@@ -74,7 +82,8 @@ impl RamInit {
 
 /// A memory the power-on fill covers. The offset passed with it is the byte's
 /// index in that memory's backing array (WRAM: `bank * 0x1000 + (addr &
-/// 0xFFF)`; HRAM: `addr - 0xFF80`; VRAM: `bank * 0x2000 + (addr & 0x1FFF)`).
+/// 0xFFF)`; HRAM: `addr - 0xFF80`; VRAM: `bank * 0x2000 + (addr & 0x1FFF)`;
+/// palette RAM: the BCPS / OCPS index).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mem {
     CartRam,
@@ -83,24 +92,48 @@ pub(crate) enum Mem {
     Vram,
     Oam,
     Wave,
+    BgPalette,
+    ObjPalette,
 }
 
 /// Whether `model`'s boot ROM writes byte `offset` of `mem` before handing
-/// off. Measured by running each official boot ROM over seeded RAM and
-/// diffing: every boot ROM clears VRAM; the DMG-family stack holds FFFA-FFFD;
-/// the SGB header packets fill C000-C05F; the CGB/AGB boot ROM clears OAM,
-/// writes wave RAM, uses WRAM bank 2 as scratch, copies the logo to
-/// FF80-FFAF and leaves its stack at FFF2-FFFD.
-pub(crate) fn boot_writes(model: Model, mem: Mem, offset: usize) -> bool {
+/// off to a cart whose header does (`cgb_cart`) or does not ask for CGB mode.
+/// Measured by running each official boot ROM over seeded RAM and diffing:
+/// every boot ROM clears VRAM; the DMG-family stack holds FFFA-FFFD; the SGB
+/// header packets fill C000-C05F; the CGB/AGB boot ROM clears OAM, writes wave
+/// RAM, uses WRAM bank 2 as scratch, copies the logo to FF80-FFAF, leaves its
+/// stack at FFF2-FFFD and writes all of BG palette RAM, but of OBJ palette RAM
+/// only byte 0, or the two compatibility palettes it loads for a DMG cart.
+pub(crate) fn boot_writes(model: Model, cgb_cart: bool, mem: Mem, offset: usize) -> bool {
     match mem {
         Mem::CartRam => false,
-        Mem::Vram => true,
+        Mem::Vram | Mem::BgPalette => true,
         Mem::Oam | Mem::Wave => model.is_cgb(),
+        Mem::ObjPalette => offset < if cgb_cart { 1 } else { 16 },
         Mem::Wram if model.is_cgb() => (0x2000..0x3000).contains(&offset),
         Mem::Wram => model.is_sgb() && offset < 0x60,
         Mem::Hram if model.is_cgb() => offset < 0x30 || (0x72..0x7E).contains(&offset),
         Mem::Hram => (0x7A..0x7E).contains(&offset),
     }
+}
+
+/// The two streams a fill draws from. The post-boot fill advances `ram` only
+/// for the bytes it writes, so a seed gives those memories one image at
+/// power-on and another at the hand-off. `palette` is drawn for every palette
+/// byte, kept or not (`Interconnect::fill_uninit`), so a seed gives the same
+/// palette image on both paths, and running a boot ROM over it leaves what the
+/// post-boot install does.
+pub(crate) struct Streams {
+    ram: XorShift64,
+    palette: XorShift64,
+}
+
+/// The splitmix64 finaliser of `seed`.
+fn splitmix64(seed: u64) -> u64 {
+    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
 /// Tiny non-cryptographic xorshift64 PRNG. std-only; deterministic per seed.
@@ -144,6 +177,10 @@ const AGB_HIGH_ROWS: P16 = 17760;
 /// CGB HRAM 1-bit density: 29.9% at even addresses, 68.6% at odd.
 const CGB_HRAM_EVEN: P16 = 19595;
 const CGB_HRAM_ODD: P16 = 44958;
+/// CGB OBJ palette RAM 1-bit density: 32.3% where address bit 1 is clear,
+/// 63.3% where it is set.
+const CGB_OBJP_BIT1_CLEAR: P16 = 21141;
+const CGB_OBJP_BIT1_SET: P16 = 41472;
 
 /// How one byte's cells settle at power-on: the `template` the array prefers,
 /// the chance a 1-cell of it still reads 1 (`keep`) and the chance a 0-cell
@@ -214,6 +251,14 @@ fn cells(model: Model, mem: Mem, offset: usize) -> Cells {
             CGB_HRAM_EVEN
         } else {
             CGB_HRAM_ODD
+        }),
+        // gambatte `initstate.cpp` `cgbObjpDump`, read by hwtests
+        // `cgb_objp_dumper.asm`: the two bytes of each colour share a density
+        // and alternate colours differ, bit 15 included.
+        Mem::ObjPalette => Cells::biased(if offset & 2 == 0 {
+            CGB_OBJP_BIT1_CLEAR
+        } else {
+            CGB_OBJP_BIT1_SET
         }),
         _ => Cells::NOISE,
     }
