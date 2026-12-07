@@ -84,8 +84,8 @@ above.
 
 Each item lands on its own, in place, through the full gate. Only the
 serial rewrite needs a temporary switch (`SLOPGB_SERIAL=port`) for its
-differential; `Serial`'s serialized fields keep their meaning (a divider
-phase bit and a bit count), so no state version bump is expected.
+differential; the serial clock's part of the save-state stream keeps loading;
+if its layout is unchanged no version bump is needed.
 
 ## Tasks
 

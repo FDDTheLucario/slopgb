@@ -33,8 +33,7 @@ impl Interconnect {
     ///   leftovers (`install_cgb_palettes`).
     /// * Serial and APU get one seeding tick with the final DIV value so
     ///   their internal previous-DIV edge detectors start in phase
-    ///   (boot_sclk_align-dmgABCmgb). A seeding tick from prev_div = 0
-    ///   cannot produce a spurious falling edge.
+    ///   (boot_sclk_align-dmgABCmgb).
     pub fn apply_post_boot_state(&mut self) {
         let mut regs = Registers::post_boot(self.model);
         self.apply_post_boot_state_holding(0, &mut regs);

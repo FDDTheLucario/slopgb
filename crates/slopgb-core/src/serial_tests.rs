@@ -5,23 +5,6 @@
 
 use super::*;
 
-/// A save state with `shifted > 7` (only a tampered/foreign file — live
-/// paths keep it 0..=7) is rejected, so the master shift's `7 - shifted`
-/// can never underflow-panic with a link peer attached.
-#[test]
-fn read_state_rejects_out_of_range_shifted() {
-    let mut w = crate::state::Writer::new();
-    Serial::new(false).write_state(&mut w);
-    let mut bytes = w.into_vec();
-    bytes[3] = 200; // shifted is the 4th field (cgb, sb, sc, shifted)
-    let mut r = crate::state::Reader::new(&bytes);
-    let mut s = Serial::new(false);
-    assert!(matches!(
-        s.read_state(&mut r),
-        Err(crate::state::StateError::Truncated)
-    ));
-}
-
 /// Advance one M-cycle: bump the external div by 4 and tick.
 fn step(s: &mut Serial, div: &mut u16) -> u8 {
     *div = div.wrapping_add(4);
@@ -68,8 +51,7 @@ fn sc_unused_bits_read_one_cgb() {
 }
 
 /// A transfer started at div = 0 shifts every 512 T-cycles starting at
-/// div = 512 (second bit-7 falling edge) and completes with IF bit 3 on
-/// the 8th shift.
+/// div = 512 and completes with IF bit 3 on the 8th shift.
 #[test]
 fn transfer_completes_on_eighth_shift() {
     let mut s = Serial::new(false);
@@ -98,12 +80,9 @@ fn shifts_msb_first_with_incoming_ones() {
     assert_eq!(s.read(0xFF01), 0b1000_0011);
 }
 
-/// The SC write resets the master flip-flop, so the first shift lands
-/// on the *second* DIV-bit-7 falling edge after the write — for a write
-/// at div = 600 (bit 7 next falls at 768) that is div = 1024, with
-/// completion 7 * 512 later (mooneye boot_sclk_align measures the same
-/// alignment; completion =
-/// `cc - (cc - div_reset) % 0x100 + 0x200 * 8` = 600 - 88 + 4096).
+/// The transfer's phase follows the DIV phase at the SC write: a write at
+/// div = 600 completes at 600 - 88 + 4096 (mooneye boot_sclk_align
+/// measures the same alignment).
 #[test]
 fn transfer_alignment_depends_on_div_phase() {
     let mut s = Serial::new(false);
@@ -115,12 +94,9 @@ fn transfer_alignment_depends_on_div_phase() {
     assert_eq!(run_until_irq(&mut s, &mut div, 2000), Some(600 - 88 + 4096));
 }
 
-/// Discriminator against a bit-8 falling-edge model: a transfer started
-/// while DIV bit 8 is high (div = 300) must *not* shift at the upcoming
-/// bit-8 falling edge (div = 512) but at the second bit-7 falling edge
-/// (div = 768), completing at 300 - 44 + 4096 = 4352, not 4096
-/// (gambatte serial/nopx*_start_wait_read_if_*; the shift clock is a
-/// divide-by-2 of bit-7 edges).
+/// A transfer started at div = 300 first shifts at div = 768, not at
+/// div = 512, completing at 300 - 44 + 4096 = 4352, not 4096
+/// (gambatte serial/nopx*_start_wait_read_if_*).
 #[test]
 fn start_in_high_bit8_phase_shifts_a_half_period_later() {
     let mut s = Serial::new(false);
@@ -137,18 +113,17 @@ fn start_in_high_bit8_phase_shifts_a_half_period_later() {
     assert_eq!(run_until_irq(&mut s, &mut div, 2000), Some(4352));
 }
 
-/// An edge in the M-cycle *before* SC is written does not count: the
-/// write happens after that cycle's tick.
+/// DIV passing 256 in the M-cycle before the SC write does not advance
+/// the transfer: the write happens after that cycle's tick.
 #[test]
-fn edge_before_sc_write_does_not_shift() {
+fn div_crossing_before_sc_write_does_not_shift() {
     let mut s = Serial::new(false);
     let mut div = 252u16;
-    s.tick(div); // seed prev_div with bit 7 high (252 = 0xFC)
+    s.tick(div); // 252 = 0xFC
     div = 256;
-    s.tick(div); // falling edge: master flip-flop toggles high
+    s.tick(div); // crosses 256 with no transfer active
     s.write(0xFF01, 0x00);
-    s.write(0xFF02, 0x81); // forces the flip-flop low again (no shift:
-    // no transfer was active)
+    s.write(0xFF02, 0x81);
     assert_eq!(run_until_irq(&mut s, &mut div, 2000), Some(768 + 7 * 512));
 }
 
@@ -165,9 +140,9 @@ fn external_clock_never_completes() {
     assert_eq!(s.read(0xFF02), 0xFE); // bit 7 still set
 }
 
-/// Clock edges with no transfer in progress do nothing.
+/// Ticking with no transfer in progress leaves SB untouched.
 #[test]
-fn idle_edges_do_nothing() {
+fn idle_ticks_do_nothing() {
     let mut s = Serial::new(false);
     let mut div = 0u16;
     s.write(0xFF01, 0x42);
@@ -177,10 +152,10 @@ fn idle_edges_do_nothing() {
     assert_eq!(s.read(0xFF01), 0x42);
 }
 
-/// CGB fast clock (SC bit 1): master edges on DIV bit 2, i.e. a shift
-/// every 16 T-cycles, full transfer in 128.
+/// CGB fast clock (SC bit 1): a shift every 16 T-cycles, full transfer in
+/// 128.
 #[test]
-fn cgb_fast_clock_uses_bit2() {
+fn cgb_fast_clock_shifts_every_16_cycles() {
     let mut s = Serial::new(true);
     let mut div = 0u16;
     s.write(0xFF02, 0x83);
@@ -197,10 +172,8 @@ fn dmg_ignores_fast_clock_bit() {
     assert_eq!(run_until_irq(&mut s, &mut div, 2000), Some(8 * 512));
 }
 
-/// A DIV counter reset (DIV write) that drops the clock bit from 1 to 0
-/// is a falling edge and toggles the master flip-flop; with the
-/// flip-flop high (one bit-7 edge since the SC write) that toggle is a
-/// shift, like the timer's falling-edge glitch.
+/// A DIV write at div = 400, one shift into the transfer, shifts SB once
+/// more, like the timer's DIV-write glitch.
 #[test]
 fn div_reset_can_clock_shifter() {
     let mut s = Serial::new(false);
@@ -208,57 +181,52 @@ fn div_reset_can_clock_shifter() {
     s.write(0xFF01, 0x00);
     s.write(0xFF02, 0x81);
     while div < 400 {
-        step(&mut s, &mut div); // div = 400 (0x190): bit 7 high,
-        // flip-flop high since div = 256
+        step(&mut s, &mut div); // div = 400 (0x190)
     }
-    assert_eq!(s.div_write(div), 0); // flip-flop high->low: one shift
+    assert_eq!(s.div_write(div), 0); // one shift
     assert_eq!(s.read(0xFF01), 0x01);
     // The next sampled tick (counter 0 -> 4) must not double-count.
     assert_eq!(s.tick(4), 0);
     assert_eq!(s.read(0xFF01), 0x01);
 }
 
-/// Fast-clock variant: DIV bit 2 has period 8, so it is high again by
-/// the M-cycle after the write — only the dedicated `div_write` path
-/// can see the reset edge (gambatte serial/start83_late_div_write_*).
+/// Fast-clock variant: a DIV write at div = 12 shifts SB once more
+/// (gambatte serial/start83_late_div_write_*).
 #[test]
-fn cgb_fast_clock_div_reset_edge_is_not_missed() {
+fn cgb_fast_clock_div_write_shifts() {
     let mut s = Serial::new(true);
     let mut div = 0u16;
     s.write(0xFF02, 0x83);
     step(&mut s, &mut div); // 4
-    step(&mut s, &mut div); // 8: bit-2 falling edge, flip-flop high
-    step(&mut s, &mut div); // 12: rising
-    assert_eq!(s.div_write(div), 0); // bit 2 of 12 high: edge -> shift
+    step(&mut s, &mut div); // 8
+    step(&mut s, &mut div); // 12
+    assert_eq!(s.div_write(div), 0); // one shift
     assert_eq!(s.read(0xFF01), 0x01);
-    // 0 -> 4 next cycle is a rising edge: no double count.
+    // The tick after the write does not shift again.
     assert_eq!(s.tick(4), 0);
     assert_eq!(s.read(0xFF01), 0x01);
 }
 
-/// A DIV reset with the clock bit low is no edge at all.
+/// A DIV write at div = 300 does not shift SB.
 #[test]
-fn div_reset_with_low_clock_bit_does_nothing() {
+fn div_write_at_div_300_does_nothing() {
     let mut s = Serial::new(false);
     let mut div = 0u16;
     s.write(0xFF01, 0x00);
     s.write(0xFF02, 0x81);
     while div < 300 {
-        step(&mut s, &mut div); // 300 (0x12C): bit 7 low
+        step(&mut s, &mut div); // 300 (0x12C)
     }
     assert_eq!(s.div_write(div), 0);
     assert_eq!(s.read(0xFF01), 0x00, "no shift");
 }
 
-/// A DIV reset while the flip-flop is low only toggles it high (no
-/// shift); the transfer then continues on the post-reset edge grid.
-/// This is the gambatte `serial/start_late_div_write_wait_read_if_2b`
-/// scenario: SC at div = 44, 7 bits shifted by div = 3712 (shifts at
-/// 512..3584), DIV reset at 3712 (bit 7 high -> edge, flip-flop
-/// low->high), 8th shift and IF on the first post-reset bit-7 falling
-/// edge at counter 256.
+/// A DIV write at div = 3712, with 7 of 8 bits shifted, does not shift SB;
+/// the 8th shift and IF come when DIV next reaches 256. This is the
+/// gambatte `serial/start_late_div_write_wait_read_if_2b` scenario: SC at
+/// div = 44, shifts at 512..3584.
 #[test]
-fn div_reset_during_low_flip_flop_delays_completion_to_post_reset_grid() {
+fn div_write_with_one_bit_left_delays_completion_to_next_div_256() {
     let mut s = Serial::new(false);
     let mut div = 0u16;
     while div < 44 {
@@ -270,22 +238,20 @@ fn div_reset_during_low_flip_flop_delays_completion_to_post_reset_grid() {
         assert_eq!(step(&mut s, &mut div), 0, "no IF before the DIV reset");
     }
     assert_eq!(s.read(0xFF01), 0x7F); // 7 of 8 bits shifted
-    // DIV write: counter 3712 (bit 7 high) resets -> falling edge,
-    // flip-flop toggles low->high without a shift.
+    // DIV write at 3712.
     assert_eq!(s.div_write(div), 0);
     div = 4;
     s.tick(div);
-    assert_eq!(s.read(0xFF01), 0x7F, "reset edge alone must not shift");
-    // First post-reset bit-7 falling edge: counter 252 -> 256.
+    assert_eq!(s.read(0xFF01), 0x7F, "the DIV write alone must not shift");
+    // The 8th shift lands at counter 256.
     assert_eq!(run_until_irq(&mut s, &mut div, 100), Some(256));
     assert_eq!(s.read(0xFF01), 0xFF);
 }
 
 /// Rewriting SC with bit 7 set mid-transfer restarts the bit counter:
 /// 8 more shifts are needed before completion, and SB keeps the
-/// partially shifted contents (every SC write resets the bit counter).
-/// The flip-flop is low at the rewrite
-/// (a shift just happened), so no forced shift occurs here.
+/// partially shifted contents. A shift has just happened at the rewrite,
+/// so it adds no extra shift.
 #[test]
 fn sc_rewrite_mid_transfer_restarts_bit_counter() {
     let mut s = Serial::new(false);
@@ -299,7 +265,7 @@ fn sc_rewrite_mid_transfer_restarts_bit_counter() {
     s.write(0xFF02, 0x81); // restart mid-transfer
     assert_eq!(s.read(0xFF01), 0x03, "SB keeps the partial shift");
     while div < 1536 {
-        step(&mut s, &mut div); // next edge continues from partial SB
+        step(&mut s, &mut div); // the next shift continues from partial SB
     }
     assert_eq!(s.read(0xFF01), 0x07);
     // 8 fresh shifts from the rewrite: completion at 1024 + 8 * 512,
@@ -312,24 +278,22 @@ fn sc_rewrite_mid_transfer_restarts_bit_counter() {
     assert_eq!(s.read(0xFF02), 0x7F); // bit 7 cleared on completion
 }
 
-/// An SC rewrite while the flip-flop is *high* forces a master edge
-/// first: the old transfer shifts one bit
-/// immediately — counted toward the restarted transfer's 8 because the
-/// bit counter was reset before the forced edge — and completion lands
-/// 7 shifts later. The forced edge itself can never raise IF.
+/// An SC rewrite at div = 800, between shifts, shifts SB once immediately
+/// and that shift counts toward the restarted transfer's 8, so completion
+/// lands 7 shifts later. The immediate shift never raises IF.
 #[test]
-fn sc_rewrite_with_high_flip_flop_shifts_immediately() {
+fn sc_rewrite_between_shifts_shifts_immediately() {
     let mut s = Serial::new(false);
     let mut div = 0u16;
     s.write(0xFF01, 0x00);
     s.write(0xFF02, 0x81);
     while div < 800 {
-        step(&mut s, &mut div); // shift at 512, flip-flop high at 768
+        step(&mut s, &mut div); // shift at 512
     }
     assert_eq!(s.read(0xFF01), 0x01);
-    s.write(0xFF02, 0x81); // forced edge: immediate second shift
+    s.write(0xFF02, 0x81); // immediate second shift
     assert_eq!(s.read(0xFF01), 0x03);
-    // 7 more shifts: flip-flop high at 1024, shifts at 1280..1280+6*512.
+    // 7 more shifts at 1280..1280+6*512.
     assert_eq!(
         run_until_irq(&mut s, &mut div, 20_000),
         Some(1280 + 6 * 512)
@@ -337,11 +301,10 @@ fn sc_rewrite_with_high_flip_flop_shifts_immediately() {
     assert_eq!(s.read(0xFF01), 0xFF);
 }
 
-/// Aborting (bit 7 clear) while the flip-flop is high also forces the
-/// edge: one last glitch bit shifts out of the old transfer, then the
-/// port is idle and IF never fires.
+/// Aborting (bit 7 clear) at div = 800, between shifts, shifts one last
+/// bit out of the old transfer, then the port is idle and IF never fires.
 #[test]
-fn sc_abort_with_high_flip_flop_shifts_one_glitch_bit() {
+fn sc_abort_between_shifts_shifts_one_last_bit() {
     let mut s = Serial::new(false);
     let mut div = 0u16;
     s.write(0xFF01, 0x00);
@@ -350,7 +313,7 @@ fn sc_abort_with_high_flip_flop_shifts_one_glitch_bit() {
         step(&mut s, &mut div);
     }
     assert_eq!(s.read(0xFF01), 0x01);
-    s.write(0xFF02, 0x01); // abort; flip-flop high -> forced shift
+    s.write(0xFF02, 0x01); // abort: one last shift
     assert_eq!(s.read(0xFF01), 0x03);
     assert_eq!(run_until_irq(&mut s, &mut div, 20_000), None);
     assert_eq!(s.read(0xFF01), 0x03);
@@ -433,7 +396,7 @@ fn capture_buffer_is_bounded() {
 
 /// Task 1 (lockstep): a connected master reaching its 8th shift with no
 /// buffered peer byte **stalls** — SC bit 7 stays set, no IF is raised, the
-/// outgoing byte ships to `link_out` exactly once, and further DIV edges
+/// outgoing byte ships to `link_out` exactly once, and further DIV ticks
 /// shift nothing. (Old lossy model completed with 1s here, corrupting
 /// Pokémon trades.)
 #[test]
@@ -786,8 +749,8 @@ fn connected_master_with_open_peer_matches_golden() {
     assert_eq!(s.read(0xFF02) & 0x80, 0, "completed");
 }
 
-/// Clearing SC bit 7 aborts an in-flight transfer (flip-flop low here:
-/// no forced shift).
+/// Clearing SC bit 7 right after a shift aborts an in-flight transfer
+/// with no extra shift.
 #[test]
 fn sc_write_aborts_transfer() {
     let mut s = Serial::new(false);

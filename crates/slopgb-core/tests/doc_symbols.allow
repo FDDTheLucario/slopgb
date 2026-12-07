@@ -8,7 +8,15 @@
 # on purpose (cross-check citations; no code or comment of the tree repeats them)
 bus_for_addr
 CGB_D
-pixel_to_bits
+GB_CONFLICT_PALETTE_DMG
+GB_CONFLICT_STAT_CGB
+GB_display_run
+GB_random
+GB_IO_SC
+GB_serial_master_edge
+call_a16
+dma_sync
+ld_sp_hl
 reset_ram
 write_high_memory
 CGB_C

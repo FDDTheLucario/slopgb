@@ -389,7 +389,7 @@ fn mbc1_multicart_needs_at_least_two_logos() {
 
 #[test]
 fn mbc1_multicart_requires_unpadded_1mib_dump() {
-    // mooneye-gb's heuristic keys on the *dump* being exactly 8 Mbit. A
+    // The multicart test keys on the *dump* being exactly 8 Mbit. A
     // 768 KiB dump pads to 1 MiB internally but must stay normal MBC1
     // even with multiple logos present.
     let mut rom = multicart_rom(&[0, 1, 2]);

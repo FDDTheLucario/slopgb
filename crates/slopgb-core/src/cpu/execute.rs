@@ -591,7 +591,8 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
         0x1A => cpu.regs.a = bus.read(cpu.regs.de()),
         // The 16-bit inc/dec unit adjusts HL in the same M-cycle as the
         // read, which selects the OAM bug's "read during increase"
-        // pattern when HL is in $FE00-$FEFF (blargg oam_bug/8-instr_effect test 5). The HL+/-
+        // pattern when HL is in $FE00-$FEFF (blargg
+        // oam_bug/8-instr_effect test 5). The HL+/-
         // *store* variants above stay plain writes: the write-pattern
         // corruption already covers them and no distinct write+increase
         // pattern is documented.
@@ -756,11 +757,10 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
             }
         }
         0xE9 => cpu.regs.pc = cpu.regs.hl(),
-        // CALL nn: fetch, lo, hi, internal, push hi, push lo. Like PUSH,
-        // the internal cycle drives SP.
+        // CALL nn: fetch, lo, hi, internal, push hi, push lo.
         0xCD => {
             let nn = imm16(cpu, bus);
-            bus.tick_addr(cpu.regs.sp);
+            push_internal_cycle(cpu, bus, op);
             let pc = cpu.regs.pc;
             push16(cpu, bus, pc);
             cpu.regs.pc = nn;
@@ -768,7 +768,7 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
         0xC4 | 0xCC | 0xD4 | 0xDC => {
             let nn = imm16(cpu, bus);
             if condition(cpu, (op >> 3) & 3) {
-                bus.tick_addr(cpu.regs.sp);
+                push_internal_cycle(cpu, bus, op);
                 let pc = cpu.regs.pc;
                 push16(cpu, bus, pc);
                 cpu.regs.pc = nn;
@@ -776,7 +776,7 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
         }
         // RST: same tail as CALL (internal, push hi, push lo)
         0xC7 | 0xCF | 0xD7 | 0xDF | 0xE7 | 0xEF | 0xF7 | 0xFF => {
-            bus.tick_addr(cpu.regs.sp);
+            push_internal_cycle(cpu, bus, op);
             let pc = cpu.regs.pc;
             push16(cpu, bus, pc);
             cpu.regs.pc = u16::from(op & 0x38);
@@ -817,11 +817,10 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
             bus.tick();
             cpu.regs.set_hl(r);
         }
-        // LD SP,HL: the internal cycle drives the transferred value
-        // (the OAM bug check sees the new SP).
+        // LD SP,HL: one internal cycle
         0xF9 => {
             cpu.regs.sp = cpu.regs.hl();
-            bus.tick_addr(cpu.regs.sp);
+            push_internal_cycle(cpu, bus, op);
         }
         // DI takes effect immediately and cancels a pending EI enable
         0xF3 => {
@@ -838,6 +837,17 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
             cpu.locked = true;
         }
     }
+}
+
+/// The internal M-cycle of CALL nn (0xCD), a taken CALL cc, RST and
+/// LD SP,HL (0xF9; `cpu.regs.sp` already holds HL), identified by `op`.
+/// Called once per such instruction, at the point of the internal cycle;
+/// it must advance exactly one M-cycle, through [`Bus::tick`] or, when the
+/// 16-bit inc/dec unit puts a value on the address bus that the DMG OAM
+/// corruption bug (Pan Docs "OAM Corruption Bug") reacts to, through
+/// [`Bus::tick_addr`] with that value.
+fn push_internal_cycle(_cpu: &Cpu, _bus: &mut impl Bus, _op: u8) {
+    todo!("rederive: small-items")
 }
 
 /// CB-prefixed rotate/shift table: 0=RLC 1=RRC 2=RL 3=RR 4=SLA 5=SRA 6=SWAP

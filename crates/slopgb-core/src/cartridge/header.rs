@@ -57,9 +57,7 @@ impl Cartridge {
                 ramb: 0,
                 // Only 0x0F/0x10 (MBC3+TIMER...) have the RTC crystal.
                 rtc: matches!(cart_type, 0x0F | 0x10).then(Rtc::new),
-                // See the Mapper::Mbc3 docs; rom is already padded to a
-                // power of two, which preserves the > 2 MiB predicate.
-                mbc30: rom.len() > 0x200000 || ram_len > 0x8000,
+                mbc30: detect_mbc30(rom.len(), ram_len),
             },
             0x19..=0x1E => Mapper::Mbc5 {
                 ramg: false,

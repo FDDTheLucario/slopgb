@@ -109,9 +109,7 @@ impl Ppu {
                 if !self.oam_write_blocked() {
                     let i = usize::from(addr - 0xFE00);
                     self.oam[i] = value;
-                    if self.oam_scan_on_row0() {
-                        oam_bug_row0_write_pattern(&mut self.oam, i);
-                    }
+                    self.oam_write_line_start_glitch(i);
                 }
             }
             0xFF40 => self.write_lcdc(value),

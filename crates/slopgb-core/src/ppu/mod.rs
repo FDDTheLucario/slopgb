@@ -132,10 +132,7 @@ use sgb::SgbView;
 // `OamBugKind` is referenced crate-wide as `crate::ppu::OamBugKind`; the
 // OAM-bug pattern fns are called bare from `blocking.rs` via its `use super::*`.
 pub(crate) use oam_bug::OamBugKind;
-use oam_bug::{
-    oam_bug_read_increase_pattern, oam_bug_read_pattern, oam_bug_row0_write_pattern,
-    oam_bug_write_pattern,
-};
+use oam_bug::{oam_bug_read_pattern, oam_bug_write_pattern};
 
 /// Dots per normal scanline.
 const LINE_DOTS: u16 = 456;

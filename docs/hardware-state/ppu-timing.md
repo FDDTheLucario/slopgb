@@ -305,10 +305,9 @@ ladders showed (on the mode-2 entry and mode-3 end):
   CGB-D and later);
 - the line loop raises `oam_write_blocked` at every CGB line start, line 0
   included, so the next frame's line-0 line-start write is dropped;
-- `oam-write-dmgC` [Dmg] is not a timing row: SameBoy's line-start write also
-  copies the written row into row 0 (the scan's row-0 glitch, see
-  `ppu-render.md` § DMG OAM corruption bug), and the ladder reads the whole OAM
-  block back.
+- `oam-write-dmgC` [Dmg] is not a timing row: the line-start write also
+  glitches row 0 (see `ppu-render.md` § DMG OAM corruption bug), and the
+  ladder reads the whole OAM block back.
 
 The ladder's accesses are measurable with `GameBoy::ppu_scan_pos` (read-only
 `&self`) plus `SLOPGB_OAMHL=1` on the `probe_statread` example, which traces

@@ -102,33 +102,6 @@ fn oam_bug_internal_cycle_value_corrupts_via_tick_addr() {
 }
 
 #[test]
-fn oam_bug_increase_read_uses_the_read_increase_pattern() {
-    // POP/LD A,(HL+) style reads: special pattern at rows 4..=18.
-    let mut b = ic_lcd_on(Model::Dmg);
-    park_before_oam_row(&mut b, 0x20);
-    fill_oam_distinct(&mut b);
-    let before = oam_snapshot(&b);
-    assert_eq!(Bus::read_inc(&mut b, 0xFE05), 0xFF);
-    let after = oam_snapshot(&b);
-    let mut prev = [0u8; 8];
-    prev.copy_from_slice(&before[0x18..0x20]);
-    for i in 0..2 {
-        let (a, p0, c, d) = (
-            before[0x10 + i],
-            before[0x18 + i],
-            before[0x20 + i],
-            before[0x1C + i],
-        );
-        prev[i] = (p0 & (a | c | d)) | (a & c & d);
-    }
-    for i in 0..8 {
-        assert_eq!(after[0x10 + i], prev[i], "two rows back {i}");
-        assert_eq!(after[0x18 + i], prev[i], "preceding row {i}");
-        assert_eq!(after[0x20 + i], prev[i], "current row {i}");
-    }
-}
-
-#[test]
 fn oam_bug_suppressed_while_the_core_clock_is_gated() {
     // The halted CPU performs no bus accesses on hardware; the
     // discarded halt prefetch (see cpu::Bus docs) must stay
@@ -149,8 +122,8 @@ fn oam_bug_suppressed_while_the_core_clock_is_gated() {
 #[test]
 fn oam_bug_suppressed_while_oam_dma_copies() {
     // While the DMA engine owns OAM, CPU-side $FExx traffic does not
-    // corrupt (the interplay is untested on hardware, so the
-    // conservative gate wins). The DMA source
+    // corrupt (the interplay is untested on hardware, so the conservative
+    // gate wins). The DMA source
     // mirrors the OAM contents so the copy itself is invisible.
     let mut b = ic_lcd_on(Model::Dmg);
     for i in 0..0xA0u16 {

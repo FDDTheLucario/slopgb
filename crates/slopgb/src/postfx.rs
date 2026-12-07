@@ -103,23 +103,14 @@ pub fn contrast_px(px: u32, amount: f32) -> u32 {
     (adj(16) << 16) | (adj(8) << 8) | adj(0)
 }
 
-/// Push an 8-bit RGB pixel through the GBC LCD colour-correction curve so a DMG
-/// game takes on the washed-out GBC-screen look (bgb's "DMG on GBC LCD colors").
-/// The 8-bit channels are reduced to the 5-bit domain and run through a
-/// linear rgb15 → rgb32 colour matrix, then expanded back.
-/// ponytail: linear matrix only, no gamma pass; add it if
-/// the tint reads too flat.
+/// Push an 8-bit-per-channel XRGB8888 pixel through the GBC LCD colour
+/// correction so a DMG game takes on the washed-out GBC-screen look (bgb's
+/// "DMG on GBC LCD colors"). Called per pixel by [`apply`] when the
+/// `dmg_gbc_lcd` option is on; black must stay black and the result stays
+/// XRGB8888. Defined by the rederivation (docs/rederivation/small-items.md).
 #[must_use]
-pub fn gbc_lcd_px(px: u32) -> u32 {
-    let r = ((px >> 16) & 0xFF) >> 3; // 8-bit -> 5-bit
-    let g = ((px >> 8) & 0xFF) >> 3;
-    let b = (px & 0xFF) >> 3;
-    // Integer weights; the >>2 keeps the result in 0..=240 (the GBC
-    // panel never hits full 255, which is what gives the muted look).
-    let nr = (r * 26 + g * 4 + b * 2).min(960) >> 2;
-    let ng = (g * 24 + b * 8).min(960) >> 2;
-    let nb = (r * 6 + g * 4 + b * 22).min(960) >> 2;
-    (nr << 16) | (ng << 8) | nb
+pub fn gbc_lcd_px(_px: u32) -> u32 {
+    todo!("rederive: small-items")
 }
 
 /// One SNES RGB555 word (fullsnes CGRAM entry: bits 14-10 Blue, 9-5 Green,

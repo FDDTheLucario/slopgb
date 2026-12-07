@@ -440,7 +440,7 @@ deleted).
 - DMG-family only; suppressed while halted / during OAM DMA.
 - Window + patterns are CRC-calibrated against blargg `oam_bug/` — all green. The 7-timing_effect single overruns its own text buffer and is exempt (`DEFECTIVE` in `tests/gbtr/blargg.rs`); its test passes in the combined ROM, and in the single with the text mirror stubbed.
 - A read corrupts only the accessed row: its first word becomes `b | (a & c)` and its tail copies the preceding row, as a write does (Pan Docs "OAM Corruption Bug": read corruption "works similarly to a write corruption"; objects 0 and 1 are not affected). `oam_bug_read_pattern` used to write the glitched word into the preceding row too; no hardware ROM pins that (blargg `oam_bug` 1-6 and 8 trace byte-identical OAM either way), and on power-on OAM it rewrote row 0 from rows 1-2 under age `oam-read-dmgC-cgbBC`, which passes on hardware. Pinned by `oam_bug_read_on_row_one_leaves_row_zero_intact`.
-- A write that LANDS in the line-start cycle before the scan's first row (dots 0-3 of a visible, non-LCD-enable line — the DMG write-open gap) still glitches: the scan sits on row 0, so row 0's first word takes `((a ^ c) & (b ^ c)) ^ c` against the written row and word and the rest of row 0 copies the written row (`oam_bug_row0_write_pattern`). age `oam-write-dmgC` pins it — every `ld [hl+],a` at a line start copies its row into row 0. Not ported: SameBoy's twin for a write landing on row `0xA0` (the dots-80-83 gap) and its blocked-read row-0 glitch.
+- The DMG write that lands in the line-start cycle before the scan's first row: being re-derived ([rederivation/small-items.md](../rederivation/small-items.md)); age `oam-write-dmgC` pins it.
 
 ## Post-boot VRAM (boot logo)
 

@@ -50,7 +50,7 @@ impl Ppu {
     /// tests/gbtr/blargg.rs). No scan runs on vblank lines or the
     /// 452-dot LCD-enable glitch line (lcdon_timing-GS), and rows 0xA0
     /// bytes apart never reach row 0 (Pan Docs: the first row is never
-    /// the corrupted row; SameBoy guards `accessed_oam_row >= 8`).
+    /// the corrupted row).
     pub(crate) fn oam_bug_row(&self) -> Option<u8> {
         if !self.enabled || self.line > 143 || self.glitch_line || !(4..80).contains(&self.dot) {
             return None;
@@ -58,17 +58,22 @@ impl Ppu {
         Some((self.dot / 4 * 8) as u8)
     }
 
-    /// The DMG scan still sits on row 0: the access lands in the line-start
-    /// cycle before [`Self::oam_bug_row`]'s first row (SameBoy sets
-    /// `accessed_oam_row = 0` at the line start of every visible line and
-    /// moves it to row 8 at the first row fetch). A write landing here
-    /// glitches row 0 (age oam-write-dmgC).
-    pub(super) fn oam_scan_on_row0(&self) -> bool {
-        !self.model.is_cgb()
-            && self.enabled
-            && self.line <= 143
-            && !self.glitch_line
-            && self.dot < 4
+    /// A CPU write to OAM offset `addr` landed (already stored). Called on
+    /// every CPU OAM write the mode locks let through, on any model and LCD
+    /// state. The rederivation decides whether (model, LCD state, scan row)
+    /// a glitch applies, and applies the extra corruption if so.
+    pub(super) fn oam_write_line_start_glitch(&mut self, _addr: usize) {
+        todo!("rederive: small-items")
+    }
+
+    /// A read in the same M-cycle as a 16-bit increase/decrease of its
+    /// address register (POP/RET via SP, LD A,(HL+)/(HL-)) while the scan
+    /// is on the row at byte base `row` (8..=0x98, from
+    /// [`Self::oam_bug_row`]). Called from [`Self::oam_bug`] for
+    /// [`OamBugKind::ReadIncrease`]; applies the whole corruption of that
+    /// access, including the read's own effect.
+    fn oam_bug_read_increase(&mut self, _row: usize) {
+        todo!("rederive: small-items")
     }
 
     /// Apply the DMG OAM corruption bug for an access of the given kind
@@ -83,16 +88,7 @@ impl Ppu {
         match kind {
             OamBugKind::Write => oam_bug_write_pattern(&mut self.oam, row),
             OamBugKind::Read => oam_bug_read_pattern(&mut self.oam, row),
-            OamBugKind::ReadIncrease => {
-                // The special pattern only fires for rows 4..=18 (SameBoy
-                // v0.12.1 guards 0x20 <= row < 0x98); the plain read
-                // corruption of the read itself applies regardless — a
-                // no-op when the special pattern's row copies ran.
-                if (0x20..0x98).contains(&row) {
-                    oam_bug_read_increase_pattern(&mut self.oam, row);
-                }
-                oam_bug_read_pattern(&mut self.oam, row);
-            }
+            OamBugKind::ReadIncrease => self.oam_bug_read_increase(row),
         }
     }
 }

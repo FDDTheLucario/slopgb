@@ -2,18 +2,11 @@
 
 ## Serial
 
-### Master clock flip-flop
+Being re-derived ([rederivation/small-items.md](../rederivation/small-items.md)):
+the shift clock and the SC write semantics are removed. What stays:
 
-- Serial clock is a master flip-flop toggled by DIV falling edges; it shifts on the high→low toggle.
-- **Any SC write resets the flip-flop** — the first bit then lands on the *second* edge after the write (SameBoy agrees; gambatte serial/ fully green).
 - FF04 writes reach the serial within the cycle via `Serial::div_write` — the sampled tick would miss the fast clock's reset edge.
-
-### Clock source per speed mode
-
-| Mode | DIV bit toggling the flip-flop |
-|---|---|
-| Normal speed | bit-7 |
-| CGB fast (double speed) | bit-2 |
+- The pinning rows are mooneye `serial/boot_sclk_align-dmgABCmgb` and gambatte `serial/`.
 
 ## SGB joypad
 
@@ -29,7 +22,7 @@
 
 ## MBC30
 
-- MBC30 = MBC3 cart with >2 MiB ROM or >32 KiB RAM (SameBoy detection): 8-bit ROM-bank register, 8 RAM banks.
+- MBC30 = an MBC3 cart with an 8-bit ROM-bank register and 8 RAM banks; its detection (`detect_mbc30`) is being re-derived ([rederivation/small-items.md](../rederivation/small-items.md)).
 - mbc3-tester [Dmg] green.
 - Its [Cgb] reference PNG green contradicts the suite's own howto (asset defect, see `tests/gbtr/smallsuites.rs`).
 
