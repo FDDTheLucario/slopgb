@@ -340,9 +340,11 @@ impl Interconnect {
     ///
     /// The M-cycle that observed the wake ticked with the clock still gated,
     /// yet it is the CPU's first running M-cycle: the controller takes it
-    /// here, the byte stored at once (`oamdmasrc80_halt_{m2irq,lycirq}_
-    /// read8000` `out81`: 0 advancing M-cycles inside the HALT span print 82,
-    /// 2 print 80). The speed-switch pause ends ahead of an ordinary running
+    /// here (`oamdmasrc80_halt_{m2irq,lycirq}_read8000` `out81`: 0 advancing
+    /// M-cycles inside the HALT span print 82, 2 print 80), and its byte is
+    /// stored at once (`halt_wake_advances_oam_dma_one_catchup_cycle`; the
+    /// spec allows either, no ROM row tells them apart). The speed-switch
+    /// pause ends ahead of an ordinary running
     /// M-cycle instead (`oamdmasrcC0_speedchange_readC000` `out11`).
     pub(super) fn oam_dma_wake(&mut self) {
         self.oam_dma_run_cycle();

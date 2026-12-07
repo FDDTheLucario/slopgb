@@ -355,6 +355,24 @@ Written 2026-12-07 in the implementation role (`interconnect/oam_dma.rs`,
   `oamdma_late_halt_stat_2` saved at the step after its `ldh (0f),a`
   diverges after loading. `oracle_oam_dma_save_state` skips those instants.
 
+### Clean-room record
+
+Specification (8ef27025) and implementation (0ce92539) ran as separate
+sandboxed sessions with no access to the ported controller, its history or
+any emulator source tree. The implementer's base (the preparation branch at
+8ef27025) still carried three upstream quotes in comments of files it kept:
+a gambatte expression indexing OAM with the `$E7` mask
+(`interconnect_tests/memory.rs`), gambatte function names for the
+conflicting read/write paths (`interconnect_tests.rs`), and a SameBoy
+function name for the bus lookup (`interconnect/memory.rs`). The session
+removed the first two; the comment scrub (c4675b8f) removed the third. The
+audit (2026-12-07) found no copied expression against the replaced
+controller, gambatte or SameBoy: the conflict outcomes are computed from a
+bus model rather than gambatte's mask table, and the write path, state and
+VRAM-DMA steal differ in structure. Verdict PASS-WITH-CHANGES, the changes
+being this record and the store-at-wake citation in `oam_dma_wake`. Later
+preparation commits also strip upstream quotes from the files they keep.
+
 ### Families
 
 | Family | Rows | Predicted | Not predicted |
