@@ -111,6 +111,337 @@ port, establishes the edge cases.
    keep the stream layout if the new structs hold the same data, otherwise
    one bump with a one-to-one translation. The four SGB fixtures check it.
 
+## Specification
+
+Written by the specification role on 2026-12-07 (task 2) from Pan Docs
+(`SGB_*.md`, `Power_Up_Sequence.md`, Joypad_Input.md, `LCDC.md`), the
+fullsnes chapter "SNES Cart Super Gameboy", the SGB-R/SGB-N board schematic
+(`SGB-R-xx_SGB-N-xx.pdf` in the evidence cache), the SameSuite `sgb/`
+sources and oracle runs. No code under `crates/` was read. Row tables:
+[sgb-hle/samesuite-sgb.tsv](sgb-hle/samesuite-sgb.tsv) (the 32 SameSuite
+rows) and [sgb-hle/oracle-probes.tsv](sgb-hle/oracle-probes.tsv) (every
+probe; ids such as R14 or C29 below refer to it).
+
+### How the probes were run
+
+Each probe is a 32 KiB ROM assembled with rgbds, header unlocked (`$146` =
+`$03`, `$14B` = `$33`, checksums fixed), run as
+`~/.cache/slopgb-oracle/obs_trace <rom> sgb <frames>` (and `sgb2` where
+stated). The screen is one tile repeated over the whole map, each pixel row
+holding shades 0,0,1,1,2,2,3,3, BGP `$E4`, LCDC `$91`, so every 8×8 cell and
+every line shows all four colours of its palette. P1 is written with
+`ld a, n` / `ldh [$00], a`, five M-cycles apart. Observables: the final
+`fb` hash and the 144 line hashes; P1 values read by the CPU, taken from
+`--dump <frame>` records (`M … r FF00 xx`). A state is identified by
+equality with a canonical ROM that reaches the predicted state through
+other commands: a full 360-cell ATTR_CHR for an attribute map, PAL01 plus
+PAL23 for four palettes. Notation in the tables: `P(…)` a packet (start
+`w:00,30`, per bit `w:10,30` for 1 or `w:20,30` for 0, stop `w:20,30`),
+`P1(…)` with a 1 in the stop slot, `P-(…)` with no stop slot, `w:` raw P1
+writes in hex, `R` a P1 read, `I` the pulse `w:10,30`, `Mv` an MLT_REQ
+packet with byte 1 = v, `Wn` a wait for n VBlank starts, `PRE` PAL01 and
+PAL23 with four distinct palettes, `PAL01'` a second PAL01 with other
+colours.
+
+### Hardware structure
+
+The board schematic (sheet 1) wires the Game Boy SoC to the ICD2 through
+P10-P15, LD0, LD1, CP, ST, CPL and S only, and the ICD2 to the SNES bus
+through A0-A3, A11-A15, A22 and D0-D7. So the Game Boy reaches the SNES
+through exactly two channels: the two joypad select lines P14 and P15
+(JOYP bits 4 and 5, SoC outputs), and the LCD pixel stream. The ICD2 in turn
+drives P10-P13, the joypad inputs. fullsnes gives the ICD2's SNES-side view:
+a 16-byte packet buffer (`$7000-$700F`) with a "new packet available" flag
+(`$6002` bit 0), a player-count field (`$6003` bits 4-5: 0, 1, 3 = one, two,
+four players), four controller registers (`$6004-$6007`), and four
+character-row buffers of 320 bytes that the ICD2 fills from LD0/LD1 already
+arranged as 2-bit-plane tiles (`$6000`, `$6001`, `$7800`). Everything above
+those registers (counting the packets of a command, the commands, the
+colours, the mask and the border) is the SNES BIOS program, which the HLE
+replaces.
+
+The specification keeps that split, because it is the hardware's:
+
+| Part | Hardware | Holds |
+|---|---|---|
+| Receiver | ICD2, clocked by changes of P14/P15 | receive state, bit count, 16-byte shift buffer |
+| Player select | ICD2 | player index, player-count field, the P10-P13 drive |
+| Command processor | SNES BIOS (software) | the pending multi-packet command, palettes, attribute map, system palettes, attribute files, mask, border data |
+| Composite | SNES PPU under the BIOS | the coloured lines, the output picture, the border |
+| Capture | ICD2 row buffers read by the BIOS | one 4 KiB transfer per `_TRN` command |
+
+The alternative the plan's Design section names (one state machine whose
+packet count comes from the header byte) folds the BIOS's packet counting
+into the receiver. The ICD2 latches 16 bytes and raises one flag; it has no
+notion of a header or of a packet count (fullsnes `$6002`, `$7000`), so the
+count belongs to the command processor, and the receiver does not know which
+packet of a command it is receiving.
+
+### Receiver
+
+The lines are `(P14, P15)` = (JOYP bit 4, bit 5) as last written; only those
+two bits of a write matter (R30). The four levels are Space `(1,1)`, Start
+`(0,0)`, Data0 `(0,1)` (P14 low) and Data1 `(1,0)` (P15 low), as Pan Docs
+`SGB_Command_Packet.md` assigns them. The receiver is either Waiting (at
+power-on and after every stop slot) or Receiving with n bits taken
+(0 ≤ n ≤ 128).
+
+| State | Write | Effect |
+|---|---|---|
+| Waiting | the lines become `(0,0)` from any other level | Receiving, n = 0 |
+| Waiting | any other write | none |
+| Receiving | Space → Start | if n ≥ 1, the pending multi-packet command is dropped; n = 0 |
+| Receiving, n < 128 | Space → Data | bit n of the buffer = 1 for Data1, 0 for Data0 (byte n / 8, bit n mod 8: LSB first); n + 1 |
+| Receiving, n = 128 | Space → Data0 | the 16 bytes go to the command processor; Waiting |
+| Receiving, n = 128 | Space → Data1 | the bytes are discarded and the pending multi-packet command is dropped; Waiting |
+| Receiving | any write that does not leave Space | none |
+
+The mechanism in hardware terms: a level is sampled at the instant the line
+pair leaves Space, that is on the edge of "either line low" (a NAND of the
+two lines), into a two-bit latch decoded as start, 0 or 1; a 7-bit counter
+and a 128-bit shift register take the data, and the 129th sample is compared
+with 0. Why this structure: sampling on every change would take bits on
+Data1 → Data0 and Data0 → Data1 and on leaving Start, and R14, R15, R17 and
+R18 show it does not; sampling on the return to Space would not accept a
+stop slot held low, and R16 does. An edge-triggered sample of "not Space" is
+the smallest structure that gives exactly those rows, and it agrees with Pan
+Docs' note that pulses and spaces of two M-cycles are received. The ICD2's
+internals are not documented (no die image is in the evidence set), so this
+is the structure the rows force, not one read from silicon.
+
+While Waiting the start condition is a level ("both lines low", from Data
+as well as from Space, R23-R28), while Receiving it is the edge (R19, R20,
+R29). The rows force both. Pan Docs documents only the start from Space
+("setting JOYP bits 4 and 5 both to 0; this will reset and start the ICD2
+packet receiving circuit"); which other transitions start a packet is
+oracle only.
+
+The drop of the pending command on a start after one or more bits (A10-A13,
+A17; not after zero bits, A14, A16) and on a 1 in the stop slot (A09) is
+oracle only, and the hardware structure argues against it: the BIOS sees
+only completed packets through `$6002`, so it cannot know that a malformed
+one was abandoned. A hardware run could show either that the pending command
+keeps counting (the malformed packet is invisible) or the oracle's drop.
+
+### Player select
+
+State: player index i (0-3) and mode F (0-3, the ICD2's player-count field),
+both 0 at power-on.
+
+- Every write that takes P15 from 0 to 1 sets i = (i + 1) AND F, whatever
+  the receiver is doing (Pan Docs `SGB_Command_Multiplayer.md`: the next
+  joypad is selected when P15 goes from low to high). A packet's own rises
+  count: one for the start, one per 1 bit (the P15_rises column of
+  `samesuite-sgb.tsv`). Whether the rise or the fall advances the index is
+  not observable without input on players 2-4; Pan Docs says the rise.
+- When an MLT_REQ completes (at its last packet's stop slot), with
+  F' = byte 1 AND 3 (M10-M13): i = (i + 1) AND 2 if F' = 2, otherwise
+  i = i AND F'; then F = F'. A rise just after the stop slot already counts
+  in the new mode (M01), and the rises inside the MLT_REQ packet count in
+  the old one (`command_mlt_req` row 1).
+- A P1 read with both lines high returns `$F` − i in bits 0-3 (Pan Docs
+  table: `$xF`, `$xE`, `$xD`, `$xC` for players 1-4). With a line low it
+  returns controller i's buttons or directions (Pan Docs; fullsnes
+  `$6004-$6007`); the oracle has no input for players 2-4, so that is
+  unobserved here.
+- On a locked cart there are no packets and no increments (M17).
+
+"AND F" rather than "modulo the player count": Pan Docs states the AND, and
+`command_mlt_req` rows 10-13 (entering two players from index 1, 2, 3, 0
+gives 1, 0, 1, 0) pin it. Mode 2 is undocumented (Pan Docs lists 0, 1 and 3;
+fullsnes the same). `command_mlt_req` rows 16-19 give the full table of the
+entry into mode 2 from four players (index 1, 2, 3, 0 → 2, 2, 0, 0), which is
+(i + 1) AND 2 and nothing else; rows 5 and 20-24 show the increments inside
+mode 2 follow the general rule ((i + 1) AND 2 keeps 0 and 2). The
+SameSuite comment "glitched player 3" is that table. Where the extra
+increment comes from (the BIOS's handler or the ICD2) is not knowable from
+the rows. The entry from two players (M15, M16) and the exit from mode 2
+keeping the stored index (M02-M06) are oracle only.
+
+### Command processor
+
+Packet assembly. With no command pending, a delivered packet's byte 0 is the
+header h: command c = h >> 3, packet count L = h AND 7, with 0 counting as 1
+(A04), and L = 1 whenever (h AND `$F1`) = `$F1` (A05, A06). With a command
+pending, the packet is its next packet, whatever its byte 0 is (A07). The
+command runs when its L-th packet arrives; there is no timeout (A03). Every
+code honours L (A08). The command sees 16 × L received bytes, header at
+byte 0; a data set runs only if all its bytes were received, so nothing from
+an earlier command is ever read (C09-C11, C14, C22). On a locked cart (header
+`$146` ≠ `$03` or `$14B` ≠ `$33`, Pan Docs `SGB_Unlocking.md`) nothing is
+processed (U01).
+
+The single-packet rule: Pan Docs `Power_Up_Sequence.md` says the SGB boot
+ROMs send the cartridge header as six packets with header bytes `$F1`, `$F3`,
+`$F5`, `$F7`, `$F9`, `$FB` and wait four VBlanks after each. `$F3` reads as
+command `$1E` with three packets; for the six to arrive as six commands each
+must count as one packet. That fixes the six documented headers; the mask
+`$F1` (so `$FD` and `$FF` are single too, and `$F2`, `$FA`, `$E3`, `$D2` are
+not) is oracle only. Commands `$1E` and `$1F` do nothing (Pan Docs
+SGB_Command_Undocumented.md).
+
+Commands (byte numbers from the header = byte 0; "cell" = one of the 20×18
+character positions; colours are little-endian RGB555, Pan Docs
+`SGB_Color_Palettes.md`):
+
+| Code | Name | Behaviour | Source |
+|---|---|---|---|
+| `$00`-`$03` | PAL01, PAL23, PAL03, PAL12 | bytes 1-2 become colour 0 of all four palettes (the last written wins, C23); bytes 3-8 colours 1-3 of the first palette, bytes 9-14 of the second; pairs (0,1), (2,3), (0,3), (1,2) (C24) | Pan Docs `SGB_Command_Palettes.md`, `SGB_Color_Palettes.md` "Color 0 Restriction" |
+| `$04` | ATTR_BLK | byte 1 = N; set k at bytes 2 + 6k … 7 + 6k, applied in order. ctrl = byte 0 AND 7 (C02); palettes in = byte 1 AND 3, line = bits 2-3, out = bits 4-5 (C03); x1, y1, x2, y2 = bytes 2-5 AND `$1F` (C05, C06). box = x1 ≤ x ≤ x2 and y1 ≤ y ≤ y2 (an inverted range is empty, C04); border = box cells with x ∈ {x1, x2} or y ∈ {y1, y2}; inside = box minus border; outside = not box. ctrl 1: inside and border ← in; ctrl 4: outside and border ← out; any other ctrl: bit 0 inside ← in, bit 1 border ← line, bit 2 outside ← out (ctrl 5 leaves the border, C01) | Pan Docs `SGB_Command_Attribute.md` |
+| `$05` | ATTR_LIN | byte 1 = N; set k = byte 2 + k: line = bits 0-4, palette = bits 5-6, bit 7 = 1 a row, 0 a column; a row ≥ 18 or a column ≥ 20 does nothing (C13); later sets win (C12) | same |
+| `$06` | ATTR_DIV | byte 1: bits 0-1 below/right, 2-3 above/left, 4-5 the line, bit 6 = 1 divides rows, 0 columns; d = byte 2 AND `$1F` (C17); cells with coordinate < d, = d, > d take above/left, line, below/right (C16) | same |
+| `$07` | ATTR_CHR | x = byte 1, y = byte 2, N = byte 3 + 256 × byte 4, style = byte 5 AND 1 (C21); cells from byte 6, four per byte, bits 7-6 first; each written at (x, y), then style 0 steps x (x = 20 → x = 0, y + 1), style 1 steps y (y = 18 → y = 0, x + 1); stops after N cells, at the end of the received bytes, or at the first position off the grid, the start included (C19, C20, C22) | same |
+| `$08`, `$09`, `$0F`, `$10`, `$12` | SOUND, SOU_TRN, DATA_SND, DATA_TRN, JUMP | handed to the SNES-side queues, which stay as they are; nothing observable in this oracle (C44) | Pan Docs `SGB_Command_Sound.md`, `SGB_Command_System.md` |
+| `$0A` | PAL_SET | palette p (0-3) colours 1-3 ← system palette ID_p, ID_p = bytes 1 + 2p, 2 + 2p little-endian AND `$1FF` (C25, C26); colour 0 of all four ← system palette ID_0's colour 0 (C27); byte 9 bit 7: apply attribute file (byte 9 AND `$3F`) if < 45; bit 6: cancel the mask (C29, C38) | Pan Docs `SGB_Command_Palettes.md` |
+| `$0B` | PAL_TRN | capture → system palettes, 512 × 4 colours, palette n colour k at byte 8n + 2k | same |
+| `$0C`, `$0D`, `$0E`, `$19` | ATRC_EN, TEST_EN, ICON_EN, PAL_PRI | no observable effect; ICON_EN bit 2 does not suppress later packets (C43) | Pan Docs `SGB_Command_System.md`, `SGB_Command_Palettes.md` |
+| `$11` | MLT_REQ | [Player select](#player-select) | Pan Docs `SGB_Command_Multiplayer.md` |
+| `$13` | CHR_TRN | capture → border tiles `$00-$7F` (byte 1 bit 0 = 0) or `$80-$FF` (= 1); byte 1 bit 1 (BG/OBJ) has no documented effect | Pan Docs `SGB_Command_Border.md` |
+| `$14` | PCT_TRN | capture → border map (`$000-$6FF` 32×28 entries, `$700-$73F` the 29th row) and palettes 4-6 (`$800-$85F`) | same |
+| `$15` | ATTR_TRN | capture → attribute files: 45 × 90 bytes from offset 0; file n row r = bytes 90n + 5r … + 4, cell 0 in bits 7-6 (C30) | Pan Docs `SGB_Command_Attribute.md` |
+| `$16` | ATTR_SET | n = byte 1 AND `$3F`; n < 45: attribute map ← file n (C30-C32); bit 6: cancel the mask, also when n ≥ 45 (C37) | same |
+| `$17` | MASK_EN | mask = byte 1 AND 3 (C36) | Pan Docs `SGB_Command_System.md` |
+| `$18` | OBJ_TRN | no observable effect (C42) | Pan Docs SGB_Command_Prototype.md |
+| `$1A`-`$1F` | none | no effect | Pan Docs SGB_Command_Undocumented.md; fullsnes |
+
+Power-on state: no command pending; the attribute map, the system palettes
+and the attribute files all 0 (C46, C28, C37); mask 0; the screen
+palettes are the default palette (kept code).
+
+### Capture
+
+A `_TRN` transfer is 4096 bytes taken from the picture the PPU outputs, in
+character rows of 20 tiles × 16 bytes, rows 0-11 whole and the first 16
+tiles of row 12. A tile's pixel row r gives byte 2r (bit 0 of each pixel's
+shade, leftmost pixel in bit 7) and byte 2r + 1 (bit 1). The shade is the
+2-bit value after BGP or OBP: with BGP `$1B` the transfer is the bitwise
+complement of the `$E4` one (X01). With tiles `$00-$FF` shown in order and
+BGP `$E4`, the 4096 bytes equal VRAM `$8000-$8FFF` (C25, C30; Pan Docs
+`SGB_VRAM_Transfer.md`; fullsnes `$7800`). Every `_TRN` command gets its own
+transfer: two in flight both land, each with the rows it saw (X03, X04).
+Which frames and rows a transfer reads is the capture clock's, which this
+plan keeps (X02 records what the oracle does).
+
+### Composite
+
+- A pixel of shade s in cell (x / 8, y / 8) takes colour 0 (shared) if
+  s = 0, else colour s of the palette the attribute map gives the cell (Pan
+  Docs "Translation of Grayshades into Colors").
+- Line y takes the palettes, colour 0 and attribute map as they are when its
+  mode 3 ends: a command whose stop slot falls in line 50's mode 3 colours
+  line 50, one in its mode 0 colours from line 51 (T01, T02).
+- At each VBlank start (LY = 144) the output picture is chosen by the mask
+  at that instant, for the whole frame (T03, T04, T06): 0 the 144 coloured
+  lines; 1 the previous output picture again, colours included (a black or
+  colour-0 picture stays that, T05, C39-C41); 2 all `$0000` (black); 3 all
+  the shared colour 0 as it is then (C35).
+- The border (Pan Docs `SGB_Command_Border.md`, `SGB_Functions.md`; fullsnes):
+  a 256×224 SNES screen with the 160×144 picture at (48, 40); 32×28 map
+  entries of 16 bits (bits 0-7 tile, 8-9 "use 0", 10-12 palette, 13 priority,
+  14 X flip, 15 Y flip); tiles 32 bytes of 4 bits per pixel (planes 0-1
+  interleaved by row, then planes 2-3); colour 0 transparent, showing the
+  backdrop. The oracle's `fb` is the 160×144 picture and does not change with
+  a border (C45): nothing about the composite is observable with this oracle.
+
+### Constants
+
+In "Bracketed by", the rows before the slash hold one side of the value and
+the rows after it the other.
+
+| Constant | Value | Bracketed by | Status |
+|---|---|---|---|
+| Data bits per packet | 128, then one stop slot | R01 (128 + stop 0 accepted) / R03 (128, no stop: not), R31 (127 + a 0: not) | Pan Docs; two-sided |
+| Stop slot value | 0 accepts, 1 discards | R01 / R02 | 0 documented; the discard two-sided, oracle only |
+| Packet count field | h AND 7, 0 → 1 | A01, A02 (2 counts two) / A04 (0 counts one) | 1-7 documented; 0 oracle only |
+| Single-packet headers | (h AND `$F1`) = `$F1` | A05 (`$F1`, `$F3`, `$FB`, `$FD`, `$FF` single) / A06 (`$F2`, `$FA`, `$E3`, `$D2` counted) | six headers documented; the mask oracle only |
+| Bits before a start drops the pending command | 1 | A12 (1 bit drops) / A14, A16 (0 bits keep) | oracle only |
+| MLT_REQ field | byte 1 AND 3 | M10, M11, M13 / M12 | 0, 1, 3 documented; the mask oracle only |
+| Joypad ID | `$F` − i | `command_mlt_req` rows 7-9 (FE, FD, FC) | Pan Docs + SameSuite |
+| Mode-2 entry | (i + 1) AND 2 | `command_mlt_req` rows 16-19 (all four i) | SameSuite, two-sided |
+| Grid | 20 × 18 cells | C13 (column 20, row 18 ignored), C19, C20 / C12 (columns ≤ 19, rows ≤ 17 apply) | Pan Docs; two-sided |
+| ATTR_BLK, ATTR_DIV coordinate mask | `$1F` | C05, C17 (40 → 8, 36 → 4) / C06, C16 (25, 30 literal) | oracle only |
+| ATTR_BLK ctrl mask | 7 | C02 (`$09` = 1, `$F4` = 4) | oracle only (Pan Docs: "bits 3-7 zero") |
+| ATTR_BLK palette mask | `$3F` | C03 | oracle only |
+| Attribute files | 45 (`$00-$2C`) | C30, C29 (44 applies) / C31, C29 (45 ignored) | Pan Docs; two-sided |
+| Attribute file number mask | `$3F` | C32 (`$85` = 5) / C31 (`$7F`, `$FF` = `$3F`, ignored) | oracle only |
+| System palette ID mask | `$1FF` | C25 (511 is its own palette) / C26 (`$FE00` set changes nothing) | 512 documented; the mask oracle only |
+| MASK_EN mask | 3 | C36 (4 = 0, 5 = 1, 6 = 2) | oracle only |
+| ATTR_CHR style mask | 1 | C21 (2 = 0, 3 = 1, `$FF` = 1) | oracle only |
+| Line colouring instant | end of mode 3 | T01, T02 (mode 3 of line 50 → line 50; mode 0 → line 51) | oracle only |
+| Mask sampling instant | VBlank start | T06 (stop at LY 143 counts for the output at the next LY 144; stop at LY 144 not for the one just made) | oracle only |
+
+### Evidence
+
+| Behaviour | Evidence | Status |
+|---|---|---|
+| Levels, start, LSB-first bits, stop 0 | Pan Docs `SGB_Command_Packet.md`; R01 | documented |
+| Sampling on leaving Space only | R13-R20 | oracle only (two-sided over the rows) |
+| Level start while Waiting | R23-R29 | oracle only |
+| Stop 1 discards; no stop, no delivery | R02-R04, R21, R22 | oracle only |
+| Packet count from the header, no timeout | Pan Docs packet format; A01-A03, A08 | documented, pinned by the oracle |
+| Length 0 = 1 | A04 | oracle only |
+| Single-packet rule | Pan Docs `Power_Up_Sequence.md` (six headers); A05-A07 | the six documented; the mask oracle only |
+| Pending command dropped by a malformed packet | A09-A17 | oracle only; the structure argues against it |
+| Player index on P15 rise, AND with the mode | Pan Docs; SameSuite 32 rows | pinned (SameSuite verified on hardware) |
+| Mode-2 entry and increments | SameSuite `command_mlt_req` rows 4, 5, 16-24 | pinned |
+| Mode-2 entry from 2 players, exit from mode 2 | M02-M06, M15, M16 | oracle only |
+| MLT timing at the stop slot | `command_mlt_req` row 1; M01 | pinned one side, oracle the other |
+| Locked cart | Pan Docs `SGB_Unlocking.md`; U01, M17 | documented |
+| PAL01-PAL12, shared colour 0 | Pan Docs; C23, C24 | documented |
+| PAL_SET colour 0 from palette 0's ID | C27 | oracle only (Pan Docs silent) |
+| PAL_SET, ATTR_SET flags | Pan Docs; C29, C31, C32, C37, C38 | documented; the masks oracle only |
+| ATTR_BLK, ATTR_LIN, ATTR_DIV, ATTR_CHR fields | Pan Docs; C01, C12, C16, C18 | documented |
+| ATTR_CHR stops at the grid edge (Pan Docs: wraps to the next row or column, silent at the end) | C19, C20 | oracle only |
+| Sets limited to received bytes | C09-C11, C14, C22 | oracle only |
+| Capture = post-BGP shades as 2bpp tiles | Pan Docs `SGB_VRAM_Transfer.md`; fullsnes `$7800`; X01, C25, C30 | documented |
+| One capture per `_TRN` command | X03, X04 | oracle only |
+| Line-granular colouring | T01, T02 | oracle only |
+| Mask per output frame; held = last output | T03-T06, C39-C41 | oracle only |
+| Mask values | Pan Docs `SGB_Command_System.md`; C33-C36 | documented |
+| ICON_EN bit 2 suppresses packets | Pan Docs | contradicted by the oracle (C43) |
+| OBJ_TRN masks the bottom row | Pan Docs | contradicted by the oracle (C42) |
+| SGB keeps the picture while the LCD is off | Pan Docs `LCDC.md`, MASK_EN tip | contradicted by the oracle (T07: white); PPU path, not this plan |
+| Border format | Pan Docs; fullsnes | documented; unobservable here |
+| Map bits 8-9, palettes outside 4-6, priority, backdrop colour, the 29th row | Pan Docs (29th row); SameBoy only for the rest | unobservable here |
+
+### Oracle-only behaviours and what would settle them
+
+| Behaviour | What would settle it |
+|---|---|
+| Sampling only on leaving Space; level start while Waiting | an SGB run of a ROM sending R14-R20 and R23-R29 style sequences, then a visible PAL01 |
+| Stop 1 discards; length 0 = 1; the `$F1` mask | an SGB run: P1(PAL01) then nothing; a length-0 PAL01; `$FD`/`$F2` headers before a PAL01 |
+| Drop of the pending command on a malformed packet | an SGB run: a 2-packet ATTR_BLK's first packet, a malformed packet, then a PAL01 (both outcomes are visible) |
+| Mode-2 entry from 2 players and exit | MLT_REQ reads on an SGB, extending `command_mlt_req` with M02-M06, M15, M16 |
+| Field masks (coordinates, ctrl, palette byte, file number, ID, MASK_EN, style) | per-command SGB runs with the high bits set |
+| PAL_SET colour 0 source | a PAL_SET of four system palettes with different colour 0 on an SGB |
+| ATTR_CHR at the grid edge; sets past the received bytes | ATTR_CHR from (15, 17), and an ATTR_BLK with N larger than its packets hold, on an SGB |
+| Line-granular colouring, per-frame mask, held picture | none on hardware: the SNES shows frames a frame or more late and through its own buffers, so these are the emulator's choices; the oracle is the reference |
+| Border details | the plan's task 1 (a bordered-frame observable in the oracle), then an SGB photo of a border with those bits set |
+| ICON_EN bit 2, OBJ_TRN, LCD-off picture | the oracle departs from Pan Docs; keeping the oracle's behaviour is the gate, changing it is a separate decision |
+
+### Test-ROM families
+
+- SameSuite `sgb/command_mlt_req` (24 rows) and
+  `sgb/command_mlt_req_1_incrementing` (8 rows): the receiver and player
+  select laws above predict every row (`samesuite-sgb.tsv`, replayed by a
+  model of this specification), and the oracle produces the same values on
+  `sgb` and `sgb2`. No row is unpredicted.
+- mooneye `boot_regs-sgb`, `boot_regs-sgb2`, `boot_hwio-S`, `boot_div-S`,
+  `boot_div2-S`: post-boot state. This specification touches only
+  `boot_hwio-S`'s `$FF00` row (`$FF`: the ID nibble `$F` at index 0; the
+  cartridge is locked, `$146` = `$00`). The oracle passes all of them on
+  `sgb` and `sgb2` (Fibonacci registers in the `--dump` step records).
+
+### Against the plan's evidence map
+
+The gaps it lists stand, now measured: the stop-bit discard (R02) and the
+`$F1` rule (A05, A06) are oracle only; the border's bits 8-9 and backdrop are
+not observable with this oracle. Added to the open list: the drop of a
+pending command, the level start while Waiting, ICON_EN, OBJ_TRN, the LCD-off
+picture, line-granular colouring and the per-frame mask. The Design
+section's receiver ("packet count taken from the first packet's header
+byte") moves the count to the command processor, as above.
+
 ## Tasks
 
 ```xml

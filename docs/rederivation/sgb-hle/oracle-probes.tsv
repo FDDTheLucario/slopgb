@@ -1,0 +1,127 @@
+id	area	stimulus	observable	oracle	spec_rule
+R01	receiver	P(PAL01)	fb	applied	packet = start, 128 bits, stop 0
+R02	receiver	P1(PAL01): stop slot 1	fb	not applied	stop 1 discards
+R03	receiver	P-(PAL01): no stop slot, then W4	fb	not applied	delivery only at the stop slot
+R04	receiver	P-(PAL01) W4 then w:20,30	fb	applied	the stop slot waits indefinitely
+R05	receiver	P-(PAL01) then P(PAL01)	fb	second applied	start restarts reception
+R06	receiver	start + 40 other bits, then P(PAL01)	fb	applied	start restarts reception
+R07	receiver	P(PAL01) then w:10,30,20,30,10,30	fb	applied	pulses while waiting for a start are ignored
+R08	receiver	128 bits + stop, no start, from power-on	fb	not applied	reception needs a start
+R09	receiver	P(PAL01) W4, then 128 other bits + stop with no start	fb	second not applied	after a stop slot the receiver waits for a start
+R10	receiver	w:00,30 then P(PAL01)	fb	applied	repeated start harmless
+R11	receiver	w:00,00,00 then the rest of P(PAL01)	fb	applied	a held start is one start
+R12	receiver	stop slot written w:20,20,30	fb	applied	rewriting the same level is no event
+R13	receiver	P(PAL01) with each 1 bit written w:10,10,30,30 and each 0 bit w:20,20,30	fb	applied	only leaving (1,1) is an event
+R14	receiver	bits 33-34 (1,0) written w:10,20,30, two extra 0 bits, stop	fb	= packet with bit 34 dropped	Data1 to Data0 without (1,1) is no event
+R15	receiver	bits 7-8 (0,1) written w:20,10,30, two extra 0 bits, stop	fb	= packet with bit 8 dropped	Data0 to Data1 without (1,1) is no event
+R16	receiver	stop slot w:20 held low, never back to 30, W4	fb	applied	the level is taken when the lines leave (1,1)
+R17	receiver	start written w:00,10,30, then 128 bits + stop	fb	applied, no extra bit	leaving Start is no event
+R18	receiver	start written w:00,20,30, then 128 bits + stop	fb	applied, no extra bit	leaving Start is no event
+R19	receiver	50 bits, w:10,00,30, then 128 bits + stop without start	fb	= no-restart prediction	during reception Data to Start is no start
+R20	receiver	50 bits, w:20,00,30, then 128 bits + stop without start	fb	= no-restart prediction	during reception Data to Start is no start
+R21	receiver	P-(PAL01) then w:00,30	fb	not applied	a start in the stop slot restarts
+R22	receiver	P1(PAL01) then w:20,30	fb	not applied	after a bad stop the receiver waits for a start
+R23	receiver	PRE, then w:20,00,30, then 128 bits + stop without start	fb	applied	while waiting, any write that leaves both lines low is a start
+R24	receiver	PRE, then w:10,00,30, then 128 bits + stop without start	fb	applied	as R23
+R25	receiver	PRE, then w:20,30, then 128 bits + stop without start	fb	not applied	a data level is not a start
+R26	receiver	PRE, then w:20,00,10,30, then 128 bits + stop without start	fb	applied	as R23
+R27	receiver	power-on, w:20,00,30, then 128 bits + stop	fb	applied	power-on state is waiting for a start
+R28	receiver	P1(PAL01), w:20,00,30, then 128 bits + stop	fb	applied	after a bad stop: waiting for a start
+R29	receiver	PRE, then w:00,30,10,00,30, then 128 bits + stop without start	fb	not applied	reception running: Data to Start is no restart
+R30	receiver	PRE with every write OR $CF	fb	= PRE	only bits 4-5 drive the lines
+R31	receiver	P(PAL01) with bits 7-8 (0,1) written w:20,10,30, so 127 bits, then w:20,30	fb	not applied	the 0 is the 128th bit: no stop slot, no delivery
+A01	assembly	PRE P(ATTR_BLK len 2) P(PAL01')	fb	= ATTR_BLK alone	header length counts packets
+A02	assembly	PRE P(ATTR_BLK len 2) P(PAL01') P(PAL01')	fb	= ATTR_BLK then PAL01'	the 2nd packet completes the command
+A03	assembly	PRE P(ATTR_BLK len 2) W8 or W30 P(PAL01')	fb	PAL01' swallowed	no timeout
+A04	assembly	PRE P(PAL01' with length 0)	fb	applied on the first packet	length 0 counts as 1
+A05	assembly	PRE P(header $F1, $F3, $FB, $FD or $FF) P(PAL01')	fb	PAL01' applied	(h & $F1) == $F1 is one packet
+A06	assembly	PRE P(header $F2, $FA, $E3 or $D2) P(PAL01')	fb	PAL01' swallowed	other headers count by length
+A07	assembly	PRE P(ATTR_BLK len 2) P($F3 ...) P(PAL01')	fb	= ATTR_BLK then PAL01'	the $F1 rule reads only a first packet
+A08	assembly	P(header (c<<3)+2, zeros) P(MLT_REQ 1) I R, each c in $00-$1F	ID read	FF for every c	every code honours the length field
+A09	assembly	PRE P(ATTR_BLK len 2) P1(PAL01') P(PAL01')	fb	= PAL01' alone	a bad stop drops the pending command
+A10	assembly	PRE P(ATTR_BLK len 2) P-(PAL01') P(PAL01')	fb	= PAL01' alone	a start after >= 1 bit drops it
+A11	assembly	PRE P(ATTR_BLK len 2), start + 19 bits, P(PAL01')	fb	= PAL01' alone	as A10
+A12	assembly	PRE P(ATTR_BLK len 2), start + one 1 bit or one 0 bit, P(PAL01')	fb	= PAL01' alone	threshold 1 bit
+A13	assembly	PRE P(ATTR_BLK len 2), start + 127 or 128 bits, P(PAL01')	fb	= PAL01' alone	up to the stop slot
+A14	assembly	PRE P(ATTR_BLK len 2) w:00,30 P(PAL01')	fb	PAL01' swallowed	a start after 0 bits keeps it
+A15	assembly	PRE P(ATTR_BLK len 2) w:10,30 P(PAL01')	fb	PAL01' swallowed	pulses while waiting keep it
+A16	assembly	PRE P(ATTR_BLK len 2), then any of w:10,00,30 / 20,00,30 / 00,10,00,30 / 00,10,30 / 00,20,30 / 10,00,10,30 / 00,00,30 / 10,20,30 / 10,00,20,30 / 00,10,20,30 / 20,00,10,30 / 20,00,20,30 / 20,CF,20,30 / DF,30, then P(PAL01')	fb	PAL01' swallowed (all)	no bit after the start
+A17	assembly	PRE P(ATTR_BLK len 2), then any of w:20,00,20,30,10,30 / 10,00,10,30,20,30 / 20,00,20,30,20,30 / 20,00,30,10,30 / 20,CF,20,30,DF,30, then P(PAL01')	fb	= PAL01' alone (all)	start while waiting, one bit, then a start
+M01	MLT_REQ	M1 R R I R W1 R	ID reads	FF FF FE FE	the mode applies at the stop slot
+M02	MLT_REQ	M0 M3 M2 R M3 R	ID reads	FD FD	mode-2 entry from index 1 stores 2; mode 3 keeps it
+M03	MLT_REQ	M0 M3 M2 R M1 R	ID reads	FD FF	2 AND 1 = 0
+M04	MLT_REQ	M0 M3 I M2 R M3 R	ID reads	FD FD	entry from index 2
+M05	MLT_REQ	M0 M3 I I I M2 R M3 R	ID reads	FF FF	entry from index 0
+M06	MLT_REQ	M0 M3 I I M2 R M3 R	ID reads	FF FF	entry from index 3
+M07	MLT_REQ	M3 R, then (I R) x6	ID reads	FF FE FD FC FF FE FD	4-player cycle
+M08	MLT_REQ	M1 R, then (I R) x4	ID reads	FF FE FF FE FF	2-player cycle
+M09	MLT_REQ	M0, then (I R) x3	ID reads	FF FF FF	1 player: index stays 0
+M10	MLT_REQ	M0 M5 R I R	ID reads	FF FE	value AND 3
+M11	MLT_REQ	M0 M7 R I R I R	ID reads	FF FE FD	value AND 3
+M12	MLT_REQ	M0 M$FE R I R	ID reads	FF FF	value AND 3 = 2
+M13	MLT_REQ	M0 M$83 R I R	ID reads	FF FE	value AND 3
+M14	MLT_REQ	M0 P($8A,$01,0...) R I R	ID reads	FF FF	MLT_REQ with length 2 waits for its 2nd packet
+M15	MLT_REQ	M0 M1 I R M2 R I R	ID reads	FE FF FF	mode-2 entry from 2 players, index 0
+M16	MLT_REQ	M0 M1 R M2 R	ID reads	FF FD	mode-2 entry from 2 players, index 1
+M17	MLT_REQ	M1 R I R on a cart with $146 = $00	ID reads	FF FF	locked cart: no packets, no increments
+M18	MLT_REQ	70 random P1 sequences (valid, cut, stop-1, multi-packet, $F1-family packets, raw writes with bits 0-3/6-7 set, reads)	ID reads	all equal to the receiver and MLT law	fuzz
+C01	ATTR_BLK	PRE, random map, 12 random commands of 1-3 sets with ctrl 0-7	fb	= Pan Docs law	inside, border, outside; ctrl 1 and 4 colour the border
+C02	ATTR_BLK	ctrl $09 / $F4	fb	= ctrl 1 / 4	ctrl AND 7
+C03	ATTR_BLK	palette byte $F9	fb	= $39	palette bits 6-7 ignored
+C04	ATTR_BLK	x1 > x2, or y1 > y2	fb	empty box, every cell outside	no swap
+C05	ATTR_BLK	x2 = 40, y1 = 40, x1 = 36	fb	= 8, 8, 4	coordinates AND $1F
+C06	ATTR_BLK	y2 = 30, x1 = 25, x2 = 25	fb	literal	5-bit coordinates past the grid miss
+C07	ATTR_BLK	x1 = x2 = y1 = y2 = 5	fb	one border cell	degenerate box
+C08	ATTR_BLK	count 0	fb	no change	N = 0 runs no set
+C09	ATTR_BLK	length 1, count 3, set 3 = ctrl 4 straddling the packet end	fb	sets 1-2 only	a set runs only if wholly received
+C10	ATTR_BLK	length 2, count 3, set 3 completed by a zero 2nd packet	fb	set 3 runs with coordinates 0	received bytes count
+C11	ATTR_BLK	length 1, count 4 / 18 / 19 / 255, after a 7-packet filler	fb	no set past the received bytes runs	no reads of an earlier command's packets
+C12	ATTR_LIN	PRE, random map, 6 random commands of 1-30 sets	fb	= Pan Docs law, later sets win	ATTR_LIN law
+C13	ATTR_LIN	vertical x = 20, horizontal y = 18, vertical x = 31	fb	no change	off-grid lines ignored
+C14	ATTR_LIN	length 1, count 20	fb	the 14 received sets only	bound by received bytes
+C15	ATTR_LIN	count 0	fb	no change	N = 0 runs no set
+C16	ATTR_DIV	5 random commands; coordinate 25	fb	= Pan Docs law; 25 puts every cell on the low side	ATTR_DIV law
+C17	ATTR_DIV	coordinate 40, both orientations	fb	= 8	coordinate AND $1F
+C18	ATTR_CHR	360 cells from (0,0) style 0 = style 1 column-major = two commands split at cell 100	fb	identical	ATTR_CHR law
+C19	ATTR_CHR	start (15,17) 12 cells style 0; start (19,14) 12 cells style 1	fb	writing stops at the grid edge	no wrap from the last row or column
+C20	ATTR_CHR	start x = 25 style 0; y = 20 style 0; x = 20 style 1	fb	no change	an off-grid start writes nothing
+C21	ATTR_CHR	style byte 2 / 3 / $FF	fb	= 0 / 1 / 1	style AND 1
+C22	ATTR_CHR	count 0; length 1 count 60; length 7 count 400	fb	nothing; 40 cells; 360 cells	bound by count, received bytes, grid
+C23	PAL01-12	PAL01(c0 A) PAL23(c0 B) vs PAL01(c0 B) PAL23(c0 B); PAL23(c0 B) PAL01(c0 A) vs both A	fb	identical, identical	the last colour 0 written is every palette's colour 0
+C24	PAL01-12	PAL03(Q0,Q3), PAL12(Q0,Q3) vs PAL01/PAL23 equivalents	fb	identical	pairs 0-3 and 1-2
+C25	PAL_SET	PAL_TRN(random table), PAL_SET(5,300,511,77) vs PAL01/PAL23 with the same colours	fb	identical	PAL_SET law
+C26	PAL_SET	IDs OR $FE00	fb	identical	ID AND $1FF
+C27	PAL_SET	four IDs whose colour 0 differ	fb	colour 0 = first ID's colour 0	shared colour 0 from palette 0's ID
+C28	PAL_SET	PAL_SET with no PAL_TRN	fb	all black	system palettes power on as 0
+C29	PAL_SET	flags $87 / $07 / $AC / $AD / $CC / $BF	fb	ATF 7 / none / 44 / none / 12 / none, palettes set each time	bit 7 applies ATF (byte AND $3F) if < 45
+C30	ATTR_SET	ATTR_TRN(45 random ATFs), ATTR_SET 0 / 1 / 44 vs ATTR_CHR of the same map	fb	identical	ATF layout
+C31	ATTR_SET	ATTR_SET $2D / $2E / $3F / $7F / $FF	fb	no change	ATF >= 45 ignored
+C32	ATTR_SET	ATTR_SET $85	fb	= ATF 5	bit 7 ignored
+C33	MASK_EN	MASK 1, BGP change, then MASK 0	fb	held, then live	freeze
+C34	MASK_EN	MASK 2 / MASK 3 with a green colour 0	fb	all black / all colour 0	black, colour 0
+C35	MASK_EN	MASK 3, then PAL01 with a red colour 0	fb	all red	colour 0 read at output
+C36	MASK_EN	MASK 4 after MASK 2; MASK 5; MASK 6	fb	live; frozen; black	value AND 3
+C37	MASK_EN	MASK 2, then ATTR_SET $40 / $00 / $6D	fb	cancelled / still black / cancelled with the map unchanged	ATTR_SET bit 6, even with ATF >= 45
+C38	MASK_EN	PAL_TRN, MASK 2, then PAL_SET flags $00 / $40	fb	still black / cancelled	PAL_SET bit 6
+C39	MASK_EN	MASK 1, PAL01 change, MASK 0	fb	held colours unchanged until the cancel	the held picture is fixed colours
+C40	MASK_EN	MASK 2, MASK 1, BGP change	fb	black held	held = last output picture
+C41	MASK_EN	MASK 3 with a black colour 0, MASK 1, colour 0 made red	fb	black held	held = last output picture
+C42	other	OBJ_TRN $C1,$01	fb	no change	no observable effect (Pan Docs: bottom row masked)
+C43	other	ICON_EN $04 then PAL01'; ICON_EN $04, $00, PAL01'; ICON_EN $01, PAL01'	fb	PAL01' applied each time	no packet suppression (Pan Docs: bit 2 suppresses)
+C44	other	SOUND, SOU_TRN, DATA_SND, DATA_TRN, JUMP, ICON_EN, ATRC_EN, TEST_EN, PAL_PRI	every hash	no change beyond CPU timing	SNES-side commands not observed
+C45	border	CHR_TRN of colour-15 tiles, PCT_TRN of a full map on palette 4	fb	no change	the border is not in the 160x144 fb
+C46	power-on	PRE alone vs PRE then ATTR_CHR of an all-0 map	fb	identical	the attribute map powers on as 0
+T01	timing	PAL01' stop slot in LY 50 mode 3 / mode 0	line hashes	line 50 new / line 51 new	a line takes its colours at the end of its mode 3
+T02	timing	ATTR_DIV stop slot in LY 50 mode 3 / mode 0	line hashes	line 50 new / line 51 new	same
+T03	timing	MASK 2 stop slot at LY 50	line hashes	that frame wholly black, lines 0-49 too	mask read at the frame output
+T04	timing	MASK 0 stop slot at LY 50 while frozen	line hashes	that frame wholly live	same
+T05	timing	MASK 1 at LY 50 of the frame whose BGP changed at LY 20	line hashes	that frame = the previous frame	held = previous output
+T06	timing	MASK 2 stop slot at LY 143 (mode 2), LY 144, LY 145	fb	black from the output at the next LY 144	output instant = VBlank start
+T07	timing	LCD off about 12 frames, with mask 0, 2 or 1	fb	white frames in all three	LCD-off output bypasses the composite (not this plan)
+X01	capture	PAL_TRN with BGP $1B	fb	colours = bitwise complement of the table	the capture holds post-BGP shades
+X02	capture	PAL_TRN, BGP flipped k VBlanks after the stop slot, k = 0 / 1 / >= 2	fb	all flipped / row 0 flipped, rows 3, 6, 12 not / none	capture clock (kept code)
+X03	capture	PAL_TRN, ATTR_TRN 0 / 1 / 3 / 6 VBlanks later, static screen	fb	both land	one capture per command
+X04	capture	PAL_TRN; 2 or 4 VBlanks later a BGP flip, then ATTR_TRN	fb	palettes unflipped, ATF flipped	independent captures
+U01	unlock	PAL01 with ($146,$14B) = (03,33) / (03,01) / (00,33) / (02,33) / (13,33) / (03,34)	fb	applied only for (03,33)	unlock rule
+U02	models	PRE, ATTR_BLK, cut ATTR_BLK, on sgb and sgb2	fb	identical hashes	no SGB2 difference
+U03	fuzz	40 random PAL01-PAL12 streams: random lengths, bad stops, cut packets, raw writes	fb	all equal to the receiver and assembly law	fuzz
