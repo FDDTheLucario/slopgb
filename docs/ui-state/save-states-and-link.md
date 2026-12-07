@@ -32,8 +32,8 @@ share one format; no serde/no unsafe):
   last, after the Game Boy side has already parsed cleanly).
 
 The header carries an is-SGB-model `bool` right after the ROM-fingerprint, plus a
-has-coprocessor-tail `bool` written last of all, after the CPU + bus (state v10 —
-any other version is `StateError::BadVersion`, there is no migration): the same ROM
+has-coprocessor-tail `bool` written last of all, after the CPU + bus (since v10;
+every older version still loads, see [Format versions](#format-versions)): the same ROM
 legally runs as SGB (with the SNES tail — the SPC700 and 65C816 plugins' opaque
 blocks, the optional SNES-PPU block, and the mediator's own packet/pacing state —
 appended only when a coprocessor is actually installed) or DMG/CGB (without). An
@@ -45,7 +45,8 @@ opaque `Truncated` (DMG→SGB).
 
 ROM bytes + the debugger fields (watch/prof/exc mask) are **not** serialized.
 `App.path_purpose` routes the shared modal (Load ROM / Save state / Load state);
-`Session::save_state_to`/`load_state_from` do the fs + logging. Verified by a
+`Session::save_state_to`/`load_state_from` do the fs + logging (an older state
+prints `slopgb: migrated a vN save state from <path>`). Verified by a
 whole-machine round-trip oracle (save→fresh→load→run-both byte-identical across
 frame/cycles/regs/memory/audio) + gbtr golden byte-identical.
 
@@ -251,31 +252,106 @@ which BGB waits out); joypad remote control is not sent or applied.
 
 ## Format versions
 
-`STATE_VERSION` (`crates/slopgb-core/src/lib.rs`) is bumped on any layout
-change; older states are rejected, there is no migration.
+`STATE_VERSION` (`crates/slopgb-core/src/lib.rs`) is bumped on any layout or
+meaning change, and **every version since v1 loads** (`lib/savestate.rs`).
 
-- v3 dropped the APU output queues (`samples`/`raw_samples`) from the payload.
-- v6 dropped two retired clock-mode flag bytes from the interconnect + PPU payloads.
-- v7 records an is-SGB-model flag byte right after the header, so a cross-model load is rejected with `StateError::ModelMismatch` instead of silently dropping SGB-only payload.
-- v8 appends the SGB raw-packet tee queue to the joypad payload (the ICD2 mailbox feed; the SNES-fed pad latches stay transient — a live coprocessor re-feeds them on the next step).
-- v10 moves the SNES-coprocessor tail behind its own presence flag at the very end, since the tail exists only when a coprocessor is installed, not per model.
-- v11 adds the PPU's pure-LYC STAT halt mask.
-- v12 adds the renderer's object-fetch abort countdown.
-- v13 adds the OAM scan's one-dot-lagged LCDC.2 snapshot.
-- v18 adds the APU's granule-grid lag and its pending DIV-APU edge.
-- v19 drops the PPU's dispatch-late STAT mask.
-- v20 adds the CGB `tile_sel` glitch countdown.
-- v21 reads each object plane on its own dot.
-- v22 re-shapes the noise channel (SameBoy 1.0.2 counter, `delta`) and adds the square channels' pending trigger delay.
-- v23 adds the CGB fetch step's address latches (map select, SCX, SCY).
-- v24 adds the double-speed `tile_sel` glitch's last-data-byte latch.
-- v25 adds the pending window end (an LCDC.5 clear after a window fetch's first dot).
-- v26 changes no layout: the derived line clock became the default, and the clock is not serialized. A v25 state was recorded on the legacy clock, whose line-start events (VBlank IF, the LYC and OAM rises, the LY change) sit 2-4 dots from the derived ones, so one resumed inside that gap would lose or repeat the event; it is rejected instead.
-- v27 adds the CPU's HALT prefetch latch (the byte read in the M-cycle after a HALT opcode, kept while the halt holds).
-- v28 adds the countdown to the DIV reset of a speed switch taken with an interrupt pending (it lands one or two M-cycles after the STOP).
-- v30 adds the cartridge data bus's last driven byte and the cycle it was driven (an undriven cart read sees it while the bus holds it — `docs/hardware-state/power-on-ram.md` §Open bus).
-- v29 changes no layout: with the LCD off the PPU's LYC interrupt latch and its STAT line level now hold the stopped comparator's result (they were cleared every dot before, the result living in the legacy level fields). A v28 state saved with the LCD off would read a clear LYC flag and could raise a false STAT edge at the next enable; it is rejected instead.
-- v31 also changes, with no layout change: on a CGB the stored object plane dots are the dots the plane addresses form on, one before the reads they used to name, and the tile-data latch holds the last byte read in the $8000 addressing mode (it held the last high-plane byte). A v29 state saved inside an object fetch, or between an LCDC.4 clear and the set that reads the latch, would draw that object or tile from the wrong byte; it is rejected instead.
-- v31 adds the pulse channels' trigger restart hold (the 2 MHz cycles after a trigger during which an envelope clock is lost) and the APU's record of pulse steps in the latest two 2 MHz cycles (what CPU CGB C's PCM12 hides); the APU's grid offset is counted in dots, and its 1 MHz phase keeps running while the APU is off on CPU CGB C.
-- v32 adds the Game Boy Camera mapper payload: RAMG, ROMB, RAMB, the A000-A035 register file, the PHI cycles left in a running or stopped capture, and the photo that capture will write (taken at the trigger). The sensor image is external input and is not saved.
-- v33 adds the MBC7 mapper state (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch and busy timer) and the HuC3 state (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and the HuC1 state (IR mode, banks).
+- **Rule for a new field:** append it in `write_state`, read it behind
+  `if r.version() >= N` (the new `STATE_VERSION`), add its line to the table
+  below and a fixture for the version it retires (`regen.sh`, below). A
+  dropped field is read and discarded for the versions that have it
+  (`r.skip`); a field whose meaning changes is converted when the old value
+  says exactly what the new one is, otherwise dropped. Never reject an older
+  version.
+- **How a field an older stream lacks gets its value:** before reading an older
+  stream, `load_state` installs the serialized state of a machine freshly built
+  on the same cartridge and model (post-boot) — so every absent field holds a
+  fresh machine's value, never the live machine's — then reads the stream over
+  it, each component reading only the fields `r.version()` has. Settings,
+  debugger state and the coprocessor (none of them serialized) stay as they were.
+- **Checks:** the magic; the version (`1..=STATE_VERSION`, else `BadVersion`);
+  the ROM key (v1's has no mapper-shape bytes, `Cartridge::rom_id_v1`); the
+  model (the header flag from v7; the PPU's SGB-view flag for v4-v6); and an
+  older stream must end exactly where its layout does (else `Truncated`), which
+  is what tells v2's two layouts apart.
+- The frontend prints `slopgb: migrated a vN save state from <path>`
+  (`GameBoy::state_migrated_from`); quick-save, rewind and the recovery sidecar
+  always hold the current version and take the same path as before.
+
+Each version's layout is the one the last commit writing it had; the commit is
+the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
+(`ppu/render/state.rs`), APU (`apu/state.rs` + channels), joypad, interconnect
+(IC).
+
+| v | Last commit | Change |
+|---|---|---|
+| 1 | `fc83c952` | First format (BGB-UI line). ROM key: title, header + global checksum, ROM length (23 bytes). APU ends with its two output queues. |
+| 2 | `855b650b` | BGB-UI line: v1's layout, the ROM key gains cartridge type + ROM/RAM size (26 bytes). |
+| 2 | `f2ec2947` | Merged core (same number, own layout). IC: the cycle clock, two clock-mode flags, the HALT/ack block (`m0_halt_hold` … `halt_ly_phase`), `deferred_squash`. PPU: `lcd_regs_written`, the FF41 write engine (`eng_stat` … `m0sh_dot`), `dhalf` / `lcd_phase_hd` / `sb_dsa8` / `lcd_shift_dots`, `stat_rise_oam` / `stat_rise_m0` / `read_carried`, `flip_dot` / `vis_early` / `vis_hold_until`, `mode_for_interrupt` / `mfi_m0_prev` / `stat_update` / `lyc_interrupt_line`, the two clock-mode flags, the access flips as dot offsets (flags in v1), `pal_open_dot`, the WY shadows `wy_trig_sb{,_line,_dot,_raw}` / `wy_xline_trig`, the STOP anchors + `lcd_enable_in_ds`, `vram_wr_line/dot`, `render_lcdc`, `render_lcdc_pending`. Render: `hunt_match_dot`, the window pre-draw abort / re-enable / enable / WX / SCX write dots, `wx_match_dot/scx`. |
+| 3 | `ef5ece70` | Drops the APU output queues. |
+| 4 | `64defa29` | PPU: the SGB view behind a presence flag. SGB models end with the SNES APU's block (the core's SPC700 + S-DSP; from v7 a plugin pair could stand in). |
+| 5 | `51f635fc` | Drops one clock-mode flag (IC + PPU; the PPU's slot holds the eager-value flag). PPU: `eng_stat_half`, `halt_refetch`, `l153_lyc_write_dot`. |
+| 6 | `261203b7` | Drops the other clock-mode flag (IC + PPU) and the eager-value flag. |
+| 7 | `d2f453b1` | Header: SNES-APU-present flag after the ROM key (set on SGB models). |
+| 8 | `708a2002` | Joypad: the SGB raw packet tee queue. |
+| 9 | `95729dc0` | SGB view: the `*_TRN` capture countdown. Cart: the MBC6 mapper (MBC6 carts only). |
+| 10 | `cf525aab` | Header flag becomes is-SGB-model; the core's SNES tail goes; the coprocessor tail sits behind a presence flag at the end. |
+| 11 | `049634e8^` | PPU: `lyc_rise` (the pure-LYC STAT halt mask). |
+| 12 | `529015e5^` | Render: `obj_abort` + slot. PPU: `obj_en_lag`. |
+| 13 | `f6159046^` | PPU: `scan_obj_size` (the OAM scan's lagged LCDC.2). |
+| 14 | `642b8611^` | PPU: SameBoy's `wy_check` replaces `wy_latch`, `wy2`, `wy2_delay` and the WY shadows with `wy_triggered` + `wy_check_in`. Render: `win_pending_until`. |
+| 15 | `d4b10eab^` | Render: `win_disabled_line`. |
+| 16 | `1ae91f1b^` | PPU: `wy_trig_dot`. |
+| 17 | `8f729584^` | PPU: `irq_done`. |
+| 18 | `b0a85ad3^` | APU: the 2 MHz granule-grid `lag` and the pending DIV-APU edge. |
+| 19 | `c8403fb8^` | Drops the PPU's late STAT flag and the IC's late STAT IF copy. |
+| 20 | `e3f31223^` | PPU: the CGB `tile_sel_glitch` countdown. |
+| 21 | `eda73bb4^` | Render: each object's plane dots and low byte (`obj_lo_at`, `obj_hi_at`, `obj_lo`). |
+| 22 | `3906dc69^` | Noise: four counter flags become SameBoy 1.0.2's `delta`. Pulse: the trigger `delay`. |
+| 23 | `e50f5360^` | Render: the CGB fetch address latches `t_lcdc`, `t_scx`, `t_scy`. |
+| 24 | `36c0e5e6^` | Render: `sel_glitch_data` (the double-speed `tile_sel` glitch's data byte). |
+| 25 | `b48c24f2^` | Render: `win_end_pending`. Late in v25 the IC's `m0_halt_hold` / `halt_ly_phase` bytes were re-meant in place as `halt_entry_if` / `halt_exit_gate`. |
+| 26 | `8e2a4698^` | No layout change: the derived line clock became the default (the clock is not serialized). |
+| 27 | `6c266f90^` | CPU: the HALT prefetch latch `halt_ir`. |
+| 28 | `26e38286^` | IC: `stop_div_reset_in` (a pending-IRQ speed switch's DIV reset). |
+| 29 | `02e99331^` | No layout change: with the LCD off the LYC latch and STAT line hold the stopped comparator (they were held low, the result in `cmp`). |
+| 30 | `fd9483d4^` | IC: the cart data bus's last byte + its cycle (`ext_bus`, `ext_bus_at`). Late in v30, on a CGB, the object plane dots became the address dots and the tile-data latch the last $8000-mode byte. |
+| 31 | `2c4a54af^` | Pulse: `envelope_hold`. APU: `pulse_rise`; `lag` counted in dots. |
+| 32 | `48898c65^` | Cart: the Game Boy Camera mapper (Camera carts only). |
+| 33 | current | Cart: the MBC7 (enables, ROM bank, tilt input and latches, the EEPROM array, pins, instruction phase, EWEN latch, busy timer), HuC3 (mode, banks, mailbox, the 256 MCU nybbles, access address, sub-minute counter) and HuC1 (IR mode, banks) mappers. Those carts were rejected before, so no older state holds them. |
+
+**Migrations that are not a plain default** (everything else absent takes the
+fresh machine's value):
+
+| Field | Versions | Choice |
+|---|---|---|
+| `render_lcdc`, `eng_stat` | 1 | Converted: v1 had one LCDC / STAT copy, so the new copies start equal to `lcdc` / `stat_en`. |
+| the access flips | 1 | Dropped: v1's flags say nothing about the dot offsets that replaced them. |
+| the v2 tie | 2 | The merged layout is tried first; a stream that does not end where it should is read again as the BGB-UI line's (v1's layout, v2's key). |
+| the SNES tail | 4-9 (SGB) | Dropped: today's coprocessor cannot read that block. An installed coprocessor keeps running from where it is. |
+| WY latches | 1-13 | Dropped: the sampled latches do not convert to `wy_check`'s; the new latch is set again at the next frame. |
+| noise counter flags | 1-21 | Dropped: none of the four maps onto 1.0.2's `delta`. |
+| `halt_entry_if`, `halt_exit_gate` | 2-25 | Dropped: up to v25 the bytes may hold the HALT state they replaced. |
+| line clock | 1-25 | Loads on the derived clock as saved: a state taken within the 2-4 dots where the legacy line-start events (VBlank IF, the LYC and OAM rises, the LY change) differ loses or repeats that one event. |
+| `lyc_interrupt_line`, STAT line | 1-28 | Converted (LCD off, derived clock): both take the comparator result `cmp` held. |
+| `obj_lo_at`, `obj_hi_at` | 21-30 | Converted (CGB, derived clock): one dot earlier, the address dot. |
+| `sel_glitch_data` | 24-30 | Dropped (derived clock): a high-plane byte cannot be told from a $8000-mode one. |
+| APU `lag`, pending edge offset | 18-30 | Kept: equal at single speed; in double speed an offset of 0 or 1 lands an edge in the same granule in cycles or dots. |
+
+**Not loadable:** layouts that only lived beside a version's main one — the
+half-dot branch's v3 (`16ebf557`), the four hours v4 had after the July merge
+(`a87c9fb8`, v5's half-dot fields with v4's flags), and the first MBC6 build's
+v9 (MBC6 carts only, before `busy`). They fail the end-of-stream check; an SGB
+one, whose old SNES tail is dropped unchecked, may load wrong.
+
+**Fixtures:** `crates/slopgb-core/tests/savestate_fixtures/` holds a real state
+recorded by each version's own code (`regen.sh` extracts each commit above with
+`git archive`, builds `mkstate.rs` against it and runs the fixture ROM in
+`fixture.rs` to a mid-line save point) for v1-v31, both v2 layouts, DMG and CGB,
+plus SGB for v4, v7, v9 and v10: 68 states, packed by `mkstate.rs` to ~230 KB in
+all. `tests/savestate_migration.rs` loads each, checks it restores the recorded
+machine (counters, registers, frame, every RAM, the plain IO registers) and runs
+it 30 frames to the same frame, registers and cycle count as the newest
+fixture; that the stream's absent fields come out the same whatever machine it
+was loaded into; and that every version below the current one has a fixture.
+When `STATE_VERSION` is bumped, add the retired version's line to `regen.sh`
+(its last commit) and run `regen.sh <label>`.

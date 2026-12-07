@@ -480,8 +480,10 @@ declared `export` name.
 
 ## Save states
 
-Two independent flags sit in the state (format **v10** — `STATE_VERSION`; a state
-written by any other version is rejected outright, there is no migration):
+Two independent flags sit in the state (since format **v10**; an older state
+still loads, its SGB model checked by v7-v9's SNES-APU flag or the PPU's
+SGB-view flag, and a v4-v9 SNES-APU tail dropped —
+`docs/ui-state/save-states-and-link.md` § Format versions):
 
 - an **is-SGB-model** byte right after the header — the PPU carries an SGB view
   on `Model::Sgb`/`Sgb2` and not elsewhere, so a cross-model load is rejected as

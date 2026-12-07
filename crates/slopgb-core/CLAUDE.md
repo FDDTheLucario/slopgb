@@ -21,9 +21,13 @@ save-state `Reader`/`Writer`/`StateError`, no chip code. Read
   (`ppu/sgb/`) are core HLE; everything SNES-side comes through the
   `sgb::AudioCoprocessor` slot, which starts `None` and only
   `set_audio_coprocessor` (SGB/SGB2) fills.
-- Save states: bump `STATE_VERSION` (`lib.rs`) when the stream changes and add a
-  line to `docs/ui-state/save-states-and-link.md`. Older states are rejected;
-  there is no migration.
+- Save states: every older version must keep loading. When the stream
+  changes, bump `STATE_VERSION` (`lib.rs`), append the new field and read it
+  behind `if r.version() >= N` (absent, it keeps a fresh machine's value);
+  skip a dropped field for the versions that have it; convert a re-meant one
+  only when exact, else drop it. Add a line to the version table in
+  `docs/ui-state/save-states-and-link.md` and the retired version's fixture
+  (`tests/savestate_fixtures/regen.sh`).
 
 ## Hardware questions
 
