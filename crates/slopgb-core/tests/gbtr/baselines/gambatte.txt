@@ -95,12 +95,16 @@
 #    ch1_init_reset_sweep_counter comment below).
 # E. 2016-era wilbertpol expectation chains — lives entirely in
 #    baselines/wilbertpol.txt (the intr_2_mode0 *_nops + -C families).
-# F. Asset/build defects + hardware-faithful divergences. Two policies:
-#    (1) KEEP-BASELINED (still asserted-fail — SameBoy-compat suites, never
-#    drop a test SameBoy passes): blargg oam_bug 7-timing_effect (defective
-#    single build; the howto-verified combined oam_bug.gb passes),
-#    gbmicrotest dma_basic (self-overwriting result block) and
-#    oam_int_if_level_d (real DMG-vs-AGS divergence).
+# F. Asset/build defects + hardware-faithful divergences. No row of this
+#    class is baselined; its ROMs are exempt or leg-dropped, with the
+#    evidence at each suite's list:
+#    (1) EXEMPT 2026-12 (cannot pass on hardware as built): blargg oam_bug
+#    7-timing_effect (the single overruns its own text buffer; the
+#    howto-verified combined oam_bug.gb passes) → DEFECTIVE in blargg.rs;
+#    gbmicrotest dma_basic (stores no verdict) → TESTBENCHES, and
+#    halt_op_dupe_delay + stat_write_glitch_l154_d (unreachable expected
+#    values) → STALE_EXPECTATIONS in gbmicrotest.rs, whose corrected builds
+#    run from roms/gbmicrotest-fixed/.
 #    (2) TOSSED 2026-06 (exempted/leg-dropped, no longer run — defective
 #    Hacktix suites + defective reference-PNG assets, not in SameBoy's
 #    pass-all set): bully ×2 (real DMG fails its own reference; CGB

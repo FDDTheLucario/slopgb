@@ -1271,11 +1271,13 @@ Rows these recovered: `halt/late_m0int_halt_m0stat_scx3_2b`,
 `lycdisable_ff45_scx2_2`, `lycdisable_ff45_scx3_2` [Cgb]; the fourteen
 `dma/hdma_*` rows and mealybug `dma/hdma_timing-C` listed in `dma.md`.
 
-Interrupt-side rows still failing with the flag on (all fail on both clocks):
-
-| rows | needs |
-|---|---|
-| gbmicrotest `halt_op_dupe_delay`, `stat_write_glitch_l154_d`, `dma_basic` [Dmg], blargg `oam_bug/7-timing_effect` | asset defects, not timing: `halt_op_dupe_delay` reads DIV 63 M-cycles after resetting it and expects `55` (DIV can only be 0 or 1 there; ours is 1); `stat_write_glitch_l154_d` expects FF0F = `E0` a frame after its only FF0F write, with IE 0 and no handler, so VBlank's bit is set on any machine that passes `vblank2_int_if_b` (its sibling `_c`, the same write on the same dot after an FF0F clear, expects and gets `E0`) |
+No interrupt-side row is left failing. Four ROMs that failed on both clocks
+for reasons other than timing are exempt, with the evidence at each list:
+gbmicrotest `dma_basic` (stores no verdict), `halt_op_dupe_delay` and
+`stat_write_glitch_l154_d` (expected values their own code cannot produce;
+the corrected builds in `roms/gbmicrotest-fixed/` pass) in
+`tests/gbtr/gbmicrotest.rs`, and blargg `oam_bug/7-timing_effect` (the
+single overruns its own text buffer) in `tests/gbtr/blargg.rs`.
 
 **CGB writes (pulled forward from stage 6).** A CGB write takes effect two
 dots after its sample, a DMG one on it, and a write landing on an event is too

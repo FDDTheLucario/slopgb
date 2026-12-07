@@ -34,8 +34,9 @@ census loses nothing; deleting a legacy compensation counts as progress.
 | E. The speed switch's TIMA edge on CPU CGB E | 1 | lifted (one reset instant, the divider carry cut) |
 | F. DMG STAT / LYC writes | 4 | all lifted |
 
-The floor census holds 21 rows: 17 hardware-pass rows SameBoy also fails,
-and 4 asset defects. No failing row is one SameBoy passes.
+The floor census holds 17 rows, all hardware-pass rows SameBoy also fails;
+the 4 asset defects are exempt ([`test-status.md`](test-status.md)). No
+failing row is one SameBoy passes.
 
 ## Test ROM sources
 

@@ -21,7 +21,16 @@
   - passing/orphaned entry = stale
   - both fail the run.
 - A whole-collection inventory guard pins every on-disk ROM claimed-or-exempt exactly once.
-- 21 baselined floor cases (per-suite below), all 226 suite tests green.
+- 17 baselined floor cases (per-suite below), all 229 suite tests green.
+- Four shipped ROMs cannot pass on hardware as built and are exempt, with the
+  evidence at each list: gbmicrotest `dma_basic` (`TESTBENCHES`: it stores no
+  verdict), `halt_op_dupe_delay` and `stat_write_glitch_l154_d`
+  (`STALE_EXPECTATIONS`: the expected value is unreachable), blargg
+  `oam_bug/rom_singles/7-timing_effect` (`DEFECTIVE`: the single overruns its
+  own text buffer). The two stale expectations run as corrected builds from
+  `roms/gbmicrotest-fixed/` (`corrected_fixtures_pass`); the blargg single
+  passes with its text mirror stubbed
+  (`oam_bug_timing_effect_single_overruns_its_text`).
 - Every harness machine and the golden power up with
   `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); twenty DMG ROMs
   that depend on OAM they never write get an OAM-only clear (gbmicrotest
@@ -30,24 +39,24 @@
   rows that move.
 - The counts are the default `LineClock::Derived` line clock's
   ([`line-start-timeline.md`](line-start-timeline.md)). `SLOPGB_LINE_CLOCK=legacy`
-  runs the harness on the legacy clock for A/B scoring: its census fails 248
-  cases, the 21 below plus 227 the derived rules recovered (the APU's derived
+  runs the harness on the legacy clock for A/B scoring: its census fails 244
+  cases, the 17 below plus 227 the derived rules recovered (the APU's derived
   rules ride the same switch), so that run trips the stale-entry ratchet by
   design.
 
 ### Per-suite breakdown (cases/baselined)
 
 Counted from a `SLOPGB_GBTR_CENSUS` dump of the full run (2026-12-06): one
-row is one rom×model case; 7216 cases, 21 baselined. Re-count after any lift
+row is one rom×model case; 7212 cases, 17 baselined. Re-count after any lift
 (`awk` over the dump) rather than editing by hand.
 
 | Suite | Cases | Baselined |
 |---|---|---|
 | acid | 4 | 0 |
 | age | 84 | 0 |
-| blargg | 82 | 1 |
+| blargg | 81 | 0 |
 | gambatte | 5272 | 16 |
-| gbmicrotest | 483 | 3 |
+| gbmicrotest | 480 | 0 |
 | mealybug | 55 | 1 |
 | mooneye2022 | 559 | 0 |
 | same-suite | 92 | 0 |
@@ -66,7 +75,7 @@ row is one rom×model case; 7216 cases, 21 baselined. Re-count after any lift
 
 ## Unit tests & ROM availability
 
-- All subsystems implemented; 1030 core unit tests (`cargo test -p slopgb-core --lib`).
+- All subsystems implemented; 1066 core unit tests (`cargo test -p slopgb-core --lib`).
 - Missing test ROMs skip silently unless `SLOPGB_REQUIRE_ROMS=1` (set in CI) — run `test-roms/download.sh` first.
 
 ## The age ladders — decoded
