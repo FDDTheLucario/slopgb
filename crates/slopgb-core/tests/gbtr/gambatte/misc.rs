@@ -13,7 +13,7 @@ use super::*;
 ///   - `m0int_m3stat_2` → out0 (mode 0) — anchored off a *mode-0* STAT IRQ.
 ///
 /// The post-tick FF41 read (`Ppu::derived_stat`) + the `StatUpdate` engine +
-/// the halt-late masks separate the pair (`m2int`→3 ∧ `m0int`→0) on both
+/// the halt wake sampling separate the pair (`m2int`→3 ∧ `m0int`→0) on both
 /// models while the mooneye `intr_2_mode0_timing` timing holds.
 #[test]
 fn kernel_pair_matches_sameboy_target() {
@@ -48,11 +48,9 @@ fn kernel_pair_matches_sameboy_target() {
     }
 }
 
-/// The IME=1 halt-entry rewind (`halt_entry_rewind_impl`).
-///
-/// HALT is not entered when `IE & IF` is already nonzero at the entry view:
-/// PC is decremented instead, so the dispatched ISR returns *into* the HALT and it
-/// re-executes with the IF bit consumed.
+/// The IME=1 halt-entry rewind (`halt_entry_rewind_impl`): a HALT with
+/// `IE & IF` already set does not halt, and the dispatched handler returns
+/// into it.
 ///
 /// `ifandie_ei_halt_sra` exercises it: `EI; HALT` with `IE & IF` already set,
 /// so the entry view must rewind (out0A both models).
@@ -76,20 +74,14 @@ fn eager_halt_entry_rewind_passes() {
     }
 }
 
-/// The halt-entry `t0+4` VALUE peek (`Ppu::stat_m0_rise_within`).
-///
-/// The halt samples `IE & IF` *after* the prefetch read walked
-/// the machine through the HALT fetch M-cycle (t0+4), so a mode-0 STAT rise
-/// landing inside the fetch must arm the rewind. Reconstructing the rise's
-/// VALUE at t0+4 rather than advancing the clock keeps machine time honest
-/// (advancing would tick the timers 4 T early and break the TIMA-counted
-/// `int_hblank_halt` rows). DMG-scoped: see the note in `halt_entry_impl` on
-/// the CGB `_3b` skip-path.
+/// A mode-0 STAT rise landing inside HALT's own fetch M-cycle must arm the
+/// halt-entry decision (DMG; the TIMA-counted `int_hblank_halt` rows pin that
+/// the clock is not advanced to see it).
 #[test]
-fn eager_halt_entry_m0_peek_passes_dmg() {
+fn eager_halt_entry_m0_rise_passes_dmg() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_halt_entry_m0_peek",
+            "eager_halt_entry_m0_rise",
             "game-boy-test-roms collection not present",
         );
         return;

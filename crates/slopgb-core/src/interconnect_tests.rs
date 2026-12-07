@@ -10,7 +10,7 @@ use super::*;
 
 // ---- halt-exit IE & IF sampling (Bus::pending_halt_wake) ------------
 
-// ---- dispatch-ack source sync-ahead ---------------------------------
+// ---- dispatch acknowledge ---------------------------------------------
 
 // ---- tick-then-access -----------------------------------------------
 

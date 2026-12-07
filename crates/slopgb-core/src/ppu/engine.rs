@@ -41,7 +41,6 @@ impl Ppu {
             line: 0,
             dot: 0,
             dhalf: 0,
-            sb_dsa8: 0,
             glitch_line: false,
             frame_skip: false,
             pending_if: 0,
@@ -49,9 +48,7 @@ impl Ppu {
             mode_for_interrupt: 0,
             stat_update: crate::stat_update::StatUpdate::new(),
             lyc_interrupt_line: false,
-            m0_rise: false,
             lyc_ev_m_staged: None,
-            stat_halt_late: false,
             line_render_done: true,
             irq_done: true,
             flip_dot: 0,
@@ -149,8 +146,6 @@ impl Ppu {
             self.eng_stat_pending = None;
             return std::mem::take(&mut self.pending_if);
         }
-        // The double-speed alignment shadow (see `sb_dsa8`).
-        self.sb_dsa8 = (self.sb_dsa8 + 2) & 7;
         self.dot += 1;
         // A CGB WY write or LCDC.5 enable on its way lands before the line
         // wrap.
@@ -294,19 +289,6 @@ impl Ppu {
         self.dhalf == 0
     }
 
-    /// The double-speed alignment shadow, mod 8 (see
-    /// [`Self::sb_dsa8`]). Read by the STOP leave shift; the −4-per-pause
-    /// correction is applied by [`Self::dsa_pause_correction`].
-    pub(crate) fn sb_dsa(&self) -> u8 {
-        self.sb_dsa8
-    }
-
-    /// Apply the per-STOP-pause alignment correction (−4 mod 8, the measured
-    /// SameBoy-vs-slopgb pause delta).
-    pub(crate) fn dsa_pause_correction(&mut self) {
-        self.sb_dsa8 = (self.sb_dsa8 + 4) & 7;
-    }
-
     fn step_dot(&mut self) {
         if self.dot == 4 {
             // The mode-0 IRQ source level (raised by the previous line's
@@ -349,10 +331,7 @@ impl Ppu {
         // VBlank IF: `p (3, 4]`.
         if self.line == 144 && self.dot == line_clock::LINE_IRQ_DOT {
             // VBlank interrupt: 4 dots after LY becomes 144, together with the
-            // visible mode 1 (TCAGBD; `vblank_stat_intr-GS`). A vblank-vector
-            // ack 1-2 dots earlier is merged by the interconnect's
-            // `ack_squash_dots` window, not here
-            // (`lycint_vblankirq_late_retrigger_2`).
+            // visible mode 1 (TCAGBD; `vblank_stat_intr-GS`).
             self.pending_if |= IF_VBLANK;
         }
     }

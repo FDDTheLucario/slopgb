@@ -46,8 +46,7 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // `pending()` view (see `Bus::pending_halt_wake`): an IF bit
         // committed after it — in practice the timer reload's IF — keeps
         // the CPU halted one more cycle. The same sample feeds both the
-        // IME=1 dispatch and the IME=0 resume (one interrupt sample serves
-        // both paths).
+        // IME=1 dispatch and the IME=0 resume.
         if bus.pending_halt_wake_mid() == 0 {
             cpu.regs.pc = pc_before;
             cpu.halt_ir.get_or_insert(opcode);
@@ -210,8 +209,7 @@ fn dispatch_interrupt(cpu: &mut Cpu, bus: &mut impl Bus) {
     let low_addr = cpu.regs.sp;
     // A low push onto IF itself is read OLD — the vector comes from the
     // pre-push flags, the acknowledge below then clears its bit out of the
-    // pushed value (gambatte
-    // irq_precedence/late_if_via_sp_if_1, want FD).
+    // pushed value (gambatte irq_precedence/late_if_via_sp_if_1, want FD).
     let if_pre_push = (low_addr == 0xFF0F).then(|| bus.iflags());
     bus.write(low_addr, pc as u8);
     // IF is sampled *after* the low push, one M-cycle later than IE: a
@@ -526,13 +524,13 @@ fn op_stop(cpu: &mut Cpu, bus: &mut impl Bus) {
     // Per the STOP flowchart in Pan Docs ("Using the STOP Instruction"):
     // with no interrupt pending STOP is a 2-byte opcode and the byte after
     // it is skipped — at the cost of a real read M-cycle, performed inside
-    // `Bus::stop`, gated on no pending interrupt; with IE & IF != 0 it stays a 1-byte
+    // `Bus::stop`; with IE & IF != 0 it stays a 1-byte
     // opcode with no read. Branches not modelled (the joypad input state
     // is not visible through `Bus`): a held button turns STOP into a
     // 1-byte HALT (or a plain 1-byte NOP if an interrupt is also pending).
     // An armed speed switch with an interrupt pending switches at once and
     // the dispatch follows the opcode, one M-cycle later on CPU CGB E (age
-    // `caution/spsw-interrupts-*`; `Interconnect::stop_div_reset_step`).
+    // `caution/spsw-interrupts-*`).
     let pending = bus.pending() != 0;
     let skipped = cpu.regs.pc;
     if !pending {

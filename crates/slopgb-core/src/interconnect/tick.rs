@@ -5,35 +5,13 @@
 
 use super::*;
 
-/// IF bit 0 (VBlank).
-const IF_VBLANK_BIT: u8 = 0x01;
-
 impl Interconnect {
-    /// This M-cycle's dispatch-ack timer/serial squash mask: `ack_squash_mask
-    /// & 0x0C` while the sync-ahead window is open (stepping its countdown),
-    /// else 0. Consumed once per `tick_machine` (see the `ack_squash_*` fields).
-    fn take_ack_squash_tick_mask(&mut self) -> u8 {
-        if self.ack_squash_ticks > 0 {
-            self.ack_squash_ticks -= 1;
-            self.ack_squash_mask & 0x0C
-        } else {
-            0
-        }
-    }
-
     /// Advance the whole machine by one CPU M-cycle (docs/ARCHITECTURE.md
     /// §Timing: timer, OAM DMA engine, PPU dots, APU, serial, joypad; IF bits
     /// OR-ed in as produced). VRAM DMA is *not* serviced here: `Bus::run_dma`
     /// drives it (`service_vram_dma`), since a block steals cycles around
     /// the CPU's own bus access.
     pub(super) fn tick_machine(&mut self) {
-        self.tick_machine_ppu_held(0);
-    }
-
-    /// [`Self::tick_machine`] with the PPU standing still for the cycle's
-    /// first `hold` half-dots (a speed switch's pause, see
-    /// `Ppu::derived_switch_hd`).
-    pub(super) fn tick_machine_ppu_held(&mut self, mut hold: u8) {
         let dots: u64 = if self.double_speed { 2 } else { 4 };
         self.cycles += dots;
         // Read-only diagnostic (GB-CPU-usage meter): the fraction of elapsed
@@ -42,40 +20,20 @@ impl Interconnect {
         if self.cpu_halted {
             self.halt_cycles += dots;
         }
-        // Dispatch-ack sync-ahead window for this tick (see `ack`):
-        // timer/serial sets produced by an in-window tick are consumed
-        // by the preceding ack instead of re-raising IF.
-        let tick_squash = self.take_ack_squash_tick_mask();
         let t = self.timer.tick();
-        // IF reads must see a second-half commit within its own cycle
-        // (mooneye tima_reload access sequences) — only the halt-exit
-        // sampling misses it, via the `if_late` mask.
-        let t_iff = t.iff & IF_MASK & !tick_squash;
-        self.intf |= t_iff;
-        self.if_late = if t.late { t_iff } else { 0 };
+        self.irq_fold_timer(t);
         self.oam_dma_tick();
         self.vram_dma_mcycle_head();
         // Advance the M-cycle one CPU cc at a time (cc=1..=4), advancing the
         // PPU per 8-MHz half-dot (2 per dot SS, 1 DS) and folding on the
-        // dot-completing half. Each event edge is stamped with its dot's
-        // [`cc_eighth`]. `cycles` is bumped once above (`dots`), so no per-dot
-        // bump here.
+        // dot-completing half. `cycles` is bumped once above (`dots`), so no
+        // per-dot bump here.
         for cc in 1..=4u8 {
-            // Repay a WriteCpu-conflict engine write's borrowed dot: the
-            // previous `Bus::write` ticked cc-1's PPU dot ahead of its
-            // `write_no_tick` (the write commits 1 T into the
-            // M-cycle), so skip it here to restore CPU/PPU phase.
-            // A borrowed dot is two of a double-speed M-cycle's four steps.
-            if self.eager_wr_borrow && (cc == 1 || (cc == 2 && self.double_speed)) {
-                self.eager_wr_borrow = cc == 1 && self.double_speed;
+            if self.irq_write_lead_repays(cc) {
                 continue;
             }
             let half_dots = if self.double_speed { 1 } else { 2 };
             for _ in 0..half_dots {
-                if hold > 0 {
-                    hold -= 1;
-                    continue;
-                }
                 let ppu_if = self.ppu.tick_half();
                 if self.ppu.dot_completed() {
                     self.fold_ppu_events(ppu_if, cc);
@@ -85,78 +43,25 @@ impl Interconnect {
         self.vram_dma_mcycle_tail();
         let div = self.timer.div_counter();
         self.apu.tick(div, self.double_speed);
-        self.intf |= self.serial.tick(div) & IF_MASK & !tick_squash;
+        let serial_if = self.serial.tick(div);
+        self.irq_fold_serial(serial_if);
         self.intf |= self.joypad.take_irq() & IF_MASK;
         // RTC wall time is dot time (2 dots per M-cycle in double speed).
         self.cart.tick_time(dots as u32);
         // The cartridge PHI pin runs at the CPU clock: one pulse per M-cycle
         // in either speed (Pan Docs "Game Boy Camera" timing).
         self.cart.tick_phi();
-        self.stop_div_reset_step();
+        self.irq_mcycle_end();
         self.trace_mcycle();
     }
 
-    /// Fold a completed PPU dot's IF bits, halt-late masks, accessibility/STAT
-    /// edge stamps and the VRAM DMA hooks into the machine state for
-    /// cc `cc` (1..=4). `ppu_if` is the raw IF the PPU tick returned. Called by
-    /// the half-dot loop in `tick_machine` (once per completed PPU dot).
+    /// Fold a completed PPU dot's IF bits into IF ([`Self::irq_fold_ppu`]) and
+    /// run the VRAM DMA hooks for cc `cc` (1..=4). `ppu_if` is the raw IF the
+    /// PPU tick returned. Called by the half-dot loop in `tick_machine` (once
+    /// per completed PPU dot).
     pub(super) fn fold_ppu_events(&mut self, ppu_if: u8, cc: u8) {
-        {
-            // STAT/VBlank rises in the first 2 dots after the ack are
-            // consumed too (in
-            // double speed the window spans the whole tick — see `ack`).
-            let dot_squash = if self.ack_squash_dots > 0 {
-                self.ack_squash_dots -= 1;
-                self.ack_squash_mask & 0x03
-            } else {
-                0
-            };
-            self.intf |= ppu_if & IF_MASK & !dot_squash;
-            // The PPU's per-rise halt tags are one-shot: drain both
-            // whichever rule reads them.
-            let oam_late = self.ppu.take_stat_halt_late();
-            let m0_rise = self.ppu.take_m0_rise();
-            let second_half = obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0));
-            if self.model.is_cgb() {
-                // A halted CGB wakes on a flag set a whole
-                // M-cycle before the dispatch sample, so no PPU rise inside
-                // this cycle wakes it, whatever its source and at either
-                // speed. Mode 0, single speed: `halt/m0int_m0stat_scx{2,3,4,
-                // 5}_{1,2,3}` wake at `p` = 262 / 266 / 266 / 266 where the
-                // running CPU dispatches at 258 / 262 / 262 / 262, and
-                // wilbertpol `hblank_ly_scx_timing-C` puts the handler's LY
-                // read one M-cycle later from SCX 3 and again from SCX 7
-                // (the rise at `p (255, 256] + SCX`). Double speed:
-                // `halt/m0int_m0stat_scx{2,3}_ds_{1,2}` wake at 259 / 261
-                // against 257 / 259. LYC (`p (3, 4]`): `halt/lycirq_m2stat_
-                // {1,2,3}`, and the halted waits of `dma/gdma_cycles_*` and
-                // `hdma_cycles*`. Mode 1 and VBlank: `halt/m1int_ly_{1,2,3}`
-                // wake at the `p = 10` sample. OAM (`p (1, 2]`):
-                // `halt/noime_m2irq_m0stat_{1,2}`.
-                self.if_late |= ppu_if & (IF_STAT_BIT | IF_VBLANK_BIT);
-            } else {
-                if oam_late {
-                    // Second-half STAT IF commit (line-start OAM pulses):
-                    // readable at once, but the halt-exit sampler misses it
-                    // for one cycle — the same shape as the timer's `if_late`
-                    // mask (gbmicrotest int_oam_* grids pin the law).
-                    self.if_late |= IF_STAT_BIT;
-                }
-                if m0_rise && second_half {
-                    // The mode-0 STAT rise's dot moves with SCX, sprites and
-                    // the window, so its half is decided here against the
-                    // CPU's M-cycle: a rise in the second half (PPU dots 3-4
-                    // within the cycle) is
-                    // readable at once and visible to the running CPU's
-                    // interrupt sample, yet missed by the halt-exit sampler
-                    // for one M-cycle. mooneye hblank_ly_scx_timing-GS and
-                    // the gbmicrotest int_hblank_halt_scx0-7 grid pin all
-                    // eight SCX phases between them.
-                    self.if_late |= IF_STAT_BIT;
-                }
-            }
-            self.vram_dma_hblank_level(cc);
-        }
+        self.irq_fold_ppu(ppu_if, cc);
+        self.vram_dma_hblank_level(cc);
     }
 
     /// Gate (true) or ungate (false) the CPU core clock (HALT/STOP).
@@ -171,15 +76,12 @@ impl Interconnect {
         if self.cpu_halted == halted {
             return;
         }
+        self.irq_halt_gate_changed(halted);
         if halted {
-            if !self.model.is_cgb() {
-                self.halt_entry_if = 0x80 | (self.intf & IF_MASK);
-            }
             self.vram_dma_halt_enter();
         }
         self.engage_halt_gate(halted);
         if !halted {
-            self.halt_entry_if = 0;
             self.oam_dma_wake();
             self.vram_dma_unhalt(true);
         }

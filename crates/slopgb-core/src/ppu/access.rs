@@ -42,6 +42,13 @@ impl Ppu {
     /// real OAM entries (madness/mgb_oam_dma_halt_sprites.s; see
     /// `mgb_dma_freeze_glitch_entry` in render.rs).
     /// Interconnect wiring: CGB double speed engaged/left (see `ds`).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
+        )
+    )]
     pub(crate) fn set_double_speed(&mut self, ds: bool) {
         self.ds = ds;
     }

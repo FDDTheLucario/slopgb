@@ -278,7 +278,7 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 |---|---|---|
 | 1 | `fc83c952` | First format (BGB-UI line). ROM key: title, header + global checksum, ROM length (23 bytes). APU ends with its two output queues. |
 | 2 | `855b650b` | BGB-UI line: v1's layout, the ROM key gains cartridge type + ROM/RAM size (26 bytes). |
-| 2 | `f2ec2947` | Merged core (same number, own layout). IC: the cycle clock, two clock-mode flags, the HALT/ack block (`m0_halt_hold` … `halt_ly_phase`), `deferred_squash`. PPU: `lcd_regs_written`, the FF41 write engine (`eng_stat` … `m0sh_dot`), `dhalf` / `lcd_phase_hd` / `sb_dsa8` / `lcd_shift_dots`, `stat_rise_oam` / `stat_rise_m0` / `read_carried`, `flip_dot` / `vis_early` / `vis_hold_until`, `mode_for_interrupt` / `mfi_m0_prev` / `stat_update` / `lyc_interrupt_line`, the two clock-mode flags, the access flips as dot offsets (flags in v1), `pal_open_dot`, the WY shadows `wy_trig_sb{,_line,_dot,_raw}` / `wy_xline_trig`, the STOP anchors + `lcd_enable_in_ds`, `vram_wr_line/dot`, `render_lcdc`, `render_lcdc_pending`. Render: the fine-scroll lock dot, the window pre-draw abort / re-enable / enable / WX / SCX write dots, `wx_match_dot/scx`. |
+| 2 | `f2ec2947` | Merged core (same number, own layout). IC: the cycle clock, two clock-mode flags, the HALT/ack block (`m0_halt_hold` … `halt_ly_phase`), the deferred squash flag. PPU: `lcd_regs_written`, the FF41 write engine (`eng_stat` … `m0sh_dot`), `dhalf` / `lcd_phase_hd` / the LCD alignment shadow / `lcd_shift_dots`, `stat_rise_oam` / `stat_rise_m0` / `read_carried`, `flip_dot` / `vis_early` / `vis_hold_until`, `mode_for_interrupt` / `mfi_m0_prev` / `stat_update` / `lyc_interrupt_line`, the two clock-mode flags, the access flips as dot offsets (flags in v1), `pal_open_dot`, the WY shadows `wy_trig_sb{,_line,_dot,_raw}` / `wy_xline_trig`, the STOP anchors + `lcd_enable_in_ds`, `vram_wr_line/dot`, `render_lcdc`, `render_lcdc_pending`. Render: the fine-scroll lock dot, the window pre-draw abort / re-enable / enable / WX / SCX write dots, `wx_match_dot/scx`. |
 | 3 | `ef5ece70` | Drops the APU output queues. |
 | 4 | `64defa29` | PPU: the SGB view behind a presence flag. SGB models end with the SNES APU's block (the core's SPC700 + S-DSP; from v7 a plugin pair could stand in). |
 | 5 | `51f635fc` | Drops one clock-mode flag (IC + PPU; the PPU's slot holds the eager-value flag). PPU: `eng_stat_half`, `halt_refetch`, `l153_lyc_write_dot`. |
@@ -301,10 +301,10 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 22 | `3906dc69^` | Noise: four counter flags become SameBoy 1.0.2's `delta`. Pulse: the trigger `delay`. |
 | 23 | `e50f5360^` | Render: the CGB fetch address latches. |
 | 24 | `36c0e5e6^` | Render: `sel_glitch_data` (the double-speed `tile_sel` glitch's data byte). |
-| 25 | `b48c24f2^` | Render: `win_end_pending`. Late in v25 the IC's `m0_halt_hold` / `halt_ly_phase` bytes were re-meant in place as `halt_entry_if` / the HALT-exit window byte. |
+| 25 | `b48c24f2^` | Render: `win_end_pending`. Late in v25 the IC's `m0_halt_hold` / `halt_ly_phase` bytes were re-meant in place as the HALT-entry latch and the halt-exit gate. |
 | 26 | `8e2a4698^` | No layout change: the derived line clock became the default (the clock is not serialized). |
 | 27 | `6c266f90^` | CPU: the HALT prefetch latch `halt_ir`. |
-| 28 | `26e38286^` | IC: `stop_div_reset_in` (a pending-IRQ speed switch's DIV reset). |
+| 28 | `26e38286^` | IC: the countdown of a pending-IRQ speed switch's DIV reset. |
 | 29 | `02e99331^` | No layout change: with the LCD off the LYC latch and STAT line hold the stopped comparator (they were held low, the result in `cmp`). |
 | 30 | `fd9483d4^` | IC: the cart data bus's last byte + its cycle (`ext_bus`, `ext_bus_at`). Late in v30, on a CGB, the object plane dots became the address dots and the tile-data latch the last $8000-mode byte. |
 | 31 | `2c4a54af^` | Pulse: `envelope_hold`. APU: `pulse_rise`; `lag` counted in dots. |
@@ -328,7 +328,7 @@ fresh machine's value):
 | the SNES tail | 4-9 (SGB) | Dropped: today's coprocessor cannot read that block. An installed coprocessor keeps running from where it is. |
 | WY latches | 1-13 | Dropped: the sampled latches do not convert to `wy_check`'s; the new latch is set again at the next frame. |
 | noise counter flags | 1-21 | Dropped: none of the four maps onto 1.0.2's `delta`. |
-| `halt_entry_if`, the HALT-exit window byte | 2-25 | Dropped: up to v25 the bytes may hold the HALT state they replaced. |
+| the HALT-entry latch, the halt-exit gate | 2-25 | Dropped: up to v25 the bytes may hold the HALT state they replaced. |
 | line clock | 1-25 | Loads on the derived clock as saved: a state taken within the 2-4 dots where the earlier clock's line-start events (VBlank IF, the LYC and OAM rises, the LY change) differ loses or repeats that one event. |
 | `lyc_interrupt_line`, STAT line | 1-28 | Converted (LCD off, derived clock): both take the comparator result `cmp` held. |
 | the object plane dots | 21-30 | Converted (CGB, derived clock): one dot earlier, the address dot. |

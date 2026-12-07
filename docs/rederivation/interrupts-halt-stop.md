@@ -9,6 +9,16 @@ Shared rules: [README](README.md).
 Paths are under `crates/slopgb-core/src/`. Lands after
 [vram-dma.md](vram-dma.md).
 
+On the clean-room preparation branch the mechanism is reduced to its
+boundary, `interconnect/speed.rs`: the `Bus` entry points
+(`halt_wake_mid_impl`, `halt_wake_impl`, `ack_impl`, `stop_impl`,
+`halt_entry_impl`, `halt_entry_rewind_impl`), the per-M-cycle folds
+`tick_machine` and `fold_ppu_events` call (`irq_fold_timer`, `irq_fold_ppu`,
+`irq_fold_serial`, `irq_mcycle_end`), the write-commit pair
+(`irq_write_commit_lead`, `irq_write_lead_repays`), the gate hooks
+(`irq_halt_gate_changed`, `halt_exit_blocks_hdma`) and the save-state pair,
+all `todo!` with their contracts.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class | Probe (2026-12-07) |
@@ -16,12 +26,12 @@ Paths are under `crates/slopgb-core/src/`. Lands after
 | Acknowledge swallows a re-set of the acked timer/serial bit: one machine tick on CGB/AGB, none on DMG | `interconnect/speed.rs:77-87`; `interconnect.rs:273-293`; `interconnect/tick.rs:12-22, 55, 60, 95` | `updateTimaIrq(cc + 2 + isCgb())`, `updateSerial(cc + 3 + isCgb())` quoted | **gambatte**, derived | off: 4 rows fail, all `[Cgb]`: `tima/tc00_irq_late_retrigger{,_ds}_2`, `serial/start_wait_trigger_int8_read_if{,_ds}_2` |
 | Acknowledge swallows a STAT/VBlank rise for 2 dots (1 in double speed) | `interconnect/speed.rs:62-76`; `interconnect/tick.rs:110-120` | SameBoy "clears IF two T-cycles into the push" at one site, gambatte `lcd_.update(cc + 2)` at two others | derived, attribution inconsistent | off: 13 rows fail (7 ROMs: `irq_precedence/late_m0irq_retrigger*_2`, `ly0/lycint152_lyc{0,153}irq_late_retrigger_2`, `lyc153int_m2irq_late_retrigger_2`, `m1/lycint143_m1irq_late_retrigger_2`, `m1/lycint_vblankirq_late_retrigger_2`) |
 | FF0F (all models) and FF41 (CGB single speed) writes commit one dot into the next M-cycle | `interconnect/bus.rs:64-99`; `interconnect/tick.rs:71-79`; `interconnect.rs:195-200` | SameBoy `GB_CONFLICT_WRITE_CPU` | derived | not probed (rows cited: `m2int_m0irq_scx3_ifw_{2,4}`, `lycint152_lyc153irq_ifw_2`, `m0enable/lycdisable_ff41_2`; none for the double-speed arm) |
-| Halt wake misses second-half IF commits (`if_late`, the timer's `late`) | `interconnect/speed.rs:30-53`; `interconnect.rs:232-237`; `timer.rs:39-48, 148` | SameBoy `GB_cpu_run` (DMG samples mid-cycle) | derived | not probed; rows cited |
+| Halt wake misses second-half IF commits (the interconnect's late mask, the timer's `late`) | `interconnect/speed.rs:30-53`; `interconnect.rs:232-237`; `timer.rs:39-48, 148` | SameBoy `GB_cpu_run` (DMG samples mid-cycle) | derived | not probed; rows cited |
 | DMG halt-late masks for the line-start OAM pulse and a second-half mode-0 rise | `interconnect/tick.rs:147-163`; `ppu/stat_irq/reclock.rs:181-216` | row-derived, SameBoy named for the line-0 exception | clean with one source-only arm | off: 78 census rows fail and mooneye `acceptance_ppu`, `intr_2_timing` |
 | HALT entry sees a mode-0 rise inside its own fetch cycle | `interconnect/speed.rs:364-391`; `ppu/stat_irq.rs:94-111` | SameBoy `halt()` | derived | not probed; rows cited |
 | IME=1 HALT with a pending interrupt rewinds PC onto the HALT | `interconnect/speed.rs:393-400`; `cpu/execute.rs:530-539` | SameBoy `halt()` (`halted = false; pc--`) | port (8 lines) | not probed |
 | STOP / speed-switch sequence: HDMA snapshot, speed toggle order, DMA freeze, extra M-cycle, `0x7FFF`-M-cycle pause | `interconnect/speed.rs:193-321` | `Memory::stop`, `Memory::halt` (five expressions quoted); SameBoy `stop()`, `0x20008` | **gambatte** port + SameBoy derived | not probed (live by construction) |
-| LCD-off realignment after leaving double speed: 2 half-dots, or 6 when the alignment shadow reads 4 | `interconnect/speed.rs:322-350`; `ppu/mod.rs:364-374`; `ppu/engine.rs:164-165, 313-324`; `ppu/regs.rs:240-242` | "shadow of SameBoy's `double_speed_alignment`", fitted to SameBoy run-time values | derived | 6-arm forced off: census, golden and mooneye **all unchanged** |
+| LCD-off realignment after leaving double speed: 2 half-dots, or 6 when the alignment shadow reads 4 | `interconnect/speed.rs:322-350`; `ppu/mod.rs:364-374`; `ppu/engine.rs:164-165, 313-324`; `ppu/regs.rs:240-242` | "shadow of SameBoy's double-speed alignment counter", fitted to SameBoy run-time values | derived | 6-arm forced off: census, golden and mooneye **all unchanged** |
 | Event/observer phase grid docs | `interconnect/phase.rs:10-62` | gambatte "access offset", "xpos formulas" | **gambatte**, comments over a generic grid | n/a |
 
 Clean already: dispatch (IE after the high push, IF after the low push,
@@ -100,7 +110,7 @@ One time base, one comparison.
   that instant seen from an end-of-cycle model.
 - **Halt sampler.** A halted CPU wakes on a flag that stood `L` T-cycles
   before the sample: a whole M-cycle on CGB (already written that way), a
-  half on DMG. The `if_late`, `stat_halt_late` and second-half mode-0 flags
+  half on DMG. The late-commit masks and the second-half mode-0 flag
   become that one comparison against set instants.
 - **HALT entry.** The same comparison at the end of HALT's own fetch.
 - **STOP.** A sequence stated in T-cycles from the opcode fetch: operand
@@ -115,8 +125,8 @@ One time base, one comparison.
 3. Implementation in place, one mechanism at a time behind
    `SLOPGB_IRQ=port`, each landing only when the differential is clean:
    acknowledge, write commit, halt sampler, halt entry, STOP.
-4. Save states: `ack_squash_*`, `if_late`, `halt_entry_if`,
-   `eager_wr_borrow`, the HALT-exit window byte and the alignment shadow are replaced
+4. Save states: the acknowledge windows, the late masks, the halt-entry latch,
+   the write-commit borrow, the halt-exit gate and the alignment shadow are replaced
    by set-instant stamps. A v35 state carries flags, not instants; the
    translation is exact only when no flag is mid-window. The specification
    lists the windows (a few T-cycles after an acknowledge or a late commit),
@@ -129,7 +139,7 @@ One time base, one comparison.
 ```xml
 <plan goal="interrupt acknowledge, halt and stop timing as instants on one time base">
   <task id="1" model="opus" deps="none">
-    <do>mutation census of the unprobed mechanisms (write commit, if_late, halt entry peek, IME=1 rewind, line-0 halt exception, each STOP step); interrupt fuzzer; IF and dispatch instants in the oracle trace</do>
+    <do>mutation census of the unprobed mechanisms (write commit, the late masks, halt entry peek, IME=1 rewind, line-0 halt exception, each STOP step); interrupt fuzzer; IF and dispatch instants in the oracle trace</do>
     <test>irq_fuzz_matches_oracle on the unmodified tree; irq_pin_census.tsv</test>
     <done>every mechanism has its moved rows or is marked unobserved</done>
   </task>

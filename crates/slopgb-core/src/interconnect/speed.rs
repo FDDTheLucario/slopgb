@@ -1,318 +1,146 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! CGB speed-switch / halt-wake / dispatch engine bodies (the `Bus` trait
-//! impl in the parent delegates here — a trait impl cannot split across
-//! files; CLAUDE.md <1000-line cap). Holds `stop` (the STOP dance: the
-//! speed toggle, the DIV reset and the VRAM DMA hooks), the halt-wake samplers, the IF ack (per-source ack windows)
-//! and the halt-entry view with its IME=1 rewind.
+//! Interrupt acknowledge, HALT wake and entry, and STOP / CGB speed switch,
+//! being re-derived (docs/rederivation/interrupts-halt-stop.md). Only the
+//! entry points the rest of the emulator calls remain; each says when it is
+//! called and what the caller does with the answer. The `Bus` trait impl
+//! (`bus.rs`) and the per-M-cycle advance (`tick.rs`) call them; the CPU
+//! side (`cpu/execute.rs`) drives the dispatch, the halt loop and the STOP
+//! opcode through `Bus`.
 
 use super::*;
+use crate::state::{Reader, StateError, Writer};
+use crate::timer::TimerTick;
+
+/// The acknowledge, halt-wake, write-commit and speed-switch state the
+/// interconnect carries between M-cycles. Defined by the rederivation.
+#[derive(Clone, Default)]
+pub(super) struct IrqHaltStop {}
 
 impl Interconnect {
+    /// The timer's result for this M-cycle. Called by `tick_machine` once
+    /// per M-cycle, right after `Timer::tick` and before the OAM DMA step and
+    /// the PPU dots. The caller has not touched IF with it: this ORs its
+    /// bits into IF (as an acknowledge that just ran may require) and starts
+    /// the M-cycle's interrupt bookkeeping.
+    pub(super) fn irq_fold_timer(&mut self, _t: TimerTick) {
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// The raw IF bits of a completed PPU dot. Called by `fold_ppu_events`
+    /// once per completed PPU dot, with `cc` (1..=4) the CPU clock step of
+    /// the M-cycle the dot belongs to, before that dot's HBlank-DMA trigger
+    /// is evaluated. This ORs the bits into IF, as an acknowledge or a halted
+    /// CPU's wake may require.
+    pub(super) fn irq_fold_ppu(&mut self, _ppu_if: u8, _cc: u8) {
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// The serial port's IF bits for this M-cycle. Called by `tick_machine`
+    /// once per M-cycle, after the APU step; this ORs them into IF.
+    pub(super) fn irq_fold_serial(&mut self, _iff: u8) {
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// End of a machine M-cycle. Called by `tick_machine` last, after every
+    /// peripheral has stepped: ends the M-cycle's bookkeeping and runs
+    /// whatever the mechanism has scheduled for that boundary.
+    pub(super) fn irq_mcycle_end(&mut self) {
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// A CPU write to `addr` is being committed. Called by `Bus::write`
+    /// after the cycle's `tick_machine` and before the write's exception and
+    /// access checks, for every address. IF (FF0F) and STAT (FF41) writes
+    /// commit at a fixed instant inside the write M-cycle: this advances
+    /// whatever must run ahead of the write for that. PPU dots run ahead are
+    /// repaid through [`Self::irq_write_lead_repays`].
+    pub(super) fn irq_write_commit_lead(&mut self, _addr: u16) {
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// Whether the PPU half-dots of CPU clock step `cc` (1..=4) of the
+    /// M-cycle being ticked were already run by
+    /// [`Self::irq_write_commit_lead`]. Called by `tick_machine` at the top
+    /// of each of the four steps; `true` makes it skip that step's PPU
+    /// half-dots.
+    pub(super) fn irq_write_lead_repays(&mut self, _cc: u8) -> bool {
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// The CPU core clock was gated (`halted`) or released. Called by
+    /// `set_cpu_halted` when the gate changes, before the gate is applied.
+    pub(super) fn irq_halt_gate_changed(&mut self, _halted: bool) {
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// `Bus::pending_halt_wake_mid`: the halted CPU's wake sample, taken
+    /// once per idle M-cycle after the cycle's fetch. Returns `IE & IF` as the
+    /// wake check sees it, 0 for "stay halted". It may advance the machine
+    /// to the instant the hardware samples.
     pub(super) fn halt_wake_mid_impl(&mut self) -> u8 {
-        let mut w = self.pending_halt_wake();
-        // DMG: the M-cycle after HALT's prefetch wakes only
-        // on a flag that stood when the prefetch ended. The mode-0 rise at
-        // `p (258, 259]` (SCX 3) wakes a HALT whose prefetch sampled at
-        // `p = 254` on the M-cycle sampling at 262, and one whose prefetch
-        // sampled at 258 an M-cycle later, at 266
-        // (`halt/late_m0irq_halt_m0stat_scx3_{1b,1c}` against `_{2a,2b}`,
-        // `late_m0int_halt_m0stat_scx3_*` likewise).
-        let entry = std::mem::take(&mut self.halt_entry_if);
-        if entry != 0 {
-            w &= entry;
-        }
-        w
+        todo!("rederive: interrupts-halt-stop")
     }
 
+    /// `Bus::pending_halt_wake`: the same sample without advancing anything.
+    /// Takes no time.
     pub(super) fn halt_wake_impl(&self) -> u8 {
-        // The halt-exit logic samples IE & IF *within* the M-cycle, not at
-        // its end (DMG samples mid-cycle
-        // after 2 of 4 T-cycles, CGB/AGB at the start of the cycle), so a
-        // timer reload + IF commit — which lands on the last T-substep
-        // under the hardware DIV phase (div ≡ 0 mod 4 at boundaries) — is
-        // missed until the next cycle: the halt wake comes one M-cycle
-        // later than a running-CPU dispatch would (gambatte tima/tc*_irq_*
-        // on both models; wilbertpol timer_if rounds 5/6 vs 3/4).
-        //
-        // The PPU bits join the mask per model (`fold_ppu_events`). CGB/AGB:
-        // every STAT or VBlank rise inside the M-cycle, a halted CGB waking
-        // on a flag set a whole M-cycle before the dispatch sample (gambatte
-        // halt/*_cgb04c rows, wilbertpol hblank_ly_scx_timing-C). DMG family:
-        // only the second-half STAT commits the PPU tags (line-start OAM
-        // pulses via `Ppu::take_stat_halt_late`, second-half mode-0 rises via
-        // `Ppu::take_m0_rise`) — the gbmicrotest int_oam_*/int_hblank_halt_scx*
-        // grids and the mooneye hblank halt groupings pin the law, while
-        // first-half STAT commits and the vblank IF stay live
-        // (halt_ime1_timing2-GS).
-        (self.intf & !self.if_late) & self.ie & IF_MASK
+        todo!("rederive: interrupts-halt-stop")
     }
 
-    pub(super) fn ack_impl(&mut self, bit: u8) {
-        self.intf &= !(1 << bit);
-        // The acked bit's source is synced a few
-        // T-cycles past the ack point before clearing, so a hardware
-        // re-set landing just after the dispatch's IF clear is consumed
-        // by it (see the `ack_squash_*` field docs for the window
-        // derivation and the pinning ROMs).
-        match bit {
-            0 | 1 => {
-                self.ack_squash_mask = 1 << bit;
-                self.ack_squash_ticks = 0;
-                // IF clears two T-cycles into the PC-low push's M-cycle, with
-                // no source re-sync window: a
-                // STAT/VBlank rise past that instant is DELIVERED and re-sets
-                // IF (the six `late_*_retrigger` `_1` rows, want E2), while a
-                // rise at or before it folded during the dispatch advance and
-                // the clear consumes it (their `_2` siblings, want E0). This
-                // acknowledge runs at the push's commit, so the window is the
-                // remaining two T-cycles — 2 dots single speed, 1 in double
-                // speed.
-                self.ack_squash_dots = if self.double_speed { 1 } else { 2 };
-            }
-            2 | 3 => {
-                // Timer window 2 + CGB, serial 3 + CGB T-cycles: with the timer IF on the last T-substep and
-                // the serial IF on the DIV-edge boundary, both windows
-                // cover the set produced by the machine tick after this
-                // acknowledge on CGB/AGB and none of it on the DMG family.
-                self.ack_squash_mask = 1 << bit;
-                self.ack_squash_ticks = u8::from(self.model.is_cgb());
-                self.ack_squash_dots = 0;
-            }
-            _ => {}
-        }
+    /// `Bus::ack`: the dispatch chose interrupt `bit` (0..=4) and clears it
+    /// from IF, after the PC-low push. Takes no time. A set of the same
+    /// source landing around this instant is consumed or kept according to
+    /// the mechanism.
+    pub(super) fn ack_impl(&mut self, _bit: u8) {
+        todo!("rederive: interrupts-halt-stop")
     }
 
-    /// STOP's operand M-cycle: the read of the byte after the opcode, at the
-    /// old speed.
-    fn stop_operand_cycle(&mut self, skipped_addr: u16, switching: bool, entering_ds: bool) {
-        self.tick_machine();
-        self.maybe_oam_bug(skipped_addr, OamBugKind::Read);
-        let operand = self.read_no_tick(skipped_addr);
-        self.vram_dma_stop_operand(operand, switching, entering_ds);
+    /// `Bus::stop`: the CPU executed STOP, `skipped_addr` being the byte
+    /// after the opcode and `interrupt_pending` the caller's `IE & IF != 0`
+    /// sample. Returns true when an armed CGB speed switch was performed
+    /// (including its pause, which ticks the machine), false for the plain
+    /// stop mode, after which the CPU sleeps until the joypad wakes it.
+    /// Takes time: the operand read, the DIV reset, the clock gate and the
+    /// pause. It calls the VRAM DMA engine's STOP hooks where their contracts
+    /// place them (`vram_dma_stop_begin` first, `vram_dma_stop_operand` after
+    /// the operand M-cycle, `vram_dma_stop_unswitched` / `_no_pause` /
+    /// `_pause`, `vram_dma_pause_copying` inside the pause and
+    /// `vram_dma_unhalt(false)` after it).
+    pub(super) fn stop_impl(&mut self, _skipped_addr: u16, _interrupt_pending: bool) -> bool {
+        todo!("rederive: interrupts-halt-stop")
     }
 
-    /// How far the carry has come when STOP's reset lands on the divider's
-    /// step (`Timer::stop_div_reset`).
-    fn stop_carry_reach(&self) -> u16 {
-        if self.ppu.later_revision() {
-            crate::timer::STOP_CARRY_REACH_CGB_E
-        } else {
-            crate::timer::STOP_CARRY_REACH
-        }
-    }
-
-    /// STOP's DIV reset with no interrupt pending. STOP resets DIV on every
-    /// model (Pan Docs "FF04 — DIV"). The reset lands on the divider's step
-    /// at the end of the M-cycle after the operand read, the second after
-    /// the `stop` fetch, on CPU CGB B, C and E alike. The pause is counted
-    /// from the reset (age `spsw-div-cgbBCE`: DIV rolls 64 M-cycles after the
-    /// CPU resumes whatever the divider held), so the reset is applied here,
-    /// at the end of the operand read, with that M-cycle's step run first
-    /// (`Timer::stop_div_reset_next_cycle`). The APU's frame-sequencer tap is
-    /// above the carry's reach on that step and falls only if it is high
-    /// before it (`Apu::div_write`: gambatte `speedchange_ch2_nr52_1a`, the
-    /// step raising the tap, still reads channel 2 on; in `_2b`, the STOP an
-    /// M-cycle later, the reset has stepped the frame sequencer).
-    fn stop_div_reset(&mut self, leaving_ds: bool) {
-        if leaving_ds {
-            self.apu.div_write_switching();
-        } else {
-            self.apu.div_write(self.double_speed);
-        }
-        self.timer
-            .stop_div_reset_next_cycle(self.stop_carry_reach());
-    }
-
-    /// End of an M-cycle: the DIV reset of a speed switch taken with IE & IF
-    /// pending. That switch has no operand read and no pause, so the CPU sees
-    /// the reset directly. It keeps the instant it has without an interrupt,
-    /// the divider's step at the end of the second M-cycle after the `stop`
-    /// fetch: age `caution/spsw-interrupts-cgbBC` reads DIV (and a 16 kHz
-    /// TIMA) roll on the 66th M-cycle after the fetch and not on the 65th,
-    /// for each IF bit and both directions. The `-cgbE` build's handler sees
-    /// the roll one M-cycle sooner, and its 16 kHz timer is clocked by a
-    /// reset whose tap rose on the first M-cycle's step — which CPU CGB E's
-    /// carry does not reach on the reset's own step
-    /// (`timer::STOP_CARRY_REACH_CGB_E`). So the reset is where it is on
-    /// B/C and CPU CGB E's handler starts one M-cycle later (`stop_impl`; no
-    /// AGB capture: it is given CPU CGB E's). The APU sees the tap it had at
-    /// the STOP.
-    pub(super) fn stop_div_reset_step(&mut self) {
-        if self.stop_div_reset_in == 0 {
-            return;
-        }
-        self.stop_div_reset_in -= 1;
-        if self.stop_div_reset_in == 0 {
-            if self.double_speed {
-                self.apu.div_write(false);
-            } else {
-                self.apu.div_write_switching();
-            }
-            self.timer.stop_div_reset(self.stop_carry_reach());
-        }
-    }
-
-    pub(super) fn stop_impl(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool {
-        let switching = self.cgb_mode && self.key1_armed;
-        let entering_ds = switching && !self.double_speed;
-        self.vram_dma_stop_begin();
-        if switching && !entering_ds {
-            // Leaving double speed: the PPU/APU re-pace from the cycle
-            // right after the STOP opcode fetch (offset 0
-            // leaving, +8 cc entering), so the toggle precedes the
-            // skipped-byte read below; entering double speed it lands
-            // after the read + internal cycle instead.
-            self.double_speed = false;
-            self.ppu.set_double_speed(false);
-            // The APU re-anchors its 2 MHz granule grid one CPU cycle behind
-            // the CPU's counter in this direction only (`Apu::leave_double_
-            // speed`); entering double speed re-paces with a whole extra
-            // granule instead (`Apu::set_double_speed_lag`, below).
-            self.apu.leave_double_speed();
-        }
-        if !interrupt_pending {
-            // The skipped byte costs one real read M-cycle (gated on no pending
-            // interrupt). The value is discarded; the address still
-            // drives the bus (OAM bug).
-            self.stop_operand_cycle(skipped_addr, switching, entering_ds);
-        }
-        if switching && interrupt_pending {
-            // No operand read and no pause; the DIV reset keeps its instant, two M-cycles on (`stop_div_reset_step`).
-            self.stop_div_reset_in = 2;
-        } else {
-            self.stop_div_reset(switching && !entering_ds);
-        }
-        if !switching {
-            // Deep stop: the CPU's stop idle engages the halt gate.
-            self.vram_dma_stop_unswitched();
-            return false;
-        }
-        self.key1_armed = false;
-        if interrupt_pending {
-            // With IE & IF pending the switch has no skipped-byte read and
-            // no pause (age caution/spsw-interrupts).
-            if entering_ds {
-                self.double_speed = true;
-                self.ppu.set_double_speed(true);
-            }
-            self.vram_dma_stop_no_pause();
-            if self.ppu.later_revision() {
-                // CPU CGB E goes on one M-cycle later (`stop_div_reset_step`).
-                self.tick_machine();
-            }
-            return true;
-        }
-        // The core clock stops after the read cycle.
-        self.engage_halt_gate(true);
-        // One internal M-cycle before the pause (the operand read plus
-        // one cycle), still at the old PPU/APU pace when entering double speed.
-        self.tick_machine();
-        if entering_ds {
-            self.double_speed = true;
-            self.ppu.set_double_speed(true);
-            // The APU's divider re-paces one machine cycle after the CPU and
-            // PPU, so the first cycle of the pause below still divides for
-            // single speed (`Apu::set_double_speed_lag`).
-            self.apu.set_double_speed_lag(true);
-        }
-        self.vram_dma_stop_pause(entering_ds);
-        // The pause: the CPU sleeps for 0x7FFF more M-cycles on the *new*
-        // clock — with the read + internal cycles that totals 0x8001
-        // M-cycles (0x20000 + 4 counted at 4 per M-cycle at either speed) —
-        // while PPU/APU/timer run on. IE & IF != 0 ends it early, exactly like
-        // halt mode (the pause *is* a halt), though not before a VRAM DMA
-        // block it carries has run (`vram_dma_pause_copying`). The 0x20008
-        // countdown runs on CPU T-cycles at the new speed, so it doubles in
-        // dots when leaving double speed too; with a 5-T PPU freeze it lands
-        // the next fetch on the same M-cycle-start instant as this pause does
-        // — leaving, with the k = 2 advance below.
-        let dots_per_m: u64 = if self.double_speed { 2 } else { 4 };
-        let target = self.cycles + 0x7FFF * dots_per_m;
-        // A negative advance is the PPU standing still at the start of the
-        // pause. A pause that never ticks (IE & IF already raised at the
-        // STOP) drops that hold: the PPU grid of a switch with an interrupt
-        // pending is not modelled.
-        let derived_k = self.ppu.derived_switch_hd(entering_ds);
-        let mut hold = derived_k.map_or(0, |k| k.min(0).unsigned_abs());
-        while self.cycles < target
-            && (self.intf & self.ie & IF_MASK == 0 || self.vram_dma_pause_copying())
-        {
-            self.tick_machine_ppu_held(hold);
-            hold = 0;
-        }
-        // The APU's re-pace lag covers the pause's first cycle only; a pause
-        // that never ticked (IE & IF already raised) leaves none behind.
-        self.apu.set_double_speed_lag(false);
-        // Post-switch CPU↔PPU realignment, in 8 MHz half-dots. LCD on: K is
-        // `derived_switch_hd` — +4 entering; leaving, 0 here, the -2 being
-        // the held dot at the pause's start above. LCD off: entering 0,
-        // leaving 2, or 6 where the `sb_dsa8` alignment shadow reads 4.
-        {
-            let k = if let Some(k) = derived_k {
-                k.max(0) as u64
-            } else if entering_ds {
-                0
-            } else if self.ppu.sb_dsa() & 7 == 4 {
-                6
-            } else {
-                2
-            };
-            for _ in 0..k {
-                let ppu_if = self.ppu.tick_half();
-                if self.ppu.dot_completed() {
-                    self.fold_ppu_events(ppu_if, 4);
-                    self.cycles += 1;
-                }
-            }
-            // Every switching STOP's pause (enter AND leave) leaves the
-            // alignment shadow −4 mod 8 (pause-length + freeze
-            // withholding delta; pinned by the offset1/offset2/offset3 dsa
-            // values). Applied AFTER the k-advance so the NEXT leave reads the
-            // corrected alignment.
-            self.ppu.dsa_pause_correction();
-        }
-        self.engage_halt_gate(false);
-        self.vram_dma_unhalt(false);
-        true
-    }
-
+    /// `Bus::pending_halt_entry`: HALT's own entry decision with IME clear.
+    /// Called by `op_halt`; returns `IE & IF` as the entry decision sees it,
+    /// nonzero meaning "do not halt, arm the halt bug". Also called by
+    /// [`Self::halt_entry_rewind_impl`].
     pub(super) fn halt_entry_impl(&mut self) -> u8 {
-        // Hardware checks IE & IF *after* the prefetch has advanced the
-        // machine through the HALT fetch M-cycle (t0+4). A mode-0 rise
-        // landing inside the fetch M-cycle
-        // therefore arms the halt bug (no halt; the following byte runs
-        // twice), while slopgb's t0 entry sample below misses it and would wake
-        // one M-cycle short. DMG + single-speed CGB; double speed keeps the
-        // plain masks (its 2-dot M grid re-frames the rise).
-        let mut w = self.pending();
-        // The entry sample sits at t0 — 4 dots before the post-fetch view —
-        // so a mode-0 rise landing inside the fetch M-cycle is invisible, the
-        // rewind does not arm, and the post-wake stream runs one halt round early
-        // (`late_m0int_halt_m0stat_*`). Fold the rise in as a VALUE peek at t0+4
-        // rather than advancing: advancing would tick the timers 4 T early (the
-        // TIMA-counted `int_hblank_halt` rows pin that).
-        //
-        // DMG-scoped. CGB stays on the t0 sample: the same peek there would arm
-        // the entry view for the `_3b` skip-path
-        // (`late_m0int_halt_m0stat_scx3_3b` [Cgb], want out2) but regresses
-        // another CGB case.
-        if (!self.model.is_cgb() || !self.double_speed)
-            && self.ie & IF_STAT_BIT != 0
-            && self.ppu.stat_m0_rise_within(4)
-        {
-            w |= IF_STAT_BIT;
-        }
-        w
+        todo!("rederive: interrupts-halt-stop")
     }
 
+    /// `Bus::halt_entry_rewind`: HALT with IME set (or EI pending). True
+    /// when the halt is not entered and PC rewinds onto the HALT so the
+    /// dispatched handler returns into it.
     pub(super) fn halt_entry_rewind_impl(&mut self) -> bool {
-        // The IME=1 halt-entry rewind, DMG/CGB-single-speed
-        // scoped like the entry check.
-        if self.model.is_cgb() && self.double_speed {
-            return false;
-        }
-        self.halt_entry_impl() != 0
+        todo!("rederive: interrupts-halt-stop")
+    }
+
+    /// The acknowledge, halt and STOP portion of the interconnect's
+    /// save-state stream, between `ie` and the OAM DMA portion: whatever
+    /// state the rederivation (docs/rederivation/interrupts-halt-stop.md)
+    /// keeps here, and every byte of the stream's old layout in that span.
+    pub(super) fn write_irq_halt_stop_state(&self, _w: &mut Writer) {
+        todo!("rederive: interrupts-halt-stop state")
+    }
+
+    /// Reads what [`Self::write_irq_halt_stop_state`] writes, for every
+    /// stream version that loads.
+    pub(super) fn read_irq_halt_stop_state(
+        &mut self,
+        _r: &mut Reader<'_>,
+    ) -> Result<(), StateError> {
+        todo!("rederive: interrupts-halt-stop state")
     }
 }

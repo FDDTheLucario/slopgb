@@ -8,9 +8,8 @@ use super::*;
 #[test]
 fn key1_speed_switch_via_stop() {
     // Register semantics only: `interrupt_pending = true` takes the
-    // instantaneous-switch path (the pause and the skipped-byte read
-    // are both gated on no interrupt pending), keeping the pause
-    // machinery out of this test (covered separately below).
+    // instantaneous-switch path, keeping the pause out of this test
+    // (covered separately below).
     let mut b = ic_cgb_mode();
     assert_eq!(b.read(0xFF4D), 0x7E);
     assert!(!b.stop(0x0000, true), "not armed: deep stop");
@@ -27,8 +26,7 @@ fn key1_speed_switch_via_stop() {
 }
 
 /// With IE & IF pending an armed switch is instantaneous — no
-/// skipped-byte read, no pause (both are gated on no interrupt pending;
-/// age caution/spsw-interrupts).
+/// skipped-byte read, no pause (age caution/spsw-interrupts).
 #[test]
 fn speed_switch_with_pending_interrupt_takes_no_time() {
     let mut b = ic_cgb_mode();
@@ -61,23 +59,20 @@ fn stop_skipped_byte_costs_one_read_cycle() {
     assert_eq!(b.cycles() - c0, 0, "pending interrupt: no read");
 }
 
-/// The STOP-triggered switch pauses the CPU while the rest of the
-/// machine runs: ~0x8000 M-cycles measured on the *new* clock
-/// (the pause counts 4 per M-cycle at either speed — so the dot cost
-/// doubles when leaving double speed; the gambatte speedchange LY
-/// families pin that asymmetry).
+/// The STOP-triggered switch pauses the CPU while the rest of the machine
+/// runs: ~0x8000 M-cycles measured on the *new* clock, so the dot cost
+/// doubles when leaving double speed (the gambatte speedchange LY families
+/// pin that asymmetry).
 #[test]
 fn speed_switch_pause_advances_machine_on_the_new_clock() {
     let mut b = ic_cgb_mode();
     b.write(0xFF4D, 0x01);
     let c0 = b.cycles();
     assert!(b.stop(0x0000, false));
-    // Read + internal cycle at the old pace (4 dots each; the LCD
-    // re-paces 8 dots in when entering), pause at the new.
+    // Read + internal cycle at the old pace (4 dots each), pause at the new.
     assert_eq!(b.cycles() - c0, 2 * 4 + 0x7FFF * 2);
-    // Switching back re-paces from the read cycle on. The post-switch
-    // CPU↔PPU realignment advances k half-dots on the leave (here k=6,
-    // dsa7=4), adding k/2 = 3 machine cycles.
+    // Switching back re-paces from the read cycle on; the post-switch
+    // CPU-PPU realignment adds 3 machine cycles.
     b.write(0xFF4D, 0x01);
     let c0 = b.cycles();
     assert!(b.stop(0x0000, false));
@@ -86,8 +81,7 @@ fn speed_switch_pause_advances_machine_on_the_new_clock() {
 
 /// DIV restarts from the STOP reset and TIMA keeps counting M-cycles
 /// through the pause: TAC=$04 (4096 Hz, +1 per 256 M-cycles) over
-/// 0x8001 M-cycles yields exactly 0x80 (gambatte speedchange_tima00_1a
-/// expects $80).
+/// 0x8001 M-cycles yields exactly 0x80 (gambatte speedchange_tima00_1a).
 #[test]
 fn speed_switch_pause_ticks_tima_from_div_reset() {
     let mut b = ic_cgb_mode();
@@ -112,8 +106,7 @@ fn speed_switch_pause_runs_the_ppu() {
     assert_eq!(b.read_no_tick(0xFF44), 144);
 }
 
-/// IE & IF != 0 ends the pause early, exactly like halt mode
-/// (the pause is a halt, so a pending interrupt unhalts it).
+/// IE & IF != 0 ends the pause early, exactly like halt mode.
 #[test]
 fn speed_switch_pause_cut_short_by_interrupt() {
     let mut b = ic_cgb_mode();

@@ -33,10 +33,8 @@
 //! mode 1 and the VBlank IF bit assert at 144:4. The OAM IRQ source pulses
 //! at 144:0 on *both* families — one M-cycle before the vblank IF
 //! (wilbertpol intr_2_timing rounds 5-7 pin MGB and CGB alike; gbmicrotest
-//! line_144_oam_int_b/c/d pin DMG). The DMG commit is halt-late, which is
-//! how `vblank_stat_intr-GS` observes the pulse together with the vblank
-//! IF, while the CGB one is halt-visible in its own cycle
-//! (`misc/ppu/vblank_stat_intr-C`). On DMG the OAM source pulses again at
+//! line_144_oam_int_b/c/d pin DMG; `vblank_stat_intr-GS`/`-C` observe it).
+//! On DMG the OAM source pulses again at
 //! dot 12 of every later vblank line (`intr_1_2_timing-GS` measures
 //! mode1→mode2 IRQ distance = 464 dots, i.e. one line + 8 dots).
 //!
@@ -317,16 +315,6 @@ pub struct Ppu {
     /// work ran), `1` mid-dot (a DS read landing on an odd CPU-T resolves here —
     /// the sub-dot read position samples).
     dhalf: u8,
-    /// Double-speed alignment shadow (mod 8): the LCD
-    /// age in 8 MHz half-dots since the last enable (+2 per dot while the LCD
-    /// is on, reset at enable), with a −4 correction per STOP pause (the
-    /// measured pause-length + freeze-withholding delta, calibrated on the
-    /// offset1 enter→leave segment: reference Δ 24 vs Δage 28 mod 8). The DS→SS leave shift depends on this
-    /// alignment (`2 + (sb_dsa8 & 4)`: dsa7=0 rows need +2, the dsa7=4
-    /// offset3 rows need +6 — build-measured). The increment (mod-8 counter)
-    /// runs every dot unconditionally; LIVE — read by [`Self::sb_dsa`], which
-    /// `interconnect::speed`'s STOP-leave shift math consults directly.
-    sb_dsa8: u8,
     /// First line after LCD enable (no OAM scan, shifted mode 3, 452 dots).
     glitch_line: bool,
     /// The frame currently being rendered is the first one after an LCD
@@ -336,13 +324,6 @@ pub struct Ppu {
     frame_skip: bool,
     /// IF bits produced but not yet handed to the interconnect.
     pending_if: u8,
-    /// The STAT IF bit just produced was a second-half commit (a line-start
-    /// OAM pulse, or a mode-0 rise landing on a dot ≡ 3,0 mod 4): readable
-    /// immediately, but the halt-exit sampler misses it for one M-cycle —
-    /// the same shape as the timer's `if_late` mask (the gbmicrotest int_oam_*/int_hblank_halt_scx* grids and
-    /// the wilbertpol intr_2_timing halt roundings pin the law). Drained by
-    /// the interconnect via [`Self::take_stat_halt_late`].
-    stat_halt_late: bool,
     /// The externally visible mode-0 flip (STAT mode bits, OAM/VRAM
     /// unblock): rises with `m0_src` ahead of the pipe end (see
     /// `m0_flip_events` in render/mode0.rs), and can drop back mid-line when
@@ -387,15 +368,6 @@ pub struct Ppu {
     /// [`Self::stat_update`] consumes unconditionally every dot
     /// (`stat_update_tick`).
     lyc_interrupt_line: bool,
-    /// The STAT IF bit handed out by the last tick came from the mode-0
-    /// source rise. The interconnect drains this and applies the
-    /// half-cycle halt law: a rise landing in the second half of the
-    /// CPU's M-cycle is readable at once — and fully visible to the
-    /// running CPU's interrupt sample — but missed by the halt-exit
-    /// sampler for one M-cycle (the same shape as the line-start OAM
-    /// pulses' `stat_halt_late`). mooneye hblank_ly_scx_timing-GS and
-    /// gbmicrotest int_hblank_halt_scx0-7 pin all eight SCX phases.
-    m0_rise: bool,
     /// A CGB FF45 write with the LCD on, on its way: `(value, dots)`, it
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).
     lyc_ev_m_staged: Option<(u8, u8)>,

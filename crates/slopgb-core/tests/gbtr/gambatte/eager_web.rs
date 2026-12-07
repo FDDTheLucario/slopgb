@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! CGB single-speed dispatch/IRQ web pins. A CGB engine write (FF41 STAT / FF0F IF / FF45 LYC) commits its engine-visible
-//! effect one T into the M-cycle — [`Interconnect::write`] lands the commit at
-//! the WriteCpu dot (M-cycle boundary + 1).
+//! CGB single-speed dispatch/IRQ web pins: ROM rows where a FF41 STAT /
+//! FF0F IF / FF45 LYC write, or an interrupt dispatch's IF clear, lands on
+//! the same dot as an STAT source rise.
 
 use super::*;
 
-/// CGB single-speed FF41/FF0F/FF45 engine writes commit at the WriteCpu dot
-/// (M-cycle boundary + 1), not the boundary. Covers both divergence directions:
-/// a *missing* STAT bit — a disable that must NOT kill the source before its
-/// latch (`ff41_disable_2` want 2, `lyc0_ff41_disable_2` want E2) — and a
-/// *spurious* STAT bit — a disable/IF-clear that must land after/at the rise
-/// (`lycdisable_ff41_2` want 0, `m2int_m0irq_scx3_ifw_2` want 0 via the
-/// co-instant rise fold + squash, `lycint152_lyc153irq_ifw_2` want E0).
+/// CGB single-speed FF41/FF0F/FF45 write timing against a STAT rise. Covers
+/// both divergence directions: a *missing* STAT bit — a disable that must NOT
+/// kill the source before its latch (`ff41_disable_2` want 2,
+/// `lyc0_ff41_disable_2` want E2) — and a *spurious* STAT bit — a
+/// disable/IF-clear that must land after/at the rise (`lycdisable_ff41_2`
+/// want 0, `m2int_m0irq_scx3_ifw_2` want 0, `lycint152_lyc153irq_ifw_2`
+/// want E0).
 #[test]
 fn eager_write_conflict_commit_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -52,7 +52,7 @@ fn eager_write_conflict_commit_passes() {
             "gambatte/m0enable/lycdisable_ff41_2_dmg08_out2_cgb04c_out0.gbc",
             "0",
         ),
-        // FF45 (LYC) WriteCpu.
+        // FF45 (LYC) write.
         (
             "gambatte/m0enable/lycdisable_ff45_3_dmg08_out2_cgb04c_out0.gbc",
             "0",
@@ -61,7 +61,7 @@ fn eager_write_conflict_commit_passes() {
             "gambatte/m2enable/lyc0_late_m2enable_lycdisable_2_dmg08_out2_cgb04c_out0.gbc",
             "0",
         ),
-        // FF0F (IF) WriteCpu + the co-instant-rise squash.
+        // FF0F (IF) write against a co-instant rise.
         (
             "gambatte/m2int_m0irq/m2int_m0irq_scx3_ifw_2_dmg08_cgb04c_out0.gbc",
             "0",
@@ -89,8 +89,7 @@ fn eager_write_conflict_commit_passes() {
 }
 
 /// Double-speed FF0F: a CGB DS bit1-clearing FF0F write must consume the mode-0
-/// STAT rise landing 1-2 dots later: the IF write is committed a dot after its
-/// sample (`Bus::write`), so it clears the rise for the `_ds_2` rows while the
+/// STAT rise landing 1-2 dots later for the `_ds_2` rows (want 0), while the
 /// `_ds_1` siblings survive. CGB + DS scoped.
 #[test]
 fn eager_ds_write_conflict_commit_passes() {
@@ -115,15 +114,14 @@ fn eager_ds_write_conflict_commit_passes() {
     }
 }
 
-/// A post-ack mode-0 STAT retrigger must stay CONSUMED by its dispatch's IF
-/// clear. The `ack_squash_dots` LCD-bit window (SS 6, DS 3) re-consumes the
-/// retrigger for the `_2` rows while the one-M-cycle-later `_1` siblings land
-/// outside and DELIVER.
+/// A post-dispatch mode-0 STAT retrigger must stay CONSUMED by its dispatch's
+/// IF clear for the `_2` rows, while the one-M-cycle-later `_1` siblings
+/// DELIVER.
 #[test]
-fn eager_ack_squash_retrigger_passes() {
+fn eager_dispatch_retrigger_passes() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_ack_squash_retrigger",
+            "eager_dispatch_retrigger",
             "game-boy-test-roms collection not present",
         );
         return;
@@ -161,14 +159,12 @@ fn eager_ack_squash_retrigger_passes() {
     }
 }
 
-/// DMG FF0F IF-clear write-commit. DMG is single-speed with the same 4-dot
-/// M-cycle and 1-T WriteCpu commit as CGB SS, so a bit1-clearing FF0F write
-/// (`Interconnect::write`, FF0F-only on DMG) commits at the WriteCpu dot and
-/// folds a co-instant STAT rise into `intf` first, then squashes it. Recovers
-/// the mode-0 IF-clear straddle (`m2int_m0irq_scx3_ifw_2` /
-/// `m2int_m0irq_scx3_ifw_4` want 0) and the line-153 LYC IF-write
-/// (`lycint152_lyc153irq_ifw_2` want E0). The FF41/FF45 WriteCpu commit is
-/// CGB-only.
+/// DMG FF0F IF-clear write timing. DMG is single-speed with the same 4-dot
+/// M-cycle as CGB SS, so a bit1-clearing FF0F write consumes a STAT rise
+/// landing on its own dot. Rows: the mode-0 IF-clear straddle
+/// (`m2int_m0irq_scx3_ifw_2` / `m2int_m0irq_scx3_ifw_4` want 0) and the
+/// line-153 LYC IF-write (`lycint152_lyc153irq_ifw_2` want E0). The
+/// FF41/FF45 write timing is CGB-only.
 #[test]
 fn eager_dmg_ff0f_write_commit_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -371,7 +367,7 @@ fn dmg_ly0_oam_entry_passes() {
 
 /// DMG line-153 FF41 write: the held LYC=153 match keeps the STAT line high
 /// across the VBlank disable → no fresh edge (want E0). The CGB siblings land
-/// through the staged write (`eng_stat_pending`, pinned in
+/// through a staged write (pinned in
 /// `eager_write_conflict_commit_passes`); this is the DMG twin. Pins
 /// `lyc153_late_m1disable_3` / `lyc153_late_enable_m1disable_3` (out E0).
 #[test]
@@ -472,8 +468,8 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/window/arg/late_wy_FFto2_ly2_wx00_3_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // The line-153 retrigger ack-squash window (speed.rs): `_2` squashes
-        // (E0) while `_1` still delivers (E2).
+        // The line-153 retrigger: `_2` is consumed by the acknowledge (E0)
+        // while `_1` still delivers (E2).
         (
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_late_retrigger_2_dmg08_cgb04c_out0.gbc",
             "0",

@@ -8,7 +8,12 @@
 # on purpose (cross-check citations; no code or comment of the tree repeats them)
 bus_for_addr
 CGB_D
-pixel_to_bits
+GB_CONFLICT_PALETTE_DMG
+GB_CONFLICT_STAT_CGB
+GB_CONFLICT_WRITE_CPU
+GB_display_run
+GB_random
+dma_sync
 reset_ram
 write_high_memory
 CGB_C
@@ -52,6 +57,10 @@ channel_4_align
 channel_4_freq_change
 halt_op_dupe
 hblank_ly_scx_timing_nops
+hdma_cycles
+hdma_late_disable
+hdma_late_enable
+hdma_transition_speedchange
 int_lyc_halt
 int_lyc_incs
 int_oam_halt

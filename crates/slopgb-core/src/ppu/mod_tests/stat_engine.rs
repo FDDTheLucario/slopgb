@@ -74,56 +74,6 @@ fn lcdon_vram_write_table() {
     }
 }
 
-/// The [`Ppu::stat_update_tick`] halt-commit mask. The mode-2 (OAM)
-/// line-start pulse takes only the **halt-exit** mask (`stat_halt_late`): it
-/// delays the canonical mooneye `intr_2_mode0_timing` halt-wake (which then
-/// passes), while a running CPU still dispatches it in its own cycle, keeping
-/// the non-halt `m2int_m3stat_1` `ldh a,(FF41)` read on mode 3.
-#[test]
-fn stat_update_mode2_pulse_halt_mask_only_flag_on() {
-    let mut p = dmg();
-    p.write(0xFF41, 0x20); // OAM (mode-2) source only — no hblank/lyc
-    p.write(0xFF40, 0x91); // LCD + BG on, bare line
-    // Sit at the end of a visible line; its successor's dot-0 pulse is the
-    // next mode-2 rising edge.
-    run_to(&mut p, 2, 455);
-    p.take_stat_halt_late();
-    let ifs = p.tick(); // advances to line 3 dot 0, fires the OAM pulse
-    assert_eq!(
-        ifs & 2,
-        2,
-        "mode-2 OAM pulse fires at the visible line start"
-    );
-    assert!(
-        p.take_stat_halt_late(),
-        "the mode-2 line-start pulse takes the halt-exit mask"
-    );
-}
-
-/// The mode-0 (HBlank) source rise carries the half-cycle halt law
-/// (`m0_rise`).
-#[test]
-fn stat_update_mode0_rise_takes_m0_rise_flag_on() {
-    let mut p = dmg();
-    p.write(0xFF41, 0x08); // HBlank (mode-0) source only
-    p.write(0xFF40, 0x91); // LCD + BG on, bare line
-    run_to(&mut p, 2, 0);
-    p.take_m0_rise();
-    // Drive through the mode-3→0 flip; the rise sets `m0_rise` on its dot.
-    let mut saw_rise = false;
-    for _ in 0..456 {
-        let ifs = p.tick();
-        if ifs & 2 != 0 && p.take_m0_rise() {
-            saw_rise = true;
-            break;
-        }
-    }
-    assert!(
-        saw_rise,
-        "the mode-0 source rise carries the m0_rise halt mask"
-    );
-}
-
 #[test]
 fn stat_write_bug_dmg_only() {
     let mut p = dmg();

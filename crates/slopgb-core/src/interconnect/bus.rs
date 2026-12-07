@@ -18,11 +18,9 @@ impl Bus for Interconnect {
         self.check_access(addr, false);
         let value = self.read_no_tick(addr);
         // FF0F read-frame peek: the CGB LYC/STAT engine rise lands beyond the
-        // cc+0 read, so the raw `intf` misses the deterministically-imminent bit
-        // an events-first read frame has already folded. Fold it in as a
-        // verdict-only value peek (`Ppu::ff0f_stat_peek`) — the same
-        // VALUE-at-cc+4 shape as the halt-entry peek. `intf` is untouched; the
-        // rise still folds at its own dot.
+        // read's instant, so the raw `intf` misses the deterministically-imminent
+        // bit. Fold it in as a verdict-only value peek (`Ppu::ff0f_stat_peek`);
+        // `intf` is untouched and the rise still folds at its own dot.
         let value = if addr == 0xFF0F {
             value | self.ppu.ff0f_stat_peek()
         } else {
@@ -47,42 +45,7 @@ impl Bus for Interconnect {
             self.ppu.stage_write(addr, value, dots);
         }
         self.tick_machine();
-        // Write-conflict commit: a CGB single-speed WriteCpu-conflict engine
-        // write (FF41 STAT / FF0F IF / FF45 LYC) commits its engine-visible
-        // effect (`eng_stat`/`intf`/LYC compare) ONE T past the M-cycle boundary
-        // on hardware, not at the boundary where the
-        // whole-M-cycle tick lands `write_no_tick`. At single speed 1 T = 1 dot,
-        // so borrow the next M-cycle's first PPU dot here — running this dot's
-        // engine tick (folding any co-instant STAT rise into `intf` FIRST)
-        // before the write commits — then the next `tick_machine` skips cc 1 to
-        // restore phase, landing `write_no_tick` at the WriteCpu dot (D+1).
-        // DMG is single-speed with the same 4-dot M-cycle and 1-T WriteCpu
-        // commit as CGB single-speed, so the identical whole-dot borrow applies
-        // to the DMG FF0F-clear straddle (`m2int_m0irq_scx3_ifw_2`/`_4`,
-        // `ly0/lycint152_lyc153irq_ifw_2`). Scoped to FF0F on DMG: the FF41
-        // WriteCpu borrow holds on CGB but is a net-negative trade on DMG
-        // (`m0enable/lycdisable_ff41_2` inverts — floor-class index), so only
-        // the FF0F IF-clear borrow crosses to DMG.
-        //
-        // No borrow for FF45: with the LCD on the write carries its own lag
-        // (`Ppu::write` stages it); with the LCD off it lands at once and
-        // nothing compares it (`Ppu::derived_lyc_write`).
-        //
-        // Double speed: an IF write is committed one dot (two half-dot
-        // ticks) after its sample; STAT carries its own lag.
-        let borrow = if self.double_speed {
-            addr == 0xFF0F && self.ppu.lcd_enabled()
-        } else if self.model.is_cgb() {
-            matches!(addr, 0xFF0F | 0xFF41)
-        } else {
-            addr == 0xFF0F
-        };
-        if borrow {
-            let a = self.ppu.tick_half();
-            let b = self.ppu.tick_half();
-            self.fold_ppu_events(a | b, 1);
-            self.eager_wr_borrow = true;
-        }
+        self.irq_write_commit_lead(addr);
         // Corruption first, then the (mode-blocked) write attempt — during
         // the scan the CPU byte never lands (oam_write_blocked).
         self.maybe_oam_bug(addr, OamBugKind::Write);

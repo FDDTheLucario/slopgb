@@ -197,12 +197,10 @@ ends: [`cpu-interrupts.md`](cpu-interrupts.md), "The switch's DIV reset".
 
 A lead for A3 and a deletion from the same derivation: the pause is 2^17
 new-speed T-cycles from that reset, so entering double speed it holds one
-double-speed M-cycle more than `Interconnect::stop_impl`'s 0x7FFF after its
-internal cycle. Three terms each stand in for that M-cycle today: the timer's
-reset applied one M-cycle ahead (`Timer::stop_div_reset_next_cycle`),
-`Ppu::derived_switch_hd`'s +4 half-dots, and `Apu::set_double_speed_lag`'s
-extra 2 MHz granule. A pause counted from the reset retires all three;
-leaving, the same count is one dot off the line clock's (the held dot).
+double-speed M-cycle more than the STOP pause's 0x7FFF after its internal
+cycle. The STOP pause is being rederived from that reset in
+docs/rederivation/interrupts-halt-stop.md; leaving, the same count is one dot
+off the line clock's (the held dot).
 
 ### F. DMG STAT / LYC writes (4 rows)
 

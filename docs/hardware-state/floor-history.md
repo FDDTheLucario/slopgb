@@ -152,8 +152,7 @@ H. One-dot conflicts / sub-dot event phase under the whole-dot
      pending a per-model widening of the halt-wake mask) and its
      DMG second-half-commit law siblings. PROBED 2026-06 (AXIS-1, a
      per-model halt-wake sample phase: CGB/AGB mask the *whole* current
-     M-cycle's IF commits, not just the second half — if_cycle vs
-     if_late): it correctly lifts 15 halt/ rows (m1int_ly_2,
+     M-cycle's IF commits, not just the second half): it correctly lifts 15 halt/ rows (m1int_ly_2,
      lycirq_m2stat_2, late_m0int/m0irq_halt_m0stat_scx3_1b-4b,
      m0int/m0irq_m0stat_scx2_ds_2/scx3_2/scx4_2) AND ~24 dma/ *_2-round
      rows, but REGRESSES 13 green dma/ rows — 9 class-A ds
@@ -562,13 +561,13 @@ post-STOP shifted frames keep their old constants. [All of it deleted
 2026-12-07 with the FF41 read-law table: FF41 is the post-tick
 `Ppu::derived_stat`, docs/hardware-state/ppu-timing.md "FF41 reads".]
 --- CGB line-start dispatch-ack widening (2026-08-06) ---
-The 6-dot line-start `ack_squash_dots` widening now applies on CGB too,
+The 6-dot line-start dispatch-ack widening now applies on CGB too,
 except when the ack lands on line 0 — CGB decouples its line-0 emission to
 dot 4, a full M-cycle past a dot-0 ack, so that rise is delivered. Lifted the
 [Cgb] legs of ly0/lycint152_lyc{0,153}irq_late_retrigger_2 and
 m1/lycint{143_m1irq,_vblankirq}_late_retrigger_2 (+4/-0); an unscoped CGB
 widening costs lyc153int_m2irq_late_retrigger_1 [Cgb] instead. See
-docs/hardware-state/cpu-interrupts.md "Dispatch-ack source sync-ahead".
+docs/hardware-state/cpu-interrupts.md "Dispatch-ack source sync-ahead" (since removed from that file).
 --- CGB single-speed map-select fetch view (2026-08-06) ---
 A CGB fetch step forms its address on its first dot, so a mid-mode-3 LCDC
 write must land a dot ahead of the read to reach it (`Ppu::fetcher_step`,

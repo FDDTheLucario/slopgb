@@ -574,9 +574,9 @@ directly. The compensating terms still in the code (see
 
 | code | what it stands in for |
 |---|---|
-| `Ppu::stat_update_halt_masks` (`stat_halt_late`, `m0_rise`), `Bus::pending_halt_wake`, `Interconnect::halt_wake_mid_impl` | one rule: wake iff the flag was set 2 (DMG) / 4 (CGB) dots before the dispatch sample |
+| `Bus::pending_halt_wake`, `Interconnect::halt_wake_mid_impl` | one rule: wake iff the flag was set 2 (DMG) / 4 (CGB) dots before the dispatch sample |
 | `ff0f_stat_peek` (`ppu/stat_irq/ff0f.rs`) | the IF bit being set mid-M-cycle |
-| `Ppu::sb_dsa8` | the real CPU grid phase after a speed switch with the LCD off |
+| the LCD-off speed-switch alignment shadow | the real CPU grid phase after a speed switch with the LCD off |
 
 ## Render-register writes
 
@@ -1091,7 +1091,7 @@ line").
   joypad row). The 16 kHz TIMA rungs roll at the same instants. The DIV reset
   lands at the end of the second M-cycle after the fetch on all three, and
   CPU CGB E's handler starts one M-cycle later
-  (`Interconnect::stop_div_reset_step`; [`cpu-interrupts.md`](cpu-interrupts.md),
+  (the STOP sequence; [`cpu-interrupts.md`](cpu-interrupts.md),
   "The switch's DIV reset", has the tap that separates that from an earlier
   reset). No captured row switches with an interrupt pending and the LCD on,
   so which way the PPU moves there is not known.
@@ -1268,7 +1268,7 @@ does not.
 
 | piece | evidence | code |
 |---|---|---|
-| entering advances the PPU two dots, leaving holds it for one (the first dot of the pause): the same two constants however double speed was reached | `speedchange_ly44_m3_stat_{1,2}` (first reads at `p` = 1, 3); the `speedchange*_ly44_m3_m3stat_scx*_{1,2}` reads that follow a leave with no interrupt in between (round trip +1 dot); `speedchange2_lcdoff*`; the `lcd_offset` grids | `Ppu::derived_switch_hd`, `Interconnect::stop_impl`, `tick_machine_ppu_held` |
+| entering advances the PPU two dots, leaving holds it for one (the first dot of the pause): the same two constants however double speed was reached | `speedchange_ly44_m3_stat_{1,2}` (first reads at `p` = 1, 3); the `speedchange*_ly44_m3_m3stat_scx*_{1,2}` reads that follow a leave with no interrupt in between (round trip +1 dot); `speedchange2_lcdoff*`; the `lcd_offset` grids | `Ppu::derived_switch_hd`, `Interconnect::stop_impl` |
 | FF44, the previous line's LYC flag and line 153's LY reset at the single-speed `p` (one dot later in PPU dots) | the double-speed rows of [Evidence](#evidence) and of the line-153 table | `line_clock::{ds_late, ly, lyc_flag}` |
 | LYC, VBlank, line 0's OAM and the mode-1 source on the single-speed dots; the earlier clock had them two dots (one double-speed M-cycle) later, which made every LYC-anchored double-speed stream read the PPU two dots further on than an OAM-anchored one | `lycint_ly/lycint_ly_ds_1`, `ly0/lycint152_ly153_ds_{1,4}` (failing flag off), and the rows below | `reclock.rs` / `engine.rs`, at both speeds |
 | the mode-0 interrupt rises with the mode-0 reading at `p (254, 255] + SCX`, a dot before the render's flip; VRAM opens to reads and writes there | `m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`, `m0int_m0stat/m0int_m0stat_scx5_ds_2`; `vram_m3/postread{,_scx5}_ds_{1,2}`, `vramw_m3end/vramw_m3end{,_scx5}_ds_{1..6}` | `m0_flip_events`, `Ppu::m3_over` |
@@ -1383,7 +1383,7 @@ is unchanged.
 
 | piece | evidence | code |
 |---|---|---|
-| DMG: the M-cycle after HALT's prefetch wakes only on a flag that stood when the prefetch ended | the HALT-entry table of the [Consistency report](#consistency-report) | `Interconnect::halt_entry_if`, `halt_wake_mid_impl` |
+| DMG: the M-cycle after HALT's prefetch wakes only on a flag that stood when the prefetch ended | the HALT-entry table of the [Consistency report](#consistency-report) | `Interconnect::halt_wake_mid_impl` |
 | CGB, either speed: no PPU rise inside an M-cycle wakes a halt in it (D2) — OAM, LYC, VBlank, mode 1 and mode 0 alike. The earlier per-source terms (the mode-0 half-cycle mask, the sub-M-cycle wake peek, the woken handler's FF41 re-fetch override) are deleted | `halt/m1int_ly_{1,2,3}` (the handler reads the next LY at `k = 428`, one read before `dmg08`); `halt/m0int_m0stat_scx{2,3,4,5}_{1,2,3}`, `m0irq_m0stat_scx*` (wake samples `p` = 262 / 266 / 266 / 266 against the running 258 / 262 / 262 / 262); wilbertpol `hblank_ly_scx_timing-C` [CgbE, Agb] (the handler's LY read moves one M-cycle at SCX 3 and at SCX 7: wake samples 262 / 266 / 270 for SCX 0-2 / 3-6 / 7, the rise at `p (255, 256] + SCX`) | `Interconnect::fold_ppu_events`, `halt_wake_mid_impl` |
 | line 144: the OAM source holds the STAT line from its rise to the mode-1 start, so with both enabled mode 1 is not an edge; a write that takes the OAM source away on the mode-1 dot does not open a gap | `m1/m2m1irq_ifw_{1,2,3}`, `m1irq_m2disable_lycdisable_{1,2,3}`, `m1irq_m2enable_lyc_{1,2,3}` on both models (the `_2` rungs differ between `dmg08` and `cgb04c` by the write lag) and their `_ds_{1,2}` rungs; with STAT=`50` (`m1irq_m2enable_lyc_3`) mode 1 does raise the flag, so the ending line's LYC match is down before it | `Ppu::line_144_oam_bridge`, `stat_update_tick` |
 | line 0's mode-1 source is over for a CGB enable landing on the line's OAM dot | `m1/m1irq_late_enable_{1,2,3}` (sampled at `p = -2` fires; 2 and 6 do not; DMG fires at 2), `m1irq_late_enable_lcdoffset1_{1,2}` (1 fires, 5 not) | `stat_update_tick` (the staged write decides at either speed) |
@@ -1468,9 +1468,9 @@ the earlier model's code:
 
 | code | reached from | what retires it |
 |---|---|---|
-| `Ppu::sb_dsa8` and the LCD-off leave advance (2 half-dots, 6 where the shadow reads 4) in `Interconnect::stop_impl` | a switching `stop` with the LCD off | mechanism: what a switch with the LCD off moves (the PPU's pending stages and the machine cycle count) |
+| the LCD-off leave advance (2 half-dots, 6 where its alignment shadow reads 4) in `Interconnect::stop_impl` | a switching `stop` with the LCD off | mechanism: what a switch with the LCD off moves (the PPU's pending stages and the machine cycle count) |
 | the LCD-off arms of the write staging: `Ppu::stage_write_dots` (a double-speed SCX write defers nothing), the `stage_write` debts keyed on the LCD (CGB FF40, double-speed FF4B, CPU CGB E palettes), `Ppu::dmg_lcdc_write_conflict`'s early view, the single-speed-clear-only `tile_sel_glitch` | a render-register write with the LCD off | mechanism: whether a stage armed with the LCD off can reach a render at all |
-| the DMG halves of `stat_update_halt_masks` (`stat_halt_late`, `m0_rise`) and `fold_ppu_events`' second-half test | a DMG rise inside a halted M-cycle | mechanism: D2's DMG rule (wake iff the flag stood two dots before the dispatch sample) written the way the CGB one is; the gbmicrotest `int_*_halt` and `halt/` ladders already bracket it |
+| the DMG halt-wake masks | a DMG rise inside a halted M-cycle | mechanism: D2's DMG rule (wake iff the flag stood two dots before the dispatch sample) written the way the CGB one is; the gbmicrotest `int_*_halt` and `halt/` ladders already bracket it |
 | `ff0f_stat_peek` | an FF0F read on a single-speed window line in the two dots before the mode-0 flip (`window/m2int_wxA5_m0irq_2`) | mechanism: the window line's mode-0 STAT rise on its own dot, two dots before the flip |
 
 Retired fields are no longer written; older streams are read and skipped

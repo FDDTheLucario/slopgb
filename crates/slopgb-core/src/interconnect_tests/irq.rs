@@ -5,12 +5,10 @@
 
 use super::*;
 
-/// A timer IF committed in the second half of an M-cycle is readable
-/// and `pending()`-visible in that cycle (the running CPU's frozen
-/// end-of-fetch sampling), but the mid-cycle halt-exit sampling misses
-/// it until the next cycle, on every model (gambatte tima/tc*_irq_*
-/// dmg08+cgb04c shared expectations; wilbertpol timer_if rounds 5/6
-/// vs 3/4 on its full model matrix).
+/// A timer IF committed in the second half of an M-cycle is readable and
+/// `pending()`-visible in that cycle, but the halt wake misses it until the
+/// next cycle, on every model (gambatte tima/tc*_irq_*; wilbertpol timer_if
+/// rounds 5/6 vs 3/4).
 #[test]
 fn halt_wake_misses_late_timer_if_for_one_cycle() {
     for model in [Model::Dmg, Model::Cgb, Model::Agb] {
@@ -25,11 +23,7 @@ fn halt_wake_misses_late_timer_if_for_one_cycle() {
     }
 }
 
-/// Non-timer IF bits stay live for the halt wake: the PPU IRQ anchors
-/// are calibrated against the running CPU's end-of-fetch sampling, so
-/// the intra-cycle offset is already absorbed there (mooneye
-/// intr_2_0_timing passes on all models against this view; see
-/// `pending_halt_wake` for the unmodelled CGB remainder).
+/// Non-timer IF bits stay live for the halt wake (mooneye intr_2_0_timing).
 #[test]
 fn halt_wake_sees_non_timer_if_in_the_same_cycle() {
     for model in [Model::Dmg, Model::Cgb] {
@@ -40,17 +34,14 @@ fn halt_wake_sees_non_timer_if_in_the_same_cycle() {
     }
 }
 
-/// The mode-0 STAT rise's half-cycle halt law (`Ppu::take_m0_rise` →
-/// `if_late`): the IF bit is readable and dispatch-visible within its
-/// own M-cycle for every phase, but the halt-exit sampler misses a
-/// rise committed in the cycle's second half (PPU dots 3-4) for one
-/// M-cycle. With the LCD enabled at an M-cycle boundary the rise dot
-/// is 254 + SCX%8 on line 1 (glitch line 452 dots, ≡ 0 mod 4):
-/// SCX=0 → dot ≡ 2 (first half, halt-visible at once), SCX=1 →
-/// dot ≡ 3 (second half, halt-late). mooneye hblank_ly_scx_timing-GS
-/// and gbmicrotest int_hblank_halt_scx0-7 pin all eight phases.
+/// The mode-0 STAT rise is readable and dispatch-visible within its own
+/// M-cycle for every phase, but the halt wake misses a rise committed in
+/// the cycle's second half (PPU dots 3-4) for one M-cycle. With the LCD
+/// enabled at an M-cycle boundary the rise dot is 254 + SCX%8 on line 1:
+/// SCX=0 is in the first half, SCX=1 in the second (mooneye
+/// hblank_ly_scx_timing-GS, gbmicrotest int_hblank_halt_scx0-7).
 #[test]
-fn m0_rise_second_half_commit_is_halt_late() {
+fn m0_rise_second_half_wakes_halt_a_cycle_later() {
     for (scx, late) in [(0u8, false), (1, true)] {
         let mut b = ic(Model::Dmg);
         b.ie = 0x02;
@@ -77,13 +68,9 @@ fn m0_rise_second_half_commit_is_halt_late() {
     }
 }
 
-/// A halted CGB wakes on a flag that stood a whole M-cycle before the
-/// dispatch sample, so the mode-0 rise never wakes it in the M-cycle it
-/// lands in, wherever SCX puts it in that cycle. gambatte
-/// `halt/m0int_m0stat_scx{2,3,4,5}_{1,2,3}` [cgb04c] wake on the samples
-/// `p` = 262 / 266 / 266 / 266 where the running CPU dispatches at 258 /
-/// 262 / 262 / 262; wilbertpol `hblank_ly_scx_timing-C` steps at SCX 3 and 7
-/// (`p` = 262 / 266 / 270 for SCX 0-2 / 3-6 / 7).
+/// A halted CGB does not wake in the M-cycle the mode-0 rise lands in,
+/// wherever SCX puts it (gambatte `halt/m0int_m0stat_scx{2,3,4,5}_{1,2,3}`;
+/// wilbertpol `hblank_ly_scx_timing-C`).
 #[test]
 fn cgb_halt_wake_misses_a_mode0_rise_in_its_own_cycle() {
     for scx in 0..8u8 {
@@ -129,12 +116,10 @@ fn dmg_lyc_rise_is_never_halt_masked() {
     assert_eq!(b.pending_halt_wake(), 0x02, "DMG LYC rise is never masked");
 }
 
-/// The timer sync-ahead window measured from the acknowledge: zero machine
-/// ticks on the DMG family and one on CGB/AGB (taken from the acknowledge's
-/// position two T-cycles into the PC-low push). A reload IF committing in the tick
-/// right after the acknowledge therefore survives on DMG and is consumed on
-/// CGB; two ticks out it survives everywhere. The TMA reload itself always
-/// happens — only the IF bit is consumed.
+/// A timer reload IF committing in the tick right after the acknowledge
+/// survives on DMG and is consumed on CGB/AGB; two ticks out it survives
+/// everywhere. The TMA reload itself always happens (gambatte
+/// tima/tc00_irq_late_retrigger_{2,3}).
 #[test]
 fn dispatch_ack_timer_window_is_zero_dmg_one_cgb() {
     for (model, gap, expect) in [
@@ -162,13 +147,11 @@ fn dispatch_ack_timer_window_is_zero_dmg_one_cgb() {
     }
 }
 
-/// Serial transfer-complete IF: the same windows as the timer, one T-cycle
-/// later — with the completion on the DIV-edge
-/// boundary, CGB consumes the set due in the tick after the acknowledge and
-/// DMG consumes nothing (serial/start_wait_trigger_int8_read_if_2:
-/// dmg08_outE8 vs cgb04c_outE0).
+/// Serial transfer-complete IF: CGB consumes the set due in the tick after
+/// the acknowledge, DMG consumes nothing (gambatte
+/// serial/start_wait_trigger_int8_read_if_2).
 #[test]
-fn dispatch_ack_consumes_serial_set_like_gambatte_ackirq() {
+fn dispatch_ack_consumes_serial_set_on_cgb() {
     // Completion (8th shift) at div 4096 = machine tick 1024.
     for (model, gap, expect) in [
         (Model::Dmg, 1, 0x08),
@@ -191,11 +174,10 @@ fn dispatch_ack_consumes_serial_set_like_gambatte_ackirq() {
     }
 }
 
-/// The ack only consumes the *acked* source: a timer ack does not
-/// swallow a serial set in the window (the ack clears one bit; the
-/// sync-ahead merely flags the others earlier).
+/// The ack only consumes the *acked* source: a timer ack does not swallow a
+/// serial set.
 #[test]
-fn dispatch_ack_squash_is_per_source() {
+fn dispatch_ack_consumes_only_the_acked_source() {
     let mut b = ic(Model::Cgb);
     b.serial.write(0xFF02, 0x81);
     ticks(&mut b, 1023);
@@ -204,16 +186,10 @@ fn dispatch_ack_squash_is_per_source() {
     assert_eq!(b.read_no_tick(0xFF0F) & 0x08, 0x08);
 }
 
-/// A single-speed STAT/VBlank rise is consumed only within the acknowledge's
-/// own window: the base two dots, or the six a line-start acknowledge takes
-/// (see `ack_impl`). The vblank rise is line-anchored and emitted in the
-/// *second half* of its M-cycle, so an acknowledge two whole cycles earlier
-/// never reaches it on either model (gambatte m2int_m2irq_late_retrigger_1 and
-/// irq_precedence/late_m0irq_retrigger_scx1_1 pin those keeps). One cycle out,
-/// the two models split only in *why* they consume it: DMG lands inside the
-/// base window, CGB inside the line-144 widening
-/// (`m1/lycint_vblankirq_late_retrigger_2` [Cgb] acks at 144:0 with the rise at
-/// 144:4 and wants it consumed — the widening's own pin).
+/// A single-speed vblank rise is consumed only by an acknowledge one cycle
+/// before it, never two (gambatte m2int_m2irq_late_retrigger_1,
+/// irq_precedence/late_m0irq_retrigger_scx1_1,
+/// `m1/lycint_vblankirq_late_retrigger_2`).
 #[test]
 fn dispatch_ack_does_not_reach_single_speed_line_anchored_rises() {
     for model in [Model::Dmg, Model::Cgb] {

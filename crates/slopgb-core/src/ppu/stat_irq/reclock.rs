@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The STAT IRQ engine — the
-//! `stat_update_tick` rising-edge dispatch + vblank/OAM direct pokes, the
-//! halt-commit masks and the decoupled `mode_for_interrupt` derivation. The
+//! The STAT IRQ engine (SameBoy `GB_STAT_update` port) — the
+//! `stat_update_tick` rising-edge dispatch + vblank/OAM direct pokes and the decoupled `mode_for_interrupt` derivation. The
 //! sole, production STAT IRQ path; a
 //! second `impl Ppu` block split out of `stat_irq.rs` for the <1000-line cap.
 
@@ -26,10 +25,6 @@ impl Ppu {
     /// the interconnect's OAM-DMA freeze. With the LCD off the tick returns
     /// before this runs, and the line keeps the stopped comparator's result
     /// ([`Self::derived_lcd_off`]).
-    ///
-    /// The per-source emission masks (`stat_halt_late` / `m0_rise`) for the
-    /// halt-wake interaction are not part of the line edge and are set by
-    /// [`Self::stat_update_halt_masks`] instead.
     pub(super) fn stat_update_tick(&mut self) {
         // Line 144's compare (`Ppu::line_144_compare`): step 1 of the dot's
         // order (`Ppu::mode_rise_follows_write`), so it runs after a write
@@ -61,7 +56,6 @@ impl Ppu {
             .update(mfi, self.eng_stat, self.lyc_interrupt_line);
         if rose && !self.line_144_oam_bridge(mfi) {
             self.pending_if |= IF_STAT;
-            self.stat_update_halt_masks(mfi);
         }
         self.stat_update_vblank_oam_pulses();
     }
@@ -104,7 +98,6 @@ impl Ppu {
             || self.line_144_oam_tail(phase1);
         if lvl && !self.stat_update.line() && !held && !tail_was {
             self.pending_if |= IF_STAT;
-            self.stat_update_halt_masks(mfi_now);
         }
         self.stat_update.force_level(lvl);
     }
@@ -125,13 +118,10 @@ impl Ppu {
     /// the 144:0 slot `mode_for_interrupt` skips is added here. The DMG 145-153
     /// dot-12 pulses are deferred (see below).
     fn stat_update_vblank_oam_pulses(&mut self) {
-        // 144-entry OAM pulse, one M-cycle before the vblank
-        // IF, on both families. The DMG commit is halt-late so
-        // `vblank_stat_intr-GS` observes it together with the vblank IF, but a
-        // running CPU dispatches it at the next boundary (gbmicrotest
-        // `line_144_oam_int_b/d`); the CGB 144 entry is visible to the halt
-        // sampler in its own cycle (`vblank_stat_intr-C`). A glitched
-        // LCD-enable line runs no OAM scan, no pulse.
+        // 144-entry OAM pulse (`display.c:2160`), one M-cycle before the vblank
+        // IF, on both families (`vblank_stat_intr-GS`/`-C`, gbmicrotest
+        // `line_144_oam_int_b/d`). A glitched LCD-enable line runs no OAM
+        // scan, no pulse.
         if self.glitch_line || self.line != 144 || self.dot != 0 {
             return;
         }
@@ -139,9 +129,6 @@ impl Ppu {
         // source or its held LYC match blocks it.
         if self.eng_stat & STAT_SRC_OAM != 0 && !self.stat_update.line() {
             self.pending_if |= IF_STAT;
-            if !self.model.is_cgb() {
-                self.stat_halt_late = true;
-            }
         }
         // The DMG per-line vblank OAM pulses at dot 12 (`intr_1_2_timing-GS`)
         // are NOT emitted here. Adding them regresses passing rows (gambatte
@@ -149,42 +136,6 @@ impl Ppu {
         // window/late_enable_afterVblank): the pulses exist on hardware, but
         // this frame's cc+4 read/halt placement mis-places the read. The 144:0 entry pulse above has no such problem, so it banks
         // standalone.
-    }
-
-    /// The halt-sample commit masks for the [`Self::stat_update_tick`] rising
-    /// edge — the `stat_halt_late` / `m0_rise` masks that hold the mode-2
-    /// line-start pulse out of the halt-exit sampler for one M-cycle. `mfi` is
-    /// the [`Ppu::mode_for_interrupt`] that drove this 0→1 rise, so it names the
-    /// source.
-    ///
-    /// The halt exit is sampled mid-cycle (gbmicrotest `int_oam_*`) but the running CPU's dispatch only after
-    /// flushing the instruction's last M-cycle, so the pulse is halt-late and
-    /// never dispatch-late: delaying the non-halt dispatch too collapses the
-    /// separated `m2int_m3stat_1` / `m0int` kernel pair, and with the halt mask
-    /// alone mooneye `intr_2_mode0_timing` passes (DMG+CGB). The mode-0
-    /// `m0_rise` mask carries the half-cycle halt law.
-    fn stat_update_halt_masks(&mut self, mfi: u8) {
-        // The rise's source is unambiguous from `mfi` alone: this runs only on a
-        // 0→1 edge, so the line was LOW the previous dot — meaning neither source
-        // held it high. If the mode source is enabled with `mfi` selecting it
-        // (`mfi == 2 && OAM`, or `mfi == 0 && HBlank`), that source is high NOW
-        // yet was low before, so the mode source IS what just rose — it cannot be
-        // a "LYC-only" rise (a held-high mode source would have made the previous
-        // dot high → not an edge). A pure-LYC rise lands where `mfi` is NONE/1/3
-        // and takes no mask. `stat_lyc_onoff` exercises this.
-        if mfi == 2 && self.eng_stat & STAT_SRC_OAM != 0 {
-            // Mode-2 (OAM) line-start pulse. Lines 1-143 carry it across the
-            // line-start window (the halt-exit sampler misses the rise for one
-            // M-cycle); line 0's pulse (dot 4) takes no halt mask (SameBoy
-            // "except on line 0").
-            if self.line != 0 {
-                self.stat_halt_late = true;
-            }
-        } else if mfi == 0 && self.eng_stat & STAT_SRC_HBLANK != 0 {
-            // Mode-0 (HBlank) source rise carries the half-cycle halt law
-            // (`if_late` via the interconnect's second-half check).
-            self.m0_rise = true;
-        }
     }
 
     /// Interrupt-facing mode ([`Ppu::mode_for_interrupt`]) for the current

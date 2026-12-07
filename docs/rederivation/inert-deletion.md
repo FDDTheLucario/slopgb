@@ -19,8 +19,9 @@ functions and the core lib / savestate_migration / `doc_symbols` /
   `wx_match_scx` and the constant slots went.
 - `Ppu::ly` (item 10): only its line-153 writes went; it still drives the
   render on lines 0-143.
-- `EdgeKind` and `event_phase`: only the PalAccess kind went; `M0Rise` is
-  live; the HBlank-DMA kind went with the VRAM DMA preparation.
+- `EdgeKind` and `event_phase`: only the PalAccess kind went; the HBlank-DMA
+  kind went with the VRAM DMA preparation, and the halt rise kind, the last,
+  with the interrupts / HALT / STOP one (`interconnect/phase.rs` with it).
 - Item 6 also held `dot_phase` (a written-only field), which went with it.
 - Tests removed with no replacement because they pinned only the removed
   code: cgb_palette_read_mid_override_returns_ff (it set the unread
@@ -34,7 +35,7 @@ functions and the core lib / savestate_migration / `doc_symbols` /
   `mode0_irq_at_254_plus_scx_fine` and the gambatte `m*stat` rows cover the
   rest. The v28 LCD-off stream test became a direct `derived_lcd_off` test
   (the v28 fixtures still load).
-- New tests: `state_v35_with_nonzero_dropped_fields_loads`,
+- New tests: a v35 stream with non-zero dropped fields loading, and
   `exc_lcd_off_outside_vblank_uses_the_derived_mode`,
   `the_current_block_round_trips`.
 
@@ -59,7 +60,7 @@ were not repeated.
 | 10 | The early `LY = 153` load and the line-153 wrap written to `Ppu::ly` | `ppu/engine.rs:365-387` | SameBoy `display.c` | FF44 reads `derived_ly`; `Ppu::ly` is read only on lines 0-143. The early load: executed 2026-12-07 (census, golden, mooneye unchanged). The wrap write: static; confirm by deleting it and running the gate |
 | 11 | Port tooling | docs/sameboy-port/tools/ (15 files: a script holding SameBoy excerpts as patch anchors, three C harnesses, Python classifiers of which two carry the gambatte glyph table) | SameBoy 1.0.2; gambatte `testrunner.cpp` glyphs (**gambatte**) | built by nothing in the workspace; forbidden as a source by the clean-room rules |
 
-**Not in this phase: `sb_dsa8`.** It is reachable (a double-to-single speed
+**Not in this phase: the alignment shadow.** It is reachable (a double-to-single speed
 switch with the LCD off). Forcing its 6-half-dot arm off leaves the census,
 the golden and mooneye identical (executed 2026-12-07), so no test observes
 it, but a program can. It goes to

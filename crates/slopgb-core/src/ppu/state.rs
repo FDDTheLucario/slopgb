@@ -100,11 +100,10 @@ impl Ppu {
         w.u8(self.line);
         w.u16(self.dot);
         w.u8(self.dhalf);
-        w.u8(self.sb_dsa8);
+        self.write_irq_halt_stop_state(w);
         w.bool(self.glitch_line);
         w.bool(self.frame_skip);
         w.u8(self.pending_if);
-        w.bool(self.stat_halt_late);
         w.bool(self.line_render_done);
         w.bool(self.irq_done);
         w.u16(self.flip_dot);
@@ -112,7 +111,6 @@ impl Ppu {
         w.u8(self.mode_for_interrupt);
         self.stat_update.write_state(w);
         w.bool(self.lyc_interrupt_line);
-        w.bool(self.m0_rise);
         w.write_opt(&self.lyc_ev_m_staged, |w, &(a, b)| {
             w.u8(a);
             w.u8(b);
@@ -208,7 +206,7 @@ impl Ppu {
             if r.version() < 36 {
                 r.skip(2)?; // retired: `lcd_phase_hd`
             }
-            self.sb_dsa8 = r.u8()?;
+            self.read_irq_halt_stop_state(r)?;
             if r.version() < 36 {
                 r.skip(2)?; // retired: `lcd_shift_dots`
             }
@@ -226,7 +224,6 @@ impl Ppu {
         if r.version() <= 18 {
             r.skip(1)?; // the retired late STAT flag
         }
-        self.stat_halt_late = r.bool()?;
         if (2..36).contains(&r.version()) {
             r.skip(3)?; // retired: `stat_rise_oam`, `stat_rise_m0`, `read_carried`
         }
@@ -258,7 +255,6 @@ impl Ppu {
         if (2..=5).contains(&r.version()) {
             r.skip(2)?; // two retired clock-mode flags
         }
-        self.m0_rise = r.bool()?;
         if (11..36).contains(&r.version()) {
             r.skip(1)?; // retired: `lyc_rise`
         }
@@ -367,7 +363,7 @@ impl Ppu {
             r.skip(1)?; // retired: `stat_if_squash`
         }
         if r.version() < 36 {
-            // retired: `ack_squash_ppu_mask`, `ack_squash_ppu`, `ly0_pulse_age`
+            // retired: the PPU's acknowledge-window masks and `ly0_pulse_age`
             r.skip(3)?;
         }
         if r.version() < 36 {
@@ -432,6 +428,22 @@ impl Ppu {
     fn read_oam_dma_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         self.oam_scan_cut = r.bool()?;
         Ok(())
+    }
+
+    /// The acknowledge, halt and speed-switch portion of the PPU's save-state
+    /// stream, between `dhalf` and the retired `lcd_shift_dots` bytes: the
+    /// PPU state the interrupts/halt/STOP rederivation
+    /// (docs/rederivation/interrupts-halt-stop.md) keeps here, replacing
+    /// three removed flag and phase bytes of the line, IF and STAT-engine
+    /// groups (the streams' other bytes keep their places).
+    fn write_irq_halt_stop_state(&self, _w: &mut Writer) {
+        todo!("rederive: interrupts-halt-stop state")
+    }
+
+    /// Reads what [`Self::write_irq_halt_stop_state`] writes, for every
+    /// stream version that loads.
+    fn read_irq_halt_stop_state(&mut self, _r: &mut Reader<'_>) -> Result<(), StateError> {
+        todo!("rederive: interrupts-halt-stop state")
     }
 }
 

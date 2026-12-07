@@ -83,7 +83,7 @@ source.
 | SGB multiplayer joypad (MLT_REQ) | SameBoy | `joypad.rs` |
 | OAM DMA engine and its bus conflicts | gambatte `memory.cpp` `oamDma*` | `interconnect/oam_dma.rs` |
 | CGB VRAM DMA engine (entry points only, being re-derived) | gambatte `memory.cpp` `dma()` | `interconnect/hdma.rs` |
-| Interrupt-acknowledge windows, STOP and the speed switch | gambatte `Memory::ackIrq`, `Memory::stop` | `interconnect/speed.rs` |
+| Interrupt acknowledge, HALT wake and entry, STOP and the speed switch (being re-derived) | the boundary only | `interconnect/speed.rs` |
 | Window line counter | gambatte `winYPos` | `ppu/line_setup.rs`, `ppu/engine.rs` |
 
 The full inventory and the per-subsystem plans to replace the ported pieces
@@ -104,10 +104,8 @@ are in [`rederivation/README.md`](rederivation/README.md).
   post-tick value, and the debugger's views read the same functions.
 - `Bus::pending`/`pending_halt_wake`/`ack` are free (no time). The CPU samples
   `pending()` at the architecturally correct points (see CPU notes); the halt
-  idle loop samples `pending_halt_wake()` instead, an earlier intra-cycle view
-  that misses timer IF bits committed in the second half of the current
-  M-cycle for one cycle (SameBoy `GB_cpu_run` halt path; gambatte tima/,
-  wilbertpol timer_if).
+  idle loop samples `pending_halt_wake()` instead (being re-derived:
+  `docs/rederivation/interrupts-halt-stop.md`).
 - The PPU is stepped per **half-dot** (`Ppu::tick_half`, the 8 MHz grain: two
   half-dots per dot at single speed, one per dot in double speed). The first half
   does no structural work and the second runs the whole-dot body, so a run of
@@ -180,12 +178,9 @@ are in [`rederivation/README.md`](rederivation/README.md).
   The line-start events sit where
   `docs/hardware-state/line-start-timeline.md` places them
   (`ppu/line_clock.rs`). The *readable* FF41 mode/LYC bits are a separate
-  path (`Ppu::derived_stat`), not the IRQ source. The DMG line-start OAM
-  pulses of lines 1-143 stay second-half commits for the halt-exit
-  sampler (`Ppu::take_stat_halt_late` → `Interconnect::if_late`); a halted
-  CGB wakes on no PPU rise inside its M-cycle. Those emission masks have
-  no `GB_STAT_update` equivalent and are set by
-  `Ppu::stat_update_halt_masks`. A register write only changes what is on
+  path (`Ppu::derived_stat`), not the IRQ source. What a halted CPU's wake
+  sees of a PPU rise is being re-derived
+  (`docs/rederivation/interrupts-halt-stop.md`). A register write only changes what is on
   the STAT line at the instant it takes effect (`ppu/stat_write.rs`;
   rules and evidence in `line-start-timeline.md`, "The CPU side" D3-D5).
   (See the CGB-C deltas section in
@@ -202,9 +197,7 @@ are in [`rederivation/README.md`](rederivation/README.md).
   flip on its mooneye-frozen dot while bare lines flip 2 dots earlier
   (double speed: −1; DMG window-aborted lines: −0 — `m0_flip_events`).
   The rise is fully visible to the running
-  CPU's interrupt sample in its own M-cycle (no dispatch law), but a
-  rise in the second half of the M-cycle is missed by the halt-exit
-  sampler for one cycle (the timer-`if_late` shape). The LCD-enable
+  CPU's interrupt sample in its own M-cycle (no dispatch law). The LCD-enable
   glitch line starts its pipe at dot 82 (blocking still at 78), putting
   its flip/IRQ at 252+SCX%8. Pinned jointly by the gbmicrotest
   hblank_int/int_hblank(+_halt)/ppu_sprite0/win/sprite4 grids, mooneye
@@ -216,8 +209,8 @@ are in [`rederivation/README.md`](rederivation/README.md).
 - CGB VRAM DMA (FF51-FF55) is being re-derived
   (`docs/rederivation/vram-dma.md`); `interconnect/hdma.rs` holds only its
   entry points. The STOP tail itself (skipped-byte read cycle, DIV-reset cell,
-  the ~0x8000-M-cycle pause on the new clock) lives in `Bus::stop`
-  (`dma/` + `speedchange/` are the oracle).
+  the ~0x8000-M-cycle pause on the new clock) lives in `Bus::stop` (being
+  re-derived; `dma/` + `speedchange/` are the oracle).
 
 ## Memory map routing (interconnect)
 
@@ -352,7 +345,7 @@ switch's DIV reset overtaking the divider step's carry above the 262 kHz
 stage (CPU CGB C: above the 16 kHz one), and the handler of a switch taken
 with an interrupt pending starting one M-cycle later
 ([`cpu-interrupts.md`](hardware-state/cpu-interrupts.md), "The switch's DIV
-reset").
+reset"; being re-derived).
 
 **Not ported** — `Model::CgbE` behaves as CGB C at these SameBoy splits, so
 its PPU/DMA timing is CGB C's:
@@ -447,8 +440,7 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | `interconnect.rs` | `interconnect/bus.rs` | `impl Bus for Interconnect` (a trait impl cannot split across files, so its bodies live in the siblings below) |
 | | `interconnect/boot.rs` | power-on / post-boot state install |
 | | `interconnect/boot_rom.rs` | opt-in boot-ROM overlay (inert with none attached) |
-| | `interconnect/phase.rs` | the eighth-grid sub-cc phase model (`EdgeKind`, the edge-stamp helpers) |
-| | `interconnect/speed.rs` | STOP / speed switch, halt-wake samplers, IF ack, halt-entry view |
+| | `interconnect/speed.rs` | interrupt acknowledge, halt wake and entry, STOP / speed switch: boundary entry points only (being re-derived) |
 | | `interconnect/oam_dma.rs` | OAM DMA engine + bus conflicts |
 | | `interconnect/hdma.rs` | CGB VRAM (HBlank/General) DMA entry points (being re-derived) |
 | | `interconnect/memory.rs` | memory-map routing + IO register read/write |
@@ -457,7 +449,7 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `interconnect/accessors.rs`, `debug.rs`, `link.rs` | the golden-safe debug surface (see the golden-safe law above) |
 | `ppu/mod.rs` | `ppu/engine.rs` | the half-dot tick driver (`tick_half`) |
 | | `ppu/line_clock.rs` | the derived line timeline: FF41 (`derived_stat`), FF44, the LYC flag, the STAT write rules |
-| | `ppu/stat_irq.rs` | leading-edge mode view, mode-0 flip projection and halt-wake peeks, per-tick drains |
+| | `ppu/stat_irq.rs` | leading-edge mode view, mode-0 flip projection and the halt-wake peek |
 | | `ppu/stat_write.rs` | FF41, FF45 and LCD on/off writes |
 | | `ppu/access_lock.rs` | the derived VRAM / OAM / palette access locks |
 | | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, the `GB_STAT_update` port) |

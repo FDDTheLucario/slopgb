@@ -22,11 +22,8 @@ use crate::serial::Serial;
 use crate::timer::Timer;
 
 // Behavior-preserving submodules (each a second `impl Interconnect` block —
-// except `bus`, which holds the `impl Bus for Interconnect` trait impl, and
-// `phase`, which holds the eighth-grid sub-dot access machinery —
-// EdgeKind/event_phase/edge_eighth/obs_pre_edge — as free
-// items, re-exported below). The struct, its fields and the free helpers
-// stay here.
+// except `bus`, which holds the `impl Bus for Interconnect` trait impl). The
+// struct, its fields and the free helpers stay here.
 mod accessors;
 mod boot;
 mod boot_rom;
@@ -36,18 +33,13 @@ mod hdma;
 mod link;
 mod memory;
 mod oam_dma;
-mod phase;
 mod speed;
 mod state;
 mod tick;
 
-// Private re-export of the sub-dot phase machinery so the parent's own
-// references and the sibling submodules' `use super::*` keep resolving these
-// as unqualified names.
-use phase::*;
-
 use hdma::VramDma;
 use oam_dma::OamDma;
+use speed::IrqHaltStop;
 
 pub use debug::CdlRange;
 
@@ -55,8 +47,6 @@ pub use debug::CdlRange;
 /// timer, serial, joypad). Bits 5-7 of FF0F/FFFF are unmapped (Pan Docs
 /// "Interrupts").
 const IF_MASK: u8 = 0x1F;
-/// IF bit 1 (STAT), for the line-0 OAM-rise dispatch-late mask.
-const IF_STAT_BIT: u8 = 0x02;
 
 /// The armed per-M-cycle trace: the addresses read through the debug path
 /// each M-cycle and the records taken since the last drain (layout at
@@ -95,12 +85,6 @@ pub struct Interconnect {
     /// deliberately NOT serialized, so save-states stay byte-identical and it
     /// simply restarts from 0 on load.
     halt_cycles: u64,
-    /// A CGB single-speed WriteCpu-conflict engine write (FF41/FF0F/FF45) just
-    /// committed one PPU dot into the next M-cycle (the CPU value lands 1 T past
-    /// the M-cycle boundary). The write
-    /// borrowed that dot ahead of `write_no_tick`, so the next `tick_machine`
-    /// ticks 3 PPU dots (skip cc 1) to restore CPU/PPU phase.
-    eager_wr_borrow: bool,
 
     /// CGB hardware running a CGB-flagged cart. CGB hardware with a DMG
     /// cart runs in DMG compatibility mode: KEY1/SVBK/HDMA/RP/FF74 and the
@@ -125,40 +109,13 @@ pub struct Interconnect {
     intf: u8,
     /// IE, all 8 bits stored and readable.
     ie: u8,
-    /// Timer IF bits committed in the *second half* of the current (most
-    /// recent) M-cycle: the halt-exit sampling misses them until the next
-    /// cycle, while IF reads and the running CPU's end-of-fetch sampling
-    /// see them immediately ([`Bus::pending_halt_wake`]; `Timer::tick`'s
-    /// `late`).
-    if_late: u8,
-    /// DMG family: bit 7 plus the IF bits standing when HALT's
-    /// prefetch M-cycle ended, held for the one M-cycle that follows it —
-    /// that cycle's wake check takes no flag set inside it
-    /// (`halt_wake_mid_impl`). 0 otherwise.
-    halt_entry_if: u8,
-    /// M-cycles until the DIV reset of a speed switch taken with an interrupt
-    /// pending (`stop_div_reset_step`). 0 when none is in flight.
-    stop_div_reset_in: u8,
-    /// Dispatch-ack source sync-ahead: a dispatch's IF clear lands slightly
-    /// *into* the low-push M-cycle, so it also consumes a re-set of the acked
-    /// source just after the ack (serial 3 + CGB dots, timer 2 + CGB, LCD 2).
-    /// On the tick-then-access grid: a timer/serial set
-    /// from the next tick(s) and a STAT/VBlank rise in the first 2 dots of the
-    /// next tick are swallowed by the preceding [`Bus::ack`]. The single-speed
-    /// 2-dot LCD window deliberately does NOT reach the line-anchored rises'
-    /// second-half emission dots (m2int_m2irq_late_retrigger_1,
-    /// late_m0irq_retrigger_scx1_1 pin the keeps); in double speed it spans the
-    /// whole tick, flipping the `*_late_retrigger_ds_2` rows. Pinned by gambatte
-    /// tima/tc00_irq_late_retrigger_2/3 (dmg08_outE4 vs cgb04c_outE0),
-    /// serial/start_wait_trigger_int8_read_if_2/3, and the
-    /// irq_precedence/m1/ly0/lyc153int `*_late_retrigger` rows.
-    /// `ack_squash_mask` is the acked source's IF bit (only that source is
-    /// consumed — others get *flagged*, which the per-tick OR already models);
-    /// `ack_squash_ticks`/`ack_squash_dots` are the remaining windows.
-    ack_squash_mask: u8,
-    ack_squash_ticks: u8,
-    ack_squash_dots: u8,
-
+    /// The acknowledge, halt-wake, write-commit and speed-switch state
+    /// ([`IrqHaltStop`]).
+    #[expect(
+        dead_code,
+        reason = "rederive: interrupts-halt-stop, read once the entry points are implemented"
+    )]
+    irq: IrqHaltStop,
     /// FF46 readback is simply the last written value
     /// (acceptance/oam_dma/reg_read).
     dma_reg: u8,
@@ -257,7 +214,6 @@ impl Interconnect {
             joypad: Joypad::new(sgb_joypad),
             cycles: 0,
             halt_cycles: 0,
-            eager_wr_borrow: false,
             cgb_mode,
             double_speed: false,
             key1_armed: false,
@@ -268,12 +224,7 @@ impl Interconnect {
             ext_bus_at: 0,
             intf: 0,
             ie: 0,
-            if_late: 0,
-            halt_entry_if: 0,
-            stop_div_reset_in: 0,
-            ack_squash_mask: 0,
-            ack_squash_ticks: 0,
-            ack_squash_dots: 0,
+            irq: IrqHaltStop::default(),
             dma_reg: 0,
             oam_dma: OamDma::default(),
             cpu_halted: false,

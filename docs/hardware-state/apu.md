@@ -382,8 +382,8 @@ Ch1 sweep is SameBoy's calculation-countdown machinery:
 ## Speed switch
 
 - The DIV reset of a STOP that **leaves** double speed restarts the counter but
-  emits **no** frame-sequencer edge (`Apu::div_write_switching`, called from
-  `Interconnect::stop_impl`): the DIV-APU tap is moving from bit 13 back to bit
+  emits **no** frame-sequencer edge (`Apu::div_write_switching`, called by
+  the STOP's DIV reset): the DIV-APU tap is moving from bit 13 back to bit
   12 in that instant and neither tap explains the corpus alone. The gambatte
   `speedchange*_ch2_nr52` `a` rungs stop on the two adjacent DIV values `1FFC`
   (one below the bit-13 boundary) and `2000` (exactly on it) and both must leave

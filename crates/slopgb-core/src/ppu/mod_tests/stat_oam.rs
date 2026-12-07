@@ -64,27 +64,6 @@ fn oam_irq_pulses_at_line_start() {
 }
 
 #[test]
-fn line_start_oam_pulse_is_halt_late() {
-    // The dot-0 commit sits in the second half of its M-cycle: the
-    // halt-exit sampler misses it for one cycle on every model
-    // (gbmicrotest int_oam_* halt rows; wilbertpol intr_2_timing halt
-    // rounds land one M-cycle after the IF rows on MGB and CGB alike).
-    for model in [Model::Dmg, Model::Cgb] {
-        let mut p = Ppu::new(model);
-        p.write(0xFF41, 0x20);
-        p.write(0xFF40, 0x81);
-        run_to(&mut p, 0, 451);
-        p.take_stat_halt_late();
-        let pulse = p.tick() | if model.is_cgb() { p.tick() } else { 0 };
-        assert_eq!(pulse & 2, 2, "{model:?}: pulse at the (1,0) M-cycle");
-        assert!(
-            p.take_stat_halt_late(),
-            "{model:?}: dot-0 pulse is halt-late"
-        );
-    }
-}
-
-#[test]
 fn oam_level_blocks_lyc_edge_and_next_pulse() {
     let mut p = dmg();
     p.write(0xFF45, 2);
@@ -146,16 +125,14 @@ fn vblank_line_oam_pulses_dot12_dmg_only() {
 }
 
 #[test]
-fn vblank_oam_pulse_144_entry_cgb_flag_on_not_halt_late() {
+fn vblank_oam_pulse_144_entry_cgb() {
     let mut c = cgb();
     c.write(0xFF41, 0x20);
     c.write(0xFF40, 0x81);
     run_to(&mut c, 143, 300);
     let ifs = run_to(&mut c, 143, 455);
     assert_eq!(ifs & 2, 0, "no OAM edge between the flip and 144:0");
-    c.take_stat_halt_late();
     assert_eq!(tick_n(&mut c, 2) & 2, 2, "CGB OAM pulse in 144:0 cycle");
-    assert!(!c.take_stat_halt_late(), "CGB 144:0 pulse is not halt-late");
 }
 
 /// The DMG 145-153 dot-12 vblank OAM pulses are DEFERRED (only the 144:0 entry

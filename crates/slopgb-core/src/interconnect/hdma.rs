@@ -505,7 +505,7 @@ impl Interconnect {
             hblank,
             seen,
             request,
-            // Set by `read_halt_latches` from v26; older streams have none.
+            // Set by `read_irq_halt_stop_state` from v26; older streams have none.
             unheld_halt: if r.version() >= 26 {
                 self.vram_dma.unheld_halt
             } else {
@@ -517,7 +517,7 @@ impl Interconnect {
     }
 
     /// The VRAM DMA byte of the HALT latch group in streams v26-v38, read by
-    /// `read_halt_latches` ahead of [`Self::read_vram_dma_state`]: the
+    /// `read_irq_halt_stop_state` ahead of [`Self::read_vram_dma_state`]: the
     /// unheld-HALT countdown, 2 at the step boundary after a HALT that did
     /// not hold (read from the oracle's states around
     /// `hdma_late_if_and_ie_halt_{1,2}`'s HALT), 1 at the step boundary after

@@ -27,20 +27,13 @@ side" D3-D5).
 
 ### Emission masks
 
-Halt-exit masks only (`Ppu::stat_update_halt_masks`); the running CPU's
-dispatch reads plain IF & IE.
-
-- DMG line-start OAM pulses of lines 1-143: second-half commits, missed by the
-  halt-exit sampler for one M-cycle (`Ppu::take_stat_halt_late`); line 0's
-  pulse (dot 4) takes no mask (SameBoy "except on line 0").
-- CGB 144:0 exempt.
-- DMG 144:0 is halt-late only, NOT dispatch-late: a running CPU dispatches it at
-  the next instruction boundary even though an FF0F read in the same M-cycle
-  still reads it clear (gbmicrotest `line_144_oam_int_b` reads `E0` then
-  dispatches before its `DI`; `_d` dispatches before its read). SameBoy pokes
-  `IF |= 2` two dots into that M-cycle and samples IF only after flushing the
-  instruction's last M-cycle.
-- m0 half-cycle halt law (`take_m0_rise` → `if_late`).
+What a halted CPU's wake sees of a STAT rise (the second-half commits of the
+line-start OAM pulses and the mode-0 rise) is being re-derived
+([`interrupts-halt-stop.md`](../rederivation/interrupts-halt-stop.md)); the
+running CPU's dispatch reads plain IF & IE. The DMG 144:0 OAM pulse is
+dispatched at the next instruction boundary even though an FF0F read in the
+same M-cycle still reads it clear (gbmicrotest `line_144_oam_int_b` reads `E0`
+then dispatches before its `DI`; `_d` dispatches before its read).
 
 ### FF41 reads
 
@@ -66,8 +59,8 @@ both ways (wrap 8 +6/−18, wrap 12 +1/−19) against `age/ly-dmgC-cgbBC`,
 LY-read +1 window (a CGB LY read in the line's last cycles
 already reads the next line). Hardware gets it from the HALT wake instead: a
 halted CGB wakes a whole M-cycle after the flag it wakes on
-(`interconnect/tick.rs`, the CGB `if_late` mask), so its LY read lands after
-the change. A CGB LY read window measured as a heavy loss (`dot + 6 >=
+(the halt-wake rule, being re-derived), so its LY read lands after the
+change. A CGB LY read window measured as a heavy loss (`dot + 6 >=
 LINE_DOTS` +6/−49, VBlank-entry line only +1/−9): rows at the same dot want
 both answers, which only the wake separates.
 
@@ -372,7 +365,7 @@ SameBoy's object fetch").
 
 ### IF rise timing
 
-- The rise is dispatch-visible in its own M-cycle (no law) but **halt-late** when committed in the second half (`take_m0_rise` → `if_late`).
+- The rise is dispatch-visible in its own M-cycle (no law); what a halted CPU's wake sees of it is being re-derived.
 
 ### Pinned by
 

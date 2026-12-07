@@ -4,7 +4,7 @@
 //! Interconnect save-state (de)serialization (a second `impl Interconnect`
 //! block; see `crate::state`). Delegates the peripherals to their own
 //! serializers and writes the interconnect's own volatile state (WRAM/HRAM, IF/
-//! IE, the STAT sub-dot edges, the OAM-DMA + VRAM-DMA
+//! IE, the interrupt acknowledge/halt/STOP state, the OAM-DMA + VRAM-DMA
 //! engines, CGB misc regs).
 //!
 //! NOT serialized: `model`/`cgb_mode` (ROM-derived — a state loads into a
@@ -41,12 +41,7 @@ impl Interconnect {
         w.u64(self.ext_bus_at);
         w.u8(self.intf);
         w.u8(self.ie);
-        w.u8(self.if_late);
-        w.u8(self.halt_entry_if);
-        w.u8(self.stop_div_reset_in);
-        w.u8(self.ack_squash_mask);
-        w.u8(self.ack_squash_ticks);
-        w.u8(self.ack_squash_dots);
+        self.write_irq_halt_stop_state(w);
 
         self.write_oam_dma_state(w);
 
@@ -96,28 +91,7 @@ impl Interconnect {
         }
         self.intf = r.u8()?;
         self.ie = r.u8()?;
-        self.if_late = r.u8()?;
-        if r.version() >= 2 {
-            self.read_halt_latches(r)?;
-        }
-        if r.version() <= 18 {
-            r.skip(1)?; // the retired late STAT IF copy
-        }
-        if r.version() < 36 {
-            r.read_opt(Reader::u8)?; // retired: the OAM/VRAM unblock stamp
-        }
-        if r.version() < 36 {
-            r.read_opt(Reader::u8)?; // retired: the palette unblock stamp
-        }
-        if r.version() < 36 {
-            r.read_opt(Reader::u8)?; // retired: the FF41 mode-bit stamp
-        }
-        self.ack_squash_mask = r.u8()?;
-        self.ack_squash_ticks = r.u8()?;
-        self.ack_squash_dots = r.u8()?;
-        if (2..36).contains(&r.version()) {
-            r.skip(1)?; // retired: `deferred_squash`
-        }
+        self.read_irq_halt_stop_state(r)?;
 
         self.read_oam_dma_state(r)?;
 
@@ -128,31 +102,6 @@ impl Interconnect {
         self.ff73 = r.u8()?;
         self.ff74 = r.u8()?;
         self.ff75 = r.u8()?;
-        Ok(())
-    }
-
-    /// The HALT-entry IF latch and the fields around it (v2 on). It held other
-    /// HALT state until it was re-meant in place late in v25, so up to v25 it
-    /// is dropped and keeps the fresh value; so is the byte after it, which v2
-    /// to v38 carry (the VRAM DMA engine's unheld-HALT countdown until v39).
-    fn read_halt_latches(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
-        let current = r.version() >= 26;
-        let halt_entry_if = r.u8()?;
-        if r.version() < 36 {
-            // retired: `ack_squash_deadline_t` (8), `wake_skew` (4),
-            // `machine_now` (8), a VRAM-DMA request copy (1), `stat_vis_from_t` (8)
-            r.skip(29)?;
-        }
-        // The VRAM DMA engine's unheld-HALT countdown, in the VRAM DMA
-        // portion from v39.
-        let vram_dma_halt = if r.version() < 39 { r.u8()? } else { 0 };
-        if current {
-            self.halt_entry_if = halt_entry_if;
-            self.read_vram_dma_halt_byte_v38(vram_dma_halt);
-        }
-        if r.version() >= 28 {
-            self.stop_div_reset_in = r.u8()?;
-        }
         Ok(())
     }
 }

@@ -1,71 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The HALT latches v26 re-meant, the STOP countdown v28 added, the OAM DMA
-//! portion v37 re-laid and the VRAM DMA portion v39 re-laid.
+//! The OAM DMA portion v37 re-laid and the VRAM DMA portion v39 re-laid.
 
 use super::*;
 use crate::interconnect::hdma::Request;
 
 fn machine() -> Interconnect {
     Interconnect::new(Model::Dmg, Cartridge::from_bytes(vec![0; 0x8000]).unwrap())
-}
-
-/// The block [`Interconnect::read_halt_latches`] reads: the HALT-entry IF
-/// latch 0x55, up to v35 the five retired fields between (non-zero here),
-/// up to v38 the VRAM DMA engine's HALT byte 0x66, and from v28 the STOP
-/// countdown 7.
-fn block(version: u16) -> Vec<u8> {
-    let mut w = Writer::new();
-    w.u8(0x55);
-    if version < 36 {
-        w.u64(1);
-        w.u32(2);
-        w.u64(3);
-        w.bool(true);
-        w.u64(4);
-    }
-    if version < 39 {
-        w.u8(0x66);
-    }
-    if version >= 28 {
-        w.u8(7);
-    }
-    w.into_vec()
-}
-
-fn read_as(version: u16) -> Interconnect {
-    let bytes = block(version);
-    let mut r = Reader::new(&bytes);
-    r.set_version(version);
-    let mut ic = machine();
-    ic.read_halt_latches(&mut r).unwrap();
-    assert_eq!(r.remaining(), 0, "v{version} reads the whole block");
-    ic
-}
-
-#[test]
-fn halt_latches_before_v26_keep_the_fresh_values() {
-    let fresh = machine();
-    let ic = read_as(25);
-    assert_eq!(ic.halt_entry_if, fresh.halt_entry_if);
-    assert_eq!(ic.stop_div_reset_in, fresh.stop_div_reset_in);
-}
-
-#[test]
-fn halt_latches_from_v26_and_the_stop_countdown_from_v28_are_read() {
-    let ic = read_as(26);
-    assert_eq!(ic.halt_entry_if, 0x55);
-    assert_eq!(ic.stop_div_reset_in, machine().stop_div_reset_in);
-    assert_eq!(read_as(28).stop_div_reset_in, 7);
-}
-
-#[test]
-fn state_v35_with_nonzero_dropped_fields_loads() {
-    let (old, new) = (read_as(35), read_as(36));
-    assert_eq!(old.halt_entry_if, 0x55);
-    assert_eq!(old.stop_div_reset_in, new.stop_div_reset_in);
-    assert_eq!(new.halt_entry_if, 0x55);
 }
 
 /// A v36 OAM DMA portion: FF46 $10; the running count (source address,
@@ -279,19 +221,16 @@ fn vram_dma_v37_lcd_off_halt_wakes_without_a_block() {
 
 /// The v26-v38 HALT latch group's VRAM DMA byte is the unheld-HALT countdown
 /// (2 at the step boundary after `hdma_late_if_and_ie_halt_1`'s HALT, in the
-/// oracle's state).
+/// oracle's state). In v36-v38 it is byte 2 of the seven-byte block between
+/// IE and the OAM DMA portion.
 #[test]
 fn vram_dma_v37_halt_latch_byte_is_the_unheld_countdown() {
-    let mut w = Writer::new();
-    w.u8(0); // the HALT-entry IF latch
-    w.u8(2); // the VRAM DMA byte
-    w.u8(0); // the STOP DIV reset countdown
-    let bytes = w.into_vec();
+    let bytes = [0, 0, 2, 0, 0, 0, 0];
     for version in [37, 38] {
         let mut r = Reader::new(&bytes);
         r.set_version(version);
         let mut ic = machine();
-        ic.read_halt_latches(&mut r).unwrap();
+        ic.read_irq_halt_stop_state(&mut r).unwrap();
         assert_eq!(r.remaining(), 0, "v{version}");
         assert_eq!(ic.vram_dma.unheld_halt, 2, "v{version}");
     }
