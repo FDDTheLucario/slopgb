@@ -105,12 +105,12 @@ fn dmg_first_pixel_shows_no_bgp_blend() {
     assert_eq!(black(bgp_line(1, 0x00, 0xFF, 98)), "################");
 }
 
-/// The object palettes go through the same pixel latch. An X 8 object
+/// The first-pixel latch is BGP's alone: no capture puts an object-palette
+/// bit on pixel 0, so OBP keeps the `old | new` blend there. An X 8 object
 /// holds the line eleven dots, so pixel 0 pops on dot 108: an OBP0 write
-/// sampled there shows its value on pixel 0, one sampled a dot later blends
-/// on pixel 1. (No capture has an object palette falling on pixel 0.)
+/// sampled there blends on pixel 0.
 #[test]
-fn dmg_first_pixel_shows_no_obp_blend() {
+fn dmg_first_pixel_obp_keeps_the_blend() {
     let row = |start: u16| {
         let mut ppu = dmg_on(0x93);
         ppu.write(0xFF47, 0x00);
@@ -122,8 +122,8 @@ fn dmg_first_pixel_shows_no_obp_blend() {
     };
     assert_eq!(
         row(102),
-        "................",
-        "sampled at 108: pixel 0's dot"
+        "#...............",
+        "sampled at 108: pixel 0 blends"
     );
     assert_eq!(
         row(103),

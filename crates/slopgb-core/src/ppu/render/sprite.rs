@@ -412,11 +412,18 @@ impl Ppu {
     /// the `$FF` pulse's closing blend pixel falls (it is black at x = 1 on
     /// lines 8 and 20, one SCX step back); gambatte
     /// `dmgpalette_during_m3_scx1_4` [dmg08] is white at x = 0 on lines
-    /// 1..143 likewise. No capture has an object-palette bit falling on
-    /// pixel 0.
+    /// 1..143 likewise. BGP only: no capture has an object-palette bit
+    /// falling on pixel 0, so OBP0/OBP1 keep the blend there.
     fn mixer_palette(&self, addr: u16) -> u8 {
         match &self.staged {
-            Some(s) if s.addr == addr && s.dots_left == 0 && self.first_pixel_latch() => s.value,
+            Some(s)
+                if addr == 0xFF47
+                    && s.addr == addr
+                    && s.dots_left == 0
+                    && self.first_pixel_latch() =>
+            {
+                s.value
+            }
             _ => match addr {
                 0xFF47 => self.eff.bgp,
                 0xFF48 => self.eff.obp0,

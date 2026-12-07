@@ -661,7 +661,7 @@ LCDC changed), pixel 0's latch, the start of the next dot's write — and
 makes the stretch a palette reads `old | new` for shorter than a dot. The
 mixer reads LCDC.0 and all three palettes for pixel 0 as that dot's write
 leaves them (`Ppu::first_pixel_latch`). Only BGP and LCDC.0 have a capture
-there; OBP0 and OBP1 follow from the latch, and no capture has an
+there; OBP0 and OBP1 keep the blend (the latch is BGP's alone), since no capture has an
 object-palette bit falling on pixel 0. The LCDC.1 clear that reaches pixel
 0 a dot early on `Model::Dmg` (`Ppu::dmg_lcdc_write_conflict`, mealybug
 `m3_lcdc_obj_en_change`) is the same order.
@@ -964,8 +964,8 @@ line").
     write across that fetch.
 - The DMG's first pixel beyond BGP and LCDC.0. An object-palette bit
   falling on pixel 0, and LCDC.1 set by a write landing the dot after
-  pixel 0 pops, have no capture: `Ppu::first_pixel_latch` gives OBP0 and
-  OBP1 the latch, and LCDC.1 keeps its one early case, the clear on
+  pixel 0 pops, have no capture: `Ppu::mixer_palette` keeps the latch to BGP
+  (OBP0 and OBP1 keep the blend), and LCDC.1 keeps its one early case, the clear on
   `Model::Dmg` (`Ppu::dmg_lcdc_write_conflict`). Giving the first pixel
   LCDC.1 from the landing write in both directions moves no pixel of
   mealybug `m3_lcdc_obj_en_change{,_variant}`, `m3_lcdc_bg_en_change`,
