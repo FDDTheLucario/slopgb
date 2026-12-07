@@ -66,10 +66,10 @@
 //! * **OAM writes** are blocked during dots 0-3 of lines whose predecessor
 //!   was visible, and the DMG dots-80-83 writable gap does not exist
 //!   (gambatte oamWritable; age oam-write).
-//! * **LY=153** loads two dots early at single speed — readable from
-//!   (152,454) — and wraps to 0 at the DMG dot 4; double speed loads on
-//!   time and wraps at dot 6 (wilbertpol ly_new_frame-C; age ly ds rows;
-//!   SameBoy display.c).
+//! * **LY** (FF44, `line_clock::ly`): the next line's number is readable
+//!   from the line's last two dots, and line 153 reads 0 from dot 4 (dot 5
+//!   in double speed and on CPU CGB E / AGB; wilbertpol ly_new_frame-C; age
+//!   ly ds rows).
 //! * **FF41 writes**: effective two dots after the write's sample (one in
 //!   double speed), landing between two dots' events
 //!   (`Ppu::derived_stat_write`).
@@ -285,7 +285,8 @@ pub struct Ppu {
     eng_mfi_prev: u8,
     scy: u8,
     scx: u8,
-    /// LY as read through FF44 (153-quirk aware).
+    /// The line number as the render uses it (row on lines 0-143). FF44 is
+    /// [`Self::derived_ly`], which is not this field.
     ly: u8,
     lyc: u8,
     bgp: u8,

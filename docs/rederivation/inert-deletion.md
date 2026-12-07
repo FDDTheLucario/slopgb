@@ -7,6 +7,37 @@ every later plan and removes a save-state panic site. Shared rules:
 
 Paths are under `crates/slopgb-core/src/` unless they start with `docs/`.
 
+## Status
+
+**Done** (tasks 1-8). After each deletion the gbtr census (sorted rows,
+7199 cases), `golden_fingerprint` (no line changed), the 94 mooneye
+functions and the core lib / savestate_migration / `doc_symbols` /
+`source_size` tests were unchanged: every item was inert. Not deleted:
+
+- `eng_mfi_prev` (item 7): it is read by `stat_write.rs` and
+  `stat_irq/reclock.rs`; only `m0_rise_dot`, `mfi_m0_prev`, `staged_ds`,
+  `wx_match_scx` and the constant slots went.
+- `Ppu::ly` (item 10): only its line-153 writes went; it still drives the
+  render on lines 0-143.
+- `EdgeKind` and `event_phase`: only the PalAccess kind went; `M0Rise` and
+  `HdmaTrigger` are live.
+- Item 6 also held `dot_phase` (a written-only field), which went with it.
+- Tests removed with no replacement because they pinned only the removed
+  code: cgb_palette_read_mid_override_returns_ff (it set the unread
+  stamp), dot_phase_defaults_zero, the cycle clock's unit and wiring
+  tests, the three flush_pending step tests, mode_timeline_tests.rs,
+  and in `ppu/mod_tests/stat.rs` the cc+0-view tests
+  (`sameboy_mode3_length_*`, `visible_mode0_backdates_*`,
+  `mode3_entry_backdates_*`, `glitch_line_mode3_backdates_*`,
+  `vis_hold_*`, mode0_irq_fires_at_render_done_not_lagged). The two
+  `mode_for_interrupt` tests there keep their IRQ-side assertions;
+  `mode0_irq_at_254_plus_scx_fine` and the gambatte `m*stat` rows cover the
+  rest. The v28 LCD-off stream test became a direct `derived_lcd_off` test
+  (the v28 fixtures still load).
+- New tests: `state_v35_with_nonzero_dropped_fields_loads`,
+  `exc_lcd_off_outside_vblank_uses_the_derived_mode`,
+  `the_current_block_round_trips`.
+
 ## Items
 
 "Executed" = neutralised in a scratch copy with census, golden and mooneye
@@ -23,10 +54,10 @@ were not repeated.
 | 5 | PPU-side acknowledge squash: ack_squash_ppu, ack_squash_ppu_mask | `ppu/mod.rs:287-299`; `ppu/engine.rs:160-161, 196, 396-403`; `ppu/stat_irq/reclock.rs:67-78` | SameBoy trace | static: no writer stores a non-zero value (only `= 0`, `saturating_sub`, state load). Confirm by deleting and running the gate |
 | 6 | Seven always-zero `Interconnect` fields and the write-only hdma_opcode_fetch | `interconnect.rs:213, 255-258, 264, 297, 354-357` | earlier model | static: declaration, initialiser and serializer are the only uses |
 | 7 | Never-read PPU fields: `m0_rise_dot`, `mfi_m0_prev`, `eng_mfi_prev`, `staged_ds`, `wx_match_scx`; about 45 retired slots written as constants | `ppu/mod.rs`, `ppu/render.rs:299-305`, `ppu/state.rs:78-194` | earlier model | static |
-| 8 | Test-only mode oracle | `mode_timeline.rs` (128 lines, `cfg(test)` at `lib.rs:28-29`), `mode_timeline_tests.rs`, its users `ppu/mod_tests/stat.rs:118, 178` | SameBoy 1.0.2 `display.c` line numbers (port) | not compiled into the library; its tests assert the emulator against SameBoy's instants, which is the wrong oracle |
+| 8 | Test-only mode oracle | mode_timeline.rs (128 lines, `cfg(test)` at `lib.rs:28-29`), mode_timeline_tests.rs, its users `ppu/mod_tests/stat.rs:118, 178` | SameBoy 1.0.2 `display.c` line numbers (port) | not compiled into the library; its tests assert the emulator against SameBoy's instants, which is the wrong oracle |
 | 9 | An unreachable arm | `ppu/render/window.rs:509-516` | n/a | its condition contradicts the enclosing `else if` |
 | 10 | The early `LY = 153` load and the line-153 wrap written to `Ppu::ly` | `ppu/engine.rs:365-387` | SameBoy `display.c` | FF44 reads `derived_ly`; `Ppu::ly` is read only on lines 0-143. The early load: executed 2026-12-07 (census, golden, mooneye unchanged). The wrap write: static; confirm by deleting it and running the gate |
-| 11 | Port tooling | `docs/sameboy-port/tools/` (15 files: a script holding SameBoy excerpts as patch anchors, three C harnesses, Python classifiers of which two carry the gambatte glyph table) | SameBoy 1.0.2; gambatte `testrunner.cpp` glyphs (**gambatte**) | built by nothing in the workspace; forbidden as a source by the clean-room rules |
+| 11 | Port tooling | docs/sameboy-port/tools/ (15 files: a script holding SameBoy excerpts as patch anchors, three C harnesses, Python classifiers of which two carry the gambatte glyph table) | SameBoy 1.0.2; gambatte `testrunner.cpp` glyphs (**gambatte**) | built by nothing in the workspace; forbidden as a source by the clean-room rules |
 
 **Not in this phase: `sb_dsa8`.** It is reachable (a double-to-single speed
 switch with the LCD off). Forcing its 6-half-dot arm off leaves the census,

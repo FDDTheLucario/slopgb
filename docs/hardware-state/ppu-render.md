@@ -175,9 +175,8 @@ ours white against the reference's `$986098`, with every palette the ROM writes
 holding greys. Both rows pass: the gambatte suite starts CGB-flagged carts on
 the reference unit's OBJ palette RAM ("Lifted in the harness", below).
 
-`docs/sameboy-port/tools/pixel_gate.py` separates this class mechanically —
-it re-ranks OUR frame against the reference the way `classify_pixel.py` ranks
-SameBoy's, so a row with a raw mismatch and a ZERO rank mismatch is
+Re-ranking OUR frame against the reference the way SameBoy's frame is ranked
+separates this class mechanically, so a row with a raw mismatch and a ZERO rank mismatch is
 colour-only. Over the 18 chaseable gambatte pixel rows it flags exactly these
 two; the other 16 are genuine geometry misses. It also re-prioritises them —
 `window/on_screen/late_wx_ds_2` looks like 22880 px raw but is a **160 px**
@@ -341,7 +340,7 @@ path"). Its OBJ palettes do take the DMG even-dot anchor
 (`round_up_even(LE) + 2`): `mealybug/m3_obp0_change` [Cgb] missed 32 px without
 it, one per line at an advancing column — the signature of the commit landing a
 pixel off rather than a palette holding the wrong value (the row is
-colour-only under `pixel_gate.py`, geometry 0).
+colour-only under the pixel gate, geometry 0).
 
 Its BG palette does **not**. Extending the arm to FF47 as well scores +1/−4:
 `m3_bgp_change` [Cgb], `age/m3-bg-bgp` [Cgb] and both `m3_window_timing*` [Cgb]
@@ -410,7 +409,7 @@ read is the one on the dot after it. That puts the glitch on the same two fetche
 glitch is ported: SameBoy forms the T2 address at T1, so a 0→1 write between
 them still reads the OLD area and draws a colour-1 tile (x 56/112 on line 64)
 that the photo shows white. Our read-dot address already draws it white. (The
-rank-based `classify_pixel.py` calls SameBoy a PASS here only because colour 1
+The rank-based pixel classifier calls SameBoy a PASS here only because colour 1
 and 0 are adjacent ranks.) Both `m3-bg-lcdc` and `m3-bg-lcdc-nocgb` [Cgb] are
 now pixel-exact; SameBoy fails the second.
 
@@ -712,7 +711,7 @@ Splitting by speed sharpens it — the lead is single-speed only:
 `(ds 0, single 2)` is a unique optimum at 76/120, and delaying the double-speed
 side at all costs rows. On the full battery that is **+20 gambatte rows**.
 
-**Initially blocked: all 7 regressions were SameBoy-PASS** (`classify_pixel`,
+**Initially blocked: all 7 regressions were SameBoy-PASS** (the pixel classifier,
 `mm=0`) — mealybug `m3_scx_high_5_bits` [Dmg]+[Cgb] and `_change2` [Cgb], plus
 the four `scx_*_spx0/1/2` sprite-position ROMs. Gating the delay away from
 sprite stalls changes nothing; delaying only the coarse bits scores worse (16).

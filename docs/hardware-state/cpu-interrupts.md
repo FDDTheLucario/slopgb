@@ -320,7 +320,7 @@ between the two speeds' read laws without a compensating arm.
 passes on the derived clock.)
 
 Our dot numbering is SameBoy's line clock for the LYC compare: both fire the
-LYC rise at dot 4 (`ly_for_comparison` −1 at dot 3, the line at dot 4 —
+LYC rise at dot 4 (SameBoy's ly_for_comparison −1 at dot 3, the line at dot 4 —
 `display.c` state 6/7; traced `lycint_lycflag_4`, `SBIF su ly=5` at line
 top + 8 half-dots against our IF at 5:4). On that clock SameBoy raises
 

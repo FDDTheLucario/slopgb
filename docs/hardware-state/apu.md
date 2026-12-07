@@ -193,7 +193,7 @@ lies after the `_1` retrigger write and not after the `_2` one.
 
 `Apu::set_double_speed_lag`, `Apu::leave_double_speed`. With every CPU instant
 taken from `probe_iotrace`, the 44 rows were searched exhaustively at half-dot
-resolution (`docs/sameboy-port/tools/apu_switch_fit.py`) over a model with
+resolution (a throwaway fit script) over a model with
 five free quantities: how much longer than its machine cycles an entering and
 a leaving STOP last for the APU, where the 1 MHz step grid sits after a
 single- and after a double-speed power cycle, and the trigger's start delay

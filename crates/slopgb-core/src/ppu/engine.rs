@@ -348,29 +348,6 @@ impl Ppu {
             // render step so the projection sees this dot's state).
             self.m0_flip_events();
         }
-        if self.model.is_cgb() && !self.ds && self.line == 152 && self.dot == 454 {
-            // CGB-C single speed loads LY=153 two dots before line 153
-            // starts: the readable window is dots -2..3 around the
-            // boundary, which is how wilbertpol ly_new_frame-C's
-            // frame-anchored reads (the boot grid sits 2 dots off the
-            // M-cycle lattice, see Model::post_boot_state) catch 153 on
-            // two consecutive M-cycles while age ly-dmgC-cgbBC's
-            // enable-anchored ladder sees it exactly once.
-            self.ly = 153;
-        }
-        if self.line == 153 {
-            // Line 153 quirk: LY reads 0 from dot 4 (TCAGBD §8.9). In
-            // CGB double speed the wrap comes 2 dots later — age
-            // ly-dmgC-cgbBC's ds ladder reads 153 at three consecutive
-            // 2-dot-spaced points; SameBoy display.c holds LY=153 for
-            // the longer sleep when `cgb_double_speed`, and at either
-            // speed on CPU CGB E and the AGB (`model > GB_MODEL_CGB_C`).
-            let late = self.ds || matches!(self.model, Model::CgbE | Model::Agb);
-            let wrap = if self.model.is_cgb() && late { 6 } else { 4 };
-            if self.dot == wrap {
-                self.ly = 0;
-            }
-        }
         // VBlank IF: `p (3, 4]`.
         if self.line == 144 && self.dot == line_clock::LINE_IRQ_DOT {
             // VBlank interrupt: 4 dots after LY becomes 144, together with the

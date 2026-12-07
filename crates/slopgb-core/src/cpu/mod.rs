@@ -99,8 +99,7 @@ pub trait Bus {
     ///
     /// The SM83's halt-exit logic samples IE & IF earlier *within* the
     /// M-cycle than the end-of-cycle view [`pending`](Bus::pending)
-    /// models (SameBoy sm83_cpu.c, `GB_cpu_run`: mid-cycle on DMG,
-    /// start-of-cycle on CGB): an IF bit committed after that point — in
+    /// models (mid-cycle on DMG, start-of-cycle on CGB): an IF bit committed after that point — in
     /// practice the timer reload's IF, which lands on the last T-substep —
     /// is missed until the next cycle, waking the CPU one M-cycle later
     /// than a running-CPU dispatch would (gambatte tima/tc*_irq_*;
@@ -112,12 +111,11 @@ pub trait Bus {
     }
     /// The sub-M-cycle WAKE clock — the halt loop's wake sample, allowed to
     /// advance the machine to its true sample T first.
-    /// SameBoy's DMG halt loop advances 2 T, samples `interrupt_queue`,
-    /// then advances the remaining 2 (`GB_cpu_run`, `sm83_cpu.c:1621-1628`),
-    /// so the halt-exit check runs on a HALF-M-cycle grid and a wake resumes
-    /// the CPU — and its whole dispatch + handler read stream — at that
-    /// sub-M-cycle T, holding the 2-T offset until the machine re-aligns. The
-    /// default (the base impl and every
+    /// The DMG halt loop advances 2 T, samples IE & IF, then advances the
+    /// remaining 2, so the halt-exit check runs on a HALF-M-cycle grid and a
+    /// wake resumes the CPU — and its whole dispatch + handler read stream —
+    /// at that sub-M-cycle T, holding the 2-T offset until the machine
+    /// re-aligns. The default (the base impl and every
     /// non-interconnect test bus) is the plain end-sampled
     /// [`pending_halt_wake`](Bus::pending_halt_wake). The interconnect's
     /// override (`halt_wake_mid_impl`) differs only on the DMG family, for the

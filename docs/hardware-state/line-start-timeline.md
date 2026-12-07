@@ -24,7 +24,7 @@ cross-check column of the summary table.
 
 **Instrument.** `crates/slopgb-core/examples/probe_iotrace.rs` prints the
 T-cycle count at which each I/O access M-cycle, interrupt dispatch, HALT and
-STOP happens; `docs/sameboy-port/tools/iotrace.py` collapses it per ROM. Only
+STOP happens. Only
 the CPU-side instants are used (instruction timing is the trusted part: mooneye
 559/559). The values our PPU returns are never evidence — a rung's value is the
 one the ROM's filename / HRAM expectation says hardware produced.
@@ -1174,7 +1174,7 @@ isolation: it is 80% of the corpus and must not lose a row.
 | 3 | HALT wake = flag set 2 / 4 dots before the dispatch sample (DMG / CGB; 2 in double speed) | the D2 table, per SCX and per source |
 | 4 | double-speed instants (the "one dot earlier" class) and the LCD-on line | DS rows of the evidence tables; `frame0_*_ds` |
 | 5 | real grid phase across STOP: entering lands on odd `p`, a round trip is -1 dot, the leave preserves the DS M-cycle | `offset1/2/3` grid tests built from the three preambles; the `ly_count` AND rows |
-| 6 | write commit: DMG +0, CGB `(1,2]`; re-derive which enable copy each rise evaluates | the D3 tables; then the `miscmstatirq` / `lycEnable` / `m2enable` / `m0enable` ladders decoded with `iotrace.py` |
+| 6 | write commit: DMG +0, CGB `(1,2]`; re-derive which enable copy each rise evaluates | the D3 tables; then the `miscmstatirq` / `lycEnable` / `m2enable` / `m0enable` ladders decoded from the I/O trace |
 | 7 | mode-3 exit read on sprite/window lines: the read is the render's flip at the one sample instant | `sprites/*m3stat*`, `window/*m3stat*` sub-ladders |
 
 Stage 1 holds population A only together with stage 2 (the read debt can go

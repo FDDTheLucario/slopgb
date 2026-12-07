@@ -395,7 +395,7 @@ reference alternates LY `02/03/02/03/02/03`; we produce `02/03/02/**02**/02/03`
 The rungs move the FF44 read by one M-cycle each.
 
 Differenced against SameBoy (`SB_TRACE`, absolute `fp`; note `--length 4`, the
-length `classify_pixel.py` uses — at `--length 3` the tester reports "Boot ROM
+length the pixel classifier used — at `--length 3` the tester reports "Boot ROM
 did not finish" and never runs the kernel, which reads as a false floor):
 
 | | SameBoy | slopgb |

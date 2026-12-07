@@ -85,9 +85,9 @@ hand.
 An age ROM's exit registers say nothing: every failing row reports the same
 `B=00 C=6B D=14 E=06 H=98 L=10`. But the suite's shared checker compares a
 MEASURED buffer (`$C600+`) against an EXPECTED ROM table byte by byte, and at
-its `cp b` both values are live — so `docs/sameboy-port/tools/age_decode.py`
+its `cp b` both values are live — so decoding both buffers
 dumps the whole ladder and names the failing rungs. The checker is library code
-at `$136F` (`$1382` in the `ncm` builds); the tool finds it by pattern.
+at `$136F` (`$1382` in the `ncm` builds).
 
 The age rows this decoding was built to chase all pass (2026-12-06) and
 have left the baseline; the method stands for the next ladder.

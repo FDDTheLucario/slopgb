@@ -12,8 +12,8 @@
 //! `eprintln!` in the register read being studied: the trace line printed
 //! right before the marker is the post-tick read the CPU latched.
 //!
-//! The counterpart on the reference side is SameBoy's `SB_TRACE` tracer
-//! (`docs/sameboy-port/tools/build_sameboy_tracers.sh`): comparing A here
+//! The counterpart on the reference side is SameBoy's `SB_TRACE` tracer:
+//! comparing A here
 //! against its `SBREAD ff41` line is what places a read on the derived
 //! timeline (`docs/hardware-state/line-start-timeline.md`).
 //!

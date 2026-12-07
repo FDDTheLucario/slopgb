@@ -138,7 +138,7 @@ G. Upstream-tie-break-needed — dma/hdma_transition_speedchange_oamdma
    channel_4_freq_change. They were held here as "NR43 LFSR-corruption
    tables upstream documents as revision/unit-specific and partly
    non-deterministic", but SameBoy 1.0.2 PASSES both (verified with
-   docs/sameboy-port/tools/mooneyerun.c), so a second accurate emulator
+   a mooneye runner built on SameBoy), so a second accurate emulator
    reproduces them and they are deterministic, chaseable rows.
 H. One-dot conflicts / sub-dot event phase under the whole-dot
    contract (CONDITIONAL floor — exactly the population a sub-dot

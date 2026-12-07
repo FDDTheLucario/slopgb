@@ -61,9 +61,8 @@ impl Interconnect {
             0 | 1 => {
                 self.ack_squash_mask = 1 << bit;
                 self.ack_squash_ticks = 0;
-                // SameBoy clears IF two T-cycles into the PC-low push's
-                // M-cycle (sm83_cpu.c: `pending_cycles -= 2`, flush, then the
-                // `&= ~(1 << bit)`), with no source re-sync window: a
+                // IF clears two T-cycles into the PC-low push's M-cycle, with
+                // no source re-sync window: a
                 // STAT/VBlank rise past that instant is DELIVERED and re-sets
                 // IF (the six `late_*_retrigger` `_1` rows, want E2), while a
                 // rise at or before it folded during the dispatch advance and

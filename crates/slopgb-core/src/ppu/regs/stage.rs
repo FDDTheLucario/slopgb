@@ -50,8 +50,7 @@ impl Ppu {
             // frame, 4 dots late of the deferred write's true instant, so the
             // pipeline-view SCX must lag the same 4 dots for the straddle pairs
             // to separate (late_scx4 SS+DS + scx_m3_extend). WX/WY keep the
-            // production frame; each register carries its own commit class,
-            // mirroring SameBoy's per-register conflict maps.
+            // production frame; each register carries its own commit offset.
             3
         } else if addr == 0xFF4B && !self.glitch_active() {
             // WX (FF4B) render-VIEW defer: `eff.wx` (the window activation

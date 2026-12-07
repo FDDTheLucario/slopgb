@@ -310,7 +310,7 @@ ladders showed (`SBOAM` in `display.c`, on the mode-2 entry and mode-3 end):
 The ladder's accesses are measurable with `GameBoy::ppu_scan_pos` (read-only
 `&self`) plus `SLOPGB_OAMHL=1` on the `probe_statread` example, which traces
 every instruction executed while HL points into OAM (the ladders reach OAM
-through `(hl)`). Rungs decode with `age_decode.py`.
+through `(hl)`). Rungs decode from the two buffers.
 
 ## The CGB-C LYC invalid-gap (resolved by the derived timeline)
 

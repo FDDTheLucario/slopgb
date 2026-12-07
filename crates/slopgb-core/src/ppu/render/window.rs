@@ -505,14 +505,6 @@ impl Ppu {
                     let hf = self.render.hunt_fine & 7;
                     self.render.lx_add(hf);
                 }
-                if self.ds && self.render.active && self.render.wx_match_dot == 0 {
-                    // DS: a clear landing before the window ever matched WX
-                    // leaves the fetcher with nothing of the window at all, so
-                    // the line ends exactly where a window-free line does — one
-                    // dot earlier than slopgb's hunt otherwise carries.
-                    // Pins gambatte/window/late_disable_early_scx00_wx{0f..12}_ds_1.
-                    self.render.lx_add(1);
-                }
             } else if self.render.active {
                 // DMG: a pre-draw window abort re-anchors like CGB, but the BG
                 // fetcher keeps the fetch it already had in flight. A latched

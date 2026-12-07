@@ -34,9 +34,6 @@ both to be confirmed ([snes-audio.md](snes-audio.md)).
 
 | Item | Main files (under `crates/slopgb-core/src/` unless noted) | From | Class | Live | Pinned by | gambatte | Plan |
 |---|---|---|---|---|---|---|---|
-| Deferred-commit cycle clock, write-conflict maps | cycle_clock.rs, interconnect/cycle.rs | SameBoy `sm83_cpu.c` | port, data | inert | nothing | no | [inert-deletion](inert-deletion.md) |
-| cc+0 mode view (`vis_*`), palette stamp, line-0 pulse mask, PPU ack squash, dead fields, `mode_timeline.rs` | `ppu/stat_irq.rs`, `ppu/render/mode0.rs`, `interconnect/tick.rs`, `interconnect.rs` | SameBoy; palette stamp framed on gambatte | derived | inert | nothing | palette stamp: yes | [inert-deletion](inert-deletion.md) |
-| Port tooling | `docs/sameboy-port/tools/` | SameBoy excerpts; gambatte glyph table | data | not built | n/a | yes | [inert-deletion](inert-deletion.md) |
 | gambatte suite harness | `crates/slopgb-core/tests/gbtr/gambatte.rs`, `tests/common/framecmp.rs`, `examples/run_gambatte.rs` | gambatte `testrunner.cpp`, `initstate.cpp` | data, derived | live (judges 5259 rows) | itself | **yes** | [gambatte-suite-harness](gambatte-suite-harness.md) |
 | OAM DMA engine and bus conflicts | `interconnect/oam_dma.rs`, `interconnect/memory.rs`, `interconnect.rs` | gambatte `memory.cpp`, `memptrs.cpp` | port, data | live | `gambatte/oamdma` (811), mooneye `oam_dma*` | **yes** | [oam-dma](oam-dma.md) |
 | CGB VRAM DMA engine and its window edges | `interconnect/hdma.rs`, `interconnect/tick.rs`, `ppu/access.rs` | gambatte `memory.cpp` `dma()`, `video.cpp`; SameBoy for the service point | port, derived | live | `gambatte/dma` (229), same-suite `dma` (4), mealybug `dma` (2) | **yes** | [vram-dma](vram-dma.md) |
@@ -221,7 +218,7 @@ SameBoy-derived and the rest. Arrows are hard dependencies.
 
 | Step | Plan | Size | Depends on | Gates the relicense |
 |---|---|---|---|---|
-| 0a | [inert-deletion](inert-deletion.md) | M | none | its gambatte-framed stamp and the tooling: yes |
+| 0a | [inert-deletion](inert-deletion.md) (done: the inventory rows are removed) | M | none | its gambatte-framed stamp and the tooling: yes |
 | 0b | the oracle, the provenance and SPDX checks (tasks below) | S | 0a | enables everything |
 | 1a | [gambatte-suite-harness](gambatte-suite-harness.md) | S | none (tests only) | yes |
 | 1b | [oam-dma](oam-dma.md) | M | 0b | yes |
