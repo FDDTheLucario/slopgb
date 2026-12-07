@@ -112,9 +112,9 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - HuC1 (`$FF`; IR with no partner)
 
 Every other mapper is rejected at load with
-`CartridgeError::UnsupportedMapper`. That covers TAMA5.
-Mapper detail: `docs/hardware-state/mappers.md`. The MBC5 rumble bit is latched in cartridge state, but
-no frontend output (controller rumble) is wired to it.
+`CartridgeError::UnsupportedMapper`. That covers TAMA5 and MMM01. Mapper
+detail: `docs/hardware-state/mappers.md`. The MBC5 rumble bit is latched in
+cartridge state, but no frontend output (controller rumble) is wired to it.
 
 | Title | Platform | Hardware | Runs in slopgb today | CRC32 | MD5 | SHA1 |
 |---|---|---|---|---|---|---|

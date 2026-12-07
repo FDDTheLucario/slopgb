@@ -114,3 +114,14 @@ Sources: Pan Docs "HuC1" and the jrra.zone article it cites.
 - **Battery image:** plain SRAM (type $FF is HuC1+RAM+BATTERY).
 - **Real games:** none run; Pokémon Card GB and Pocket Bomberman (Japan)
   are not in the test library (their USA releases are MBC5).
+
+## Not implemented: MMM01, TAMA5
+
+Both still fail with `UnsupportedMapper`; no test ROM or library game
+exercises either.
+
+- **MMM01** ($0B-$0D): Pan Docs "MMM01" specifies it fully, but its
+  power-on header sits in the last 32 KiB (unmapped mode), so detection and
+  the header-flag reads (`supports_cgb`/`supports_sgb`, `GameBoy::auto_model`,
+  `rom_supports_sgb`) must look there instead of at $0100.
+- **TAMA5** ($FD): the pinned Pan Docs copy has no TAMA5 page.
