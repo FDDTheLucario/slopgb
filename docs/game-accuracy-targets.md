@@ -120,7 +120,7 @@ cartridge state, but no frontend output (controller rumble) is wired to it.
 
 | Title | Platform | Hardware | Runs in slopgb today | CRC32 | MD5 | SHA1 |
 |---|---|---|---|---|---|---|
-| Kirby - Tilt 'n' Tumble (USA) | Game Boy Color | MBC7 tilt cartridge (ADXL202 accelerometer + rumble) | Yes: boots, saves to EEPROM, rolls with tilt (headless check); rumble not modelled | E541ACF1 | F2E24776D93082362C9B435ABC167D89 | 6AB8D666E2BEBBB3FEE7796C8968AAB2EA21B8F9 |
+| Kirby - Tilt 'n' Tumble (USA) | Game Boy Color | MBC7 tilt cartridge (ADXL202E accelerometer, 93LC56 EEPROM) | Yes: formats and keeps its EEPROM, calibrates, rolls and flick-jumps with tilt; driver mapped in `mappers.md` §MBC7 and replayed by `tests/mbc7_game.rs`; its driver touches no rumble register | E541ACF1 | F2E24776D93082362C9B435ABC167D89 | 6AB8D666E2BEBBB3FEE7796C8968AAB2EA21B8F9 |
 | Command Master (Japan) | Game Boy Color | MBC7 tilt cartridge | Mapper supported (MBC7); not run: the ROM is not in the test library | D10B5645 | 4D3E8BF64B69EB56C5F1786CEF422C59 | F1D3A1FF7A76C49CE3E094CA994D488DBDADF9A2 |
 | Pokemon - Crystal Version (USA, Europe) (Rev 1) | Game Boy Color | MBC3 + real-time clock | Yes | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
 | Pocket Monsters - Crystal Version (Japan) | Game Boy Color | MBC30 (larger SRAM) + RTC + Mobile Adapter GB support | Yes (MBC30 + RTC); the Mobile Adapter is not emulated | 270C4ECC | 9C3AE66BFFB28EA8ED2896822DA02992 | 95127B901BBCE2407DAF43CCE9F45D4C27EF635D |

@@ -110,7 +110,11 @@ all — uninitialized RAM is instead a live System-tab checkbox (see the Live ta
   sensor counts (about $70 per g, clamped to ±1 g) and calls
   `GameBoy::set_tilt`; every non-MBC7 cart ignores it. Axis signs:
   [mappers.md](../hardware-state/mappers.md) §MBC7. bgb's numeric joystick ID
-  is replaced by the source name: slopgb reads one controller.
+  is replaced by the source name: slopgb reads one controller. Every range
+  Kirby Tilt 'n' Tumble reads fits inside 1 g. Its jump is Y falling $30
+  counts or more between two frames: pressing K, releasing I, or a quick
+  downward flick of the mouse or stick. Its POSITION GB option expects a
+  45-degree hold (Y resting 0.7 g towards the bottom), so pick FLAT.
 
 ## Live input timing (`app_input` + `input::apply_input`)
 

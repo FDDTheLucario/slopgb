@@ -10,7 +10,8 @@
 use winit::keyboard::KeyCode;
 
 /// Sensor counts per g (Pan Docs "MBC7": gravity moves a reading by about
-/// 0x70).
+/// 0x70; Kirby Tilt 'n' Tumble's 45-degree POSITION offset is 0x4F, 0x70 x
+/// sin 45°).
 const ONE_G: f32 = 112.0;
 /// Right-stick radius treated as centred, so a resting stick reads level.
 const STICK_DEADZONE: f32 = 0.1;

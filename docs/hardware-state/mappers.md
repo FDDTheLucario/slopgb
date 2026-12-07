@@ -9,7 +9,12 @@ bundle, the mooneye/gambatte/age/mealybug/gbmicrotest/SameSuite sources).
 ## MBC7 (type $22, `cartridge/mbc7.rs`)
 
 Sources: Pan Docs "MBC7", the gbdev forum thread it cites (topic 448),
-Microchip DS21712C (93LC46/56/66), gbhwdb (DMG-A47-01 boards).
+Microchip DS21712C (93LC46/56/66), gbhwdb (DMG-A47-01 boards), and the
+driver of Kirby Tilt 'n' Tumble (USA, CRC32 E541ACF1), disassembled and
+traced (every addressing mode) through boot, calibration, the options and
+level 1. Addresses are bank:address in that ROM. What the game relies on is
+evidence; what it never exercises stays unknown. Command Master, the other
+MBC7 game, is not in the test library, so nothing is cross-checked with it.
 
 - **Banking:** 2000-3FFF selects the 4000-7FFF bank, 7 bits, bank 0 maps as
   itself ("Same as for MBC5"). 6000-7FFF has no register.
@@ -23,13 +28,14 @@ Microchip DS21712C (93LC46/56/66), gbhwdb (DMG-A47-01 boards).
   latch; $AA to Ax1x then latches `$81D0 + offset` per axis (X at Ax2x/Ax3x,
   Y at Ax4x/Ax5x, little endian). A second $AA without an erase changes
   nothing. Power-on latches read $8000 and count as erased. Input arrives
-  through `GameBoy::set_tilt(x, y)`: signed offsets in sensor counts, about
-  $70 per g. Signs follow Pan Docs (X lower towards the right, Y higher
-  towards the top), confirmed in Kirby Tilt 'n' Tumble: X = -48 rolls Kirby
-  right, Y = +48 rolls him up.
+  through `GameBoy::set_tilt(x, y)`: signed offsets in sensor counts, $70
+  per g. X reads lower towards the right, Y higher towards the top (Pan
+  Docs); the game rolls Kirby by `ref - reading` on each axis, so X = -48
+  rolls him right and Y = +48 up.
 - **Not modelled:** the sensor noise when the CPU HALTs within 1.2 ms of a
   latch (HALT stops PHI, which the sensor's sampling uses); the latch is
-  exact. No range clamp: the core latches whatever offset it is given.
+  exact and immediate. No range clamp: the core latches whatever offset it is
+  given (the frontend sends at most 1 g).
 - **EEPROM:** a 93LC56 wired x16 (128 words); gbhwdb lists an LC56 on the
   Command Master board too, so every MBC7 cart gets 256 bytes. Ax8x pins:
   bit 7 CS, bit 6 CLK, bit 1 DI, bit 0 DO. Reads return the pin state, bits
@@ -44,16 +50,73 @@ Microchip DS21712C (93LC46/56/66), gbhwdb (DMG-A47-01 boards).
     TEC 8 ms (ERAL), TWL 16 ms (WRAL) of wall time (`tick_time` dots);
     raising CS again shows Ready/Busy on DO; a busy chip ignores start bits;
   - DO floats when not driving and reads 1 (the datasheet needs a pull-up
-    to read Ready; Kirby's save routine waits for DO = 1).
+    to read Ready after a cycle).
+- **Driver (Kirby):**
+
+  | Routine | Access |
+  |---|---|
+  | 03:4E03 | per frame (from 00:0900 via 03:4DC3): $0A to $0000, $40 to $4000; X = `Ax2x \| (Ax3x & $0F) << 8`, Y likewise, each kept as 12 bits shifted left 4 (FFF3-FFF6); then $55 to Ax0x, $AA to Ax1x latch next frame's sample |
+  | 03:4E57 | mirrors each reading around its reference: `2 * ref - v` (refs in FFF7-FFFA) |
+  | 00:3125 | jump: the mirrored Y rose by $300 or more since the previous frame, i.e. the raw Y fell by $30 counts or more between two latches (sets FFF2) |
+  | 10:55B2 / 10:55D9 | "hold your Game Boy flat, then press A" (every power-on, and Options, BALANCE): a ring of the last 32 raw readings; A is ignored until it is full, then the average, low 4 bits dropped, becomes the reference and goes to EEPROM words 2-3 (05:65AF) |
+  | 10:6624 / 10:578E | Options, POSITION FLAT/GB: GB moves the Y reference by -$4F0 ($4F counts) and stores the choice in word 4 bit 8 (05:658F) |
+  | 05:67DA / 05:6878 | EWEN / EWDS from pin tables (05:67BE / 05:685C): `00 00`, `80 C0` (a leading 0), `82 C2` (start), 10 bits, `80 00` |
+  | 05:67EB | WRITE: start, `01`, 8 address bits, 16 data bits (each `80`/`82` then the same with CLK), `00 00` (CS falls), `80` (CS rises), then polls bit 0 until 1 (05:6854), no timeout |
+  | 05:6889 | READ: start, `10`, 8 address bits, `80`, then 16 times `C0 80` and a read of bit 0 with CLK low (D15 first: the dummy 0 is never sampled); `80 00 00` |
+  | 05:68FC | EWEN, WRAL with 16 data bits, polls bit 0 (05:69A1), EWDS |
+  | 05:6315 | power-on: words 0-1 must read "TAMA", else WRAL $0000 and write the signature |
+
+  EEPROM layout: words 0-1 signature, 2-3 X/Y reference, 4 POSITION,
+  $08-$1F a record and $20-$43 three 12-word file slots, each block ending in
+  a byte-sum checksum (05:64F1), with a copy $3C words up ($44-$7F); 05:6366
+  restores a block from the copy that passes its checksum and zeroes both
+  when neither does. Only $00, $80,
+  $C0, $82 and $C2 are written to Ax8x; only bit 0 is ever read back
+  (05:6857, 05:68E7, 05:69A4). The game sends READ, WRITE, EWEN, EWDS and
+  WRAL; never ERASE or ERAL.
+- **Status of each approximation against the driver:**
+  - enables: the game writes $0A and $40 before every access (03:4E0D,
+    05:631A, ...) and never any other value there, so the disabling values
+    and the full-byte compare stay Pan Docs' (unexercised);
+  - bank 0 at 4000: the game selects bank 0 once at power-on (00:0199) and
+    switches again before touching 4000-7FFF (unexercised);
+  - the latch: always $55 then $AA, read back at least 15.5 ms later
+    (shortest gap in a traced run). An immediate latch and one that settles
+    within Pan Docs' 1.2 ms look the same to it (unexercised);
+  - HALT noise: the shortest gap from a latch to the next HALT is 13.8 ms
+    (57,816 dots), so the game never HALTs inside the 1.2 ms window
+    (unexercised);
+  - centre: the game calibrates at every power-on and works from the
+    average, so the absolute centre is unconstrained; it keeps only the low
+    12 bits (03:4E1E `and $0F` on the high byte), and $81D0's $1D0 sits well
+    inside that field (unconstrained);
+  - scale: POSITION GB is a 45-degree hold, and its Y offset is $4F counts,
+    $70 x sin 45° = 79.2: the game was tuned to $70 counts per g
+    (corroborated);
+  - range: no clamp needed by the game. In a level it uses the signed high
+    byte of `(ref - v) << 4` (16-count steps) as acceleration (00:2535 /
+    00:255E); its cursor screens saturate at +$4B/-$4C counts on X and
+    +$37/-$38 on Y (00:384F); a jump is a $30-count drop. All fit inside 1 g,
+    the frontend's limit (unconstrained beyond);
+  - EEPROM busy time: the game polls DO without a timeout, so any TWC/TWL
+    works; ERASE/ERAL are never sent (TEC unexercised). Datasheet typicals
+    kept;
+  - Ax8x bits 2-5 (and 1, 6, 7): never read (unknown).
 - **Battery image:** the 256-byte EEPROM, each word high byte first: the
   order the chip shifts bits out and mGBA's MBC7 `.sav` layout (Kirby's
   signature reads "TAMA" in it). SameBoy stores words low byte first, so its
   saves load byte-swapped. Only an exact 256-byte image is accepted.
 - **Rumble:** the type byte says "+RUMBLE", but no source names a rumble
-  register; none is modelled.
-- **Real game:** Kirby Tilt 'n' Tumble (USA) boots on CGB, passes the
-  "hold flat" calibration, writes its EEPROM, reaches level 1 and rolls with
-  tilt; the saved EEPROM reloads unchanged; a save state round-trips.
+  register, and Kirby's driver touches only Ax0x, Ax1x, Ax2x-Ax5x and Ax8x
+  (no B000-BFFF access either); none is modelled.
+- **Real game:** Kirby Tilt 'n' Tumble (USA) on CGB (double speed): a blank
+  EEPROM is formatted ("TAMA", the rest $0000); the hold-flat screen stores
+  the off-level hold as its reference; in level 1 Kirby rolls with both
+  axes, jumps on a 64-count flick but not a 40-count one, launches from the
+  arrow holes and collects stars; POSITION GB is stored and read back after
+  a power cycle, with the reference shifted. `tests/mbc7_game.rs`
+  (`--ignored`, ROM from `SLOPGB_MBC7_ROM`) replays this. A level was not
+  cleared, so the file-slot writes (05:661E) were not run.
 
 ## HuC3 (type $FE, `cartridge/huc3.rs`)
 
