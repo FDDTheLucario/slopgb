@@ -87,6 +87,7 @@ impl Cartridge {
                 ramb: 0,
                 cam: Box::new(Camera::new()),
             },
+            0x22 => Mapper::Mbc7(Box::new(mbc7::Mbc7::new())),
             t => return Err(CartridgeError::UnsupportedMapper(t)),
         };
 
@@ -105,7 +106,7 @@ impl Cartridge {
             // only MBC6 cart (Net de Get) has battery-backed SRAM.
             has_battery: matches!(
                 cart_type,
-                0x03 | 0x06 | 0x09 | 0x0F | 0x10 | 0x13 | 0x1B | 0x1E | 0x20 | 0xFC
+                0x03 | 0x06 | 0x09 | 0x0F | 0x10 | 0x13 | 0x1B | 0x1E | 0x20 | 0x22 | 0xFC
             ),
             gg: Vec::new(),
         })

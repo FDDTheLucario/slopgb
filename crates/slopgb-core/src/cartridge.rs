@@ -4,8 +4,9 @@
 //! Cartridge: header parsing and MBC mappers. Cartridge work package.
 //!
 //! Supported mappers: none (32 KiB), MBC1 (incl. 8 Mbit multicart detection),
-//! MBC2, MBC3 (+RTC), MBC5, MBC6 (+flash), Game Boy Camera. Mooneye `emulator-only/` is the
-//! oracle for banking edge cases (register bit widths, RAMG gating, bank-0
+//! MBC2, MBC3 (+RTC), MBC5, MBC6 (+flash), MBC7 (+accelerometer, EEPROM),
+//! Game Boy Camera. Mooneye `emulator-only/` is the oracle for banking edge
+//! cases (register bit widths, RAMG gating, bank-0
 //! aliasing, mode 1 behavior, unused-bit masking); the committed `roms/mbc6`
 //! exerciser pins MBC6.
 
@@ -21,6 +22,7 @@ mod banking;
 mod camera;
 mod header;
 mod mbc6;
+mod mbc7;
 mod rtc;
 mod save;
 mod state;
@@ -277,6 +279,8 @@ enum Mapper {
         ramb: u8,
         cam: Box<Camera>,
     },
+    /// 0x22: register-mapped accelerometer + serial EEPROM (`mbc7.rs`).
+    Mbc7(Box<mbc7::Mbc7>),
 }
 
 #[derive(Clone)]

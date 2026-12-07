@@ -15,7 +15,7 @@
 use slopgb_core::{Button, CYCLES_PER_FRAME};
 use winit::keyboard::KeyCode;
 
-use crate::{App, FRAME_DURATION, input, keymap};
+use crate::{App, FRAME_DURATION, input, keymap, tilt};
 
 impl App {
     /// Apply a key press/release to the joypad, through the SOCD filter and the
@@ -156,6 +156,23 @@ impl App {
         }
     }
 
+    /// Feed the MBC7 accelerometer from the selected tilt source (Options →
+    /// Joypad). The core ignores it on every other cart.
+    pub(crate) fn apply_tilt(&mut self) {
+        let (right, up) = match self.settings.tilt_source {
+            tilt::TiltSource::Mouse => {
+                let size = self.window.as_ref().map(|w| w.inner_size());
+                size.map_or((0.0, 0.0), |s| {
+                    tilt::from_cursor(self.game_cursor, (s.width, s.height))
+                })
+            }
+            tilt::TiltSource::Keys => tilt::from_keys(self.tilt_keys),
+            tilt::TiltSource::Stick => tilt::from_stick(self.gamepad.right_stick()),
+        };
+        let (x, y) = tilt::offsets(right, up);
+        self.session.gb.set_tilt(x, y);
+    }
+
     /// Apply any deferred joypad ops at their captured sub-frame offset, just
     /// before the frame pacers run. A no-op when nothing is queued.
     pub(crate) fn apply_pending_input(&mut self) {
@@ -181,6 +198,7 @@ impl App {
     pub(crate) fn release_all_input(&mut self) {
         self.buttons.clear();
         self.gamepad_held = [false; 8];
+        self.tilt_keys = [false; 4];
         // No release events will arrive for the keys held at focus loss, so forget
         // them — else a later fresh press would look like a still-held repeat and
         // be dropped by the key-repeat guard.

@@ -42,6 +42,8 @@ impl Cartridge {
     /// For MBC6 the trailer is instead the non-volatile flash chip: the
     /// 1 MiB array, the 256-byte hidden region, and one protect-flag byte
     /// (Pan Docs "MBC6": the Protect Sector 0 state "is stored non-volatile").
+    /// For MBC7 (no SRAM) the image is the 256-byte EEPROM, each 16-bit word
+    /// high byte first — mGBA's MBC7 `.sav` layout.
     pub fn save_data(&self) -> Option<Vec<u8>> {
         if !self.has_battery {
             return None;
@@ -59,6 +61,9 @@ impl Cartridge {
             data.extend_from_slice(&flash.data);
             data.extend_from_slice(&flash.hidden);
             data.push(u8::from(flash.protect));
+        }
+        if let Mapper::Mbc7(m) = &self.mapper {
+            data.extend_from_slice(m.eeprom());
         }
         Some(data)
     }
@@ -80,7 +85,9 @@ impl Cartridge {
         }
         let (ram, trailer) = data.split_at(self.ram.len());
         self.ram.copy_from_slice(ram);
-        let trailer_restored = self.load_rtc_trailer(trailer) || self.load_mbc6_trailer(trailer);
+        let trailer_restored = self.load_rtc_trailer(trailer)
+            || self.load_mbc6_trailer(trailer)
+            || self.load_mbc7_trailer(trailer);
         !self.ram.is_empty() || trailer_restored
     }
 
@@ -101,6 +108,29 @@ impl Cartridge {
             .copy_from_slice(&trailer[MBC6_FLASH_SIZE..MBC6_FLASH_SIZE + 256]);
         flash.protect = trailer[MBC6_FLASH_SIZE + 256] != 0;
         true
+    }
+
+    /// Restore an MBC7 EEPROM image (see [`Self::save_data`]). Only the
+    /// exact 256-byte size is accepted.
+    fn load_mbc7_trailer(&mut self, trailer: &[u8]) -> bool {
+        let Mapper::Mbc7(m) = &mut self.mapper else {
+            return false;
+        };
+        let Ok(image) = trailer.try_into() else {
+            return false;
+        };
+        *m.eeprom_mut() = image;
+        true
+    }
+
+    /// Set the MBC7 accelerometer input: signed offsets from the 0 g reading
+    /// on each axis, in sensor counts (about 0x70 per g, Pan Docs "MBC7").
+    /// The cart latches `0x81D0 + offset`; Pan Docs: X reads lower towards
+    /// the right, Y lower towards the bottom. Ignored by other mappers.
+    pub fn set_tilt(&mut self, x: i16, y: i16) {
+        if let Mapper::Mbc7(m) = &mut self.mapper {
+            m.set_tilt(x, y);
+        }
     }
 
     /// Parse the post-RAM trailer of a save image into the RTC, if any.
@@ -145,15 +175,16 @@ impl Cartridge {
     /// Advance the cartridge's wall-time devices by `t_cycles` T-cycles
     /// (dots) of wall-clock time (4_194_304 per second; in CGB double speed
     /// mode pass dots, not CPU cycles, so wall time stays correct): the
-    /// MBC3 real-time clock and the MBC6 flash's embedded-operation busy
-    /// timer. Deterministic — never reads the host clock. No-op for carts
-    /// with neither device.
+    /// MBC3 real-time clock and the MBC6 flash / MBC7 EEPROM busy
+    /// timers. Deterministic — never reads the host clock. No-op for carts
+    /// without such a device.
     pub fn tick_time(&mut self, t_cycles: u32) {
         match &mut self.mapper {
             Mapper::Mbc3 { rtc: Some(rtc), .. } => rtc.tick_cycles(t_cycles),
             Mapper::Mbc6 { flash, .. } => {
                 flash.busy = flash.busy.saturating_sub(t_cycles);
             }
+            Mapper::Mbc7(m) => m.tick(t_cycles),
             _ => {}
         }
     }

@@ -66,6 +66,13 @@ impl Cartridge {
                     usize::from(romb)
                 }
             }
+            Mapper::Mbc7(ref m) => {
+                if low_area {
+                    0
+                } else {
+                    m.rom_bank()
+                }
+            }
             Mapper::Mbc5 { romb0, romb1, .. } => {
                 if low_area {
                     0
@@ -354,6 +361,7 @@ impl Cartridge {
                 0x4000..=0x5FFF => *ramb = value & 0x1F,
                 _ => {}
             },
+            Mapper::Mbc7(m) => m.write_rom(addr, value),
             // Dispatched to mbc6_write_rom above.
             Mapper::Mbc6 { .. } => unreachable!("MBC6 writes handled by mbc6_write_rom"),
         }
@@ -404,6 +412,8 @@ impl Cartridge {
                 }
             }
             Mapper::Mbc5 { ramg, ramb, .. } => ramg.then_some(RamTarget::Ram(usize::from(*ramb))),
+            // A register file, not RAM: read_ram/write_ram dispatch it.
+            Mapper::Mbc7(_) => None,
             Mapper::Mbc6 {
                 ramg,
                 ramb_a,
@@ -436,6 +446,9 @@ impl Cartridge {
         if let Mapper::Camera { .. } = self.mapper {
             return self.camera_read_ram(addr, open_bus);
         }
+        if let Mapper::Mbc7(m) = &self.mapper {
+            return m.read(addr).map_or((open_bus, false), |v| (v, true));
+        }
         let ram = |i: Option<usize>| i.map_or((open_bus, false), |i| (self.ram[i], true));
         match self.ram_target(addr) {
             None => (open_bus, false),
@@ -465,6 +478,9 @@ impl Cartridge {
     pub fn write_ram(&mut self, addr: u16, value: u8) {
         if let Mapper::Camera { .. } = self.mapper {
             return self.camera_write_ram(addr, value);
+        }
+        if let Mapper::Mbc7(m) = &mut self.mapper {
+            return m.write(addr, value);
         }
         match self.ram_target(addr) {
             None => {}

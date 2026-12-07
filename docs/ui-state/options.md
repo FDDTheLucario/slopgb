@@ -97,9 +97,20 @@ all — uninitialized RAM is instead a live System-tab checkbox (see the Live ta
 - **Screenshot button** (saves↔copies), **Screenshots** (bmp↔png), **Rapid speed**,
   and the three Mappable-button-records checkboxes (Audio/Video/Audio channels) are
   all live (see the Live-settings table). The still-inert Joypad chrome is the
-  joypad-0 selector, "configure extra buttons", the MBC7 joystick-ID, and the
+  joypad-0 selector, "configure extra buttons", and the
   "Keyboard works only if app has focus" check (winit only delivers keys to the
   focused window, so it is always in effect).
+- **MBC7 tilt** (bgb's joystick-ID row, `tilt.rs`): the box cycles the tilt
+  source on click, persisted as `Settings.tilt_source` (`tilt_source` /
+  `SlopgbTiltSource`). **mouse** (default): the cursor over the game window,
+  centre = level, an edge = 1 g. **keys**: I/J/K/L tilt up/left/down/right by
+  1 g while held (they take precedence over joypad bindings only with this
+  source). **stick**: the controller's right stick (left stick stays on the
+  D-pad), 0.1 deadzone. Each frame `App::apply_tilt` converts the tilt in g to
+  sensor counts (about $70 per g, clamped to ±1 g) and calls
+  `GameBoy::set_tilt`; every non-MBC7 cart ignores it. Axis signs:
+  [mappers.md](../hardware-state/mappers.md) §MBC7. bgb's numeric joystick ID
+  is replaced by the source name: slopgb reads one controller.
 
 ## Live input timing (`app_input` + `input::apply_input`)
 
@@ -190,7 +201,6 @@ buildable control:
   emulated timing → forbidden by the golden-safe law.
 - **Hard-blocked**: `bpp`/`output`/`vsync` (DirectDraw-era concepts, no softbuffer
   equivalent); the joypad-0 selector (single player); "configure extra buttons"
-  (maps non-Game-Boy controls — no target); the MBC7 joystick-ID (the core has no
-  MBC7 tilt sensor); the "Keyboard works only if app has focus" check (winit only
+  (maps non-Game-Boy controls — no target); the "Keyboard works only if app has focus" check (winit only
   delivers keys to the focused window). The game-controller config/clear + its
   focus gate are **now live** via `gilrs` (see the Joypad section).

@@ -155,7 +155,7 @@ pub const EXC_SGB_TRANSFER: u16 = 1 << 6;
 const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// Save-state format version, bumped on any layout change; an older state is
 /// rejected. History: docs/ui-state/save-states-and-link.md §Format versions.
-const STATE_VERSION: u16 = 32;
+const STATE_VERSION: u16 = 33;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/
@@ -479,6 +479,12 @@ impl GameBoy {
     /// Release a previously pressed joypad button.
     pub fn release(&mut self, b: Button) {
         self.bus.joypad_mut().release(b);
+    }
+
+    /// Feed the MBC7 accelerometer (tilt carts): signed per-axis offsets from
+    /// the 0 g reading, about 0x70 counts per g. No effect on other carts.
+    pub fn set_tilt(&mut self, x: i16, y: i16) {
+        self.bus.cartridge_mut().set_tilt(x, y);
     }
 
     /// Whether joypad button `b` is currently held (read-only; debugger/UI —

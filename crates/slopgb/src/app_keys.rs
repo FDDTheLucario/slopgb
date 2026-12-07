@@ -221,6 +221,13 @@ impl App {
         // (e.g. the debugger) must not drive the joypad, so its arrow keys can
         // scroll the memory pane instead of moving the D-pad.
         if focus == Focus::Game {
+            // MBC7 tilt keys (Options → Joypad, "keys" source) take I/J/K/L.
+            if self.settings.tilt_source == crate::tilt::TiltSource::Keys {
+                if let Some(slot) = crate::tilt::key_slot(code) {
+                    self.tilt_keys[slot] = pressed;
+                    return;
+                }
+            }
             if let Some(b) = self.bindings.button_for(code) {
                 self.set_button(code, b, pressed);
                 return;

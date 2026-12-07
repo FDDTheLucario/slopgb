@@ -431,6 +431,8 @@ pub struct Settings {
     /// default) gates controller input on window focus; `false` accepts it in
     /// the background (gilrs reads the device directly, unlike the keyboard).
     pub gamepad_needs_focus: bool,
+    /// Joypad → MBC7 row: the host input that tilts an MBC7 cart.
+    pub tilt_source: crate::tilt::TiltSource,
     /// Joypad → "Rapid speed": the auto-fire toggle period in frames for the
     /// rapid-fire keys (`[` = rapid A, `]` = rapid B). 1..=4; bgb's "2 2".
     pub rapid_speed: u32,
@@ -553,6 +555,7 @@ impl Default for Settings {
             gamepad_map: crate::gamepad::default_map_config(),
             key_map: crate::keymap::default_map_config(),
             gamepad_needs_focus: true,
+            tilt_source: crate::tilt::TiltSource::Mouse,
             rapid_speed: 2,
             record_audio: false,
             record_video: false,

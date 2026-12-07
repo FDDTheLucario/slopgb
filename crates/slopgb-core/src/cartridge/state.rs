@@ -175,6 +175,7 @@ impl Mapper {
                 w.u8(*ramb);
                 cam.write_state(w);
             }
+            Mapper::Mbc7(m) => m.write_state(w),
         }
     }
     fn read_state(
@@ -274,6 +275,7 @@ impl Mapper {
                 *ramb = r.u8()? & 0x1F;
                 cam.read_state(r)?;
             }
+            Mapper::Mbc7(m) => m.read_state(r)?,
         }
         Ok(())
     }

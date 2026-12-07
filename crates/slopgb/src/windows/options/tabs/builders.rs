@@ -610,8 +610,8 @@ pub(super) fn joypad(s: &Settings, content: Rect) -> Vec<Ctrl> {
     // the controls stack vertically — functional 1:1, not pixel. Every control
     // here is live: the key-rebind wizard, the gamepad configure/clear +
     // needs-focus rows (gilrs), "allow pressing L+R or U+D" (SOCD), rapid-fire
-    // speed, and the audio/video recording + screenshot rows. bgb's joypad-0
-    // selector, extra-button config and MBC7 ID are the rows slopgb omits.
+    // speed, the MBC7 tilt source, and the audio/video recording + screenshot
+    // rows. bgb's joypad-0 selector and extra-button config are inert.
     let mut l = Lay::new(content);
     let mut v = Vec::new();
     let btn = |label: &'static str, w: i32| Kind::Button { label, w };
@@ -728,16 +728,17 @@ pub(super) fn joypad(s: &Settings, content: Rect) -> Vec<Ctrl> {
     ));
     l.y += group_h + 2;
 
-    // The MBC7 joystick-ID field (parenthetical game name dropped to fit slopgb's
-    // wider font — the control's function is unchanged, still inert).
-    v.push(Ctrl::inert(
-        Rect::new(l.x, l.y, 24, line_height() + 2),
-        Kind::Button { label: "0", w: 24 },
+    // bgb's MBC7 joystick-ID row, live: the box cycles the tilt source
+    // (mouse / keys / stick) instead of taking a joystick number.
+    v.push(Ctrl::live(
+        Rect::new(l.x, l.y, 44, line_height() + 2),
+        Kind::Button {
+            label: s.tilt_source.name(),
+            w: 44,
+        },
+        Field::TiltSource,
     ));
-    v.push(text_label(
-        (l.x + 32, l.y + 1),
-        "use joystick (ID) for MBC7".to_string(),
-    ));
+    v.push(text_label((l.x + 52, l.y + 1), "tilt for MBC7".to_string()));
     l.row();
 
     // "allow pressing L+R or U+D" is live — the SOCD filter toggle.

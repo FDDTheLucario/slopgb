@@ -439,6 +439,7 @@ impl ApplicationHandler for App {
         self.apply_pending_input();
         // A Game Boy Camera cart gets its sensor image (no-op otherwise).
         self.feed_camera();
+        self.apply_tilt();
         let (frames, hit_bp) = if self.turbo {
             self.run_turbo()
         } else if audio_pacing(self.audio.is_some(), self.muted) {

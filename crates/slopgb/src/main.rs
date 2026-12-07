@@ -53,6 +53,7 @@ mod screenshot;
 mod session;
 mod settings_file;
 mod symbols;
+mod tilt;
 mod toolwin;
 mod ui;
 mod video;
@@ -343,6 +344,8 @@ struct App {
     /// The open "configure game controller" wizard, if any (floats over the LCD
     /// like the keyboard wizard; captures controller presses to rebind).
     gamepad_wizard: Option<gamepad::GamepadConfigWizard>,
+    /// MBC7 tilt keys held (right, left, up, down), for the "keys" source.
+    tilt_keys: [bool; 4],
     /// Per-key hold state, so two keys mapped to one button release cleanly.
     buttons: ButtonTracker,
     /// Rebindable keyboard → Game Boy button map (Joypad "configure keyboard").
@@ -569,6 +572,7 @@ impl App {
             gamepad_bindings,
             gamepad_held: [false; 8],
             gamepad_wizard: None,
+            tilt_keys: [false; 4],
             buttons: ButtonTracker::default(),
             bindings,
             input_ops: Vec::new(),

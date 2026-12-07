@@ -10,6 +10,7 @@
 //! `scheme` follows `dmg_palette`, persisted via `Color0..3`.
 
 use super::ini::{self, Ini};
+use crate::tilt::TiltSource;
 use crate::ui::ThemeChoice;
 use crate::windows::options::{ModelChoice, PluginConfig, SCHEMES, ScreenshotFormat, Settings};
 
@@ -113,6 +114,7 @@ pub fn from_ini(f: &Ini) -> Settings {
         gamepad_map: text("SlopgbGamepadMap", &d.gamepad_map),
         key_map: text("SlopgbKeyMap", &d.key_map),
         gamepad_needs_focus: boolean("SlopgbGamepadNeedsFocus", d.gamepad_needs_focus),
+        tilt_source: TiltSource::from_name(&text("SlopgbTiltSource", d.tilt_source.name())),
         record_audio: boolean("SlopgbRecordAudio", d.record_audio),
         record_video: boolean("SlopgbRecordVideo", d.record_video),
         record_audio_channels: boolean("SlopgbRecordAudioChannels", d.record_audio_channels),
@@ -204,6 +206,7 @@ pub fn to_ini(s: &Settings, f: &mut Ini) {
         gamepad_map: _,
         key_map: _,
         gamepad_needs_focus: _,
+        tilt_source: _,
         rapid_speed: _,
         record_audio: _,
         record_video: _,
@@ -282,6 +285,7 @@ pub fn to_ini(s: &Settings, f: &mut Ini) {
         "SlopgbGamepadNeedsFocus",
         ini::fmt_bool(s.gamepad_needs_focus),
     );
+    f.set("SlopgbTiltSource", s.tilt_source.name());
     f.set("SlopgbRecordAudio", ini::fmt_bool(s.record_audio));
     f.set("SlopgbRecordVideo", ini::fmt_bool(s.record_video));
     f.set(

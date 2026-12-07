@@ -129,6 +129,8 @@ pub(crate) enum Field {
     /// Joypad → "Game controller works only if app has focus" (gates controller
     /// input on window focus).
     GamepadNeedsFocus,
+    /// Joypad → MBC7 row: cycles the tilt source (mouse/keys/stick).
+    TiltSource,
     /// Joypad → "allow pressing L+R or U+D" (the SOCD filter toggle).
     AllowOpposing,
     /// Joypad → "Rapid speed" combo (cycles the auto-fire period 1→4).
@@ -399,6 +401,7 @@ fn apply(field: Field, s: &mut Settings, ct: &Ctrl, px: i32) {
         Field::SchemeCycle => s.select_scheme((s.scheme + 1) % SCHEMES.len()),
         Field::AllowOpposing => s.allow_opposing = !s.allow_opposing,
         Field::GamepadNeedsFocus => s.gamepad_needs_focus = !s.gamepad_needs_focus,
+        Field::TiltSource => s.tilt_source = s.tilt_source.next(),
         Field::RapidSpeed => {
             s.rapid_speed = if s.rapid_speed >= 4 {
                 1
@@ -498,6 +501,7 @@ fn reset_field(field: Field, s: &mut Settings, d: &Settings) {
         Field::FfSpeed => s.ff_speed = d.ff_speed,
         Field::FramerateLimit => s.framerate_limit = d.framerate_limit,
         Field::GamepadNeedsFocus => s.gamepad_needs_focus = d.gamepad_needs_focus,
+        Field::TiltSource => s.tilt_source = d.tilt_source,
         Field::AllowOpposing => s.allow_opposing = d.allow_opposing,
         Field::RapidSpeed => s.rapid_speed = d.rapid_speed,
         Field::RecordAudio => s.record_audio = d.record_audio,

@@ -286,6 +286,9 @@ pub(crate) struct Gamepads {
     /// (only the direction slots 0..4 are used).
     stick_held: [bool; 4],
     deadzone: f32,
+    /// Right-stick position `(x, y)`, gilrs axis values (Y positive up): the
+    /// MBC7 "stick" tilt source.
+    right_stick: (f32, f32),
 }
 
 impl Gamepads {
@@ -297,6 +300,7 @@ impl Gamepads {
             gilrs: Gilrs::new().ok(),
             stick_held: [false; 4],
             deadzone: 0.5,
+            right_stick: (0.0, 0.0),
         }
     }
 
@@ -332,10 +336,18 @@ impl Gamepads {
                 EventType::AxisChanged(Axis::LeftStickY, val, _) => {
                     self.stick_edge(&mut ops, val, Button::Up, Button::Down);
                 }
+                EventType::AxisChanged(Axis::RightStickX, val, _) => self.right_stick.0 = val,
+                EventType::AxisChanged(Axis::RightStickY, val, _) => self.right_stick.1 = val,
                 _ => {}
             }
         }
         ops
+    }
+
+    /// The right stick's last position, for the MBC7 "stick" tilt source.
+    #[must_use]
+    pub(crate) fn right_stick(&self) -> (f32, f32) {
+        self.right_stick
     }
 
     /// Drain events and return the first controller button pressed this poll, for

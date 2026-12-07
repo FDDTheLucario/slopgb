@@ -19,6 +19,7 @@
 //! 0 = /roms/game.gbc
 //! ```
 
+use crate::tilt::TiltSource;
 use crate::ui::{CustomThemes, Theme, ThemeChoice};
 use crate::windows::options::{ModelChoice, PluginConfig, SCHEMES, ScreenshotFormat, Settings};
 
@@ -329,6 +330,7 @@ pub fn from_doc(d: &Doc) -> (Settings, Vec<String>) {
         gamepad_map: s("misc", "gamepad_map", &def.gamepad_map),
         key_map: s("misc", "key_map", &def.key_map),
         gamepad_needs_focus: b("misc", "gamepad_needs_focus", def.gamepad_needs_focus),
+        tilt_source: TiltSource::from_name(&s("misc", "tilt_source", def.tilt_source.name())),
         rapid_speed: i("misc", "rapid_speed", i64::from(def.rapid_speed)).clamp(1, 4) as u32,
         record_audio: b("misc", "record_audio", def.record_audio),
         record_video: b("misc", "record_video", def.record_video),
@@ -421,6 +423,7 @@ pub fn to_doc(settings: &Settings, recent: &[String], d: &mut Doc) {
         gamepad_map: _,
         key_map: _,
         gamepad_needs_focus: _,
+        tilt_source: _,
         rapid_speed: _,
         record_audio: _,
         record_video: _,
@@ -569,6 +572,7 @@ pub fn to_doc(settings: &Settings, recent: &[String], d: &mut Doc) {
         "gamepad_needs_focus",
         fb(settings.gamepad_needs_focus),
     );
+    d.set("misc", "tilt_source", settings.tilt_source.name());
     d.set("misc", "rapid_speed", &settings.rapid_speed.to_string());
     d.set("misc", "record_audio", fb(settings.record_audio));
     d.set("misc", "record_video", fb(settings.record_video));

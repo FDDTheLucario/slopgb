@@ -727,7 +727,7 @@ fn system_rtc_bgb_legacy_checkbox_toggles() {
 #[test]
 fn joypad_tab_transcribes_the_capture_controls() {
     // JP8: the inert chrome matching options-joypad.png is present (dropdowns,
-    // the Mappable-button-records groupbox + its checks, the joystick-ID field).
+    // the Mappable-button-records groupbox + its checks, the MBC7 tilt box).
     use super::tabs::Kind;
     let s = Settings::default();
     let content = OptionsState::content_rect(dialog());
@@ -789,12 +789,29 @@ fn joypad_tab_transcribes_the_capture_controls() {
         ) && c.field == Some(Field::RecordAudioChannels)),
         "Audio channels record checkbox is live"
     );
+    // bgb's MBC7 joystick-ID box is live: it cycles the tilt source.
     assert!(
-        ctrls
-            .iter()
-            .any(|c| matches!(&c.kind, Kind::Button { label, .. } if *label == "0")),
-        "joystick-ID field"
+        ctrls.iter().any(
+            |c| matches!(&c.kind, Kind::Button { label, .. } if *label == "mouse")
+                && c.field == Some(Field::TiltSource)
+        ),
+        "MBC7 tilt-source box"
     );
+}
+
+#[test]
+fn mbc7_tilt_box_cycles_the_source() {
+    let mut s = Settings::default();
+    let content = OptionsState::content_rect(dialog());
+    for want in ["keys", "stick", "mouse"] {
+        let r = controls(OptionsTab::Joypad, &s, content)
+            .into_iter()
+            .find(|c| c.field == Some(Field::TiltSource))
+            .unwrap()
+            .rect;
+        super::tabs::on_content_click(OptionsTab::Joypad, &mut s, r.x + 1, r.y + 1, content);
+        assert_eq!(s.tilt_source.name(), want);
+    }
 }
 
 #[test]

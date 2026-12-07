@@ -46,6 +46,7 @@ fn settings_round_trip_through_bgb_ini() {
         palette_0_31: true,
         gamepad_map: "East,West,North,South,Start,Select,L1,R1".to_string(),
         gamepad_needs_focus: false,
+        tilt_source: crate::tilt::TiltSource::Stick,
         uninited_wram: true, // bgb's UninitedWRAM key
         frame_blend: true,
         doubler: true,

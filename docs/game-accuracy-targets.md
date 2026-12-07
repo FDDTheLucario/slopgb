@@ -106,16 +106,18 @@ The cartridge layer (`crates/slopgb-core/src/cartridge/header.rs`) accepts:
 - MBC3/MBC30 (`$0F-$13`; RTC on `$0F/$10`)
 - MBC5 (`$19-$1E`; rumble bit latched on `$1C-$1E`)
 - MBC6 (`$20`)
+- MBC7 (`$22`; tilt via `GameBoy::set_tilt`, EEPROM battery image)
 - Game Boy Camera (`$FC`; `docs/hardware-state/camera.md`)
 
 Every other mapper is rejected at load with
-`CartridgeError::UnsupportedMapper`. That covers MBC7, HuC1, HuC3 and TAMA5. The MBC5 rumble bit is latched in cartridge state, but
+`CartridgeError::UnsupportedMapper`. That covers HuC1, HuC3 and TAMA5.
+Mapper detail: `docs/hardware-state/mappers.md`. The MBC5 rumble bit is latched in cartridge state, but
 no frontend output (controller rumble) is wired to it.
 
 | Title | Platform | Hardware | Runs in slopgb today | CRC32 | MD5 | SHA1 |
 |---|---|---|---|---|---|---|
-| Kirby - Tilt 'n' Tumble (USA) | Game Boy Color | MBC7 tilt cartridge (ADXL202 accelerometer + rumble) | No: MBC7 unsupported | E541ACF1 | F2E24776D93082362C9B435ABC167D89 | 6AB8D666E2BEBBB3FEE7796C8968AAB2EA21B8F9 |
-| Command Master (Japan) | Game Boy Color | MBC7 tilt cartridge | No: MBC7 unsupported | D10B5645 | 4D3E8BF64B69EB56C5F1786CEF422C59 | F1D3A1FF7A76C49CE3E094CA994D488DBDADF9A2 |
+| Kirby - Tilt 'n' Tumble (USA) | Game Boy Color | MBC7 tilt cartridge (ADXL202 accelerometer + rumble) | Yes: boots, saves to EEPROM, rolls with tilt (headless check); rumble not modelled | E541ACF1 | F2E24776D93082362C9B435ABC167D89 | 6AB8D666E2BEBBB3FEE7796C8968AAB2EA21B8F9 |
+| Command Master (Japan) | Game Boy Color | MBC7 tilt cartridge | Loads (MBC7); not run, the ROM is not in the test library | D10B5645 | 4D3E8BF64B69EB56C5F1786CEF422C59 | F1D3A1FF7A76C49CE3E094CA994D488DBDADF9A2 |
 | Pokemon - Crystal Version (USA, Europe) (Rev 1) | Game Boy Color | MBC3 + real-time clock | Yes | 3358E30A | 301899B8087289A6436B0A241FBBB474 | F2F52230B536214EF7C9924F483392993E226CFB |
 | Pocket Monsters - Crystal Version (Japan) | Game Boy Color | MBC30 (larger SRAM) + RTC + Mobile Adapter GB support | Yes (MBC30 + RTC); the Mobile Adapter is not emulated | 270C4ECC | 9C3AE66BFFB28EA8ED2896822DA02992 | 95127B901BBCE2407DAF43CCE9F45D4C27EF635D |
 | Pokemon - Gold Version (USA, Europe) | Game Boy Color | MBC3 + real-time clock | Yes | 6BDE3C3E | A6924CE1F9AD2228E1C6580779B23878 | D8B8A3600A465308C9953DFA04F0081C05BDCB94 |
@@ -217,11 +219,13 @@ section has a pass signal a human can watch for.
   respond:
   - **RTC:** the clock advances in real time and persists across resets.
   - **Rumble:** the bit latches on the expected events.
+  - **Tilt (MBC7):** the chosen tilt source (Options → Joypad) rolls the
+    player; the EEPROM save survives a reset.
 
   - **Camera:** a shot taken from the still image, test pattern or webcam
     shows the scene, and the album survives a reset in the `.sav`.
 
-  Where it doesn't run (MBC7, HuC1/HuC3, TAMA5), the row is a target to
+  Where it doesn't run (HuC1/HuC3, TAMA5), the row is a target to
   build toward.
 - **General regression titles:** boot to title and play without a visible
   glitch.
