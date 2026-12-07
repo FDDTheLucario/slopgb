@@ -46,9 +46,10 @@
 //! `mem_timing-2` and `halt_bug` are flag $80 (CGB-enhanced, DMG
 //! compatible) and verified on both DMG-C and CGB → run on Dmg and Cgb.
 //! `dmg_sound` is flag $00 → Dmg only. `cgb_sound` is flag $C0 (CGB only)
-//! → Cgb only. `oam_bug` runs the signature protocol on Dmg; the bug does
-//! not exist on CGB, and the combined ROM's expected CGB screen is
-//! documented by `oam_bug-cgb.png` (timed screenshot, 21 s).
+//! → Cgb only. `oam_bug` runs the signature protocol on Dmg (one single
+//! cannot report and is exempt, see [`DEFECTIVE`]); the bug does not exist
+//! on CGB, and the combined ROM's expected CGB screen is documented by
+//! `oam_bug-cgb.png` (timed screenshot, 21 s).
 //! `interrupt_time` is CGB-only (flag $C0): pass screen on Cgb, plus the
 //! howto-documented expected-failure screen on Dmg
 //! (`interrupt_time-dmg.png`, checksum 7F8F4AAF, footnote 4), both as
@@ -132,11 +133,33 @@ fn both(p: Protocol) -> Vec<(Model, Protocol)> {
     vec![(Model::Dmg, p.clone()), (Model::Cgb, p)]
 }
 
+/// ROMs no protocol can judge, as shipped.
+///
+/// `7-timing_effect.gb` is a single build whose own output destroys it. The
+/// test prints an OAM dump for every delay that corrupts OAM and checks the
+/// CRC of everything printed; the single's `write_text_out`
+/// (`common/shell.s`) also appends each character at $A004, with no bound.
+/// The run that passes the CRC check prints 10525 characters, cart RAM has
+/// 8188 bytes behind $A004, and the runtime runs from WRAM at $C000 (`reset`
+/// copies it there), so the text overwrites the running code before the test
+/// can report. Any machine that passes the CRC check prints those characters
+/// into that address space, hardware included.
+/// [`oam_bug_timing_effect_single_overruns_its_text`] pins both halves. The
+/// combined `oam_bug.gb` carries the same test code and CRC (file offsets
+/// $A003-$A0D7 there are $4003-$40D7 here, byte for byte), reports
+/// compactly, is the build the howto verifies on DMG-C, and passes.
+/// Upstream's source drop cannot rebuild the single (`oam_bug.inc` is not in
+/// it), so there is no corrected build to run instead.
+const DEFECTIVE: &[&str] = &["blargg/oam_bug/rom_singles/7-timing_effect.gb"];
+
 /// Map one collection-relative ROM path to its (model, protocol) cases.
-/// Empty for paths outside the documented blargg matrix — the inventory
-/// self-check ([`blargg_inventory_matches_disk`]) fails loudly if any
-/// on-disk ROM routes to nothing.
+/// Empty for [`DEFECTIVE`] ROMs and for paths outside the documented blargg
+/// matrix — the inventory self-check ([`blargg_inventory_matches_disk`])
+/// fails loudly if any other on-disk ROM routes to nothing.
 fn route(rel: &str) -> Vec<(Model, Protocol)> {
+    if DEFECTIVE.contains(&rel) {
+        return Vec::new();
+    }
     let Some(sub) = rel.strip_prefix("blargg/") else {
         return Vec::new();
     };
@@ -350,21 +373,9 @@ const BASELINE_MEM_TIMING: &[&str] = &[];
 const BASELINE_MEM_TIMING_2: &[&str] = &[];
 const BASELINE_DMG_SOUND: &[&str] = &[];
 const BASELINE_CGB_SOUND: &[&str] = &[];
-// The DMG OAM corruption bug is implemented (`Ppu::oam_bug`). The one
-// remaining failure is a defect in the shipped *single*, not in the
-// emulation (floor class F per the index in baselines/gambatte.txt —
-// never fix in core): with hardware-correct corruption, 7-timing_effect prints
-// twenty ~525-byte OAM dumps (19 corruptions swept across the first
-// scanline plus one at the start of the second — exactly the set whose
-// simulated checksum stream reproduces the ROM's own expected CRC
-// $7D792E7C), and its unbounded $A004 text writer (common/shell.s
-// `write_text_out`) overflows the 8 KiB cart RAM into the WRAM-resident
-// runtime at $C000, destroying the test mid-run — the $A000 signature
-// protocol can never complete, on real hardware just the same. The
-// combined oam_bug.gb — a multi build with compact per-test reporting,
-// and the only artifact the collection's howto verifies on hardware —
-// runs the same test-7 logic (same CRC check) and passes.
-const BASELINE_OAM_BUG: &[&str] = &["blargg/oam_bug/rom_singles/7-timing_effect.gb [Dmg]"];
+// The DMG OAM corruption bug is implemented (`Ppu::oam_bug`); the one single
+// that cannot report is exempt (`DEFECTIVE`).
+const BASELINE_OAM_BUG: &[&str] = &[];
 const BASELINE_INTERRUPT_TIME: &[&str] = &[];
 const BASELINE_HALT_BUG: &[&str] = &[];
 
@@ -433,6 +444,60 @@ fn blargg_oam_bug() {
     subsuite("blargg/oam_bug", "blargg/oam_bug", true, BASELINE_OAM_BUG);
 }
 
+/// The evidence for the [`DEFECTIVE`] `7-timing_effect.gb`. As shipped, its
+/// text pointer leaves cart RAM while the test is still running. With the
+/// $A004 text mirror stubbed (`write_text_out` returns at once; the screen
+/// console, the CRC and the $A000 status are untouched) the same ROM prints
+/// 10525 characters and passes its own CRC check.
+#[test]
+fn oam_bug_timing_effect_single_overruns_its_text() {
+    /// `write_text_out` in the ROM image; it runs from WRAM $8000 higher.
+    const WRITE_TEXT_OUT: usize = 0x43E7;
+    /// `text_out_addr`, the little-endian append pointer it loads.
+    const TEXT_OUT_ADDR: u16 = 0xD883;
+    let Some(root) = common::gbtr_root() else {
+        common::skip_or_fail_gbtr(
+            "oam_bug_timing_effect_single_overruns_its_text",
+            "test-roms/game-boy-test-roms-v7.0 not present",
+        );
+        return;
+    };
+    let rom = std::fs::read(root.join(DEFECTIVE[0])).expect("read 7-timing_effect.gb");
+    // PUSH HL / PUSH AF / LD A,(text_out_addr)
+    assert_eq!(
+        rom[WRITE_TEXT_OUT..][..5],
+        [0xE5, 0xF5, 0xFA, 0x83, 0xD8],
+        "write_text_out moved"
+    );
+    let bound = t_cycles(21.0 * MARGIN);
+
+    let mut gb = harness::boot(&rom, Model::Dmg);
+    harness::run_until(&mut gb, bound, |gb| {
+        let ptr = u16::from_le_bytes([
+            gb.peek_no_io(TEXT_OUT_ADDR),
+            gb.peek_no_io(TEXT_OUT_ADDR + 1),
+        ]);
+        harness::blargg_signature_status(gb) == Some(0x80) && ptr >= 0xC000
+    })
+    .expect("the text pointer never left cart RAM mid-test");
+
+    let mut stubbed = rom;
+    stubbed[WRITE_TEXT_OUT] = 0xC9; // RET
+    let mut gb = harness::boot(&stubbed, Model::Dmg);
+    let end = gb.cycles() + bound;
+    let mut chars = 0;
+    while gb.cycles() < end {
+        chars += u32::from(usize::from(gb.cpu_regs().pc) == WRITE_TEXT_OUT + 0x8000);
+        gb.step();
+    }
+    assert_eq!(
+        harness::blargg_signature_status(&gb),
+        Some(0),
+        "stubbed run"
+    );
+    assert_eq!(chars, 10525, "characters printed");
+}
+
 #[test]
 fn blargg_interrupt_time() {
     subsuite(
@@ -451,9 +516,9 @@ fn blargg_halt_bug() {
 }
 
 /// (claimed, exempted) collection-relative paths of every `.gb`/`.gbc`
-/// under `blargg/`. Every blargg ROM produces at least one rom×model case
-/// (the suite has no documented never-run ROMs), so `exempted` is empty —
-/// [`blargg_inventory_matches_disk`] asserts that and the exact coverage.
+/// under `blargg/`. Every blargg ROM but the [`DEFECTIVE`] ones produces at
+/// least one rom×model case — [`blargg_inventory_matches_disk`] asserts
+/// that and the exact coverage.
 pub fn inventory() -> (Vec<String>, Vec<String>) {
     let Some(root) = common::gbtr_root() else {
         return (Vec::new(), Vec::new());
@@ -496,10 +561,10 @@ fn blargg_inventory_matches_disk() {
     let mut disk: Vec<String> = disk.iter().map(|p| harness::rel_unix(&root, p)).collect();
     disk.sort();
     assert_eq!(union, disk, "claimed ∪ exempted must equal the on-disk set");
-    // No blargg ROM is exempt: every one runs through serial, signature or
+    // Every ROM but the DEFECTIVE ones runs through serial, signature or
     // timed-screenshot protocol on at least one model.
-    assert!(exempted.is_empty(), "unexpected exemptions: {exempted:?}");
-    assert_eq!(claimed.len(), 58, "blargg ships 58 ROMs");
+    assert_eq!(exempted, DEFECTIVE, "unexpected exemptions");
+    assert_eq!(claimed.len(), 57, "blargg ships 58 ROMs");
     assert!(
         claimed.iter().any(|c| c == "blargg/halt_bug.gb"),
         "the loose halt_bug.gb at the suite root must be claimed"
