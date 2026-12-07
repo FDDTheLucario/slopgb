@@ -1,0 +1,405 @@
+# Common setup (unless a stream says otherwise): FLG $20 (unmuted, echo writes off), MVOL $7F,
+# DIR $02 (directory at $0200), entry 0 = $0300, a one-block End+Loop source; voices at
+# pitch $1000, VOL $7F, direct GAIN $7F. Volumes of $80 (-128) make L or R equal the voice's
+# 16-bit output exactly: (out * -128) >> 7 = -out, then (-out * -128) >> 7 = out.
+# dir-at-3: DIR changed before 3: only a change before the key-on read (sample 3) is used; the loop never follows a later DIR
+stream dir-at-3 120
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c31111111111111111
+ram 0 0400 00050005
+ram 0 0500 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 3 5d 04
+
+# dir-at-4: DIR changed before 4: only a change before the key-on read (sample 3) is used; the loop never follows a later DIR
+stream dir-at-4 120
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c31111111111111111
+ram 0 0400 00050005
+ram 0 0500 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 4 5d 04
+
+# dir-at-30: DIR changed before 30: only a change before the key-on read (sample 3) is used; the loop never follows a later DIR
+stream dir-at-30 120
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c31111111111111111
+ram 0 0400 00050005
+ram 0 0500 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 30 5d 04
+
+# dir-before-end-block: two blocks, the second End+Loop; DIR changed at 10 (before the end block is read at 24): loop still to the key-on entry
+stream dir-before-end-block 120
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01111111111111111c32222222222222222
+ram 0 0400 00050005
+ram 0 0500 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 10 5d 04
+
+# dir-rekey: the new DIR takes effect at the next key-on
+stream dir-rekey 300
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c31111111111111111
+ram 0 0400 00050005
+ram 0 0500 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 10 5d 04
+reg 200 4c 01
+
+# loop-word-ram-at-3: directory loop word rewritten in RAM before 3
+stream loop-word-ram-at-3 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c31111111111111111
+ram 0 0400 00050005
+ram 0 0500 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+ram 3 0202 0005
+
+# loop-word-ram-at-4: directory loop word rewritten in RAM before 4
+stream loop-word-ram-at-4 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c31111111111111111
+ram 0 0400 00050005
+ram 0 0500 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+ram 4 0202 0005
+
+# end-mute-stops: End+Mute (code 1) then an End+Loop block both sequentially and at the loop address: ENDX set once at 24, never again after the clear at 30
+stream end-mute-stops 120
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00032003
+ram 0 0300 b14444444444444444b34444444444444444
+ram 0 0320 b32222222222222222
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 30 7c 00
+
+# released-keeps-decoding: KOFF: ENDX keeps being set every 16 samples (block decoding continues in release)
+stream released-keeps-decoding 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 40 5c 01
+reg 100 7c 00
+
+# code2-ignored: code 2 (loop bit alone) does not end the block
+stream code2-ignored 80
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b24444444444444444b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+
+# endx-write-at-55: ENDX write; at 72 the end crossing of that sample sets the bit again after the write
+stream endx-write-at-55 90
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01111111111111111c32222222222222222
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 55 7c 00
+
+# endx-write-at-56: ENDX write; at 72 the end crossing of that sample sets the bit again after the write
+stream endx-write-at-56 90
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01111111111111111c32222222222222222
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 56 7c 00
+
+# endx-write-at-72: ENDX write; at 72 the end crossing of that sample sets the bit again after the write
+stream endx-write-at-72 90
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01111111111111111c32222222222222222
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 72 7c 00
+
+# endx-write-at-73: ENDX write; at 72 the end crossing of that sample sets the bit again after the write
+stream endx-write-at-73 90
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01111111111111111c32222222222222222
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 73 7c 00
+
+# end-mute-redecode-c1-p1280: End+Mute crossing: the newest tap is the ended block decoded again with the current filter history
+stream end-mute-redecode-c1-p1280 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c11234567fedcba987
+reg 0 00 80
+reg 0 01 80
+reg 0 02 80
+reg 0 03 12
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# end-mute-redecode-c1-p1799: End+Mute crossing: the newest tap is the ended block decoded again with the current filter history
+stream end-mute-redecode-c1-p1799 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c11234567fedcba987
+reg 0 00 80
+reg 0 01 80
+reg 0 02 99
+reg 0 03 17
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# end-mute-redecode-85-p1280: End+Mute crossing: the newest tap is the ended block decoded again with the current filter history
+stream end-mute-redecode-85-p1280 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 851234567fedcba987
+reg 0 00 80
+reg 0 01 80
+reg 0 02 80
+reg 0 03 12
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# end-mute-redecode-85-p1799: End+Mute crossing: the newest tap is the ended block decoded again with the current filter history
+stream end-mute-redecode-85-p1799 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 851234567fedcba987
+reg 0 00 80
+reg 0 01 80
+reg 0 02 99
+reg 0 03 17
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# end-mute-redecode-8d-p1280: End+Mute crossing: the newest tap is the ended block decoded again with the current filter history
+stream end-mute-redecode-8d-p1280 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 8d1234567fedcba987
+reg 0 00 80
+reg 0 01 80
+reg 0 02 80
+reg 0 03 12
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# end-mute-redecode-8d-p1799: End+Mute crossing: the newest tap is the ended block decoded again with the current filter history
+stream end-mute-redecode-8d-p1799 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 8d1234567fedcba987
+reg 0 00 80
+reg 0 01 80
+reg 0 02 99
+reg 0 03 17
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01

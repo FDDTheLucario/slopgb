@@ -1,0 +1,190 @@
+# Common setup (unless a stream says otherwise): FLG $20 (unmuted, echo writes off), MVOL $7F,
+# DIR $02 (directory at $0200), entry 0 = $0300, a one-block End+Loop source; voices at
+# pitch $1000, VOL $7F, direct GAIN $7F. Volumes of $80 (-128) make L or R equal the voice's
+# 16-bit output exactly: (out * -128) >> 7 = -out, then (-out * -128) >> 7 = out.
+# kon-at-8: KON before sample 8; ENVX first non-zero at 8+1, first output at 8+6 (no 2-sample poll parity)
+stream kon-at-8 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 8 4c 01
+
+# kon-at-9: KON before sample 9; ENVX first non-zero at 9+1, first output at 9+6 (no 2-sample poll parity)
+stream kon-at-9 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 9 4c 01
+
+# kon-at-10: KON before sample 10; ENVX first non-zero at 10+1, first output at 10+6 (no 2-sample poll parity)
+stream kon-at-10 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 10 4c 01
+
+# kon-at-11: KON before sample 11; ENVX first non-zero at 11+1, first output at 11+6 (no 2-sample poll parity)
+stream kon-at-11 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 11 4c 01
+
+# kon-twice-one-sample: KON $01 then $02 before one sample: both voices start (writes accumulate)
+stream kon-twice-one-sample 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 00
+reg 0 13 10
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 10 4c 01
+reg 10 4c 02
+
+# kon-consecutive: KON $01 at 10, $02 at 11: V0 one sample ahead of V1
+stream kon-consecutive 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 00
+reg 0 13 10
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 10 4c 01
+reg 11 4c 02
+
+# kon-then-zero: KON $01 then KON $00 next sample: still keyed
+stream kon-then-zero 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 10 4c 01
+reg 11 4c 00
+
+# rekey: re-key a playing voice: sample 20 unchanged, E reset and one attack step at 21, output 0 until 26
+stream rekey 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 8f
+reg 0 06 e0
+reg 0 07 7f
+reg 2 4c 01
+reg 20 4c 01
+
+# rekey-filter-history: re-key onto a filter-1 block of zero nibbles: silence, so the filter history is zero after key-on
+stream rekey-filter-history 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 0003000320032903
+ram 0 0300 830123456701234567
+ram 0 0320 c40000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 2 4c 01
+reg 31 04 01
+reg 31 4c 01

@@ -1,0 +1,199 @@
+# Common setup (unless a stream says otherwise): FLG $20 (unmuted, echo writes off), MVOL $7F,
+# DIR $02 (directory at $0200), entry 0 = $0300, a one-block End+Loop source; voices at
+# pitch $1000, VOL $7F, direct GAIN $7F. Volumes of $80 (-128) make L or R equal the voice's
+# 16-bit output exactly: (out * -128) >> 7 = -out, then (-out * -128) >> 7 = out.
+# pmon-pos-p1000: V1 modulated by a large positive V0: the step is clamped to $3FFF (ENDX period)
+stream pmon-pos-p1000 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 00
+reg 0 01 00
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 00
+reg 0 13 10
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 0 2d 02
+reg 2 4c 03
+
+# pmon-neg-p1000: V1 modulated by a large negative V0
+stream pmon-neg-p1000 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c39999999999999999
+reg 0 00 00
+reg 0 01 00
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 00
+reg 0 13 10
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 0 2d 02
+reg 2 4c 03
+
+# pmon-pos-p2400: V1 modulated by a large positive V0: the step is clamped to $3FFF (ENDX period)
+stream pmon-pos-p2400 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 00
+reg 0 01 00
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 00
+reg 0 13 24
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 0 2d 02
+reg 2 4c 03
+
+# pmon-neg-p2400: V1 modulated by a large negative V0
+stream pmon-neg-p2400 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c39999999999999999
+reg 0 00 00
+reg 0 01 00
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 00
+reg 0 13 24
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 0 2d 02
+reg 2 4c 03
+
+# pmon-pos-p3fff: V1 modulated by a large positive V0: the step is clamped to $3FFF (ENDX period)
+stream pmon-pos-p3fff 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 00
+reg 0 01 00
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 ff
+reg 0 13 3f
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 0 2d 02
+reg 2 4c 03
+
+# pmon-neg-p3fff: V1 modulated by a large negative V0
+stream pmon-neg-p3fff 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c39999999999999999
+reg 0 00 00
+reg 0 01 00
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 10 7f
+reg 0 11 7f
+reg 0 12 ff
+reg 0 13 3f
+reg 0 14 00
+reg 0 15 00
+reg 0 16 00
+reg 0 17 7f
+reg 0 2d 02
+reg 2 4c 03
+
+# pmon-rekeyed-modulator: the modulator re-keyed: L = V2 out, R = V3 out; same-sample modulation
+stream pmon-rekeyed-modulator 80
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 a3024676420eca9ace
+reg 0 20 7f
+reg 0 21 7f
+reg 0 22 05
+reg 0 23 36
+reg 0 24 00
+reg 0 25 00
+reg 0 26 00
+reg 0 27 7f
+reg 0 30 7f
+reg 0 31 7f
+reg 0 32 00
+reg 0 33 1d
+reg 0 34 00
+reg 0 35 00
+reg 0 36 00
+reg 0 37 7f
+reg 0 20 80
+reg 0 21 00
+reg 0 30 00
+reg 0 31 80
+reg 0 0c 80
+reg 0 1c 80
+reg 0 2d 08
+reg 2 4c 0c
+reg 40 4c 04

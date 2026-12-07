@@ -1,9 +1,9 @@
-opcode	instruction	vector file (name pattern unverified)	cases	what the vectors pin	document hypothesis to test against them	status in this session
-7A	ADDW YA,dp	7a.json	1000	YA, N V H Z C, cycles	YA += word(dp) with no carry in; N bit 15; V signed 16-bit overflow; H carry out of bit 11; Z all 16 bits; C carry out of bit 15	vectors two-sided once run; vectors not on disk
-9A	SUBW YA,dp	9a.json	1000	YA, N V H Z C, cycles	YA -= word(dp) with no borrow in; C = no borrow out of bit 15; H = no borrow out of bit 11; V signed 16-bit overflow; Z all 16 bits	vectors two-sided once run; vectors not on disk
-5A	CMPW YA,dp	5a.json	1000	N Z C (V H untouched), cycles	as SUBW without the store, flags N Z C only	vectors two-sided once run; vectors not on disk
-9E	DIV YA,X	9e.json	1000	A Y, N V H Z, cycles (12)	A = quotient, Y = remainder when Y < X; V = quotient does not fit 8 bits; H = (Y & $F) >= (X & $F) before the divide; overflow results from the fullsnes description of the divider, every case checked	vectors two-sided once run; vectors not on disk
-DF	DAA A	df.json	1000	A, N Z C	if C or A > $99: A += $60, C = 1; then if H or (A & $F) > 9: A += 6; N Z from A	vectors two-sided once run; vectors not on disk
-BE	DAS A	be.json	1000	A, N Z C	if not C or A > $99: A -= $60, C = 0; then if not H or (A & $F) > 9: A -= 6; N Z from A	vectors two-sided once run; vectors not on disk
-0F	BRK	0f.json	1000	stack bytes, SP, PC, PSW, cycles (8)	push PC high, PC low, PSW; B = 1, I = 0; PC = word at $FFDE	vectors two-sided once run; vectors not on disk
--	reset state	none	0	nothing (every vector starts from a given state)	PC = word at $FFFE; A X Y SP and PSW before the boot ROM runs are unobserved (the boot ROM is the IPL clean room's, snes-audio.md)	no vector, no oracle observable; open
+opcode	instruction	vector file	cases	fields compared	formula (fullsnes "SPC700 CPU ALU Commands" / "Jump/Control Commands", the rest fitted to the vectors)	result
+7A	ADDW YA,dp	7a.json	1000	A Y PSW, PC + 2, SP X, RAM, 5 cycles	YA + word(dp) (dp page by P), no carry in; C carry out of bit 15; H carry out of bit 11 (fullsnes: "carry from bit11 to bit12"); V signed overflow; N bit 15; Z all 16 bits; P B I kept	1000/1000
+9A	SUBW YA,dp	9a.json	1000	same, 5 cycles	YA - word(dp), no borrow in; C = YA >= word; H = (YA & $FFF) >= (word & $FFF); V signed overflow; N Z from the 16-bit result	1000/1000
+5A	CMPW YA,dp	5a.json	1000	same, 4 cycles	as SUBW without the store; only N Z C change (V H kept, fullsnes "N.....ZC")	1000/1000
+9E	DIV YA,X	9e.json	1000 (491 with Y < X, 275 with X <= Y < 2X, 234 with Y >= 2X, 5 with X = 0)	A Y PSW, PC + 1, RAM, 12 cycles	H = (Y & $F) >= (X & $F); V = Y >= X; if Y < 2X: A = YA / X, Y = YA mod X (A keeps the low 8 bits of a 9-bit quotient); else A = 255 - (YA - X*512) / (256 - X), Y = X + (YA - X*512) mod (256 - X); N Z from A; P B I C kept	1000/1000
+DF	DAA A	df.json	1000	A PSW, PC + 1, 3 cycles	if C or A > $99: A += $60, C = 1; then if H or (A & $F) > 9: A += 6; N Z from A; H kept	1000/1000
+BE	DAS A	be.json	1000	A PSW, PC + 1, 3 cycles	if not C or A > $99: A -= $60, C = 0; then if not H or (A & $F) > 9: A -= 6; N Z from A; H kept	1000/1000
+0F	BRK	0f.json	1000	PC SP PSW, A X Y, stack bytes, 8 cycles	push (PC of the next byte) high, then low, then PSW; SP -= 3; B = 1, I = 0; PC = word at $FFDE	1000/1000
+-	reset	none	0	nothing (every vector starts from a given state)	fullsnes "/RESET: PC=[FFFEh], ..00.0..": P = 0, B = 0, I = 0, PC = word at $FFFE (the IPL's $FFC0); A X Y SP N V H Z C not documented; the IPL then leaves A = X = Y = 0, SP = $EF, PSW = $02 at its jump (fullsnes "Boot ROM Disassembly")	documented, no vector

@@ -1,0 +1,351 @@
+# Common setup (unless a stream says otherwise): FLG $20 (unmuted, echo writes off), MVOL $7F,
+# DIR $02 (directory at $0200), entry 0 = $0300, a one-block End+Loop source; voices at
+# pitch $1000, VOL $7F, direct GAIN $7F. Volumes of $80 (-128) make L or R equal the voice's
+# 16-bit output exactly: (out * -128) >> 7 = -out, then (-out * -128) >> 7 = out.
+# impulse-p200: impulse at the first decoded sample: position at sample 16 (= key-on + 6) is the pitch itself, taps are the four samples before the integer position
+stream impulse-p200 80
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030903
+ram 0 0300 c07000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 02
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+
+# impulse-p1000: impulse at the first decoded sample: position at sample 16 (= key-on + 6) is the pitch itself, taps are the four samples before the integer position
+stream impulse-p1000 80
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030903
+ram 0 0300 c07000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+
+# impulse-p1234: impulse at the first decoded sample: position at sample 16 (= key-on + 6) is the pitch itself, taps are the four samples before the integer position
+stream impulse-p1234 80
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030903
+ram 0 0300 c07000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 34
+reg 0 03 12
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+
+# ram-d0-at-11: impulse written into decoded sample 0 before 11: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d0-at-11 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 11 0301 70
+
+# ram-d0-at-12: impulse written into decoded sample 0 before 12: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d0-at-12 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 12 0301 70
+
+# ram-d15-at-11: impulse written into decoded sample 15 before 11: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d15-at-11 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 11 0308 07
+
+# ram-d15-at-12: impulse written into decoded sample 15 before 12: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d15-at-12 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 12 0308 07
+
+# ram-d16-at-32: impulse written into decoded sample 16 before 32: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d16-at-32 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 32 030a 70
+
+# ram-d16-at-33: impulse written into decoded sample 16 before 33: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d16-at-33 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 33 030a 70
+
+# ram-d28-at-32: impulse written into decoded sample 28 before 32: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d28-at-32 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 32 0310 70
+
+# ram-d28-at-33: impulse written into decoded sample 28 before 33: block 0 is read whole at 11, block 1 whole at 32
+stream ram-d28-at-33 70
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c00000000000000000c00000000000000000c30000000000000000
+reg 0 00 40
+reg 0 01 40
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 40
+reg 0 1c 40
+reg 10 4c 01
+ram 33 0310 70
+
+# header-at-3: header rewritten after the block was read: no effect until the block is read again
+stream header-at-3 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01234567fedcba987c07777777777777777c31111111111111111
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+ram 3 0300 b4
+
+# header-at-5: header rewritten after the block was read: no effect until the block is read again
+stream header-at-5 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01234567fedcba987c07777777777777777c31111111111111111
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+ram 5 0300 b4
+
+# end-flag-at-10: End+Mute flag written into a block already read: ignored
+stream end-flag-at-10 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01234567fedcba987c07777777777777777c31111111111111111
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+ram 10 0300 c1
+
+# end-flag-at-24: End+Mute flag written into a block already read: ignored
+stream end-flag-at-24 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c01234567fedcba987c07777777777777777c31111111111111111
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+ram 24 0300 c1
+
+# echo-write-vs-read-23: echo writes (to the next block's header) enabled before t: the block read at 24 sees a write of sample 23, not of sample 24
+stream echo-write-vs-read-23 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+reg 0 6d 04
+reg 0 7d 00
+ram 0 0200 f703f703
+ram 0 03f7 c01111111111111111
+ram 0 0400 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 23 6c 00
+
+# echo-write-vs-read-24: echo writes (to the next block's header) enabled before t: the block read at 24 sees a write of sample 23, not of sample 24
+stream echo-write-vs-read-24 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+reg 0 6d 04
+reg 0 7d 00
+ram 0 0200 f703f703
+ram 0 03f7 c01111111111111111
+ram 0 0400 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 24 6c 00
