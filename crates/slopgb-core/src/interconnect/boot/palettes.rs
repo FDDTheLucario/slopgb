@@ -43,77 +43,88 @@ const IDS: [u8; 94] = [
     0xB5, 0xAE, 0xAE, 0x7C, 0x7C, 0x65, 0xA2, 0x6C, 0x64, 0x85,
 ];
 
-/// Palette sets ($0791, three bytes each): the OBJ0, OBJ1 and BG palette,
-/// as indices into `PALETTES`. The ROM stores byte offsets into its colour
-/// table at $07E8, some of which straddle two of its palettes.
-const SETS: [[u8; 3]; 29] = [
-    [0, 1, 2],
-    [3, 4, 5],
-    [6, 7, 8],
-    [6, 4, 9],
-    [4, 4, 10],
-    [4, 1, 11],
-    [4, 1, 12],
-    [13, 1, 14],
-    [15, 16, 17],
-    [0, 13, 18],
-    [19, 19, 20],
-    [4, 21, 13],
-    [3, 1, 22],
-    [4, 7, 22],
-    [4, 13, 23],
-    [13, 23, 7],
-    [23, 13, 4],
-    [24, 13, 4],
-    [23, 13, 7],
-    [4, 23, 25],
-    [26, 23, 13],
-    [7, 13, 2],
-    [27, 27, 27],
-    [23, 13, 28],
-    [4, 23, 13],
-    [7, 7, 29],
-    [13, 23, 30],
-    [31, 31, 31],
-    [4, 13, 32],
+/// Palette sets ($0791, three bytes each): the OBJ0, OBJ1 and BG palette as
+/// byte offsets into `COLOURS`. The shuffle (`$04E9`) reads 30 sets: the
+/// 30th is the first three bytes of `COLOURS`, which follows.
+const SETS: [u8; 87] = [
+    0x80, 0xB0, 0x40, 0x88, 0x20, 0x68, 0xDE, 0x00, 0x70, 0xDE, 0x20, 0x78, //
+    0x20, 0x20, 0x38, 0x20, 0xB0, 0x90, 0x20, 0xB0, 0xA0, 0xE0, 0xB0, 0xC0, //
+    0x98, 0xB6, 0x48, 0x80, 0xE0, 0x50, 0x1E, 0x1E, 0x58, 0x20, 0xB8, 0xE0, //
+    0x88, 0xB0, 0x10, 0x20, 0x00, 0x10, 0x20, 0xE0, 0x18, 0xE0, 0x18, 0x00, //
+    0x18, 0xE0, 0x20, 0xA8, 0xE0, 0x20, 0x18, 0xE0, 0x00, 0x20, 0x18, 0xD8, //
+    0xC8, 0x18, 0xE0, 0x00, 0xE0, 0x40, 0x28, 0x28, 0x28, 0x18, 0xE0, 0x60, //
+    0x20, 0x18, 0xE0, 0x00, 0x00, 0x08, 0xE0, 0x18, 0x30, 0xD0, 0xD0, 0xD0, //
+    0x20, 0xE0, 0xE8,
 ];
 
-/// The four-colour palettes the sets use (RGB555).
-const PALETTES: [[u16; 4]; 33] = [
-    [0x7FFF, 0x01DF, 0x0112, 0x0000],
-    [0x7FFF, 0x7EEB, 0x001F, 0x7C00],
-    [0x7FFF, 0x42B5, 0x3DC8, 0x0000],
-    [0x231F, 0x035F, 0x00F2, 0x0009],
-    [0x7FFF, 0x421F, 0x1CF2, 0x0000],
-    [0x4FFF, 0x7ED2, 0x3A4C, 0x1CE0],
-    [0x7FFF, 0x7FFF, 0x7E8C, 0x7C00],
-    [0x7FFF, 0x32BF, 0x00D0, 0x0000],
-    [0x03ED, 0x7FFF, 0x255F, 0x0000],
-    [0x036A, 0x021F, 0x03FF, 0x7FFF],
-    [0x7FFF, 0x03EF, 0x01D6, 0x0000],
-    [0x7FFF, 0x03EA, 0x011F, 0x0000],
-    [0x7FFF, 0x027F, 0x001F, 0x0000],
-    [0x7FFF, 0x7E8C, 0x7C00, 0x0000],
-    [0x7FFF, 0x03FF, 0x001F, 0x0000],
-    [0x299F, 0x001A, 0x000C, 0x0000],
-    [0x7C00, 0x7FFF, 0x3FFF, 0x7E00],
-    [0x7E74, 0x03FF, 0x0180, 0x0000],
-    [0x67FF, 0x77AC, 0x1A13, 0x2D6B],
-    [0x0000, 0x7FFF, 0x421F, 0x1CF2],
-    [0x7ED6, 0x4BFF, 0x2175, 0x0000],
-    [0x7FFF, 0x3FFF, 0x7E00, 0x001F],
-    [0x7FFF, 0x6E31, 0x454A, 0x0000],
-    [0x7FFF, 0x1BEF, 0x0200, 0x0000],
-    [0x7FFF, 0x03E0, 0x0206, 0x0120],
-    [0x0000, 0x4200, 0x037F, 0x7FFF],
-    [0x03FF, 0x001F, 0x000C, 0x0000],
-    [0x7FFF, 0x5294, 0x294A, 0x0000],
-    [0x53FF, 0x4A5F, 0x7E52, 0x0000],
-    [0x639F, 0x4279, 0x15B0, 0x04CB],
-    [0x7FFF, 0x03FF, 0x012F, 0x0000],
-    [0x7FFF, 0x033F, 0x0193, 0x0000],
-    [0x7FFF, 0x1BEF, 0x6180, 0x0000],
+/// The sets the shuffle reads.
+const SHUFFLED_SETS: usize = 30;
+
+/// The colour table ($07E8): RGB555 colours, little-endian, four to a
+/// palette, addressed by byte offset, so some offsets straddle two palettes
+/// and the highest run on into the manual codes at $08E4 (`MANUAL`).
+const COLOURS: [u8; 252] = [
+    0xFF, 0x7F, 0xBF, 0x32, 0xD0, 0x00, 0x00, 0x00, 0x9F, 0x63, 0x79, 0x42, //
+    0xB0, 0x15, 0xCB, 0x04, 0xFF, 0x7F, 0x31, 0x6E, 0x4A, 0x45, 0x00, 0x00, //
+    0xFF, 0x7F, 0xEF, 0x1B, 0x00, 0x02, 0x00, 0x00, 0xFF, 0x7F, 0x1F, 0x42, //
+    0xF2, 0x1C, 0x00, 0x00, 0xFF, 0x7F, 0x94, 0x52, 0x4A, 0x29, 0x00, 0x00, //
+    0xFF, 0x7F, 0xFF, 0x03, 0x2F, 0x01, 0x00, 0x00, 0xFF, 0x7F, 0xEF, 0x03, //
+    0xD6, 0x01, 0x00, 0x00, 0xFF, 0x7F, 0xB5, 0x42, 0xC8, 0x3D, 0x00, 0x00, //
+    0x74, 0x7E, 0xFF, 0x03, 0x80, 0x01, 0x00, 0x00, 0xFF, 0x67, 0xAC, 0x77, //
+    0x13, 0x1A, 0x6B, 0x2D, 0xD6, 0x7E, 0xFF, 0x4B, 0x75, 0x21, 0x00, 0x00, //
+    0xFF, 0x53, 0x5F, 0x4A, 0x52, 0x7E, 0x00, 0x00, 0xFF, 0x4F, 0xD2, 0x7E, //
+    0x4C, 0x3A, 0xE0, 0x1C, 0xED, 0x03, 0xFF, 0x7F, 0x5F, 0x25, 0x00, 0x00, //
+    0x6A, 0x03, 0x1F, 0x02, 0xFF, 0x03, 0xFF, 0x7F, 0xFF, 0x7F, 0xDF, 0x01, //
+    0x12, 0x01, 0x00, 0x00, 0x1F, 0x23, 0x5F, 0x03, 0xF2, 0x00, 0x09, 0x00, //
+    0xFF, 0x7F, 0xEA, 0x03, 0x1F, 0x01, 0x00, 0x00, 0x9F, 0x29, 0x1A, 0x00, //
+    0x0C, 0x00, 0x00, 0x00, 0xFF, 0x7F, 0x7F, 0x02, 0x1F, 0x00, 0x00, 0x00, //
+    0xFF, 0x7F, 0xE0, 0x03, 0x06, 0x02, 0x20, 0x01, 0xFF, 0x7F, 0xEB, 0x7E, //
+    0x1F, 0x00, 0x00, 0x7C, 0xFF, 0x7F, 0xFF, 0x3F, 0x00, 0x7E, 0x1F, 0x00, //
+    0xFF, 0x7F, 0xFF, 0x03, 0x1F, 0x00, 0x00, 0x00, 0xFF, 0x03, 0x1F, 0x00, //
+    0x0C, 0x00, 0x00, 0x00, 0xFF, 0x7F, 0x3F, 0x03, 0x93, 0x01, 0x00, 0x00, //
+    0x00, 0x00, 0x00, 0x42, 0x7F, 0x03, 0xFF, 0x7F, 0xFF, 0x7F, 0x8C, 0x7E, //
+    0x00, 0x7C, 0x00, 0x00, 0xFF, 0x7F, 0xEF, 0x1B, 0x80, 0x61, 0x00, 0x00, //
+    0xFF, 0x7F, 0x00, 0x7C, 0xE0, 0x03, 0x1F, 0x7C, 0x1F, 0x00, 0xFF, 0x03, //
 ];
+
+/// Byte `i` of the colour table and what follows it.
+fn colour_byte(i: usize) -> u8 {
+    COLOURS
+        .get(i)
+        .copied()
+        .unwrap_or_else(|| MANUAL[i - COLOURS.len()].0)
+}
+
+/// The palette at byte offset `offset` of the colour table.
+fn palette_at(offset: u8) -> [u16; 4] {
+    let i = usize::from(offset);
+    std::array::from_fn(|c| {
+        u16::from_le_bytes([colour_byte(i + 2 * c), colour_byte(i + 2 * c + 1)])
+    })
+}
+
+/// Set `set`'s offsets as `$04E9` lays them out for palette byte `palette`:
+/// OBJ0, OBJ1, BG. OBJ0 takes the BG palette unless bit 5 is set, OBJ1 takes
+/// it unless bit 6 (OBJ0's palette) or bit 7 (its own) is.
+fn shuffled(set: usize, palette: u8) -> [u8; 3] {
+    let byte = |k: usize| {
+        let i = 3 * set + k;
+        SETS.get(i)
+            .copied()
+            .unwrap_or_else(|| colour_byte(i - SETS.len()))
+    };
+    let (x0, x1, bg) = (byte(0), byte(1), byte(2));
+    let bit = |n: u8| palette & (1 << n) != 0;
+    let obj0 = if bit(5) { x0 } else { bg };
+    let obj1 = if bit(7) {
+        x1
+    } else if bit(6) {
+        x0
+    } else {
+        bg
+    };
+    [obj0, obj1, bg]
+}
 
 /// The manual choices ($08E4 and $08F0): the joypad code a combination held
 /// through the logo reads as (d-pad in the high nibble, Right $10 Left $20
@@ -138,6 +149,13 @@ const MANUAL: [(u8, u8); 12] = [
 pub(super) struct Choice {
     /// The palette byte installed for a DMG cart (`IDS` format).
     pub palette: u8,
+    /// The automatic choice's palette byte, which a held combination
+    /// replaces.
+    auto: u8,
+    /// The `MANUAL` entry a held combination picked.
+    pub manual: Option<usize>,
+    /// The joypad code held through the logo.
+    keys: u8,
     /// The title checksum, for a Nintendo licensee only: the boot ROM keeps
     /// it at $D000 and hands a DMG cart off with it in B.
     pub checksum: Option<u8>,
@@ -148,7 +166,8 @@ pub(super) struct Choice {
 
 impl Choice {
     /// The boot ROM's choice for `cart`, with `keys` held through the logo
-    /// (the joypad code of `MANUAL`, 0 for none).
+    /// (the joypad code of `MANUAL`, 0 for none; a CGB-flagged cart never
+    /// reads the joypad, so pass 0 for one).
     pub(super) fn new(cart: &Cartridge, keys: u8) -> Self {
         let rom = |addr| cart.read_rom(addr);
         let (nintendo, licensee) = licensee(cart);
@@ -162,37 +181,62 @@ impl Choice {
                 (id, licensee + 141 + search)
             }
         };
-        let palette = MANUAL
-            .iter()
-            .find(|&&(code, _)| code == keys)
-            .map_or(IDS[id], |&(_, byte)| byte);
+        let manual = MANUAL.iter().position(|&(code, _)| code == keys);
         // The mooneye header ($33, a new code not starting "0") exits the
         // licensee check after 12 M-cycles and takes ID 0, whose shuffle
         // costs nothing extra.
         let m_cycles = m_cycles + shuffle_cycles(IDS[id]) - 14;
         Self {
-            palette,
+            palette: manual.map_or(IDS[id], |i| MANUAL[i].1),
+            auto: IDS[id],
+            manual,
+            keys,
             checksum,
             select_cycles: 4 * m_cycles as u16,
         }
     }
 
-    /// The BG, OBJ0 and OBJ1 palettes `palette` installs: `$04E9` copies
-    /// each set's OBJ0/OBJ1/BG bytes, OBJ0 taking the BG palette unless bit
-    /// 5 is set and OBJ1 taking it unless bit 6 (OBJ0's) or bit 7 (its own)
-    /// is; `$05E6` loads the chosen set.
+    /// The BG, OBJ0 and OBJ1 palettes `palette` installs: the chosen set as
+    /// `$04E9` shuffles it, which `$05E6` loads.
     pub(super) fn palettes(&self) -> [[u16; 4]; 3] {
-        let [x0, x1, bg] = SETS[usize::from(self.palette & 0x1F)];
-        let bit = |n: u8| self.palette & (1 << n) != 0;
-        let obj0 = if bit(5) { x0 } else { bg };
-        let obj1 = if bit(7) {
-            x1
-        } else if bit(6) {
-            x0
-        } else {
-            bg
-        };
-        [bg, obj0, obj1].map(|p| PALETTES[usize::from(p)])
+        let [obj0, obj1, bg] = shuffled(usize::from(self.palette & 0x1F), self.palette);
+        [bg, obj0, obj1].map(palette_at)
+    }
+
+    /// WRAM bank 2 as the boot ROM leaves it, cleared at `$0088` and then
+    /// written: the title checksum ($D000), the joypad code (`$021D`,
+    /// $D003), a held combination's `MANUAL` index ($D005), the palette's
+    /// set and bits 5-7 (`$04D9`, $D008 / $D00B; a held combination moves
+    /// the automatic ones to $D007 / $D00A, `$05B4`), the fade buffer ended
+    /// on white ($D840), the shuffled sets' offsets (`$04E9`, $D900: 30 sets,
+    /// then six bytes still clear) and the 96 palettes those 96 offsets
+    /// address (`$0564`, $DA00).
+    pub(super) fn bank2(&self) -> Vec<u8> {
+        let mut bank = vec![0; 0x1000];
+        bank[0x000] = self.checksum.unwrap_or(0);
+        bank[0x003] = self.keys;
+        bank[0x008] = self.palette & 0x1F;
+        bank[0x00B] = self.palette >> 5;
+        if let Some(i) = self.manual {
+            bank[0x005] = i as u8;
+            bank[0x007] = self.auto & 0x1F;
+            bank[0x00A] = self.auto >> 5;
+        }
+        for colour in bank[0x840..0x880].chunks_mut(2) {
+            colour.copy_from_slice(&0x7FFF_u16.to_le_bytes());
+        }
+        let offsets: Vec<u8> = (0..SHUFFLED_SETS)
+            .flat_map(|set| shuffled(set, self.palette))
+            .chain([0; 6])
+            .collect();
+        bank[0x900..0x960].copy_from_slice(&offsets);
+        for (palette, &offset) in bank[0xA00..0xD00].chunks_mut(8).zip(&offsets) {
+            let i = usize::from(offset);
+            for (j, b) in palette.iter_mut().enumerate() {
+                *b = colour_byte(i + j);
+            }
+        }
+        bank
     }
 
     /// Whether the boot ROM also writes the logo's tile map: `$05F5`
@@ -214,16 +258,16 @@ impl Choice {
     ///   hand-off by its length modulo 6 M-cycles: 1 for one of the twelve
     ///   combinations (the search, `$04E9` and the 30-frame lock-in on
     ///   `$D002`), 3 for any other held keys (the failed search).
-    pub(super) fn tail_cycles(&self, keys: u8) -> i32 {
+    pub(super) fn tail_cycles(&self) -> i32 {
         let set = i32::from(self.palette & 0x1F);
         let logo = match self.checksum {
             Some(0x58) => 350,
             Some(0x43) => 360,
             _ => 0,
         };
-        let held = match keys {
-            0 => 0,
-            k if MANUAL.iter().any(|&(code, _)| code == k) => 1,
+        let held = match (self.keys, self.manual) {
+            (0, _) => 0,
+            (_, Some(_)) => 1,
             _ => 3,
         };
         4 * (8 * (set - 28) + logo + held)

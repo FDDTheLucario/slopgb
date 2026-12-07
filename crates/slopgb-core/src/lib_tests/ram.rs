@@ -164,6 +164,9 @@ fn dmg_wram_has_the_dmg08_stripes_and_weak_cell_noise() {
                 } else {
                     0x00
                 };
+                if model.is_sgb() && i < 0x60 {
+                    continue; // the boot ROM's header packets
+                }
                 if (run == 0xFF) == (i & 1 == 1) {
                     flips += (b ^ run).count_ones();
                     weak_bits += 8;
@@ -186,9 +189,10 @@ fn dmg_wram_has_the_dmg08_stripes_and_weak_cell_noise() {
 fn cgb_wram_has_the_8_byte_stripes_and_asymmetric_noise() {
     for model in [Model::Cgb, Model::CgbE] {
         let (mut fall, mut ones, mut rise, mut zeros) = (0u32, 0u32, 0u32, 0u32);
+        let scratch = wram(&machine(model, RamInit::Fill(0xFF)))[0x2000..0x3000].to_vec();
         for seed in SEEDS {
             let w = wram(&machine(model, RamInit::PowerOn(seed)));
-            assert!(w[0x2000..0x3000].iter().all(|&b| b == 0), "bank 2 kept");
+            assert_eq!(w[0x2000..0x3000], scratch, "bank 2 kept");
             for (i, &b) in w.iter().enumerate() {
                 if (0x2000..0x3000).contains(&i) {
                     continue;
@@ -235,7 +239,7 @@ fn agb_wram_density_follows_address_bit_7() {
 
 /// DMG OAM and HRAM, gambatte hwtests `fexx_ffxx_dumper_dmg08.bin`:
 /// unstructured (47.6% / 52.4% 1-bits, no address-bit dependence). The boot
-/// ROM's stack bytes FFFA-FFFD keep their post-boot value.
+/// ROM's stack bytes FFFA-FFFD read as that dump does.
 #[test]
 fn dmg_oam_and_hram_are_unbiased_noise() {
     let mut oam = Vec::new();
@@ -245,7 +249,11 @@ fn dmg_oam_and_hram_are_unbiased_noise() {
         oam.extend(range(&gb, 0xFE00, 0xFEA0));
         hram.extend(range(&gb, 0xFF80, 0xFFFA));
         hram.push(gb.debug_read(0xFFFE));
-        assert_eq!(range(&gb, 0xFFFA, 0xFFFE), [0; 4], "boot stack kept");
+        assert_eq!(
+            range(&gb, 0xFFFA, 0xFFFE),
+            [0x39, 0x01, 0x2E, 0x00],
+            "boot stack kept"
+        );
     }
     for (name, bytes) in [("OAM", &oam), ("HRAM", &hram)] {
         let d = density(bytes);
@@ -265,10 +273,12 @@ fn dmg_oam_and_hram_are_unbiased_noise() {
 #[test]
 fn cgb_hram_is_parity_biased_noise() {
     let (mut even, mut odd) = (Vec::new(), Vec::new());
+    let kept = machine(Model::Cgb, RamInit::Fill(0xFF));
     for seed in SEEDS {
         let gb = machine(Model::Cgb, RamInit::PowerOn(seed));
-        assert!(range(&gb, 0xFF80, 0xFFB0).iter().all(|&b| b == 0));
-        assert!(range(&gb, 0xFFF2, 0xFFFE).iter().all(|&b| b == 0));
+        for (lo, hi) in [(0xFF80, 0xFFB0), (0xFFF2, 0xFFFE)] {
+            assert_eq!(range(&gb, lo, hi), range(&kept, lo, hi), "{lo:04X} kept");
+        }
         for a in (0xFFB0u16..0xFFF2).chain([0xFFFE]) {
             let v = gb.debug_read(a);
             if a & 1 == 0 { &mut even } else { &mut odd }.push(v);
@@ -430,8 +440,11 @@ fn fill_sets_every_uninitialised_byte() {
     assert!(range(&gb, 0xFF30, 0xFF40).iter().all(|&b| b == 0x42));
     assert!(range(&gb, 0xFF80, 0xFFFA).iter().all(|&b| b == 0x42));
     let sgb = machine(Model::Sgb, RamInit::Fill(0x42));
-    assert!(
-        range(&sgb, 0xC000, 0xC060).iter().all(|&b| b == 0),
+    let packets = range(&sgb, 0xC000, 0xC060);
+    assert_eq!(packets[0], 0xF1, "the first SGB header packet");
+    assert_eq!(
+        packets,
+        range(&machine(Model::Sgb, RamInit::PowerOn(9)), 0xC000, 0xC060),
         "SGB packets kept"
     );
     assert!(range(&sgb, 0xC060, 0xD000).iter().all(|&b| b == 0x42));
@@ -478,5 +491,9 @@ fn power_on_fills_banked_cgb_work_ram() {
             "bank {bank}"
         );
     }
-    assert!((0xD000u16..0xE000).all(|a| gb.debug_read_banked(2, a) == 0));
+    let other = machine(Model::Cgb, RamInit::PowerOn(5));
+    assert!(
+        (0xD000u16..0xE000).all(|a| gb.debug_read_banked(2, a) == other.debug_read_banked(2, a)),
+        "bank 2 is the boot ROM's scratch"
+    );
 }

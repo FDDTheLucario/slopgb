@@ -107,6 +107,7 @@ impl Interconnect {
     pub(crate) fn fill_uninit(&mut self, power_on: bool, mut f: impl FnMut(Mem, usize) -> u8) {
         let model = self.model;
         let cgb_cart = self.cart.supports_cgb();
+        let manual = self.boot_manual_palette;
         let [vram, oam, bg_pal, obj_pal] = self.ppu.video_ram_mut();
         // A DMG has no palette RAM.
         let pal_len = if model.is_cgb() { 64 } else { 0 };
@@ -125,7 +126,7 @@ impl Interconnect {
             // is the same with and without a boot ROM run.
             let always_drawn = matches!(mem, Mem::BgPalette | Mem::ObjPalette);
             for (i, b) in bytes.iter_mut().enumerate() {
-                let kept = !power_on && ram_init::boot_writes(model, cgb_cart, mem, i);
+                let kept = !power_on && ram_init::boot_writes(model, cgb_cart, manual, mem, i);
                 if !kept || always_drawn {
                     let value = f(mem, i);
                     if !kept {

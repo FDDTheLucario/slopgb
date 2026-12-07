@@ -84,10 +84,11 @@ load (`Session::BootSpec`, Options paths over `--boot`). SGB maps to the DMG-cla
 
 ### Validation
 
-`tests/bootrom.rs` runs the **real `dmg_boot.bin`** from power-on and converges to
-the direct-init post-boot regs at FF50 hand-off (skipped if absent, or a hard failure
-under `SLOPGB_REQUIRE_ROMS=1`). `bootroms/` is gitignored — copyrighted boot ROMs
-never vendored.
+`tests/bootrom.rs` runs the **real** DMG-family and CGB-family boot ROMs from
+power-on and holds the direct-init post-boot install to their FF50 hand-off
+(registers, HRAM and WRAM; on the CGB family I/O, LCD, DIV, VRAM, OAM and palette
+RAM too); each test skips a boot ROM absent from `bootroms/`, which is gitignored —
+copyrighted boot ROMs never vendored.
 
 ### Clean-room boot ROMs (committed, MIT)
 

@@ -20,7 +20,8 @@ cartridge-bus read behaves (`interconnect/memory.rs` `ext_open_bus`).
 | CPP | CasualPokePlayer, "Initial GBA-GBC WRAM Visualized" — <https://web.archive.org/web/20220131221108/https://twitter.com/CasualPkPlayer/status/1409752977812852736> | Three 512x512 bit-maps of 32 KiB WRAM from three units: an 8-byte checkerboard inverted every 2 KiB with notches in the last 512 bytes of each bank (the GDMP CGB structure); near-uniform noise with the boot ROM's cleared bank 2; irregular horizontal row stripes. |
 | SB | SameBoy 1.0.2 `Core/gb.c` `reset_ram` (secondary: the author's per-model notes, several marked "Unverified") | Per-model bias recipes, listed below where they agree or conflict. |
 | IG | InsideGadgets, MBC5 cart part 2 — <https://www.insidegadgets.com/2018/06/30/building-a-2mb-mbc5-gameboy-cart-part-2adding-the-sram/> | "when the SRAM is powered up for the first time, all the data is pretty random". |
-| BOOT | Measured here: each official boot ROM (`dmg0`, `dmg`, `mgb`, `sgb`, `sgb2`, `cgb0`, `cgb`, `cgbE`, `cgb_agb`) run in this core over two different seeded fills, then diffed | Which bytes each boot ROM writes before the hand-off. Cross-checked against GDMP: the DMG stack bytes FFFA-FFFD (`39 01 2E 00`), the CGB HRAM logo copy and stack bytes FFF2-FFFD, CGB wave `00 FF`, and the AGB bank-2 scratch (D008 `1C`, D00B `03`, D840+ `FF 7F`) all match the dumps byte for byte. Palette RAM (`cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`, identical): each fade step sets BCPS and OCPS to `$80`, writes one `$00` to FF6B and 64 bytes to FF69, the last step all `FF 7F`. A CGB-flagged cart is handed off there: BCPS `$C0`, OCPS `$C1`, as GPAL's second capture reads them. For a DMG-flagged cart the boot ROM then writes KEY0, sets OPRI and loads the compatibility palettes it chose (16 bytes to OBJ 0-1, 8 to BG 0; BCPS `$C8` / OCPS `$D0`, mooneye `misc/boot_hwio-C`): KEY0 takes hold at FF50 ([ppu-render.md](ppu-render.md), "Frame skip and CGB boot palettes"). |
+| BOOT | Measured here: each official boot ROM (`dmg0`, `dmg`, `mgb`, `sgb`, `sgb2`, `cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`) run in this core over different fills, then diffed, and read in their code | Which bytes each boot ROM writes before the hand-off, and their values ("Boot ROM residue" below). Cross-checked against GDMP: the DMG stack bytes FFFA-FFFD (`39 01 2E 00`), the CGB HRAM logo copy and stack bytes FFF2-FFFD (`71 02 4D 01 C1 FF 0D 00 D3 05 F9 00`, a CGB-flagged cart), CGB wave `00 FF`, and all 4096 bytes of WRAM bank 2 (the CGB dump and the mem_dumps.h AGB image, each a cart with palette ID 0: D008 `1C`, D00B `03`, D840+ `FF 7F`, the D900 offsets and DA00 palettes) all match the dumps byte for byte. Palette RAM (`cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`, identical): each fade step sets BCPS and OCPS to `$80`, writes one `$00` to FF6B and 64 bytes to FF69, the last step all `FF 7F`. A CGB-flagged cart is handed off there: BCPS `$C0`, OCPS `$C1`, as GPAL's second capture reads them. For a DMG-flagged cart the boot ROM then writes KEY0, sets OPRI and loads the compatibility palettes it chose (16 bytes to OBJ 0-1, 8 to BG 0; BCPS `$C8` / OCPS `$D0`, mooneye `misc/boot_hwio-C`): KEY0 takes hold at FF50 ([ppu-render.md](ppu-render.md), "Frame skip and CGB boot palettes"). |
+| GAGB | gambatte-core `libgambatte/src/mem_dumps.h` `setInitialAgbIoamhram` (TiKevin83, 2020, commit f793fba9, no source given) | An "AGB" FE00-FFFF table. Its FF00-FFFF, HRAM included, is byte for byte the CGB table, down to FFFC `$F9`, the CGB boot ROM's return address; the AGB boot ROM leaves `$F8` there (BOOT). It is the CGB capture reused, not an AGB dump. |
 
 ## Per memory and model
 
@@ -32,10 +33,10 @@ Measured numbers come from the GDMP / AGB images analysed bit by bit.
 | WRAM | DMG0, DMG, MGB, SGB, SGB2 | GDMP DMG-CPU-08: 256-byte runs alternating $00/$FF from $C000, order inverted in the upper 2 KiB of each 4 KiB, D000 half the same. Only the even bytes of $00 runs and the odd bytes of $FF runs ever differ from the run (1224 flipped bits, 647 + 577), 3.7% per bit; all other bytes exact. SB DMG-B (and SGB, "Unverified"): the same 256-byte period (address bit 8) with the opposite polarity and a weaker bias. SB SGB2: `$55` XOR sparse noise; SB MGB: unstructured. | GDMP structure for the whole family. MGB/SGB2 have no published dump; SB describes other structures for them (per-unit or per-chip). |
 | WRAM | CGB (C), CGB E | GDMP CGB: in every bank, 8-byte runs of $FF where address bits 3 and 11 agree and $00 elsewhere; in the last 512 bytes of each bank bytes 2 and 10 of every 16 are inverted; 1.66% of 1-cells read 0, 0.135% of 0-cells read 1; banks 1 and 3-7 share the template with independent noise. CPP shows the same checkerboard and notches on another unit. SB CGB 0-C: the same 8-byte/2-KiB structure; SB CGB-D halves by bit 11; SB CGB-E unstructured. | GDMP structure, with the column. CGB E uses it too (no CGB-E dump published; SB disagrees). |
 | WRAM | AGB | mem_dumps.h AGB image: no template; 59.8% 1-bits in the first 128 bytes of every 256, 27.1% in the second; banks share nothing. Its bank 2 matches BOOT's AGB scratch, so it is a real post-boot capture. CPP: two other GBA/GBP units show near-uniform noise and irregular row stripes. SB AGB: unstructured ("Unverified"). | The mem_dumps.h statistics. Strongly per-unit. |
-| WRAM bank 2 | CGB, AGB | BOOT: the boot ROM clears it and leaves palette scratch (D840+). | Kept at the post-boot install (zero). |
-| WRAM C000-C05F | SGB, SGB2 | BOOT: the boot ROM's header packets. | Kept at the post-boot install. |
-| HRAM | DMG family | GDMP DMG-CPU-08: 52.4% 1-bits, no address-bit dependence. SB DMG-B/MGB/SGB2: odd bytes mostly 1, even mostly 0 — conflicts with GDMP. BOOT: FFFA-FFFD hold the boot ROM's stack (`39 01 2E 00`; DMG0 `39 01 73 00`; SGB/SGB2 `39 01 B2 00`). | Unbiased noise (GDMP). Stack bytes kept at the post-boot install (zero) — the residue values are not installed. |
-| HRAM | CGB, AGB | GDMP CGB, the 66 bytes the boot ROM leaves: 29.9% 1-bits at even addresses, 68.6% at odd. SB: unstructured — conflicts. BOOT: FF80-FFAF logo copy, FFF2-FFFD stack. | The GDMP parity bias. Logo and stack bytes kept at the post-boot install (zero). |
+| WRAM bank 2 | CGB, AGB | BOOT: the boot ROM clears it and leaves its scratch (palette choice, fade buffer, shuffled palette tables). | The boot ROM's bytes, installed (residue below). |
+| WRAM C000-C05F | SGB, SGB2 | BOOT: the boot ROM's header packets. | Installed (residue below). |
+| HRAM | DMG family | GDMP DMG-CPU-08: 52.4% 1-bits, no address-bit dependence. SB DMG-B/MGB/SGB2: odd bytes mostly 1, even mostly 0 — conflicts with GDMP. BOOT: FFFA-FFFD hold the boot ROM's stack (`39 01 2E 00`; DMG0 `39 01 73 00`; SGB/SGB2 `39 01 B2 00`, FFFA following the cart's last logo byte). | Unbiased noise (GDMP); the stack bytes installed. |
+| HRAM | CGB, AGB | GDMP CGB, the 66 bytes the boot ROM leaves: 29.9% 1-bits at even addresses, 68.6% at odd. SB: unstructured — conflicts. BOOT: FF80-FFAF logo copy, FFF2-FFFD stack (FFEC-FFFD after a held combination). GAGB is the CGB table again. | The GDMP parity bias; the logo copy and stack installed. AGB uses the CGB bias (no AGB dump). |
 | OAM | DMG family | GDMP DMG-CPU-08: 47.6% 1-bits, no address-bit dependence. SB DMG-B/MGB/SGB: 2-byte stripes by address bit 1 — conflicts with GDMP. The DMG boot ROM never writes OAM (BOOT), so a game sees it. | Unbiased noise (GDMP). |
 | OAM | CGB, AGB | BOOT + GDMP: cleared by the boot ROM. | Kept (zero). Noise before a boot ROM runs. |
 | VRAM | all | BOOT: every boot ROM clears it and draws the logo before the LCD shows anything, so power-on VRAM never reaches a game. No published power-on pattern. | Kept at the post-boot install; unbiased noise before a boot ROM runs. |
@@ -56,7 +57,8 @@ mix of the seed). Same seed, same image; the seed plays the role of the unit.
 `Fill(b)` and `Random(seed)` write the same set of bytes. On a machine at the
 post-boot hand-off (`GameBoy::new`) that set excludes what the model's boot ROM
 writes (`ram_init::boot_writes`, which for OBJ palette RAM depends on the
-cart's CGB flag); on a machine about to run a boot ROM
+cart's CGB flag and for the CGB HRAM stack on a held combination); on a
+machine about to run a boot ROM
 (`GameBoy::new_with_boot`) it is everything, and the boot ROM then clears its
 own part.
 
@@ -65,13 +67,51 @@ stream, which the post-boot fill advances only for the bytes it writes: a seed
 gives those memories one image at power-on and another at the hand-off.
 Palette RAM (CGB/AGB only) draws from a second stream of the same seed, BG
 then OBJ, and draws every byte whether or not it is kept (`ram_init::Streams`,
-`Interconnect::fill_uninit`). So a seed gives one palette image on both paths,
-and the boot ROM run over it leaves exactly what the post-boot install does
-(`tests/bootrom.rs` `cgb_boot_rom_hands_off_like_the_direct_install`,
-over the default seed).
+`Interconnect::fill_uninit`). So a seed gives one palette image on both paths
+(`lib_tests/ram.rs`).
 
 A `.sav` load replaces cart SRAM after the fill. Save states carry RAM, so a
 loaded state is unaffected.
+
+## Boot ROM residue
+
+The post-boot install (`interconnect/boot/residue.rs`, `boot/palettes.rs`
+`Choice::bank2`) writes what each boot ROM leaves, derived from its code and
+held to every dumped boot ROM by `tests/bootrom.rs`: both machines start from
+`Fill(0xFF)`, so HRAM and every WRAM bank must agree byte for byte, footprint
+and values, for each cart path.
+
+* The logo the boot ROMs read is the cart's own when the model's boot ROM
+  accepts it, else the standard one (`Interconnect::boot_logo`): DMG0, DMG and
+  MGB hang unless all 48 bytes match, CGB / AGB unless the first 24 do
+  (`$00D8`), and the SGB boot ROM checks none (measured: a cart with a foreign
+  logo hands off). A refused cart (test ROMs without a logo) never reaches a
+  hand-off on hardware and gets a standard cart's residue. The same choice
+  feeds the VRAM logo tiles: a CGB or SGB cart's own lower half shows.
+* DMG family, FFFA-FFFD: the logo routine's last `push bc` (`$0098`: C after
+  seven of its shift rounds on the last logo byte, `$39` for the standard
+  one; B = 1) and its caller's return address (`$002E`; DMG0 `$0073`; SGB
+  `$00B2`).
+* SGB / SGB2, C000-C05F: the six packets carrying header `$0104-$014F`, each
+  `$F1 + 2n`, the sum of its 14 data bytes, the data (zero past `$014F`).
+* CGB / AGB, FF80-FFAF: the logo copy. FFF2-FFFD: `71 02 4D 01 de FF 0D 00 rr
+  rr mm 00`, the fade's last `$0262` frame (BC, DE, HL = `$014D`, return
+  `$0271`) under the hand-off routine's frame wait (`push hl` = `$000D`) and
+  return addresses: `de` `$C1` for a CGB-flagged cart, `$00` for a DMG one;
+  `rr rr` `$05D3` (CGB-flagged), `$0603` (title checksum `$58` / `$43`, the
+  logo map), `$05F5` (other DMG carts); `mm` `$F9`, `$F8` on the AGB. A held
+  combination (manual palette) adds FFEC-FFF1 `75 05 01 bb 3F 05` (`bb` the
+  palette's bits 5-7) and widens the footprint (`boot_writes`, flagged by
+  `Interconnect::boot_manual_palette`).
+* CGB / AGB, WRAM bank 2: cleared, then D000 the title checksum (Nintendo
+  licensee), D003 the joypad code (DMG carts), D005 / D007 / D00A a held
+  combination's index and the automatic set and bits it replaced, D008 / D00B
+  the palette's set and bits 5-7, D840-D87F white (`FF 7F`), D900 the 30
+  shuffled sets' offsets (the 30th read from the colour table's first bytes)
+  and six clear bytes, DA00-DCFF the 96 eight-byte windows those offsets
+  address in the colour table, which runs on into the manual codes. CGB,
+  CGB E and AGB leave the same bank. `cgb0` (no model of its own) uses other
+  D00x addresses.
 
 ## Open bus
 
@@ -116,10 +156,14 @@ one single-speed M-cycle), else $FF.
   boot footprint (palette RAM per cart flag, and `Fill` / `Random` reaching
   the rest of OBJ palette RAM), determinism per seed, and that a re-init
   depends only on the last choice, and that a seed draws one palette image
-  with and without a boot ROM. `tests/bootrom.rs`
-  `cgb_boot_rom_hands_off_like_the_direct_install` holds the installed
-  palette RAM to the dumped CGB, CGB E and AGB boot ROMs' hand-off over the
-  default seed.
+  with and without a boot ROM. `tests/bootrom.rs` `cgb_boot_rom_hands_off_like_the_direct_install`
+  holds the installed palette RAM, HRAM and WRAM to the dumped CGB, CGB E and
+  AGB boot ROMs' hand-off, `dmg_boot_rom_converges_to_post_boot` HRAM and
+  WRAM to the DMG0, DMG, MGB, SGB and SGB2 ones; `lib_tests/boot.rs`
+  `boot_hram_residue_matches_the_hardware_dumps` holds the DMG and CGB HRAM
+  residue to GDMP, `boot_bank2_residue_matches_the_hardware_dumps` bank 2 to
+  the CGB and AGB WRAM dumps, and `sgb_boot_stack_follows_the_carts_last_logo_byte`
+  the SGB stack to `sgb_boot.bin`, without the boot ROMs present.
   Open bus (`lib_tests/open_bus.rs`): `ld a,(bc)` reads $0A0A, `ld a,($A000)`
   reads $A0, a read two M-cycles after the drive reads $FF, DMG WRAM fetches
   drive the bus and CGB ones do not, MBC2's upper nibble, the debugger view.
@@ -242,10 +286,9 @@ match in distribution, which the model tests check.
 
 * Everything noisy is per unit: polarity of the DMG stripes (GDMP vs SB),
   the CGB-E and AGB structure, MGB/SGB/SGB2 WRAM, HRAM/OAM/wave bias (GDMP vs
-  SB). PD adds temperature dependence and short power-cycle retention.
-* The boot ROM's HRAM residue (DMG FFFA-FFFD; CGB FF80-FFAF and FFF2-FFFD,
-  whose stack bytes depend on the cart's CGB flag and the model) and the SGB
-  header packets at C000-C05F are left at the post-boot install's zero.
+  SB). MGB, SGB and SGB2 have no published dump of any memory; the AGB has
+  the mem_dumps.h WRAM image only (GAGB's HRAM is the CGB table). PD adds
+  temperature dependence and short power-cycle retention.
 * CGB0's power-on wave RAM (its boot ROM leaves it): unknown; noise when the
   `cgb0` boot ROM runs.
 * OBJ palette RAM rests on one unit of unrecorded revision: whether the

@@ -97,14 +97,23 @@ pub(crate) enum Mem {
 }
 
 /// Whether `model`'s boot ROM writes byte `offset` of `mem` before handing
-/// off to a cart whose header does (`cgb_cart`) or does not ask for CGB mode.
+/// off to a cart whose header does (`cgb_cart`) or does not ask for CGB mode,
+/// `manual` if a held combination picked a CGB / AGB compatibility palette.
 /// Measured by running each official boot ROM over seeded RAM and diffing:
 /// every boot ROM clears VRAM; the DMG-family stack holds FFFA-FFFD; the SGB
 /// header packets fill C000-C05F; the CGB/AGB boot ROM clears OAM, writes wave
 /// RAM, uses WRAM bank 2 as scratch, copies the logo to FF80-FFAF, leaves its
-/// stack at FFF2-FFFD and writes all of BG palette RAM, but of OBJ palette RAM
-/// only byte 0, or the two compatibility palettes it loads for a DMG cart.
-pub(crate) fn boot_writes(model: Model, cgb_cart: bool, mem: Mem, offset: usize) -> bool {
+/// stack at FFF2-FFFD (from FFEC after a manual palette) and writes all of BG
+/// palette RAM, but of OBJ palette RAM only byte 0, or the two compatibility
+/// palettes it loads for a DMG cart.
+pub(crate) fn boot_writes(
+    model: Model,
+    cgb_cart: bool,
+    manual: bool,
+    mem: Mem,
+    offset: usize,
+) -> bool {
+    let stack = if manual { 0x6C } else { 0x72 };
     match mem {
         Mem::CartRam => false,
         Mem::Vram | Mem::BgPalette => true,
@@ -112,7 +121,7 @@ pub(crate) fn boot_writes(model: Model, cgb_cart: bool, mem: Mem, offset: usize)
         Mem::ObjPalette => offset < if cgb_cart { 1 } else { 16 },
         Mem::Wram if model.is_cgb() => (0x2000..0x3000).contains(&offset),
         Mem::Wram => model.is_sgb() && offset < 0x60,
-        Mem::Hram if model.is_cgb() => offset < 0x30 || (0x72..0x7E).contains(&offset),
+        Mem::Hram if model.is_cgb() => offset < 0x30 || (stack..0x7E).contains(&offset),
         Mem::Hram => (0x7A..0x7E).contains(&offset),
     }
 }

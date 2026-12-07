@@ -433,6 +433,11 @@ pub struct Interconnect {
     /// KEY0 (FF4C) bit 2 as the boot ROM wrote it: DMG compatibility mode,
     /// which takes hold at the FF50 hand-off.
     boot_key0_dmg: bool,
+    /// The post-boot install took a held combination as the CGB / AGB boot
+    /// ROM's compatibility palette, which leaves six more stack bytes, FFEC-FFF1
+    /// ([`crate::ram_init::boot_writes`]). Read only by a RAM re-fill before
+    /// the machine runs, so not serialized.
+    boot_manual_palette: bool,
 }
 
 impl Interconnect {
@@ -524,6 +529,7 @@ impl Interconnect {
             boot_rom: None,
             boot_active: false,
             boot_key0_dmg: false,
+            boot_manual_palette: false,
         }
     }
 }

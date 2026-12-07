@@ -29,6 +29,82 @@ fn cgb_flagged_cart_boot_regs() {
     }
 }
 
+/// The boot ROM's HRAM residue as two units read it back right after the
+/// hand-off (gambatte hwtests `fexx_ffxx_dumper_dmg08.bin`, a DMG-CPU-08,
+/// and `fexx_ffxx_dumper_cgb.bin`, a CGB-flagged cart on a CGB): the DMG
+/// stack at FFFA-FFFD; the CGB's copy of the logo at FF80-FFAF and stack at
+/// FFF2-FFFD. Each cart without a logo gets the standard one's residue.
+#[test]
+fn boot_hram_residue_matches_the_hardware_dumps() {
+    let gb = GameBoy::new(Model::Dmg, rom_with_cgb_flag(0x00)).unwrap();
+    let hram = |gb: &GameBoy, lo: u16, hi: u16| -> Vec<u8> {
+        (lo..hi).map(|a| gb.debug_read(a)).collect()
+    };
+    assert_eq!(hram(&gb, 0xFFFA, 0xFFFE), [0x39, 0x01, 0x2E, 0x00]);
+    let gb = GameBoy::new(Model::Cgb, rom_with_cgb_flag(0x80)).unwrap();
+    assert_eq!(
+        hram(&gb, 0xFF80, 0xFFB0),
+        [
+            0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B, 0x03, 0x73, 0x00, 0x83, 0x00, 0x0C,
+            0x00, 0x0D, 0x00, 0x08, 0x11, 0x1F, 0x88, 0x89, 0x00, 0x0E, 0xDC, 0xCC, 0x6E, 0xE6,
+            0xDD, 0xDD, 0xD9, 0x99, 0xBB, 0xBB, 0x67, 0x63, 0x6E, 0x0E, 0xEC, 0xCC, 0xDD, 0xDC,
+            0x99, 0x9F, 0xBB, 0xB9, 0x33, 0x3E,
+        ]
+    );
+    assert_eq!(
+        hram(&gb, 0xFFF2, 0xFFFE),
+        [
+            0x71, 0x02, 0x4D, 0x01, 0xC1, 0xFF, 0x0D, 0x00, 0xD3, 0x05, 0xF9, 0x00
+        ]
+    );
+}
+
+/// WRAM bank 2 as the CGB and AGB boot ROMs leave it for a cart with palette
+/// ID 0, which the CGB (gambatte hwtests `wram_dumper_cgb.bin`) and AGB
+/// (gambatte-core `mem_dumps.h` `setInitialAgbWram`, a Game Boy Player)
+/// WRAM dumps both hold byte for byte: the set and bits at D008 / D00B, the
+/// faded-white buffer at D840, the shuffled offsets at D900 and their
+/// palettes from DA00, the last of them read past the colour table into the
+/// manual codes.
+#[test]
+fn boot_bank2_residue_matches_the_hardware_dumps() {
+    for model in [Model::Cgb, Model::Agb] {
+        let gb = GameBoy::new(model, rom_with_cgb_flag(0x00)).unwrap();
+        let bank2 = |lo: u16, hi: u16| -> Vec<u8> {
+            (lo..hi).map(|a| gb.debug_read_banked(2, a)).collect()
+        };
+        assert_eq!(
+            bank2(0xD000, 0xD00C),
+            [0, 0, 0, 0, 0, 0, 0, 0, 0x1C, 0, 0, 3]
+        );
+        assert!(bank2(0xD840, 0xD880).chunks(2).all(|c| c == [0xFF, 0x7F]));
+        assert_eq!(bank2(0xD900, 0xD903), [0x80, 0x80, 0x40]);
+        assert_eq!(bank2(0xD957, 0xD960), [0xFF, 0xFF, 0xBF, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            bank2(0xDA00, 0xDA08),
+            [0xFF, 0x7F, 0xDF, 0x01, 0x12, 0x01, 0x00, 0x00]
+        );
+        assert_eq!(
+            bank2(0xDCB8, 0xDCC0),
+            [0x20, 0x21, 0x22, 0x80, 0x81, 0x82, 0x10, 0x11]
+        );
+    }
+}
+
+/// The SGB boot ROM checks no logo bytes, so FFFA follows the cart's last one
+/// (its logo routine's last `push bc`): `$23` for `$64`, `$DC` for `$9B`, as
+/// `sgb_boot.bin` leaves them.
+#[test]
+fn sgb_boot_stack_follows_the_carts_last_logo_byte() {
+    for (last, push) in [(0x3E, 0x39), (0x64, 0x23), (0x9B, 0xDC)] {
+        let mut rom = rom_with_cgb_flag(0x00);
+        rom[0x0133] = last;
+        let gb = GameBoy::new(Model::Sgb, rom).unwrap();
+        assert_eq!(gb.debug_read(0xFFFA), push, "logo byte {last:02X}");
+        assert_eq!(gb.debug_read(0xFFFC), 0xB2);
+    }
+}
+
 /// Boot-ROM task 5: `new_with_boot` runs from the boot ROM in power-on state.
 #[test]
 fn new_with_boot_starts_at_power_on() {

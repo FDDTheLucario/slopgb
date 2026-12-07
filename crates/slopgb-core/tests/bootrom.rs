@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! Boot-ROM convergence oracle: running the **real** DMG boot ROM
-//! from power-on must hand off (FF50) to the exact same register state the
-//! direct post-boot install produces — PC=0x0100 + the documented post-boot
-//! registers. Skipped when `bootroms/dmg_boot.bin` is absent (the boot ROMs are
-//! gitignored, not vendored into the repo) — but, like the mooneye/gbtr harness,
-//! `SLOPGB_REQUIRE_ROMS=1` turns the skip into a hard failure so a configured CI
-//! cannot silently no-op this oracle.
+//! Boot-ROM convergence oracle: running the **real** boot ROMs from power-on
+//! must hand off (FF50) in the state the direct post-boot install produces.
+//! Each test skips a boot ROM absent from `bootroms/` (gitignored, not
+//! vendored into the repo).
 
 use std::path::PathBuf;
 
-use slopgb_core::{Button, GameBoy, Model};
+use slopgb_core::{Button, GameBoy, Model, RamInit};
 
 // Shared test-ROM harness helpers (skip_or_fail). The integration binaries
 // consume different subsets, so the unused-here items are expected.
@@ -36,62 +33,125 @@ fn valid_dmg_rom() -> Vec<u8> {
     rom
 }
 
-fn dmg_boot_rom() -> Option<Vec<u8>> {
-    let path: PathBuf = [
-        env!("CARGO_MANIFEST_DIR"),
-        "..",
-        "..",
-        "bootroms",
-        "dmg_boot.bin",
-    ]
-    .iter()
-    .collect();
-    std::fs::read(path).ok()
+/// `bootroms/<file>`, or `None` when absent. The boot ROMs are copyrighted and
+/// un-vendored (`test-roms/download.sh` never fetches them), so their tests
+/// skip unconditionally rather than through `skip_or_fail`:
+/// `SLOPGB_REQUIRE_ROMS` gates the downloadable mooneye/gbtr bundles, not
+/// this developer-supplied oracle.
+fn boot_rom(file: &str) -> Option<Vec<u8>> {
+    let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "bootroms", file]
+        .iter()
+        .collect();
+    let boot = std::fs::read(path).ok();
+    if boot.is_none() {
+        println!("skip: bootroms/{file} not present (copyrighted, un-vendored)");
+    }
+    boot
 }
 
+/// Run `boot` from power-on over RAM filled with `$FF`, `held` pressed,
+/// until it writes FF50. Step (not `run_frame`) so the run stops the instant
+/// the boot ROM unmaps, with PC at 0x0100.
+fn run_boot(model: Model, rom: &[u8], boot: &[u8], held: &[Button]) -> GameBoy {
+    let mut gb = GameBoy::new_with_boot(model, rom.to_vec(), boot.to_vec()).unwrap();
+    gb.init_ram(RamInit::Fill(0xFF));
+    assert!(gb.boot_active(), "boot ROM mapped at power-on");
+    for &b in held {
+        gb.press(b);
+    }
+    while gb.boot_active() {
+        gb.step();
+        assert!(gb.cycles() < 100_000_000, "no hand-off");
+    }
+    for &b in held {
+        gb.release(b);
+    }
+    gb
+}
+
+/// The post-boot install for `rom`, the memory the boot ROM leaves filled
+/// with `$FF` as [`run_boot`] fills it: the two then agree byte for byte
+/// only if the install writes exactly what the boot ROM writes.
+fn direct_install(model: Model, rom: &[u8], held: &[Button]) -> GameBoy {
+    let mut gb = GameBoy::new_holding(model, rom.to_vec(), held).unwrap();
+    gb.init_ram(RamInit::Fill(0xFF));
+    gb
+}
+
+/// HRAM, then every WRAM bank in order.
+fn hram_wram(gb: &GameBoy) -> (Vec<u8>, Vec<u8>) {
+    let hram = (0xFF80..0xFFFF).map(|a| gb.debug_read(a)).collect();
+    let banks = if gb.model().is_cgb() { 8 } else { 2 };
+    let wram = (0..banks)
+        .flat_map(|bank| (0..0x1000).map(move |i| (bank, i)))
+        .map(|(bank, i)| match bank {
+            0 => gb.debug_read(0xC000 + i),
+            _ => gb.debug_read_banked(bank, 0xD000 + i),
+        })
+        .collect();
+    (hram, wram)
+}
+
+/// The DMG, MGB and SGB boot ROMs, run from power-on, hand off with the
+/// registers, HRAM and WRAM of the direct post-boot install: the stack bytes
+/// at FFFA-FFFD (the logo routine's last `push bc` and its caller's return
+/// address) and, on the SGB, the header packets at C000-C05F. The SGB boot
+/// ROM does not check the logo, so a cart with a foreign one hands off too,
+/// with another `push bc` byte and other packets.
 #[test]
 fn dmg_boot_rom_converges_to_post_boot() {
-    let Some(boot) = dmg_boot_rom() else {
-        // Skip UNCONDITIONALLY when absent. The DMG boot ROM is copyrighted +
-        // un-vendored — `test-roms/download.sh` never fetches it, so it is
-        // always absent in CI. Do NOT use `skip_or_fail`: `SLOPGB_REQUIRE_ROMS`
-        // gates the DOWNLOADABLE mooneye/gbtr bundles (a missing bundle in CI is
-        // a misconfig to fail loudly), not this developer-supplied oracle.
-        println!(
-            "skip: dmg_boot_rom_converges_to_post_boot — bootroms/dmg_boot.bin not present \
-             (copyrighted, un-vendored)"
-        );
-        return;
+    let sgb_cart = |cgb_flag, letter| {
+        let mut rom = cgb_boot_cart(cgb_flag, 0x33, *b"01", 0x58, letter);
+        rom[0x0146] = 0x03;
+        fix_header_checksum(&mut rom);
+        rom
     };
-    assert_eq!(boot.len(), 0x100, "DMG boot ROM is 256 bytes");
-    let rom = valid_dmg_rom();
-
-    // The direct-init post-boot machine is the oracle.
-    let direct = GameBoy::new(Model::Dmg, rom.clone()).unwrap();
-
-    // Run the real boot ROM from power-on until it writes FF50 to hand off.
-    // Step (not run_frame) so we stop the instant boot_active flips — the FF50
-    // write leaves PC at 0x0100, before any cart instruction executes.
-    let mut booted = GameBoy::new_with_boot(Model::Dmg, rom, boot).unwrap();
-    assert!(booted.boot_active(), "boot ROM mapped at power-on");
-    let mut steps = 0u32;
-    while booted.boot_active() && steps < 4_000_000 {
-        booted.step();
-        steps += 1;
+    let mut foreign_logo = sgb_cart(0x00, b'Q');
+    foreign_logo[0x0104..0x0134].fill(0x5A);
+    fix_header_checksum(&mut foreign_logo);
+    for (model, file) in [
+        (Model::Dmg0, "dmg0_boot.bin"),
+        (Model::Dmg, "dmg_boot.bin"),
+        (Model::Mgb, "mgb_boot.bin"),
+        (Model::Sgb, "sgb_boot.bin"),
+        (Model::Sgb2, "sgb2_boot.bin"),
+    ] {
+        let Some(boot) = boot_rom(file) else {
+            continue;
+        };
+        assert_eq!(boot.len(), 0x100, "{file} is 256 bytes");
+        let mut carts = vec![
+            ("$00", valid_dmg_rom()),
+            ("$33 SGB", sgb_cart(0x00, b'Q')),
+            ("CGB $80", cgb_boot_cart(0x80, 0x01, [0, 0], 0xDB, 0)),
+        ];
+        if model.is_sgb() {
+            carts.push(("foreign logo", foreign_logo.clone()));
+        }
+        for (tag, rom) in carts {
+            let booted = run_boot(model, &rom, &boot, &[]);
+            let direct = direct_install(model, &rom, &[]);
+            let (r, d) = (booted.cpu_regs(), direct.cpu_regs());
+            assert_eq!(r.pc, 0x0100, "{file} {tag}: hands off at the entry point");
+            assert_eq!(
+                (r.af(), r.bc(), r.de(), r.hl(), r.sp, r.pc),
+                (d.af(), d.bc(), d.de(), d.hl(), d.sp, d.pc),
+                "{file} {tag}: registers",
+            );
+            let ((bh, bw), (dh, dw)) = (hram_wram(&booted), hram_wram(&direct));
+            let diffs: Vec<String> = [("HRAM", &bh, &dh), ("WRAM", &bw, &dw)]
+                .into_iter()
+                .filter_map(|(name, b, d)| first_diff(name, b, d))
+                .collect();
+            assert!(diffs.is_empty(), "{file} {tag}: {}", diffs.join(", "));
+        }
     }
-    assert!(
-        !booted.boot_active(),
-        "boot ROM handed off (FF50) within {steps} instructions"
-    );
+}
 
-    let r = booted.cpu_regs();
-    let d = direct.cpu_regs();
-    assert_eq!(r.pc, 0x0100, "hands off at the cart entry point");
-    assert_eq!(
-        (r.af(), r.bc(), r.de(), r.hl(), r.sp, r.pc),
-        (d.af(), d.bc(), d.de(), d.hl(), d.sp, d.pc),
-        "the real boot ROM converges to the direct-init post-boot register state",
-    );
+/// The first byte at which `a` and `b` differ, as `name[i] a / b`.
+fn first_diff(name: &str, a: &[u8], b: &[u8]) -> Option<String> {
+    let i = a.iter().zip(b).position(|(x, y)| x != y)?;
+    Some(format!("{name}[{i:#X}] {:02X} / {:02X}", a[i], b[i]))
 }
 
 /// The kernel of gbmicrotest `000-oam_lock` / `002-vram_locked`: from the
@@ -205,9 +265,7 @@ fn div_counter(gb: &GameBoy) -> u16 {
     (u16::from(div) << 8) | (256 - (gb.cycles() - start)) as u16
 }
 
-/// What the boot ROM leaves that the post-boot install models. Left out:
-/// HRAM and WRAM bank 2, which hold the boot ROM's logo copy and scratch
-/// (a DMG cart cannot map bank 2).
+/// What the boot ROM leaves that the post-boot install models.
 #[derive(Debug, PartialEq)]
 struct HandOff {
     regs: [u16; 6],
@@ -217,12 +275,17 @@ struct HandOff {
     vram: Vec<u8>,
     oam: Vec<u8>,
     palettes: Vec<u8>,
+    hram: Vec<u8>,
+    wram: Vec<u8>,
 }
 
 fn hand_off(gb: &GameBoy) -> HandOff {
     let r = gb.cpu_regs();
     let (bg, obj) = gb.cgb_palette_ram();
+    let (hram, wram) = hram_wram(gb);
     HandOff {
+        hram,
+        wram,
         regs: [r.af(), r.bc(), r.de(), r.hl(), r.sp, r.pc],
         lcd: gb.ppu_scan_pos(),
         div: div_counter(gb),
@@ -238,7 +301,6 @@ fn hand_off(gb: &GameBoy) -> HandOff {
 
 /// The fields of two hand-offs that differ, each with its first mismatch.
 fn hand_off_diff(booted: &HandOff, direct: &HandOff) -> Vec<String> {
-    let first = |a: &[u8], b: &[u8]| a.iter().zip(b).position(|(x, y)| x != y);
     let mut out = Vec::new();
     if booted.regs != direct.regs {
         out.push(format!("regs {:04X?} / {:04X?}", booted.regs, direct.regs));
@@ -258,10 +320,10 @@ fn hand_off_diff(booted: &HandOff, direct: &HandOff) -> Vec<String> {
         ("VRAM", &booted.vram, &direct.vram),
         ("OAM", &booted.oam, &direct.oam),
         ("palette RAM", &booted.palettes, &direct.palettes),
+        ("HRAM", &booted.hram, &direct.hram),
+        ("WRAM", &booted.wram, &direct.wram),
     ] {
-        if let Some(i) = first(b, d) {
-            out.push(format!("{name}[{i:#X}] {:02X} / {:02X}", b[i], d[i]));
-        }
+        out.extend(first_diff(name, b, d));
     }
     out
 }
@@ -363,7 +425,26 @@ fn branch_cases() -> Vec<Case> {
         case("CGB $C0, $00", 0xC0, 0x00, NO, 0x10, 0, &[]),
         case("CGB $C0, $33 ZZ", 0xC0, 0x33, *b"ZZ", 0x10, 0, &[]),
         case("CGB $C0, Up held", 0xC0, 0x00, NO, 0x10, 0, &[Up]),
+        foreign_logo_half(case("$00, foreign logo half", 0x00, 0x00, NO, 0x10, 0, &[])),
+        foreign_logo_half(case(
+            "CGB $C0, foreign logo half",
+            0xC0,
+            0x00,
+            NO,
+            0x10,
+            0,
+            &[],
+        )),
     ]
+}
+
+/// `case` with the lower half of its logo (`0x011C-0x0133`) replaced: the
+/// CGB / AGB boot ROM checks only the upper half and copies all 48 bytes to
+/// HRAM.
+fn foreign_logo_half(mut case: Case) -> Case {
+    case.rom[0x011C..0x0134].fill(0xA5);
+    fix_header_checksum(&mut case.rom);
+    case
 }
 
 /// Every palette ID the boot ROM can pick, read off its own tables: each
@@ -401,18 +482,8 @@ fn every_palette_case(boot: &[u8]) -> Vec<Case> {
 /// Run `case` through `boot` from power-on and through the post-boot
 /// install; the differences between the two hand-offs.
 fn compare_hand_off(model: Model, boot: &[u8], case: &Case) -> Vec<String> {
-    let mut booted = GameBoy::new_with_boot(model, case.rom.clone(), boot.to_vec()).unwrap();
-    for &b in &case.held {
-        booted.press(b);
-    }
-    while booted.boot_active() {
-        booted.step();
-        assert!(booted.cycles() < 100_000_000, "{}: no hand-off", case.tag);
-    }
-    for &b in &case.held {
-        booted.release(b);
-    }
-    let direct = GameBoy::new_holding(model, case.rom.clone(), &case.held).unwrap();
+    let booted = run_boot(model, &case.rom, boot, &case.held);
+    let direct = direct_install(model, &case.rom, &case.held);
     let mut b = hand_off(&booted);
     // This core starts the boot ROM with DIV at 0, one M-cycle behind the
     // hardware's power-on phase, so the booted counter trails by 4.
@@ -422,8 +493,9 @@ fn compare_hand_off(model: Model, boot: &[u8], case: &Case) -> Vec<String> {
 
 /// The real CGB / AGB boot ROM, run from power-on, hands each cart off in
 /// the state the post-boot install leaves: registers, LCD position, DIV,
-/// I/O registers, VRAM, OAM and palette RAM. Every path of its palette
-/// choice is covered on each model, and every palette ID on the CGB.
+/// I/O registers, VRAM, OAM, palette RAM, HRAM (the logo copy and the
+/// stack) and WRAM (bank 2, its scratch). Every path of its palette choice
+/// is covered on each model, and every palette ID on the CGB.
 ///
 /// Hardware pins part of what the boot ROM run reproduces: DIV for the
 /// mooneye header (`misc/boot_div-cgbABCDE`, `-A`), DIV and the LCD position
@@ -441,11 +513,7 @@ fn cgb_boot_rom_hands_off_like_the_direct_install() {
         (Model::CgbE, "cgbE_boot.bin"),
         (Model::Agb, "cgb_agb_boot.bin"),
     ] {
-        let path: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "bootroms", file]
-            .iter()
-            .collect();
-        let Ok(boot) = std::fs::read(path) else {
-            println!("skip: bootroms/{file} not present (copyrighted, un-vendored)");
+        let Some(boot) = boot_rom(file) else {
             return;
         };
         let mut cases = branch_cases();

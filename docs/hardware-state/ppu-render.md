@@ -598,7 +598,7 @@ needs is under "Not derived in this pass" there.
 
 ## Post-boot VRAM (boot logo)
 
-- Post-boot VRAM holds the boot logo *tile data* (incl. the (R) tile `$19`; `install_boot_logo_vram`).
+- Post-boot VRAM holds the boot logo *tile data* (incl. the (R) tile `$19`; `install_boot_logo_vram`), decompressed from the logo the boot ROM accepts (`Interconnect::boot_logo`: the standard one for a cart without it).
 - Do: leave the DMG logo tile-**map** rows uninstalled — the pinned gambatte reference PNGs predate initial-VRAM modelling (see the doc comment), and gambatte's `_blank` halt ROMs are judged on the top tile row only.
 
 ## Frame skip and CGB boot palettes
@@ -612,9 +612,9 @@ needs is under "Not derived in this pass" there.
   - **Manual choice** (`$0589`, every logo frame): a held d-pad direction alone or with A or B (joypad code at `$08E4`) installs the palette byte at `$08F0` instead. `GameBoy::new_holding` takes the held buttons; the frontend's `--cgb-palette` ([`../ui-state/startup-and-boot.md`](../ui-state/startup-and-boot.md)). Any held button also sets IF bit 4 (the boot ROM's joypad read selects each row).
   - **Logo map** (`$05F5`): a Nintendo cart whose checksum is `$58` or `$43` also gets the DMG logo's tile map (`$03DA`: tiles `$01-$0C` at `$9904`, `$0D-$18` at `$9924`, `$19` at `$9910`), and hands off with HL `$991A`. B holds the checksum for any Nintendo cart (`$00` otherwise); the AGB's `inc b` adds 1 and sets Z/H from it.
   - The choice runs for every cart before the LCD is on and its tail after the last frame wait, so it moves the hand-off: [`ppu-timing.md`](ppu-timing.md), "The palette choice".
-  - Left unmodelled: HRAM `$FF80-$FFAF` (the boot ROM's copy of the cart logo) and WRAM bank 2 (its scratch: a DMG cart cannot select bank 2).
+  - HRAM (the logo copy at `$FF80-$FFAF`, the stack) and WRAM bank 2 (the scratch, including the 30 shuffled sets and the 96 palette windows they address): installed as the boot ROM leaves them ([power-on-ram.md](power-on-ram.md), "Boot ROM residue").
 - Hand-off palette RAM splits on the **cart's** CGB flag, not the hardware (`apply_post_boot_state`). A DMG-flagged cart takes the compatibility palettes and leaves BCPS `$C8` / OCPS `$D0`; a CGB-flagged cart never reaches that code and inherits the logo's last frame (`$0262` in the fade at `$031C`, in vblank): every BG palette white, BCPS wrapped to `$C0` by its 64 writes, one OBJ byte cleared (byte 0, the low byte of palette 0 colour 0), OCPS `$C1`. The OBJ bytes the boot ROM never writes (all but byte 0 for a CGB-flagged cart, palettes 2-7 for a DMG one) hold power-on contents, drawn by the power-on RAM model ([power-on-ram.md](power-on-ram.md)). `misc/boot_hwio-C` is itself DMG-flagged, so it pins only the compat arm; `tests/bootrom.rs` holds both to the dumped boot ROMs, and `cgb_flagged_cart_keeps_the_boot_logo_palettes` to the values. (A CGB cart's BG palette 0 had been `0000 5294 2108 FFFF`, BCPS `$C8`: what the gambatte ROMs write themselves at line 0 dot 0, not the hand-off.)
-- `tests/bootrom.rs` (`cgb_boot_rom_hands_off_like_the_direct_install`) runs the dumped CGB, CGB E and AGB boot ROMs from power-on over a cart down each path above, and on the CGB over every palette ID and held combination, and holds the post-boot install to their hand-off: registers, LCD position, DIV, I/O, VRAM, OAM and palette RAM. Pan Docs' "If the ID is either $43 or $58" is the title checksum (`$D000`), not the ID.
+- `tests/bootrom.rs` (`cgb_boot_rom_hands_off_like_the_direct_install`) runs the dumped CGB, CGB E and AGB boot ROMs from power-on over a cart down each path above, and on the CGB over every palette ID and held combination, and holds the post-boot install to their hand-off: registers, LCD position, DIV, I/O, VRAM, OAM, palette RAM, HRAM and WRAM, both machines starting from RAM filled with `$FF`. Pan Docs' "If the ID is either $43 or $58" is the title checksum (`$D000`), not the ID.
 
 ## PPU interrupt raising
 

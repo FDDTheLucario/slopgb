@@ -7,6 +7,7 @@ use super::*;
 use crate::cpu::Registers;
 
 mod palettes;
+mod residue;
 
 impl Interconnect {
     /// Initialise hardware registers and DIV to the post-boot state of the
@@ -62,15 +63,17 @@ impl Interconnect {
         // ($1E9C + 356 ≡ 0 mod $400 puts the first TIMA increment exactly
         // between rounds); the table's $2674 is mooneye
         // misc/boot_div-cgbABCDE/-A (DMG carts, old licensee $33).
-        let choice = self
-            .model
-            .is_cgb()
-            .then(|| palettes::Choice::new(&self.cart, keys));
+        let choice = self.model.is_cgb().then(|| {
+            // A CGB-flagged cart never reaches the joypad read.
+            palettes::Choice::new(&self.cart, if self.cgb_mode { 0 } else { keys })
+        });
         let tail = match &choice {
             Some(_) if self.cgb_mode => -0x7DC,
-            Some(c) => c.tail_cycles(keys),
+            Some(c) => c.tail_cycles(),
             None => 0,
         };
+        self.install_boot_residue(choice.as_ref());
+        self.boot_manual_palette = choice.as_ref().is_some_and(|c| c.manual.is_some());
 
         // LCD warmup: glitched enable line (452 dots) + 153 normal lines
         // brings the PPU to line 0 dot 0; then advance to the hand-off
@@ -188,12 +191,11 @@ impl Interconnect {
     /// setInitialVram models the same bytes). mealybug m3_scx_low_3_bits
     /// renders the leftover (R) tile straight out of this data.
     ///
-    /// The boot ROM decompresses the logo from the cartridge header, but
-    /// it also locks up unless the header bytes equal the canonical logo
-    /// — so on hardware VRAM only ever holds the standard image, and the
-    /// fixed constant below covers every cart (including the gambatte
-    /// test ROMs, whose headers carry no logo at all; gambatte's
-    /// initstate uses the same fixed dump).
+    /// The boot ROM decompresses the logo from the cartridge header
+    /// ([`Self::boot_logo`]): the standard image for every cart the DMG
+    /// boot ROM accepts and for the gambatte test ROMs, whose headers carry
+    /// no logo at all (gambatte's initstate uses the same fixed dump); a
+    /// CGB or SGB cart's own lower half, which those boot ROMs do not check.
     ///
     /// Deliberately NOT modelled: the DMG boot also leaves the logo's two
     /// tile-map rows at $9904/$9924 (+ the (R) entry at $9910). The
@@ -203,12 +205,6 @@ impl Interconnect {
     /// bgtilemap/bgtiledata) show the logo rows if the entries are
     /// installed, while no test in the corpus needs them.
     fn install_boot_logo_vram(&mut self) {
-        const NINTENDO_LOGO: [u8; 48] = [
-            0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B, 0x03, 0x73, 0x00, 0x83, 0x00, 0x0C,
-            0x00, 0x0D, 0x00, 0x08, 0x11, 0x1F, 0x88, 0x89, 0x00, 0x0E, 0xDC, 0xCC, 0x6E, 0xE6,
-            0xDD, 0xDD, 0xD9, 0x99, 0xBB, 0xBB, 0x67, 0x63, 0x6E, 0x0E, 0xEC, 0xCC, 0xDD, 0xDC,
-            0x99, 0x9F, 0xBB, 0xB9, 0x33, 0x3E,
-        ];
         // Each logo nibble is bit-doubled into one tile-row byte, written
         // twice (two consecutive tile rows).
         let double = |n: u8| -> u8 {
@@ -220,7 +216,7 @@ impl Interconnect {
             }
             out
         };
-        for (i, byte) in NINTENDO_LOGO.into_iter().enumerate() {
+        for (i, byte) in self.boot_logo().into_iter().enumerate() {
             let base = 0x8010 + 8 * i as u16;
             for (j, nibble) in [byte >> 4, byte & 0x0F].into_iter().enumerate() {
                 let row = double(nibble);
