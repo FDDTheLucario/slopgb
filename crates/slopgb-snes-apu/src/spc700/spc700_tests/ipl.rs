@@ -6,24 +6,15 @@
 use super::*;
 
 #[test]
-fn reset_enters_ipl_at_ffc0() {
-    let mut s = Spc700::new();
-    assert_eq!(s.pc, 0xFFC0, "reset vector points at the IPL start");
-    assert!(s.ipl_enabled());
-    assert_eq!(s.read8(0xFFC0), 0xCD, "first IPL byte (MOV X,#imm)");
-    assert_eq!(s.read8(0xFFFE), 0xC0, "reset vector low");
-    assert_eq!(s.read8(0xFFFF), 0xFF, "reset vector high");
-}
-
-#[test]
 fn ipl_overlay_toggles_with_f1_bit7() {
-    let mut s = Spc700::new();
+    let rom = crate::spc700::ram::ipl_rom()[0];
+    let mut s = Spc700::blank();
     // A write into the IPL region lands in the underlying RAM.
-    s.write8(0xFFC0, 0x42);
-    assert_eq!(s.read8(0xFFC0), 0xCD, "IPL mapped → ROM shadows the read");
+    s.write8(0xFFC0, !rom);
+    assert_eq!(s.read8(0xFFC0), rom, "IPL mapped → ROM shadows the read");
     s.write8(0x00F1, 0x00); // clear bit 7 → unmap IPL
     assert!(!s.ipl_enabled());
-    assert_eq!(s.read8(0xFFC0), 0x42, "IPL unmapped → underlying RAM");
+    assert_eq!(s.read8(0xFFC0), !rom, "IPL unmapped → underlying RAM");
 }
 
 #[test]
@@ -40,7 +31,7 @@ fn ipl_handshake_emits_aa_bb() {
 
 #[test]
 fn comm_ports_are_separate_latches() {
-    let mut s = Spc700::new();
+    let mut s = Spc700::blank();
     // APU write to $F4 is what the SNES reads back.
     s.write8(0x00F4, 0x12);
     assert_eq!(s.snes_read_port(0), 0x12);
@@ -51,7 +42,7 @@ fn comm_ports_are_separate_latches() {
 
 #[test]
 fn control_strobes_clear_input_ports() {
-    let mut s = Spc700::new();
+    let mut s = Spc700::blank();
     s.snes_write_port(0, 0xAB);
     s.snes_write_port(1, 0xCD);
     s.snes_write_port(2, 0xEF);
@@ -67,7 +58,7 @@ fn control_strobes_clear_input_ports() {
 
 #[test]
 fn dsp_shadow_is_self_consistent() {
-    let mut s = Spc700::new();
+    let mut s = Spc700::blank();
     s.write8(0x00F2, 0x10); // select DSP reg $10
     s.write8(0x00F3, 0x55); // write it
     s.write8(0x00F2, 0x90); // $90 mirrors $10 for reads
@@ -102,7 +93,7 @@ fn dsp_seam_forwards_to_attached_dsp() {
     }
 
     let log = Rc::new(RefCell::new(Log::default()));
-    let mut s = Spc700::new();
+    let mut s = Spc700::blank();
     s.attach_dsp(Box::new(MockDsp(log.clone())));
 
     s.write8(0x00F2, 0x42);
@@ -118,7 +109,7 @@ fn dsp_seam_forwards_to_attached_dsp() {
 
 #[test]
 fn stopped_cpu_still_ticks_timers() {
-    let mut s = Spc700::new();
+    let mut s = Spc700::blank();
     s.stopped = true;
     let c = s.step();
     assert_eq!(c, 2);

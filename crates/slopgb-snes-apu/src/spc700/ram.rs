@@ -15,20 +15,16 @@
 
 use super::*;
 
-/// The 64-byte SPC700 IPL boot ROM (`$FFC0-$FFFF`). This is the well-known,
-/// invariant SNES APU boot loader; the reset vector at `$FFFE/$FFFF` = `$FFC0`
-/// points at its start. Bytes as listed in nocash **fullsnes** ("SNES APU
-/// I/O Ports — IPL Boot ROM").
-pub(super) const IPL_ROM: [u8; 64] = [
-    0xCD, 0xEF, 0xBD, 0xE8, 0x00, 0xC6, 0x1D, 0xD0, // FFC0
-    0xFC, 0x8F, 0xAA, 0xF4, 0x8F, 0xBB, 0xF5, 0x78, // FFC8
-    0xCC, 0xF4, 0xD0, 0xFB, 0x2F, 0x19, 0xEB, 0xF4, // FFD0
-    0xD0, 0xFC, 0x7E, 0xF4, 0xD0, 0x0B, 0xE4, 0xF5, // FFD8
-    0xCB, 0xF4, 0xD7, 0x00, 0xFC, 0xD0, 0xF3, 0xAB, // FFE0
-    0x01, 0x10, 0xEF, 0x7E, 0xF4, 0x10, 0xEB, 0xBA, // FFE8
-    0xF6, 0xDA, 0x00, 0xBA, 0xF4, 0xC4, 0xF4, 0xDD, // FFF0
-    0x5D, 0xD0, 0xDB, 0x1F, 0x00, 0x00, 0xC0, 0xFF, // FFF8
-];
+/// The 64 bytes the SPC700 reads at `$FFC0-$FFFF` while `$F1` bit 7 is set:
+/// the boot program the SNES side uploads through, which uploaded code may
+/// jump back into; its last two bytes are the reset vector
+/// [`Spc700::reset`] reads. Called by [`Spc700::read8`] for every read in
+/// that range. The behaviour it must give, at the comm ports, in RAM and at
+/// the handoff to uploaded code, is the "IPL clean room" task of
+/// `docs/rederivation/snes-audio.md`, checked by `ipl_matches_oracle`.
+pub(super) fn ipl_rom() -> [u8; 64] {
+    todo!("rederive: ipl")
+}
 
 impl Spc700 {
     /// `true` when the IPL ROM is currently mapped over `$FFC0-$FFFF`.
@@ -44,7 +40,7 @@ impl Spc700 {
         }
         match addr {
             0x00F0..=0x00FF => self.io_read(addr as u8),
-            0xFFC0..=0xFFFF if self.ipl_enabled() => IPL_ROM[(addr - 0xFFC0) as usize],
+            0xFFC0..=0xFFFF if self.ipl_enabled() => ipl_rom()[usize::from(addr - 0xFFC0)],
             _ => self.ram[addr as usize],
         }
     }

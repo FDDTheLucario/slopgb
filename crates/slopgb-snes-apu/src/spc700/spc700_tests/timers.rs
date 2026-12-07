@@ -10,7 +10,7 @@ use super::*;
 
 /// A production-mode CPU (real I/O decode, IPL enabled).
 fn apu() -> Spc700 {
-    Spc700::new()
+    Spc700::blank()
 }
 
 #[test]

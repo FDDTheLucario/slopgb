@@ -419,9 +419,9 @@ noise seed at construction: **O9**.
 bsnes citations go; each routine is tested against its vector file:
 [spc700-corners.tsv](snes-audio/spc700-corners.tsv) (ADDW, SUBW, CMPW, DIV,
 DAA, DAS, BRK, with the document formula to check). The reset state is in
-no vector: PC = word at `$FFFE`, and P = 0 follows from the IPL ROM's
-direct-page port writes; the rest is unobserved by an IPL-booted program
-and stays open.
+no vector: PC = word at `$FFFE`; the other registers, P included, are
+unobserved before the boot program runs (its behaviour is the IPL clean
+room task's) and stay open.
 
 **SF2 codec.** Its BRR decoder is the S-DSP decoder above (one function,
 same 16-bit doubled output). Its ADSR mapping reads the rate periods of
@@ -490,7 +490,7 @@ build-time generator.
 | Pitch modulation | fullsnes (not in session) | oracle only (O7) |
 | Power-on state | fullsnes, FLG only | documented (FLG); oracle only (the rest, O9) |
 | SPC700 ADDW, SUBW, CMPW, DIV, DAA, DAS, BRK | SingleStepTests vectors (not in session) | two-sided once run |
-| SPC700 reset state | IPL ROM's port writes imply P = 0; nothing else | open |
+| SPC700 reset state | PC = word at `$FFFE`; nothing else | open |
 | SF2 decode = DSP decode | construction | n/a |
 
 ### Oracle-only behaviours and what settles each

@@ -159,7 +159,16 @@ impl Default for Spc700 {
 impl Spc700 {
     /// Build a reset SPC700 with the IPL ROM enabled (production/APU mode).
     pub fn new() -> Self {
-        let mut s = Spc700 {
+        let mut s = Self::blank();
+        s.reset();
+        s
+    }
+
+    /// Every field at its reset value except `PC`, which [`Self::reset`]
+    /// loads from the reset vector. The unit tests that never run the boot
+    /// ROM start here.
+    pub(crate) fn blank() -> Self {
+        Spc700 {
             a: 0,
             x: 0,
             y: 0,
@@ -170,7 +179,7 @@ impl Spc700 {
             port_in: [0; 4],
             port_out: [0; 4],
             test: 0,
-            control: 0,
+            control: 0x80,
             dsp_addr: 0,
             aux: [0; 2],
             dsp_shadow: [0; 128],
@@ -181,14 +190,11 @@ impl Spc700 {
             flat_mem: false,
             stopped: false,
             cycles: 0,
-        };
-        s.reset();
-        s
+        }
     }
 
-    /// Reset: IPL ROM enabled, `PC` from the reset vector at `$FFFE/$FFFF`
-    /// (which is `$FFC0` while the IPL is mapped), registers cleared. The IPL itself sets `SP`/`X`
-    /// immediately, so their reset values are irrelevant.
+    /// Reset: IPL ROM enabled, `PC` from the reset vector at `$FFFE/$FFFF`,
+    /// registers cleared.
     pub fn reset(&mut self) {
         self.control = 0x80; // IPL ROM enabled (bit 7); timers disabled.
         self.a = 0;
