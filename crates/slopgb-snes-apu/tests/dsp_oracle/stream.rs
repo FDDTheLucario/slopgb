@@ -125,9 +125,9 @@ fn hex_bytes(s: &str) -> Option<Vec<u8>> {
 pub struct Record {
     pub l: i16,
     pub r: i16,
-    pub envx: [u8; 8],
-    pub outx: [u8; 8],
-    pub endx: u8,
+    pub envx_reads: [u8; 8],
+    pub outx_reads: [u8; 8],
+    pub endx_read: u8,
 }
 
 impl Record {
@@ -137,9 +137,9 @@ impl Record {
             let hex = |v: &[u8]| v.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>();
             s += &format!(
                 " | {} | {} | {:02x}",
-                hex(&self.envx).join(" "),
-                hex(&self.outx).join(" "),
-                self.endx
+                hex(&self.envx_reads).join(" "),
+                hex(&self.outx_reads).join(" "),
+                self.endx_read
             );
         }
         s
@@ -167,13 +167,13 @@ pub fn run(stream: &Stream, base: &Aram, mut each: impl FnMut(u32, &Record)) -> 
         let mut rec = Record {
             l,
             r,
-            envx: [0; 8],
-            outx: [0; 8],
-            endx: dsp.read(0x7C),
+            envx_reads: [0; 8],
+            outx_reads: [0; 8],
+            endx_read: dsp.read(0x7C),
         };
         for v in 0..8u8 {
-            rec.envx[usize::from(v)] = dsp.read(v << 4 | 0x08);
-            rec.outx[usize::from(v)] = dsp.read(v << 4 | 0x09);
+            rec.envx_reads[usize::from(v)] = dsp.read(v << 4 | 0x08);
+            rec.outx_reads[usize::from(v)] = dsp.read(v << 4 | 0x09);
         }
         each(i, &rec);
     }
@@ -201,9 +201,9 @@ pub fn hash_line(stream: &Stream, base: &Aram) -> String {
     let ram = run(stream, base, |_, rec| {
         h.bytes(&rec.l.to_le_bytes());
         h.bytes(&rec.r.to_le_bytes());
-        h.bytes(&rec.envx);
-        h.bytes(&rec.outx);
-        h.bytes(&[rec.endx]);
+        h.bytes(&rec.envx_reads);
+        h.bytes(&rec.outx_reads);
+        h.bytes(&[rec.endx_read]);
     });
     let mut a = Fnv::new();
     a.bytes(&ram[..]);

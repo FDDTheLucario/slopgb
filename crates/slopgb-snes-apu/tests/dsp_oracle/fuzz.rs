@@ -108,7 +108,7 @@ impl Gen {
 
     /// Sample directory at `DIR`, its BRR sources at random addresses, and
     /// sometimes non-zero echo-buffer contents to start from.
-    fn memory(&mut self, esa: u8) {
+    fn memory(&mut self, echo_page: u8) {
         let dir = self.rng.byte();
         self.reg(0, DIR, dir);
         let mut directory = Vec::new();
@@ -129,7 +129,7 @@ impl Gen {
         if self.rng.chance(30) {
             let len = 4 * (1 + self.rng.below(512)) as usize;
             let bytes = (0..len).map(|_| self.rng.byte()).collect();
-            self.ram(0, u16::from(esa) << 8, bytes);
+            self.ram(0, u16::from(echo_page) << 8, bytes);
         }
     }
 
@@ -169,7 +169,7 @@ impl Gen {
         self.reg(0, vreg(v, 4), s);
     }
 
-    fn globals(&mut self, esa: u8) {
+    fn globals(&mut self, echo_page: u8) {
         let noise_rate = self.rng.below(32) as u8;
         let echo_off = if self.rng.chance(25) { 0x20 } else { 0 };
         let mute = if self.rng.chance(3) { 0x40 } else { 0 };
@@ -187,7 +187,7 @@ impl Gen {
             };
             self.reg(0, vreg(n, 0x0F), tap);
         }
-        let pmon = if self.rng.chance(30) {
+        let modulated = if self.rng.chance(30) {
             self.rng.byte()
         } else {
             0
@@ -197,21 +197,21 @@ impl Gen {
         } else {
             0
         };
-        let eon = if self.rng.chance(60) {
+        let echo_on = if self.rng.chance(60) {
             self.rng.byte()
         } else {
             0
         };
-        self.reg(0, PMON, pmon);
+        self.reg(0, PMON, modulated);
         self.reg(0, NON, non);
-        self.reg(0, EON, eon);
-        self.reg(0, ESA, esa);
-        let edl = if self.rng.chance(10) {
+        self.reg(0, EON, echo_on);
+        self.reg(0, ESA, echo_page);
+        let delay = if self.rng.chance(10) {
             self.rng.byte()
         } else {
             self.rng.below(16) as u8
         };
-        self.reg(0, EDL, edl);
+        self.reg(0, EDL, delay);
     }
 
     /// One write (or a key-off/key-on pair) at sample `at`.
@@ -303,12 +303,12 @@ pub fn stream(seed: u64) -> Stream {
         sources: 0,
     };
     g.sources = 1 + g.rng.below(8) as u8;
-    let esa = g.rng.byte();
-    g.memory(esa);
+    let echo_page = g.rng.byte();
+    g.memory(echo_page);
     for v in 0..8 {
         g.voice(v);
     }
-    g.globals(esa);
+    g.globals(echo_page);
     let first_kon = g.rng.byte() | 1 << g.rng.below(8);
     let at = g.rng.below(16) as u32;
     g.reg(at, KON, first_kon);

@@ -181,8 +181,8 @@ fn fuzzer_covers_every_mode() {
             "noise rate {rate}"
         );
     }
-    for edl in 0..16 {
-        assert!(any(&|r, v| r == 0x7D && v & 0x0F == edl), "EDL {edl}");
+    for size in 0..16 {
+        assert!(any(&|r, v| r == 0x7D && v & 0x0F == size), "EDL {size}");
     }
     // 0: direct; 4-7: GAIN bit 7 with mode bits 6-5.
     let gain_mode = |v: u8| if v & 0x80 == 0 { 0 } else { 4 + (v >> 5 & 3) };
