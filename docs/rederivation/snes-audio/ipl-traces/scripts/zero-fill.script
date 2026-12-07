@@ -1,0 +1,2 @@
+# no writes, RAM from seed 1: what the boot clears before the ready signal
+script zero-fill 6000 1

@@ -1,0 +1,2 @@
+# no writes: the ready signal on zeroed RAM
+script power-on 20000 0
