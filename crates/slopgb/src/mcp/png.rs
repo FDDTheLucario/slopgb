@@ -123,4 +123,4 @@ const fn make_crc_table() -> [u32; 256] {
 
 #[cfg(test)]
 #[path = "png_tests.rs"]
-mod tests;
+pub(crate) mod tests;

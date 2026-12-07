@@ -75,7 +75,9 @@ fn inflate_stored(zlib: &[u8]) -> Vec<u8> {
     out
 }
 
-fn decode(png: &[u8]) -> (usize, usize, Vec<u32>) {
+/// Decode a PNG this encoder wrote: `(w, h, XRGB pixels)`. Shared with the
+/// printer tests, which check the printouts they write.
+pub(crate) fn decode(png: &[u8]) -> (usize, usize, Vec<u32>) {
     let (w, h, idat) = chunks(png);
     let raw = inflate_stored(&idat);
     let (w, h) = (w as usize, h as usize);

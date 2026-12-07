@@ -21,6 +21,7 @@
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
@@ -30,6 +31,7 @@ use std::time::Duration;
 use slopgb_core::GameBoy;
 
 use crate::net_worker::ReapedWorker;
+use crate::printer::Printer;
 
 /// bgb's default link port.
 pub const DEFAULT_PORT: u16 = 8765;
@@ -413,6 +415,9 @@ pub struct Link {
     /// Dispatched in FIFO order by [`Self::drain_pending`] once the port can
     /// take a byte (slave arms → SYNC2 reply, or master stalls → fed in).
     pending_master: VecDeque<u8>,
+    /// The virtual Game Boy Printer, plugged in instead of a cable peer (the
+    /// two are exclusive: attaching it tears any socket down).
+    printer: Option<Printer>,
 }
 
 impl Link {
@@ -429,6 +434,7 @@ impl Link {
     /// Listen on a specific port (port 0 = OS-chosen ephemeral). Replaces any
     /// existing socket. Errors if the port is already in use.
     pub fn listen_on(&mut self, port: u16) -> std::io::Result<()> {
+        self.port_free()?;
         let sock = LinkSocket::listen(port)?;
         self.reset_to(Some(sock));
         self.listening = true;
@@ -437,14 +443,39 @@ impl Link {
 
     /// Dial a peer (bgb "Connect"). Replaces any existing socket.
     pub fn connect(&mut self, host: String, port: u16) -> std::io::Result<()> {
+        self.port_free()?;
         let sock = LinkSocket::connect(host, port)?;
         self.reset_to(Some(sock));
         Ok(())
     }
 
-    /// Tear the link down (bgb "Disconnect" / "Cancel listen") and detach the
-    /// core peer so the serial port returns to standalone (golden) behavior.
+    /// Plug the virtual printer into the serial port in place of any cable
+    /// peer; its printouts are written to `out_dir`.
+    pub fn attach_printer(&mut self, gb: &mut GameBoy, out_dir: PathBuf) {
+        self.disconnect(gb);
+        self.printer = Some(Printer::new(out_dir));
+        gb.link_connect(true);
+    }
+
+    /// A socket may only take the port while the printer is unplugged.
+    fn port_free(&self) -> std::io::Result<()> {
+        match self.printer {
+            Some(_) => Err(std::io::Error::other("detach the printer first")),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the virtual printer is the attached peer.
+    #[must_use]
+    pub fn is_printer(&self) -> bool {
+        self.printer.is_some()
+    }
+
+    /// Tear the link down (bgb "Disconnect" / "Cancel listen"), unplug the
+    /// printer, and detach the core peer so the serial port returns to
+    /// standalone (golden) behavior.
     pub fn disconnect(&mut self, gb: &mut GameBoy) {
+        self.printer = None;
         if self.attached {
             // Best-effort notify the peer before dropping the socket.
             if let Some(s) = &self.socket {
@@ -469,10 +500,10 @@ impl Link {
         self.listening && !self.is_connected()
     }
 
-    /// Whether a peer is connected.
+    /// Whether a peer is connected: a TCP peer, or the printer.
     #[must_use]
     pub fn is_connected(&self) -> bool {
-        self.socket.as_ref().is_some_and(LinkSocket::is_connected)
+        self.printer.is_some() || self.socket.as_ref().is_some_and(LinkSocket::is_connected)
     }
 
     /// Whether any socket is alive (dialing, listening, or connected). A
@@ -495,6 +526,9 @@ impl Link {
     /// (we are dialing a peer) while the link is coming up.
     #[must_use]
     pub fn status_label(&self) -> Option<String> {
+        if let Some(p) = &self.printer {
+            return Some(p.status_label());
+        }
         let socket = self.socket.as_ref()?;
         if socket.is_connected() {
             Some("linked".to_owned())
@@ -509,6 +543,10 @@ impl Link {
     /// byte to the peer, and feed the peer's bytes back into the core. A no-op
     /// when no socket is connected, so it is safe to call every frame.
     pub fn pump(&mut self, gb: &mut GameBoy) {
+        if let Some(p) = &mut self.printer {
+            p.pump(gb);
+            return;
+        }
         // Reap a dead link instead of leaving a zombie "connected"/"listening"/
         // "connecting" state behind: either a peer-initiated disconnect after we
         // had attached (the connection flag dropped), OR a worker thread that
@@ -557,6 +595,10 @@ impl Link {
     /// Returns whether the master is no longer stalled (ready to resume the
     /// frame). A no-op returning `false` when not connected.
     pub fn pump_blocking(&mut self, gb: &mut GameBoy) -> bool {
+        if let Some(p) = &mut self.printer {
+            p.pump(gb); // answers at once: nothing to wait for
+            return !gb.link_stalled();
+        }
         if !self.is_connected() {
             return false;
         }

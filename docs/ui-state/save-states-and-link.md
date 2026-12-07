@@ -141,6 +141,10 @@ black-holed peer. Protocol:
   (golden-safe), debugger ⇒ a single breakpoint-aware frame; a dead peer times out →
   pacers yield the partial frame (never garbage); tears down on a peer disconnect.
 
+**Printer:** `Link` can hold the virtual Game Boy Printer instead of a socket
+(exclusive; Link → Attach printer...): the pump answers each master byte
+through it. See [`printer.md`](printer.md).
+
 **Scope:** slopgb↔slopgb linking with the bgb packet *format* + byte-level lockstep
 (verified by 8- and 64-byte real-socket exchanges + a 16-byte no-socket loopback + a
 full live Crystal trade — 2281 byte exchanges). Next step: timestamp-precise bgb-wire

@@ -90,6 +90,8 @@ impl ApplicationHandler for App {
                 eprintln!("slopgb: link connect failed: {e}");
             }
         }
+        // The virtual printer takes the port after any env-var link.
+        self.start_printer();
         // Optionally host the MCP debug server — `--mcp-port` or `SLOPGB_MCP_PORT`.
         // Guarded so a resume/suspend cycle doesn't restart it.
         if !self.mcp.is_active() {

@@ -47,6 +47,7 @@ mod menupopup;
 mod net_worker;
 mod pacing;
 mod postfx;
+mod printer;
 mod rtc_export;
 mod screenshot;
 mod session;
@@ -237,6 +238,8 @@ enum PathPurpose {
     CheatSave,
     /// Feed a PGM/PPM/BMP still to the Game Boy Camera sensor.
     CameraImage,
+    /// Attach the virtual printer, printing into the picked folder.
+    PrinterDir,
 }
 
 /// One row the live engaged coprocessor's manifest declares for the main menu

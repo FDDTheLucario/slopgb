@@ -414,7 +414,12 @@ impl App {
             SubKind::Other => SubMenu::other(row),
             SubKind::State => SubMenu::state(row),
             SubKind::RecentRoms => SubMenu::recent_roms(row, &self.recent_names()),
-            SubKind::Link => SubMenu::link(row, self.link.is_active(), self.link.is_listening()),
+            SubKind::Link => SubMenu::link(
+                row,
+                self.link.is_active(),
+                self.link.is_listening(),
+                self.link.is_printer(),
+            ),
             SubKind::Mcp => SubMenu::mcp(row, self.mcp.is_active()),
             SubKind::Plugins => SubMenu::plugins(row, &self.plugin_rows()),
             SubKind::Camera => {
@@ -587,6 +592,12 @@ impl App {
                 self.link.disconnect(&mut self.session.gb);
                 self.update_title();
             }
+            // Printer rows: pick the printout folder (attaching on accept) /
+            // unplug the printer.
+            SubChoice::PrinterAttach => {
+                self.open_path_prompt("Printer output folder", crate::PathPurpose::PrinterDir);
+            }
+            SubChoice::PrinterDetach => self.detach_printer(),
             // MCP submenu: start (via the shared port modal) / stop the server.
             SubChoice::McpStart => {
                 self.open_path_prompt("MCP server port", crate::PathPurpose::McpStart);

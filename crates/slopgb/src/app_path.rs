@@ -36,7 +36,7 @@ pub(crate) enum PathEntry {
 pub(crate) fn path_entry(purpose: PathPurpose) -> PathEntry {
     match purpose {
         PathPurpose::SaveState | PathPurpose::CdlSave => PathEntry::SaveFile,
-        PathPurpose::PluginsDir => PathEntry::Directory,
+        PathPurpose::PluginsDir | PathPurpose::PrinterDir => PathEntry::Directory,
         PathPurpose::LinkConnect | PathPurpose::McpStart => PathEntry::Modal,
         _ => PathEntry::OpenFile,
     }
@@ -271,6 +271,7 @@ impl App {
             }
             PathPurpose::SymbolFile => self.load_symbols(path),
             PathPurpose::CameraImage => self.select_camera(Source::Image(path.into())),
+            PathPurpose::PrinterDir => self.attach_printer(path.to_path_buf(), true),
             PathPurpose::CdlSave => {
                 // Encode into an owned buffer first so the `cdl_flags` borrow of
                 // `self` is released before a `show_error` (which needs `&mut self`).
@@ -326,6 +327,49 @@ impl App {
                 }
                 Err(e) => self.show_error("Load cheats failed", e.to_string()),
             },
+        }
+    }
+
+    /// Attach the virtual printer at startup if `--printer[=DIR]` asked for it
+    /// or the user left it attached last session; `--printer=DIR` wins over
+    /// the saved folder, which wins over the default.
+    pub(crate) fn start_printer(&mut self) {
+        let saved = crate::settings_file::load_printer();
+        if self.opts.printer.is_some() || saved.attached {
+            let dir = self
+                .opts
+                .printer
+                .clone()
+                .flatten()
+                .or(saved.dir)
+                .unwrap_or_else(crate::settings_file::default_print_dir);
+            self.attach_printer(dir, false);
+        }
+    }
+
+    /// Plug the virtual printer into the link port, printing into `dir`; a
+    /// menu choice (`persist`) also saves it as attached with that folder.
+    pub(crate) fn attach_printer(&mut self, dir: PathBuf, persist: bool) {
+        println!("slopgb: printer attached, printing to {}", dir.display());
+        self.link.attach_printer(&mut self.session.gb, dir.clone());
+        if persist {
+            self.save_printer_prefs(true, Some(dir));
+        }
+        self.update_title();
+    }
+
+    /// Unplug the virtual printer (Link → "Detach printer") and save it as
+    /// detached, keeping its folder for the next attach.
+    pub(crate) fn detach_printer(&mut self) {
+        self.link.disconnect(&mut self.session.gb);
+        self.save_printer_prefs(false, crate::settings_file::load_printer().dir);
+        self.update_title();
+    }
+
+    fn save_printer_prefs(&mut self, attached: bool, dir: Option<PathBuf>) {
+        let prefs = crate::settings_file::PrinterPrefs { attached, dir };
+        if let Err(e) = crate::settings_file::save_printer(&prefs) {
+            self.show_error("Printer setting not saved", e.to_string());
         }
     }
 

@@ -139,6 +139,64 @@ fn save_bookmarks_to(path: &Path, bookmarks: &[PathBuf]) -> io::Result<()> {
     crate::session::write_atomic(path, doc.serialize().as_bytes())
 }
 
+/// The virtual printer's saved state (`[printer]` in the native file):
+/// whether it was attached, and the folder printouts go to (`None` = the
+/// default, [`default_print_dir`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PrinterPrefs {
+    pub attached: bool,
+    pub dir: Option<PathBuf>,
+}
+
+/// The saved printer state; the default (detached) without a config dir or
+/// file.
+#[must_use]
+pub fn load_printer() -> PrinterPrefs {
+    native_path().map_or_else(PrinterPrefs::default, |p| load_printer_from(&p))
+}
+
+fn load_printer_from(path: &Path) -> PrinterPrefs {
+    let doc = native::Doc::parse(&std::fs::read_to_string(path).unwrap_or_default());
+    PrinterPrefs {
+        attached: doc.get("printer", "attached") == Some("true"),
+        dir: doc
+            .get("printer", "dir")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from),
+    }
+}
+
+/// Persist the printer state to the native file's `[printer]` section,
+/// leaving every other key as it is. Inert under `cfg(test)`, like [`save`].
+pub fn save_printer(prefs: &PrinterPrefs) -> io::Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    match native_path() {
+        Some(path) => save_printer_to(&path, prefs),
+        None => Ok(()),
+    }
+}
+
+fn save_printer_to(path: &Path, prefs: &PrinterPrefs) -> io::Result<()> {
+    let mut doc = read_doc(path)?;
+    let attached = if prefs.attached { "true" } else { "false" };
+    doc.set("printer", "attached", attached);
+    // A folder that would not read back as itself (see `path_strings`) is
+    // stored as the default.
+    let dir = prefs.dir.as_slice();
+    let dir = path_strings(dir).pop().unwrap_or_default();
+    doc.set("printer", "dir", &dir);
+    crate::session::write_atomic(path, doc.serialize().as_bytes())
+}
+
+/// Where printouts go unless the user picked a folder: `<config dir>/prints`,
+/// else `prints` in the working directory.
+#[must_use]
+pub fn default_print_dir() -> PathBuf {
+    config_dir().map_or_else(|| PathBuf::from("prints"), |d| d.join("prints"))
+}
+
 /// The native doc at `path` to update (see [`read_existing`]).
 fn read_doc(path: &Path) -> io::Result<native::Doc> {
     read_existing(path).map(|text| native::Doc::parse(&text))

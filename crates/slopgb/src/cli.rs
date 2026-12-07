@@ -53,6 +53,10 @@ OPTIONS:
     --camera-device <PATH>
                       Game Boy Camera: a live USB camera, e.g. /dev/video0
                       (Linux). Both override the right-click Camera menu choice
+    --printer[=DIR]   Attach the virtual Game Boy Printer to the link port;
+                      each printout is saved as a PNG in DIR (default: the
+                      folder last chosen in Link -> Attach printer..., else
+                      <config dir>/prints)
     --headless <PATH> Run a slopscript (.slp) case non-interactively (no
                       window); trailing arguments land in the script's argv.
                       `-` reads the script from stdin. Exit 0 = every check
@@ -200,6 +204,10 @@ pub(crate) struct Options {
     /// interprets that literal, `parse` just stores it. `None` = the normal
     /// windowed run (default).
     pub(crate) headless: Option<PathBuf>,
+    /// Attach the virtual printer at startup: `--printer` (`Some(None)`: the
+    /// saved or default folder) or `--printer=DIR` (`Some(Some(DIR))`).
+    /// `None` = not asked for on the command line.
+    pub(crate) printer: Option<Option<PathBuf>>,
     /// The bare trailing arguments handed to the script as `argv`, present
     /// only when `--headless` was given (see the positional-handling note in
     /// `parse`). Empty otherwise.
@@ -238,6 +246,7 @@ impl Options {
         let mut camera_device = None;
         let mut plugin_flags = Vec::new();
         let mut headless = None;
+        let mut printer = None;
         // Every bare argument, in order; what it means (a ROM path, or the
         // headless script's argv) is decided once at the end, since
         // `--headless` may appear before or after them.
@@ -265,6 +274,7 @@ impl Options {
                     let v = args.next().ok_or("--headless requires a script path")?;
                     headless = Some(PathBuf::from(v));
                 }
+                s if s.starts_with("--printer") => printer = Some(printer_dir(s)?),
                 "--model" => {
                     let v = args.next().ok_or("--model requires a value")?;
                     model = Some(parse_model(&v)?);
@@ -330,6 +340,7 @@ impl Options {
             camera_image,
             camera_device,
             plugin_flags,
+            printer,
             headless,
             argv,
         }))
@@ -345,6 +356,20 @@ fn path_value(
         .next()
         .ok_or_else(|| format!("{flag} requires a path"))?;
     Ok(Some(PathBuf::from(v)))
+}
+
+/// The folder of a `--printer[=DIR]` argument: `None` for a bare
+/// `--printer`; anything else starting `--printer` is an unknown option.
+fn printer_dir(arg: &str) -> Result<Option<PathBuf>, String> {
+    if arg == "--printer" {
+        return Ok(None);
+    }
+    match arg.strip_prefix("--printer=") {
+        Some(dir) if !dir.is_empty() => Ok(Some(PathBuf::from(dir))),
+        _ => Err(format!(
+            "unknown option '{arg}' (expected --printer or --printer=DIR)"
+        )),
+    }
 }
 
 /// Default xorshift seed for a bare `--ram-init random` — a fixed value so

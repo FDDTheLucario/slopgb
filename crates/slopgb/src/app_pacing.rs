@@ -373,6 +373,7 @@ mod tests {
             camera_image: None,
             camera_device: None,
             plugin_flags: Vec::new(),
+            printer: None,
             headless: None,
             argv: Vec::new(),
         };

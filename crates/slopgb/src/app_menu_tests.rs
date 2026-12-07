@@ -25,6 +25,7 @@ fn blank_app() -> App {
         camera_image: None,
         camera_device: None,
         plugin_flags: Vec::new(),
+        printer: None,
         headless: None,
         argv: Vec::new(),
     };

@@ -423,3 +423,22 @@ fn parse_camera_image_and_device() {
     assert!(parse(&["--camera-image"]).is_err());
     assert!(parse(&["--camera-device"]).is_err());
 }
+
+#[test]
+fn printer_flag_takes_an_optional_folder() {
+    assert_eq!(parse_run(&["g.gb"]).unwrap().printer, None, "default: off");
+    let bare = parse_run(&["--printer", "g.gb"]).unwrap();
+    assert_eq!(bare.printer, Some(None), "bare: the saved/default folder");
+    assert_eq!(
+        bare.rom,
+        Some(PathBuf::from("g.gb")),
+        "the ROM is not eaten"
+    );
+    assert_eq!(
+        parse_run(&["--printer=/tmp/prints"]).unwrap().printer,
+        Some(Some(PathBuf::from("/tmp/prints")))
+    );
+    assert!(parse_run(&["--printer="]).is_err(), "an empty folder");
+    assert!(parse_run(&["--printers"]).is_err(), "not a prefix match");
+    assert!(usage(&[]).contains("--printer[=DIR]"));
+}

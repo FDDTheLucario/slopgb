@@ -259,6 +259,11 @@ pub enum SubChoice {
     LinkDisconnect,
     /// Link → "Cancel listen": stop a listening (not-yet-connected) link.
     LinkCancelListen,
+    /// Link → "Attach printer...": pick the printout folder, then plug the
+    /// virtual Game Boy Printer into the port.
+    PrinterAttach,
+    /// Link → "Detach printer": unplug the virtual printer.
+    PrinterDetach,
     /// MCP → "Start server...": open the port modal, then host the MCP server.
     McpStart,
     /// MCP → "Stop server": tear the MCP server down.
@@ -328,13 +333,14 @@ impl SubMenu {
     }
 
     /// Open the [`SubKind::Link`] submenu (`main-sub-link.png`): Listen /
-    /// Connect / Disconnect / Cancel listen. Rows grey by link state —
-    /// Listen/Connect only while idle, Cancel listen only while `listening`,
-    /// Disconnect whenever a socket is `active` but not listening (so a pending
-    /// dial can be aborted as well as a live connection torn down).
+    /// Connect / Disconnect / Cancel listen, then slopgb's printer rows. Rows
+    /// grey by link state — Listen/Connect only while idle, Cancel listen only
+    /// while `listening`, Disconnect whenever a socket is `active` but not
+    /// listening (so a pending dial can be aborted as well as a live
+    /// connection torn down). The `printer` occupies the port like a socket.
     #[must_use]
-    pub fn link(parent_row: Rect, active: bool, listening: bool) -> Self {
-        let (items, choices) = link_items(active, listening).into_iter().unzip();
+    pub fn link(parent_row: Rect, active: bool, listening: bool, printer: bool) -> Self {
+        let (items, choices) = link_items(active, listening, printer).into_iter().unzip();
         Self::hang(SubKind::Link, parent_row, items, choices)
     }
 
@@ -531,11 +537,12 @@ fn state_items() -> Vec<(MenuItem, Option<SubChoice>)> {
 
 /// The Link rows (`main-sub-link.png`): Listen / Connect / Disconnect / Cancel
 /// listen. A row is enabled (carries its [`SubChoice`]) only when meaningful:
-/// Listen/Connect while idle (no socket), Cancel listen while `listening`,
-/// Disconnect whenever a socket is `active` but not listening (a pending dial
-/// or a live connection); the rest render greyed — bgb's enable/grey behavior.
-fn link_items(active: bool, listening: bool) -> Vec<(MenuItem, Option<SubChoice>)> {
-    let idle = !active;
+/// Listen/Connect while idle (no socket, no printer), Cancel listen while
+/// `listening`, Disconnect whenever a socket is `active` but not listening (a
+/// pending dial or a live connection); the rest render greyed — bgb's
+/// enable/grey behavior. bgb has no printer: its two rows follow a separator.
+fn link_items(active: bool, listening: bool, printer: bool) -> Vec<(MenuItem, Option<SubChoice>)> {
+    let idle = !active && !printer;
     let row = |label: &str, enabled: bool, choice: SubChoice| {
         if enabled {
             (MenuItem::new(label), Some(choice))
@@ -552,6 +559,9 @@ fn link_items(active: bool, listening: bool) -> Vec<(MenuItem, Option<SubChoice>
             SubChoice::LinkDisconnect,
         ),
         row("Cancel listen", listening, SubChoice::LinkCancelListen),
+        (MenuItem::separator(), None),
+        row("Attach printer...", idle, SubChoice::PrinterAttach),
+        row("Detach printer", printer, SubChoice::PrinterDetach),
     ]
 }
 

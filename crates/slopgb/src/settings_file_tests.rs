@@ -86,6 +86,25 @@ fn native_save_preserves_an_unknown_key() {
 }
 
 #[test]
+fn printer_prefs_round_trip_and_survive_a_settings_save() {
+    let path = tmp("printer.conf");
+    assert_eq!(load_printer_from(&path), PrinterPrefs::default(), "no file");
+    let prefs = PrinterPrefs {
+        attached: true,
+        dir: Some(PathBuf::from("/srv/my prints")),
+    };
+    save_printer_to(&path, &prefs).unwrap();
+    assert_eq!(load_printer_from(&path), prefs);
+    // The settings writer leaves `[printer]` alone.
+    save_native(&path, &Settings::default(), &[]).unwrap();
+    assert_eq!(load_printer_from(&path), prefs);
+    // Detached with the default folder.
+    save_printer_to(&path, &PrinterPrefs::default()).unwrap();
+    assert_eq!(load_printer_from(&path), PrinterPrefs::default());
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn bookmarks_round_trip_and_survive_a_settings_save() {
     let path = tmp("bookmarks.conf");
     let marks = vec![PathBuf::from("/roms/gbc"), PathBuf::from("/srv/my saves")];
