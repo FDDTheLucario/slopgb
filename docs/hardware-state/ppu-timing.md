@@ -3,12 +3,12 @@
 ## Mode-3 register write strobe
 
 - `Bus::write` stages rendering-register writes (FF40, FF42/43, FF47-4B) with the PPU **before** ticking.
-- The pipeline's register view (`Ppu::eff`) sees them **2 dots** before the architectural commit (**1 dot in ds**).
+- The pipeline's register view (`Ppu::eff`) sees them before the architectural commit, on a per-register, per-model, per-speed dot (`Ppu::stage_write_dots`, `line_clock::lcdc_pipe_lag`; the SameBoy instants in [`ppu-render.md`](ppu-render.md)).
 - DMG palettes read `old|new` on the transition dot (ARCHITECTURE.md §Timing).
 
 | Concern | Routed through `eff`? | Reads from |
 |---|---|---|
-| Rendering registers (FF40, FF42/43, FF47-4B) | Yes — staged before tick | `Ppu::eff` (2 dots / 1 ds early) |
+| Rendering registers (FF40, FF42/43, FF47-4B) | Yes — staged before tick | `Ppu::eff` |
 | STAT / LYC / IRQ / blocking | **No — do NOT route through `eff`** | the architectural registers |
 
 ## SCX fine scroll & SCY sampling
@@ -25,9 +25,14 @@ sources rise and how a register write meets it are in
 [`line-start-timeline.md`](line-start-timeline.md) ("The timeline", "The CPU
 side" D3-D5).
 
-### Emission masks (unchanged)
+### Emission masks
 
-- dot-0 pulses second-half commits.
+Halt-exit masks only (`Ppu::stat_update_halt_masks`); the running CPU's
+dispatch reads plain IF & IE.
+
+- DMG line-start OAM pulses of lines 1-143: second-half commits, missed by the
+  halt-exit sampler for one M-cycle (`Ppu::take_stat_halt_late`); line 0's
+  pulse (dot 4) takes no mask (SameBoy "except on line 0").
 - CGB 144:0 exempt.
 - DMG 144:0 is halt-late only, NOT dispatch-late: a running CPU dispatches it at
   the next instruction boundary even though an FF0F read in the same M-cycle
@@ -35,8 +40,7 @@ side" D3-D5).
   dispatches before its `DI`; `_d` dispatches before its read). SameBoy pokes
   `IF |= 2` two dots into that M-cycle and samples IF only after flushing the
   instruction's last M-cycle (`GB_cpu_run` → `flush_pending_cycles`).
-- line-0 dispatch-late.
-- m0 half-cycle halt law.
+- m0 half-cycle halt law (`take_m0_rise` → `if_late`).
 
 ### FF41 reads
 
@@ -45,45 +49,27 @@ comes from the derived line timeline (`Ppu::derived_stat`;
 [`line-start-timeline.md`](line-start-timeline.md)): the line-start modes
 from `line_clock::line_start_mode`, mode 0 from three dots before the pixel
 pipe ends (two in double speed), the LYC flag from `line_clock::lyc_flag`.
-The debugger's FF41 view is the same function. The read-law table that
-re-aligned a leading-edge (cc+0) sample per scope — the polled / carried /
-post-STOP bare-line exits, the window and window+object exits, the line-0,
-line-144 and visible-line back-dates, the read-side LYC tables — was deleted
-on 2026-12-07 (census and `golden_fingerprint` unchanged).
+The debugger's FF41 view is the same function. There is no per-scope read
+correction: a row FF41 gets wrong is a render-length or timeline fault.
 
-### Line 153's LY hold in a shifted frame — MEASURED FLOOR
+### Line 153's LY and the line-144 LY read
 
-`lcd_offset/offset{1,2}_lyc98int_ly_count_1` fail one step earlier, on LY, not
-STAT: their kernel reads FF44 at line-153 dot 6/7 and requires `$99`. slopgb
-holds LY = 153 from 152:454 through 153:3 (`engine.rs`), so those reads get 0;
-SameBoy still returns `$99` 8 dots into line 153 (`SBREAD ff44 … val=99`, 16 hd
-after the line-153 boundary). Widening the hold is a two-sided trade, swept:
-wrap 8 → **+6/−18**, wrap 12 → +1/−19. The casualties include the
-hardware-captured `age/ly-dmgC-cgbBC` + `ly-ncmBC` and the whole DMG
-`wilbertpol ly_lyc_0-GS` / `ly_new_frame-GS` matrix, which the cross-oracle rule
-forbids dropping. Unchanged; lift needs the sub-M-cycle vblank-LY-load skew
-model the wilbertpol baseline header already names.
+FF44 is `line_clock::ly`: LY = 153 lasts 6 dots, and a CGB read on the change
+dot returns `old & new` (rules and evidence in
+[`line-start-timeline.md`](line-start-timeline.md)). That passes the
+`lcd_offset/offset{1,2}_lyc98int_ly_count_*` rows, which read FF44 at line-153
+dot 6/7, without widening the hold: on the earlier clock widening it traded
+both ways (wrap 8 +6/−18, wrap 12 +1/−19) against `age/ly-dmgC-cgbBC`,
+`ly-ncmBC` and the DMG wilbertpol `ly_lyc_0-GS` / `ly_new_frame-GS` matrix.
 
-### The CGB `getLyReg` +1 window — MEASURED FLOOR
-
-`halt/m1int_ly_2` [Cgb] (ours `90`, want `91`) is the clean statement of the
-gambatte `getLyReg` law (video.h:124-146: a CGB LY read in the line's last
-cycles already reads the next line). Its ladder pins the dot exactly — the three
-rungs read line 144 at dots **448 / 452 / 456** and want `90 / 91 / 91`, so the
-CGB LY increment must be visible from dot 452, four dots before the boundary.
-Its [Dmg] leg wants `90` there and passes, so the law is CGB-only.
-
-Implemented faithfully it is a heavy net loss, now measured rather than
-predicted: a `dot + 6 >= LINE_DOTS` window scores **+6/−49** and `+4` scores
-**+6/−47**, the casualties being the `dma/*_ly_*` halt/unhalt ladders' `_1`/`_5`
-rungs plus the hardware-captured `age/ly-dmgC-cgbBC` and `ly-ncmBC` [Cgb].
-Scoping it to the VBlank-entry line alone still scores **+1/−9**
-(`enable_display/frame{0,1}_ly_count_1`, `lcd_offset/…_ly_count_ds_1`,
-wilbertpol `ly143_144_145` and `vblank_if_timing` all read line 144's last dots
-and want the OLD LY).
-
-So rows at the SAME dot want both answers, which is the class-H signature: the
-split is sub-dot, not a window width. Floor confirmed for `m1int_ly_2`.
+`halt/m1int_ly_2` [Cgb] (want `91` where its [Dmg] leg wants `90`) is gambatte's
+`getLyReg` +1 window (video.h:124-146: a CGB LY read in the line's last cycles
+already reads the next line). Hardware gets it from the HALT wake instead: a
+halted CGB wakes a whole M-cycle after the flag it wakes on
+(`interconnect/tick.rs`, the CGB `if_late` mask), so its LY read lands after
+the change. A CGB LY read window measured as a heavy loss (`dot + 6 >=
+LINE_DOTS` +6/−49, VBlank-entry line only +1/−9): rows at the same dot want
+both answers, which only the wake separates.
 
 ### Line 0's dots 0-3 are VBLANK for a DMG STAT write (2026-08-06, +1/−0)
 
@@ -280,241 +266,63 @@ unchanged at `1300 - 0x7DC / 2`) moved no line.
 
 ## CGB-C LY/STAT line timeline
 
-(`ppu/mod.rs` §CGB-C deltas; 2026-06)
+(`ppu/mod.rs` §CGB-C deltas, each cited at its implementation site)
 
-- Readable LYC flag holds the **previous line's** compare through dots 0-3 (no invalid gaps; line 153 holds 153 through dot 11).
-- The IRQ side (`cmp_irq` vs the delayed `lyc_event` FF45 copy) keeps DMG windows, event-clocked.
-- FF45 writes follow gambatte `lycRegChange` (4-dot event protection, boundary writes compare against the upcoming line, +1 M-cycle IF at single speed).
-- line-0 dots 0-3 read **mode 1** with the vblank level extended.
+- Readable LYC flag: the previous line's flag clears inside `p (1, 2]` (`line_clock::lyc_flag`).
+- FF45 writes take effect two dots after the write's sample, with no write-time trigger (`line_clock::cgb_lyc_lag_dots`).
+- Line 0's mode 1 ends inside `p (1, 2]`, a dot later on the later revisions, running into mode 2 (`line_clock::line_start_mode`).
 - VRAM read block starts **dot 83**.
 - CGB OAM writes blocked at line-start dots 0-3 of lines whose predecessor was visible; the DMG dots-80-83 writable gap does not exist.
 - LY=153 loads **2 dots early at SS** / wraps at **dot 6 in ds**.
-- FF41 m2-enable writes fire **only in the last M-cycle before a visible line**.
+- FF41 writes take effect two dots after the write's sample (one in double speed), between two dots' events (`Ppu::derived_stat_write`).
 
 ### Rows flipped
 
 - 16 wilbertpol -C rows + age `ly`/`ly-ncm` + same-suite `hdma_mode0` + 74 gambatte rows.
 - The 16 gambatte sub-cycle/lcd-offset/ds rows that were this timeline's documented swaps have all been lifted since (the last two, `enable_display/frame1_m2stat_count_1` and `ly0/lycint152_ly0stat_2` [Cgb], by the derived clock's line-0 mode read).
 
-### Parked
+### CPU CGB C against the later revisions
 
-- **Parked:** wilbertpol `ly_lyc_0-C` / `ly_new_frame-C` — cross-suite LY=153-window contradiction with age (see the wilbertpol baseline note).
-- `hblank_ly_scx_timing-C` [CgbE, Agb] passes on the derived line clock: its ladder is the halted CGB's wake, one whole M-cycle after the mode-0 rise ([`line-start-timeline.md`](line-start-timeline.md), D2).
+- wilbertpol `ly_lyc_0-C` / `ly_new_frame-C` and the other `-C` builds run on `CgbE` and `Agb`, where they pass; their LY/LYC expectations are the later revisions', and the CPU CGB C captures (gambatte cgb04c, age `ly-dmgC-cgbBC`) pin the opposite values.
+- `hblank_ly_scx_timing-C` [CgbE, Agb] passes: its ladder is the halted CGB's wake, one whole M-cycle after the mode-0 rise ([`line-start-timeline.md`](line-start-timeline.md), D2).
 
-## The ly00 mode-2 STAT byte — early at offset 0, late at offset 3
+## The age OAM / VRAM access ladders
 
-The `lycEnable/lycwirq_trigger_ly00_stat50*` and
-`miscmstatirq/lycstatwirq_trigger_ly00_10_50*` families read STAT right across
-the line-0 mode-2 rise: the `_1` rows want `E0` (still mode 0) and the `_2`
-rows want `E2` (mode 2). Almost all pass; four do not, and they fail in BOTH
-directions, which is the useful part:
+Every age `oam/`, `vram/` and `stat-mode/` row passes. The locks are
+`ppu/access_lock.rs`: each is a first dot and the one release instant
+`Ppu::m3_over`, the dot FF41 starts reading mode 0, and the LCD-enable line
+releases the same way as lines 0-143. What a SameBoy CGB-C trace of the same
+ladders showed (`SBOAM` in `display.c`, on the mode-2 entry and mode-3 end):
 
-| row | want | ours |
-|---|---|---|
-| `miscmstatirq/…_10_50_1` [Cgb] (base, SS) | `E0` | `E2` — we rise one M-cycle EARLY |
-| `miscmstatirq/…_10_50_lcdoffset3_2` | `E2` | `E0` — LATE |
-| `miscmstatirq/…_10_50_ds_lcdoffset1_2` | `E2` | `E0` — LATE |
-| `lycEnable/…_stat50_ds_lcdoffset1_2` | `E2` | `E0` — LATE |
+- for every line >= 1 OAM reads release at `cfl=256` and writes at `cfl=257`,
+  and both re-block at the next line's `cfl=0`; the release is
+  **`256 + (SCX & 7)`**, which is why an age ladder that walks SCX looks
+  unstable at a fixed dot;
+- CGB-C takes the early release (`display.c:2124`, `oam_read_blocked = model
+  >= GB_MODEL_CGB_D`), one cycle before CGB-E;
+- the line loop raises `oam_write_blocked` at every CGB line start, line 0
+  included, so the next frame's line-0 line-start write is dropped;
+- `oam-write-dmgC` [Dmg] is not a timing row: SameBoy's line-start write also
+  copies the written row into row 0 (the scan's row-0 glitch, see
+  `ppu-render.md` § DMG OAM corruption bug), and the ladder reads the whole OAM
+  block back.
 
-So our rise sits ~1 step early at lcd offset 0 and ~1 step late at offset 3 — a
-two-step skew developing across the offset range, in single AND double speed,
-with every `[Dmg]` leg passing. A single constant cannot produce that: the
-defect is in how the LCD-enable offset scales the mode-2 rise relative to the
-read frame (the post-STOP shift vs the read's sample instant), not in the rise position
-itself. Any fix has to move the two together — the offset-0 and offset-3 rows
-pin opposite ends and will trade against each other otherwise.
-
-## The age OAM access cluster — one sample position per period
-
-(A measurement log from the earlier clock: the gates it names, and
-`read_pos_hd`, are gone. The derived locks are `access_lock.rs`, released at
-`Ppu::m3_over`.)
-
-All six age `oam/` rows are chaseable (SameBoy passes every one, at CGB-C and
-CGB-E both). A rung is one 12-access `_TEST` run compacted by the suite's
-`compact_results` (age-test-roms `src/_include/utilities.inc`): `$FF` means all
-12 accesses matched, anything else is the index of the FIRST mismatching
-access. Rung `8*row + i` is SCX `row` (rows 8-15: double speed) at the `i`-th
-`DELAY`. Decoded with `age_decode.py` (indices as of the first census):
-
-| rom | rungs | bad | bad indices |
-|---|---|---|---|
-| `oam-write-cgbBCE` | 128 | 29 | 2, 10, 18, 26, 34, 42, 50 … (≡2 mod 8) + 43 |
-| `oam-write-ncmBCE` | 64 | 10 | same |
-| `oam-write-dmgC` | 64 | 10 | same |
-| `oam-read-dmgC-cgbBC` | 128 | 16 | 10, 26, 43, 59 … (≡10 mod 16) |
-| `oam-read-ncmBC` | 64 | 4 | 10, 26, 43, 59 |
-
-Exactly ONE sample position per period is wrong, on every repeat, so this is a
-single boundary dot, not a scattered defect — and it reproduces on DMG as well
-as CGB, which rules out the CGB-only levers (`cgb_linestart_oam_open`,
-`ds_lineend_open`). We are OPEN where hardware BLOCKS, so our blocked window is
-one step too narrow; since it already locks from dot 0, the suspect end is the
-mode-3→mode-0 release, i.e. `blocking.rs::oam_read_blocked` (the release
-is `Ppu::m3_over`).
-
-Do NOT sweep those blind: each is pinned by the `oam_access/pre*`/`post*`
-gambatte rows it was added for.
-
-The ladder's accesses are now measurable: `GameBoy::ppu_scan_pos` (read-only
-`&self`) plus `SLOPGB_OAMHL=1` on the `probe_statread` example prints every
-OAM load/store through `(bc)`/`(de)`/`(hl)` with the byte it actually returned
-and the `(line, dot)` it landed on. The ladder walks each boundary one M-cycle
-at a time; our CGB grid comes out as:
-
-| boundary | measured |
-|---|---|
-| mode-3 end (lines 143, 0) | `240=FF 244=FF` then `248=00 252=00 256=00` — we open at dot **248** |
-| line end / next mode-2 (line 0) | `440=00 444=00` then `448=FF 452=FF`, `1:0=FF` — we lock at dot **448** |
-
-SameBoy at CGB-C was then traced at the same two boundaries (`SBOAM` in
-`display.c`, on the mode-2 entry and mode-3 end blocks): for every line >= 1 it
-releases OAM reads at `cfl=256` and writes at `cfl=257`, and re-blocks writes
-then reads at the next line's `cfl=0`. Note CGB-C takes the EARLY release —
-`display.c:2124` is `oam_read_blocked = model >= GB_MODEL_CGB_D`, false at our
-revision — so CGB-C opens one cycle before CGB-E does.
-
-That release is not a constant: on line 1 it spreads `cfl=256..263`, i.e.
-**`256 + (SCX & 7)`** — the ladder walks SCX to move the mode-3 end, which is
-what made our own dot-248 result look unstable (4 repeats open then 4 blocked;
-it is SCX rising, NOT state pollution).
-
-Our side is linear in SCX too. Instrumenting the gate shows every other input
-constant at that instant (`nspr=0`, no window, `wy=false`, `rphd=504`) with
-`projected_flip_dot` running `254 + SCX`, so `eager_access_released`'s
-`read_pos_hd >= 2*flip + 6` is a release at read position `257 + SCX`. Same
-slope as SameBoy's; only a CONSTANT offset separates the two, and that constant
-is exactly what the gambatte `_1`/`_2` pairs pin — forcing the release to
-`dot >= 248 + (SCX & 7)` (the naive reading of the `cfl` numbers) is 0 fixed,
-**56 broken** across `oam_access` and `vram_m3`.
-
-An earlier note here claimed the `cfl` origin is our `dot + 8` and that both
-boundaries therefore already agree. That was inferred from the SCX=0 case
-alone and is NOT independently established — the SCX sweep above shows the two
-sides share a slope, not a verified origin. Treat the offset as unknown until
-it is measured against a ROM that pins it.
-
-Two A/Bs confirm the open windows are load-bearing and innocent here:
-
-| probe | score |
-|---|---|
-| drop `eager_access_released` on CGB (hold to `line_render_done`) | 0 fixed, 1 broken (`oam_access/postread_scx3_2`) |
-| drop `cgb_linestart_oam_open` | 0 fixed, 3 broken (`oam_access/preread{,_ds,_ds_lcdoffset1,_lcdoffset1}_1`) |
-
-Three further A/Bs came back empty: a CGB mode-2 write pre-lock at dot 448 is
-0/-2 (`oam_access/prewrite{,_ds}_1` want the write to land, so our write tail is
-right and SameBoy's `cfl=0` maps later for writes), and relaxing the eager
-gate's `n_sprites == 0` for OBJ-disabled lines is 0/0.
-
-So the mode-3-end release tracks SCX with the correct slope and its offset is
-pinned; the age ladder's failing instant was elsewhere — **line 0 and the
-LCD-enable line**. Aligning the two traces read by read (SameBoy: a
-`read_vram`/`read_high_memory` tracer; ours: a `Bus::read` trace, both keyed by
-read index — the program flow is identical) puts every miss on line 0: the
-ladder's line-0 read at the line-1 open position (SCX 3, our dot 256, SameBoy
-`cfl=260`) is open in SameBoy and was blocked here, and the LCD-enable line's
-SCX 1 read (our dot 252, SameBoy `cfl=260` with the line's `+8` augment) the
-same. `eager_access_released` was scoped to lines 1..143 and off the
-LCD-enable line, so both fell through to the later `line_render_done` release.
-SameBoy runs one render end for every line 0..143, the LCD-enable line jumping
-into it at `mode_3_start`, so the release now covers both. That lifted
-`vram-read-dmgC` [Dmg], `vram-read-ncmBCE` [Cgb], `oam-read-dmgC-cgbBC` [Dmg]
-and `oam-read-ncmBC` [Cgb].
-
-The `oam-write` rows miss on line 0 the same way, from the write side
-(SameBoy `write_high_memory` trace vs ours, write by write, on
-`oam-write-cgbBCE`):
-
-* the next frame's line-0 write at the line start (our dot 0) is dropped by
-  SameBoy — its line loop raises `oam_write_blocked` at every CGB line start,
-  line 0 included — where a gambatte-derived exception
-  (`oamWritable`'s `ly >= 143` arm) let it land here;
-* the LCD-enable line's mode-0-edge write (SCX 1, our dot 252) lands in
-  SameBoy; our LCD-enable write lock held to `line_render_done` instead of
-  lifting at the shared render-end release.
-
-Both fixed; that lifted `oam-write-ncmBCE` [Cgb]. `oam-write-dmgC` [Dmg] was
-not a timing miss at all: every write landed or dropped where SameBoy's did,
-but SameBoy's line-start write ALSO copied the written row into row 0 (the
-scan's row-0 glitch, see `ppu-render.md` § DMG OAM corruption bug), and the
-ladder reads the whole OAM block back.
-
-Double speed repeated the line-0 story on its own release,
-`ds_lineend_open`: a closed form (`dot >= 254 + SCX&7`) scoped to lines
-1..143. Re-expressed against the render's flip (`read_pos_hd >=
-2 * projected_flip_dot() + 2` — identical on a steady bare line, whose DS flip
-is `255 + SCX&7`) it covers line 0 and the LCD-enable line, whose DS release
-sits at dot `252 + SCX&7` in our frame (SameBoy `cfl` 261 with the line's `+8`
-augment). That lifted `vram-read-cgbBCE` [Cgb] and `oam-write-cgbBCE` [Cgb],
-and retired the DS half of the CGB `254 + SCX&7` VRAM closed form.
-
-Still open:
-
-* `oam-read-dmgC-cgbBC` [Cgb] missed two double-speed accesses per SCX, both
-  where our OAM lock started early. The LCD-enable line's mode-3-edge read
-  (our dot 78; SameBoy `cfl=78`, still inside `GB_SLEEP(34, 2)` with
-  `oam_read_blocked = false`): SameBoy raises the lock at one PPU instant at
-  both speeds, and a double-speed cc+0 read samples 2 dots later than a
-  single-speed one, so the lock now compares `read_pos_hd` against
-  `2 * GLITCH_MODE3_START + 8` — dot 78 single speed, 80 double (this also
-  lifted gambatte `enable_display_ly0_oambusy_read_ds_1` [Cgb]). And the next
-  frame's line-0 line-start read (our dot 0): SameBoy's line loop raises
-  `oam_read_blocked` only after `GB_SLEEP(35, 2)` + `(6, 1)` on every line,
-  line 0 included, which `cgb_linestart_oam_open` modelled for lines 1..143
-  only.
-* `stat-mode-dmgC-cgbBC` [Dmg] fails three FF41 rungs on the LCD-enable line
-  (SCX 1 +1, SCX 5 +2, SCX 9 +1): SameBoy's STAT mode bits drop to 0 at the
-  same render end as the access release above, but arm 8 of `vis_exit_hd`
-  (`bare_sprite_free`) excludes the LCD-enable line, so the read falls back to
-  the native mode. Letting arm 8 cover that line passes the row but trades
-  `gambatte/enable_display/ly0_late_scx7_m3stat_scx1_2` [Dmg]+[Cgb] (fixed)
-  against `..._scx1_1` [Cgb] (broken): on the CGB LCD-enable line our render
-  does not catch a mid-line SCX=7 write that SameBoy catches (SameBoy CGB
-  catches the write at `cfl=92`, misses it at 96; DMG catches 91, misses 94 —
-  ours catches neither on CGB, the SS CGB SCX commit carries an 8 hd render
-  debt where DMG's LCD-enable line carries 0). The write-commit debt that
-  separates all seven `ly0_late_scx7_*` rows on both models is not derivable
-  from SameBoy's conflict class (`GB_CONFLICT_READ_OLD` CGB vs
-  `SCX_DMG_AND_CGB_DOUBLE` DMG, plus DMG's 1-dot LCD-enable sleep, gives 6 hd,
-  which breaks `scx1_1` [Cgb]), so it is parked rather than swept.
-
-## Frame-0 m2 pulse count — one edge where hardware has 144
-
-Six `*_count_*` rows that SameBoy **at CGB-C** passes miss their expected value
-by exactly `0x90` = 144, one per visible line: `ours 01 want 91`,
-`ours 00 want 90`. The screen shows our counter stuck at its first value, so we
-are not off by an edge — we emit a SINGLE m2 pulse for the whole frame where
-hardware emits one per line.
-
-Which round fails is keyed to the sub-dot phase the LCD is enabled at, and it
-inverts with speed: in single speed round 1 fails and round 2 passes
-(`enable_display/frame0_m2stat_count_{1,2}`), in double speed round 1 passes
-and round 2 fails (`..._ds_{1,2}`). The `[Dmg]` legs all pass, so it is CGB-only.
-
-Rows: `enable_display/frame0_m2stat_count_1`,
-`lcd_offset/offset1_lyc99int_{m0stat_count_scx2,m2stat_count}_ds_2`,
-`lcd_offset/offset3_lyc99int_{m0stat_count_scx1,m2stat_count,m3stat_count}_2`.
-
-Start at `stat_irq.rs::m2_pulse_fires`: the per-line pulse requires
-`en & STAT_SRC_HBLANK == 0`, so a run with both sources enabled routes every
-per-line event away and can leave only the one edge the level itself produces.
-Confirm against each ROM's own enable setup before touching it — the same
-predicate is what pins the `m2int_m0irq_*` and `lycm2int` rows.
+The ladder's accesses are measurable with `GameBoy::ppu_scan_pos` (read-only
+`&self`) plus `SLOPGB_OAMHL=1` on the `probe_statread` example, which traces
+every instruction executed while HL points into OAM (the ladders reach OAM
+through `(hl)`). Rungs decode with `age_decode.py`.
 
 ## The CGB-C LYC invalid-gap (resolved by the derived timeline)
 
 SameBoy's `GB_STAT_update` clears STAT bit 2 for the invalid `-1` LY on CPU
-CGB C at single speed, a read-side gap the earlier read-law LYC table
-(`ppu/lyc.rs`, deleted 2026-12-07) did not have; adding it there was a
-4-for-8 trade and was not adopted. The derived timeline places the previous
+CGB C at single speed, a read-side gap the earlier read-law LYC table did not
+have; adding it there was a 4-for-8 trade and was not adopted. The derived timeline places the previous
 line's flag clear at `p (1, 2]` (`line_clock::lyc_flag`) and runs the
 wilbertpol `-C` LY/LYC builds on the later revisions, which resolves the
 conflict ([`line-start-timeline.md`](line-start-timeline.md), "Contradictions
 found while implementing").
 
 ## Mode-0 end-of-line event grid
-
-(The formerly **PARKED** flip/IF split, re-derived jointly.)
 
 - The visible flip **AND** the mode-0 IRQ source rise together, via a stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`).
 - `pipe end = 256 + SCX%8 + penalties` stays the HDMA/palette anchor.
@@ -526,27 +334,24 @@ found while implementing").
 | default / bare lines | pipe end −2 (bare lines flip 2 early) |
 | double speed, window-stalled lines | pipe end −1 |
 | DMG window-aborted lines | pipe end −0 |
-| sprite-laden DMG lines | pipe end −3 |
+| sprite-laden lines, either model | pipe end −3 |
 
-- Sprite-line flips stay on their **mooneye-frozen dots** while the pop grid sits one dot later (mealybug `bgp_change_sprites`/`obp0_change` pin the pixels).
+- Sprite-line flips stay on their **mooneye-frozen dots** while the pop grid sits one dot later (mealybug `m3_bgp_change_sprites`/`m3_obp0_change` pin the pixels).
 
-### First OBJ fetch cost
+### OBJ fetch cost
 
-| Target | Cost |
-|---|---|
-| DMG blob | 6 dots |
-| CGB-C | 5 dots |
+Every object fetch costs 6 dots on both families, the line's first included
+(`OBJ_FETCH_DOTS`; [`ppu-render.md`](ppu-render.md), "CGB single speed:
+SameBoy's object fetch").
 
 ### LCD-enable glitch line
 
 - Starts its pipe at **dot 82** (VRAM/OAM blocking still 78): flip/IRQ at **252+SCX%8**.
-- **CGB palette RAM locks at 81, not 78** (2026-08-02) — the anchor plus the same
-  `PAL_M3START_OPEN` grace the normal dot-84 anchor gets on shifted frames
-  (`Ppu::pal_ram_blocked`). `enable_display/ly0_late_cgbp{r,w}{,_ds}_1` access at
-  dot 80 and want the palettes OPEN (read `$55` / write landed); their `_2`
-  siblings access at 84 single speed and 82 double speed and want them locked.
-  That brackets the lock to **81..=82** and only 81 is a derived value; a ROM
-  accessing at exactly 81 would split it. Scores **+4/−0**; unit test
+- **CGB palette RAM locks two dots before another line's lock**, as its mode 3
+  starts (`Ppu::derived_pal_blocked`).
+  `enable_display/ly0_late_cgbp{r,w}{,_ds}_1` access at dot 80 and want the
+  palettes OPEN (read `$55` / write landed); their `_2` siblings access at 84
+  single speed and 82 double speed and want them locked. Unit test
   `cgb_glitch_line_palette_lock_trails_the_anchor`. The VRAM and
   OAM predicates keep 78 — `ly0_late_vramr_{1,2,3}` and `ly0_late_oamw_{1,2}`
   pass on both speeds with the unchanged anchor, so the grace is palette-only.
@@ -571,10 +376,5 @@ found while implementing").
 
 - gbmicrotest `hblank_int`/`int_hblank`(+`halt`)/`ppu_sprite0`/`win*`/`sprite4` grids (+63 rows).
 - mooneye `intr_2_mode0_timing`(+sprites)/`hblank_ly_scx-GS`/`lcdon-GS`.
-- gambatte `window`/`m0enable`/`bgtile*` (+117 rows net of documented residuals).
+- gambatte `window`/`m0enable`/`bgtile*` (+117 rows).
 - mealybug photos untouched (+2 legs).
-
-### Parked / documented swaps
-
-- Residual ±1-dot conflicts (gambatte `m2int_m0irq_scx2`/`5`-chained reads vs the gbmicrotest `_if` grid, DS sub-phase rows, wilbertpol 2016 `_nops` chains) are **documented swaps** in the baselines — **do not chase** them without sub-dot IF-flop modeling.
-- **Parked:** the wilbertpol `_nops` chains in particular flip canonical `intr_2_mode0_timing` when chased.

@@ -24,8 +24,9 @@ write-only and NR14 reads back bit 6 only, so `boot_hwio` cannot see this — th
 ladder is the only oracle.
 
 **`PostBootState::beep_duty_advance`** (2 MHz cycles, applied to channel 1 alone
-after the warmup; the DMG-cart value on CGB, half of `cgb_cart_cut` subtracted
-for a CGB-flagged cart, as the whole is from `lcd_phase_dots`). DMG 860,
+after the warmup; the DMG-cart value on CGB, plus half the hand-off `tail`
+of `interconnect/boot.rs` — −0x7DC T-cycles for a CGB-flagged cart — whose
+whole the LCD warmup takes). DMG 860,
 CGB/AGB 1300: the ladder's CGB rows are CGB-flagged carts and pin
 `1300 - 0x7DC / 2 = 294`. The beep is the hwio
 replay's own trigger, so on CPU CGB C it runs the one 2 MHz cycle ahead that

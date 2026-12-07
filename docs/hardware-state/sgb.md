@@ -317,7 +317,7 @@ point (`load_sgb_bios`) is likewise gated: the audio path needs a filled
 coprocessor slot (`Model::Sgb`/`Sgb2`-only), and the two border/palette
 seams route through `SgbView` (reached only through `Some`). Verified:
 `golden_fingerprint` **passes byte-identically** (`SLOPGB_REQUIRE_ROMS=1`);
-mooneye 439/439; core lib + frontend tests green; clippy `-D warnings` clean.
+mooneye 559/559; core lib + frontend tests green; clippy `-D warnings` clean.
 
 ## Tests
 

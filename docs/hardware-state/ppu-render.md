@@ -22,19 +22,15 @@
   family green: 20/20 DMG, 20/20 CGB. Unit test:
   `oam_scan_obj_size_sample_lags_the_commit_on_dmg`.
 - The *fetch*-time LCDC.2 re-read happens once per object plane, on the plane's own read dot (`sprite_plane_reads`, see "Object planes read LCDC.2 on their own dots").
-- Parked, measured: the seven `late_sizechange*_ds_1` rungs. In double speed the
-  `_1` rung writes FF40 one dot after the entry's latch (latch 3, write 4; latch
-  81, write 82) and the reference still latches the NEW height — in BOTH write
-  directions, so it is not the CGB OR. The `_2` rungs (write at latch + 3) want
-  the OLD height and already pass. So the reference has the write visible to the
-  scan from the START of its double-speed M-cycle, where our FF40 `eff` commit
-  lands at the M-cycle END. No lag or OR of past views can reach it: the value
-  the latch needs is in our future. Fixing it means moving the DS FF40 commit a
-  dot earlier, which is a global render change, not a scan-local one.
-  All seven are bucketed EXCEED — SameBoy misses them too.
+- Double speed: the scan reads the live bit alone. Entry `n` takes an LCDC.2
+  write sampled at `p = 3 + 2n` and misses one at `5 + 2n`, shrinking or
+  growing — the single-speed cut-off in `p` (gambatte
+  `late_sizechange{,_sp00,_sp01,_sp39}_ds_{1,2}` and
+  `late_sizechange2_sp{00,01,39}_ds_{1,2}` [cgb04c]). Unit test:
+  `ds_obj_size_write_reaches_entry_n_when_sampled_by_p_3_plus_2n`.
 - While OAM DMA owns OAM (running, or halt/stop-frozen) the scan latches `$FF` — a disabled sprite (`Ppu::oam_dma_active`, edges = gambatte startOamDma/endOamDma: the first byte's cycle still latches real OAM; the disconnect outlives the last copy by one M-cycle). In both speeds this is gambatte's window, two and 162 M-cycles after the FF46 write (memory.cpp: the FF46 handler sets `oamDmaStartPos_ = oamDmaPos_ + 2`, `updateOamDma` calls `startOamDma` at write cc + 8 and `endOamDma` at + 648).
 
-Parked: the late_sp `_ds` rows are not a half-dot race — they miss by one whole double-speed M-cycle at both edges, the late double-speed write (see "CGB fetches with LCDC.1 clear" below). strikethrough's 7-px residue is an undocumented glitch sprite (see `smallsuites.rs`) — don't chase it.
+The cgb04c-only late_sp rows run on the post-boot LCDC `$91` (objects off) and still read an object-length mode 3: CGB fetches objects whatever LCDC.1 says (see "CGB fetches with LCDC.1 clear" below). strikethrough's 7-px residue is an undocumented glitch sprite (see `smallsuites.rs`) — don't chase it.
 
 ## Window machine
 
@@ -68,69 +64,23 @@ Parked: the late_sp `_ds` rows are not a half-dot race — they miss by one whol
 - A WX match while drawing injects one color-0 pixel when it lands on a window tile boundary (mealybug "reactivation").
 - WX=0 start adds `SCX&7+1` discards.
 
-#### Measured, NOT landed: the double-speed WX render-commit class (2026-08-03)
-
-At single speed WX (FF4B) carries its own render-commit debt (12, against the
-uniform 8) because "its render stage is the smallest, so it needs the largest
-debt to reach the WX activation comparator" (`regs/stage.rs`). Double speed has
-no WX arm — everything takes the uniform 4. Giving it one, `0xFF4B => 8`, scores
-**+2/−0** on the full collection: `window/late_wx_ds_2` and its pixel-exact
-`window/on_screen/late_wx_ds_2` sibling.
-
-The scenario, probed from the ROM: WY=0 and WX=7 are set in VBlank with the
-window enabled, so the window matches at screen x 0; then on line 1 WX is moved
-to 255 mid-mode-3, at dot 92 (`_1`) or 94 (`_2`). At dot 92 the write still
-suppresses the window (the FF41 read at dot 258 wants mode 0); at dot 94 it does
-not, and the extended mode 3 is what the read sees. Our uniform-4 commit lands
-early enough to suppress in both.
-
-**Not landed for want of a pin.** Five reproductions were built; none
-discriminates. Against a bare `Ppu`: replaying the ROM's write order leaves
-`render.win_active` false at both dots, and probing the `eff.wx` commit dot
-directly shows no difference between debt 4 and 8 — writes straight to `Ppu`
-never reach the staged-commit path. Through the **interconnect** (which does
-reach it, `interconnect_tests`): arming the window right after the enable makes
-line 1 the glitch line's successor and both dots read mode 0 (the fix changes
-nothing); arming from VBlank so line 1 is an ordinary line of a running frame
-overshoots the other way and both dots read mode 3, losing the `_1` arm the ROM
-pins. The deadline evidently depends on further line state the replay does not
-carry — the window having already run on earlier lines, and whatever the
-suite's `_1`/`_2` share beyond WY/WX/LCDC.
-
-So the constant is corpus-fitted only. Landing it needs the ROM's own state
-reproduced (drive the actual `late_wx_ds` kernel, or diff its full render trace
-against the replay to find the missing term) — not a sixth guess at the setup.
-
 ### WY sampling
 
-- Discrete weMaster sampling at dots 450/454 (+1 DMG) and line-0 dot 2.
-- Plus a live compare against `wy2`, which lags the write per model:
+- The window-Y latch is SameBoy's frame-sticky `wy_triggered`, set by
+  `Ppu::wy_check` when the window is enabled and WY equals the line. The
+  compare runs every fourth dot from the LY change
+  (`line_clock::wy_compare_dot`; CGB skips line 0's first), so a mid-line WY
+  write still reaches this line's window; a CGB WY write or LCDC.5 enable
+  lands two dots after its M-cycle ends (`Ppu::wy_check_scheduled_tick`).
+  Rules and evidence in [`ppu-window-wy.md`](ppu-window-wy.md).
 
-  | Model | `wy2` write lag |
-  |---|---|
-  | DMG | 2 dots |
-  | CGB | 6 dots |
-  | ds (double-speed) | 5 dots |
+### Mid-mode-3 palette writes
 
-- DMG: a palette register reads `old | new` on the dot its write is sampled on (`p`; the pixel popping on that dot) and the written value from the next, the dot an LCDC write lands on (`line_clock::dmg_palette_blend_lag`). Read off the mealybug `m3_bgp_change` DMG-blob photograph: pulses to a darker shade are thirteen pixels wide, to a lighter one eleven. Both clocks stage it that way: the earlier `2 + (dot & 1)` stage had a parity term that never fired, a DMG write M-cycle always starting on an even dot (no odd stage in the gbtr corpus on either clock, nor in mooneye on the default one), and is gone.
-- DMG, derived clock: the first pixel is latched after the write of its own dot. It shows a palette write's value where any other pixel shows the blend, and an LCDC.0 write a dot ahead (`Ppu::first_pixel_latch`): age `m3-bg-bgp-dmgC.png` lines 9, 21, 32, 44, gambatte `dmgpalette_during_m3_scx1_4` [dmg08], mealybug `m3_lcdc_bg_en_change` (DMG-blob photograph, lines 16-23). OBP0/OBP1 keep the blend: no capture has an object-palette bit falling on pixel 0, so the latch is BGP's alone.
+- DMG: a palette register reads `old | new` on the dot its write is sampled on (`p`; the pixel popping on that dot) and the written value from the next, the dot an LCDC write lands on (`line_clock::dmg_palette_blend_lag`). Read off the mealybug `m3_bgp_change` DMG-blob photograph: pulses to a darker shade are thirteen pixels wide, to a lighter one eleven.
+- DMG: the first pixel is latched after the write of its own dot. It shows a palette write's value where any other pixel shows the blend, and an LCDC.0 write a dot ahead (`Ppu::first_pixel_latch`): age `m3-bg-bgp-dmgC.png` lines 9, 21, 32, 44, gambatte `dmgpalette_during_m3_scx1_4` [dmg08], mealybug `m3_lcdc_bg_en_change` (DMG-blob photograph, lines 16-23). OBP0/OBP1 keep the blend: no capture has an object-palette bit falling on pixel 0, so the latch is BGP's alone.
 - Eight gambatte `dmgpalette_during_m3` ROMs [Dmg] differ from that rule by the blend pixel of their `$FF` → `$00` write and nothing else: a `_dmg08.png` is gambatte's own single-instant frame, not a capture, and cannot hold the blend the photograph shows. The four `halt/lycint_dmgpalette_during_m3` ROMs have only an untagged `.png` that `Model::Cgb` reproduces pixel for pixel (CGB HALT wake, CGB palette instant). All twelve are exempt from the gambatte matrix (`tests/gbtr/gambatte/dmg_palette.rs` lists them with the evidence). Evidence and row tables: [`line-start-timeline.md`](line-start-timeline.md), "Palette writes on the DMG".
-- CPU CGB D/E (`Model::CgbE`, `Model::Agb`), derived clock, single speed: a palette write shows one pixel earlier than on CPU CGB C — see [`line-start-timeline.md`](line-start-timeline.md) "CGB E and the AGB".
+- CPU CGB D/E (`Model::CgbE`, `Model::Agb`), single speed: a palette write shows one pixel earlier than on CPU CGB C — see [`line-start-timeline.md`](line-start-timeline.md) "CGB E and the AGB".
 - WX commits to the pipeline 1 dot later than the palette strobe (`stage_write` FF4B dots+1, pinned by m3_wx_4/5/6_change).
-- The shadow WY trigger's extend deadline (`Ppu::win_extend_deadline`, consumed
-  by `win_extends_sb`) is `wx_match_dot + discard + phase`. The discard is the
-  fine scroll the window's own fetch waits out — `hunt_fine`, the value the
-  comparator locked in, so a late SCX rewrite that missed the hunt does not
-  count — and it applies only to a **WX >= 7** window; a low-WX window is already
-  fetching through the prefill. Phase: +1 CGB single speed, +2 CGB double speed,
-  −3 on the DMG family (whose shared LYC=153 ISR fires one M-cycle earlier off
-  the dot-4 emission decouple). Pinned by the gambatte
-  `arg/late_wy_FFto2_ly2{,_scx2,_scx3,_scx5}{,_ds}` sweep — the WX match sits at
-  dot 97 on every rung, the rungs step the WY write 4 dots apart, and the split
-  moves one whole rung later at SCX 5 while SCX 0/2/3 share theirs — plus
-  `arg/late_scx_late_wy_FFto4_ly4_wx00`, which writes SCX 4 under a WX 0 window
-  and keeps the SCX-0 split. Unit test:
-  `window_extend_deadline_tracks_the_fine_scroll_only_above_wx7`.
 
 ## Mode-3 fetch grid
 
@@ -153,71 +103,13 @@ against the replay to find the missing term) — not a sixth guess at the setup.
   `window/late_wx_scx{3_2,5_1}` [dmg08] references (OBJ off) were captured on
   a unit whose power-on OAM puts entry 37 (Y=14) on lines 0-5. Unit test:
   `dmg_obj_off_frame_ignores_power_on_oam`.
-- **CGB:** the bit must have been set for all of `F-4..=F` around a sprite's
-  fetch trigger dot `F` for the fetch to start (`OBJ_ENABLE_LAG` = 4 dots,
-  `Ppu::obj_fetch_enabled`, off the per-dot `obj_en_lag` history); once
-  started, the fetch always runs to the end — SameBoy aborts on `!GB_is_cgb`
-  only (memory.c:1562) — and the pixels are gated at the pop. Mealybug
-  `m3_lcdc_obj_en_change_variant` [Cgb] line 128 clears LCDC.1 four dots into
-  an X 16 fetch and keeps the full stall. Unit test:
-  `obj_enable_window_straddles_the_sprite_fetch_trigger`.
-- **CGB fetches with LCDC.1 clear — hardware-confirmed, blocked (2026-12-05).**
-  The gambatte `oamdma/late_sp*_ds`, `oamdma_late_speedchange_stat` and
-  `sprites/late_disable_ds` ROMs never set LCDC.1 (LCDC stays the boot `$91`),
-  yet their cgb04c wants need the object's mode-3 penalty: `late_sp00x_ds_2`
-  and `oamdma_late_speedchange_stat_2` want mode 3 at a dot a bare line has
-  already left. Fetching regardless of LCDC.1 on CGB (the SameBoy rule; the
-  CGB abort window off) scores +7/−3: it lifts `oamdma_late_speedchange_stat_2`,
-  `sprites/late_disable_ds_1`, `sprites/enable/late_disable_ds_3`,
-  `late_sp{00,01,39}x_ds_2` and `late_sp39x_4`, and loses
-  `late_sp{00,01,39}x_ds_1`, which passed only because the object never
-  fetched. Those three race the OAM-DMA scan disconnect against entry 0's
-  latch (dot 3): with the fetch live, the disconnect starts one double-speed
-  M-cycle too late there. Our window opens with the third M-cycle after the
-  FF46 write (the `_ds_1` write lands at line 3 dot 0, the window on the dot
-  5-6 cycle) and the cgb04c want needs the second (dots 3-4); the `y` siblings
-  show the same one-cycle lag at the window's end. Opening the double-speed
-  window one M-cycle earlier at both edges makes it +10/−0, but the
-  single-speed `late_sp*` pairs pin the third-cycle start (write at line 2 dot
-  448, window from the line 3 dot 1-4 cycle), so no M-cycle count serves both
-  speeds on our frames. Not shipped.
-
-  Re-measured (2026-12-05), with entry 0 latching on dot 3 and the FF46 write
-  at the END of its M-cycle (tick-then-access), in half-dots after the write:
-
-  | pair | writes (`_1` / `_2`) | the cgb04c wants need the edge at | ours |
-  |---|---|---|---|
-  | `late_sp00x_{1,2}` (start) | L2:448 / L2:452 | 14..21 | 16 |
-  | `late_sp00x_ds_{1,2}` (start) | L3:0 / L3:2 | 2..5 | 8 |
-  | `late_sp00y_{1,2}` (end) | L2:264 / L2:268 | 1294..1301 | 1296 |
-  | `late_sp00y_ds_{1,2}` (end) | L2:136 / L2:138 | 642..645 | 648 |
-
-  The window length (160 M-cycles) is right at both speeds; only its anchor to
-  the write differs: two M-cycles at single speed, one in double speed. No rule
-  of the form `k M-cycles + c half-dots` after the write fits both speeds
-  except one that only touches the double-speed boundary (`3 M − 7`), and the
-  "4–7 half-dots before the end of the byte-0 copy cycle" lead measured in
-  SameBoy's frame does not survive into ours: SameBoy latches entry 0 16 / 4
-  half-dots after the `_1` write (single / double speed), we latch it 22 / 6
-  after, so against the latch our two speeds' writes sit 4 half-dots apart
-  from where SameBoy puts them (the cc+0 split in cpu-interrupts.md), and
-  any DMA-side constant would have to be speed-keyed to absorb that. Scores,
-  with the CGB fetch rule on:
-
-  | window | gbtr |
-  |---|---|
-  | as now | +7/−3 (the three `x_ds_1`) |
-  | double speed one M-cycle earlier at both edges | +10/−0 — a speed-keyed fit |
-  | the copy cycles only, both speeds (one M-cycle after the write, to one after byte 159) | +9/−16: every single-speed `late_sp{00,01,02,39}{x,y}_2` [Dmg]+[Cgb] |
-
-  Our window is already gambatte's in both speeds (startOamDma at write cc + 8,
-  endOamDma at + 648, memory.cpp), so the miss is the write, not the DMA: the
-  double-speed pairs need the FF46 write's effect one double-speed M-cycle
-  earlier, which is exactly what the parked `late_sizechange*_ds_1` rungs above
-  need from an FF40 write. Both families land with the double-speed write
-  frame (or the single-speed dispatch frame, if that is the side that moves —
-  then the copy-cycles window above becomes the uniform one). The CGB fetch rule
-  rides with them.
+- **CGB fetches with LCDC.1 clear.** CGB always fetches a line's selected
+  objects; LCDC.1 only hides their pixels at the mixer (`output_pixel`), so
+  mode 3's length does not depend on it (`Ppu::obj_fetch_enabled`). Ten
+  cgb04c rows read an object-length mode 3 with the bit clear and none reads
+  a short one: `sprites/late_disable_ds_1` (clear since VBlank),
+  `sprites/enable/late_disable_ds_{3,4}` (cleared a line earlier), and the
+  `oamdma/late_sp*` rows, which never set it (LCDC stays the boot `$91`).
 - Sprites with OAM X 0-7 fetch during the pause-aware prefill walk (`prefill_pos`), freezing the SCX hunt (gambatte spx0/spx1); penalty math unchanged (mooneye tables frozen).
 - An OAM **X 0** object's alignment penalty ignores SCX&7: SameBoy's `x_for_object_match` reads 0 across the whole fine-scroll discard (positions -16..-9), so the object is matched at the first mode-3 slot, with the fetcher at the start of its tile, and the SCX&7 discard follows — the line grows by exactly SCX&7. X 1-7 objects match after the discard and keep the `X + SCX` phase. Measured on age `stat-mode-sprites-dmgC-cgbBCE` (lines 8-15 carry an X 0 object and SCX = LY: SameBoy's flip moves one dot per line, ours sat flat at the old `5 - SCX` penalty); it also lifts wilbertpol `intr_2_mode0_timing_sprites_scx1/scx4_nops` (6 models each) and moves gbmicrotest `ppu_spritex_vs_scx` from 2122 to 764 pixels off SameBoy's frame. Unit test: `x0_sprite_penalty_ignores_fine_scroll`.
 - The OBJ **alignment** penalty is measured off whichever tile grid the fetcher
@@ -280,8 +172,8 @@ and the fine-scroll discard / mixer / attribute paths are all ruled out
 
 `bgtiledata_spx09_ds_4` [Cgb] is the same shape and the same verdict: 16 px,
 ours white against the reference's `$986098`, with every palette the ROM writes
-holding greys. Both rows stay baselined (nothing to fix, nothing to exempt on
-this evidence).
+holding greys. Both rows pass: the gambatte suite starts CGB-flagged carts on
+the reference unit's OBJ palette RAM ("Lifted in the harness", below).
 
 `docs/sameboy-port/tools/pixel_gate.py` separates this class mechanically —
 it re-ranks OUR frame against the reference the way `classify_pixel.py` ranks
@@ -315,7 +207,7 @@ render SameBoy's frame pixel for pixel. The port (`Ppu::dmg_lcdc_write_conflict`
 - **The mixer gates OBJ pixels on that view at the pop** (display.c:706), on
   both families now.
 - **The DMG object fetcher reads LCDC.1 once, on its trigger dot**
-  (display.c:1986), not over the CGB's `OBJ_ENABLE_LAG` window. A clear that
+  (display.c:1986). A clear that
   reaches a running fetch aborts it (memory.c:1561): the pipeline pops again
   on the clear's own dot, having paid the dots spent. Only the first object at
   a position is abortable, for all but its last dot (`during_object_fetch` is
@@ -356,13 +248,11 @@ SameBoy's pop takes BGP from `s + 7`):
 | SCX, SCY | `L` (`GB_CONFLICT_READ_OLD`) | the fetch step's first dot |
 | LCDC (all render bits) | `L` (`GB_CONFLICT_LCDC_CGB`) | map select: the step's first dot; tile-data area: the read dot; BG/OBJ enable: the pop |
 
-What this deleted: the `6 + 2*parity` palette debt, the DMG-compat OBJ
-palette's even-dot anchor and the SCY `2 + parity` stage on CGB single speed
-(now a flat 12 / 14 half-dots, `Ppu::stage_write`),
-the split LCDC view (`RENDER_LCDC_MAP_DELAY` / `RENDER_LCDC_DATA_STAGE`, one
-landing dot now, `line_clock::lcdc_pipe_lag`), the sprite-line and bare-line CGB leads in
-`map_scx_formed` (0 / 2) and `map_scy_formed` (1 / 2), and the CGB object-fetch
-abort (`abort_obj_fetch`).
+So on CGB single speed the palettes, the DMG-compat OBJ palettes and SCY
+stage at a flat 12 / 14 half-dots (`Ppu::stage_write`), every LCDC render bit
+lands on one dot (`line_clock::lcdc_pipe_lag`), `map_scx_formed` and
+`map_scy_formed` carry no sprite-line or bare-line CGB lead, and a CGB object
+fetch is never aborted (only the DMG family aborts, `dmg_abort_obj_fetch`).
 
 **The one place hardware is not SameBoy: the tile-data area bit.** SameBoy
 forms the tile-data address on the step's first dot, so a 0→1 LCDC.4 write
@@ -379,7 +269,8 @@ grid"). Lifted: mealybug `m3_bgp_change_sprites`, `m3_lcdc_obj_en_change_variant
 and `m3_scy_change` [Cgb], `cgb-acid-hell` (its (80,68)/(80,69) pixels are a
 `tile_sel` glitch on the high plane after an X 1 object, which the one-dot-early
 grid missed), gambatte `scy_during_m3_spx09_ds_1/_2` [Cgb]; mealybug
-`m3_lcdc_tile_sel_change2` / `_win_change2` [Cgb] move from 427/438 to 95/106 px.
+`m3_lcdc_tile_sel{,_win}_change2` [Cgb] move from 427/438 to 95/106 px (both
+pixel-exact now).
 Unit tests: `render_tests/cgb_fetch.rs`.
 
 ### Double speed: SameBoy's write instants and address dots (2026-12-05, +2/−0)
@@ -435,9 +326,7 @@ the old size. The two earlier attempts (the deferred view at the trigger dot,
 0/0; the OAM-scan height, 0/−3) failed for the same reason: the trigger dot is
 6+ dots before the reads.
 
-An aborted fetch never reads its planes (DMG: `dmg_abort_obj_fetch`); a CGB
-abort completes the reads of objects queued ahead of it at the same position
-on the abort dot (an approximation: only multi-object positions reach it).
+An aborted fetch never reads its planes (DMG only: `dmg_abort_obj_fetch`).
 
 ### SUPERSEDED: DMG-compat OBJ palettes took the DMG commit anchor (2026-08-06, +1/−0)
 
@@ -467,9 +356,9 @@ lines our read dot sat on SameBoy's address-forming dot, on bare lines a dot
 after it. Kept for its measurements.
 
 A mid-mode-3 LCDC write reached the BG fetcher's **map**-select bits (BG bit3 /
-window bit6) one dot after its **data**-select bit on CGB single speed —
-`RENDER_LCDC_MAP_DELAY` 4 against `RENDER_LCDC_DELAY` 3. DMG and double speed
-keep the common dot.
+window bit6) one dot after its **data**-select bit on CGB single speed — a
+4-dot map-view delay against the 3-dot data-view one. DMG and double speed
+kept the common dot.
 
 Derived by pixel-differencing, not swept: `bgtilemap_spx09_{1..4}` [Cgb] put
 their whole error in ONE tile column (x 16-23 on lines 1-15, x 144-151 on line
@@ -479,16 +368,15 @@ candidate scopes score:
 
 | lever | score |
 |---|---|
-| `RENDER_LCDC_DELAY` 3 → 4 (uniform) | +8 / −34 (kills the `bgtiledata_spx*` data-bit rows) |
+| LCDC view delay 3 → 4 (uniform) | +8 / −34 (kills the `bgtiledata_spx*` data-bit rows) |
 | map bits +1 dot, all models/speeds | +8 / −8 (kills the DMG + `_ds` map rows) |
 | **map bits +1 dot, CGB single speed** | **+8 / −0** |
 
 The +8 is `bgtilemap_spx09_{1..4}` [Cgb] plus the four hardware-captured
 mealybug photos `m3_lcdc_{bg,win}_map_change{,2}` [Cgb] — the photo agreement is
-what makes this a law rather than a fit. Unit test
-`cgb_single_speed_map_select_lands_one_dot_after_the_data_bit`.
+what made this a law rather than a fit.
 
-Parked: the rising-late CGB LCDC fetch view — tried and rejected. See the mealybug note below: it fits most `_cgb_c` photo columns but contradicts hardware-captured gambatte bgtiledata spx0B rows. Current law samples `eff` clean at the read dot on both families instead.
+Rejected: the rising-late CGB LCDC fetch view. See the mealybug note below: it fits most `_cgb_c` photo columns but contradicts hardware-captured gambatte bgtiledata spx0B rows.
 
 ### Objects at X >= 168 leave the line bare (2026-12-05, +12/−0)
 
@@ -527,43 +415,8 @@ and 0 are adjacent ranks.) Both `m3-bg-lcdc` and `m3-bg-lcdc-nocgb` [Cgb] are
 now pixel-exact; SameBoy fails the second.
 
 Double speed glitches either direction, see "Double speed: SameBoy's write
-instants" above. The two
-mealybug `m3_lcdc_tile_sel{,_win}_change2` [Cgb] photos (baselined, SameBoy
-fails them too) now show the glitch artifacts one band early. That is the base
-CGB LCDC-view residue in the mealybug note below, not the glitch: both rows were
-already a band off.
-
-### Measured, NOT landed: the fine-scroll hunt latches one M-cycle early on the LCD-enable line (2026-08-06)
-
-`enable_display/ly0_late_scx7_m3stat_scx1_2` (both models, SameBoy passes both)
-is the only failing member of its family, and it is a **render-length** row, not
-a read-frame one. The kernel enables the LCD, writes SCX = 7 late into line 0's
-mode 3, and reads STAT; the `_1`/`_2` rungs move that write by one M-cycle and
-read at the **same absolute instant** (SameBoy `SBREAD ff41 … fp=26311304` in
-both).
-
-| ROM | SCX write | SameBoy at the read | slopgb `hunt_fine` → flip |
-|---|---|---|---|
-| `…_scx1_1` (want 3) | our dot 84 / SB cfl 92 | mode **3** | 1 (old) → 253 |
-| `…_scx1_2` (want 0) | our dot 88 / SB cfl 96 | mode **0** | 1 (old) → 253 |
-
-So SameBoy's hunt still takes the NEW SCX for a write at cfl 92 (mode 3 extends
-by `7`) and keeps the old one at cfl 96. slopgb takes the old value in both, and
-the `_1` rung passes only because its read lands short of our flip anyway. Our
-threshold sits one M-cycle early: `scx0_1` (write dot 80) latches 7 while
-`scx1_1` (write dot 84) latches 1. The latch dot is base-SCX dependent (the hunt
-is a live position comparator — `scx3_1`, also written at dot 84, does take 7),
-so this is a comparator-position fix in `render.rs`, not a constant.
-
-**Refuted, measured — do not retry:** delaying the glitch line's hunt start by
-one dot (`mode3_dot >= 6` when `glitch_line`). It leaves `scx1_2` at `87` on
-both models and costs `scx3_2` [Dmg] (84 → 87), because the row needs *two*
-coupled changes, not one: the write at dot 84 must take the new SCX (lengthening
-`scx1_1`'s mode 3, which our model shares with `scx1_2`) **and** the old-value
-enable-line flip must land at or before 252 so the read at dot 248 sees mode 0
-under the glitch line's 4-dot `early_lead`. Both need SameBoy's enable-line
-mode-3 entry and flip measured per (base SCX, write dot) first — that
-measurement, not another knob, is the next step here.
+instants" above. The two mealybug `m3_lcdc_tile_sel{,_win}_change2` [Cgb]
+photos are pixel-exact (SameBoy fails them).
 
 ## Mealybug ppu state
 
@@ -573,7 +426,7 @@ Status of the `m3_*` ppu_state tests:
 |---|---|
 | Pixel-perfect | every leg with a reference (`_dmg_blob` for [Dmg], `_cgb_c` for [Cgb]) |
 
-On the derived line clock the mid-mode-3 LCDC legs follow one rule: the write
+The mid-mode-3 LCDC legs follow one rule: the write
 reaches the pixel pipeline on one dot per model (`line_clock::lcdc_pipe_lag`)
 and each consumer reads it at its own step. A CGB fetch step, BG or object,
 forms its address a dot before its read; an LCDC.4 change landing on a read
@@ -584,8 +437,7 @@ write a dot before the rest. The photos behind each cut-off are tabulated in
 writes"; that section replaces the per-speed delays and the SameBoy-shaped
 notes on LCDC.0, LCDC.2 and the single-speed `tile_sel` glitch further up
 this file, which describe the line clock that preceded the derived one (since
-deleted). What `multiple_wx` [Dmg] still
-needs is under "Not derived in this pass" there.
+deleted).
 
 ## DMG OAM corruption bug
 
@@ -704,11 +556,10 @@ lead 0 and costs `spx08_1`/`_3`).
 
 ## Mid-mode-3 SCX and the BG map column (single speed CLOSED 2026-07-30)
 
-Single-speed status: every row in this cluster passes except
-`scx_during_m3_spx2 [Cgb]`, which is a CGB OBJ-palette value divergence, not a
-fetch or timing row (see the last section). The `_ds_` ladder is **not** class A
-— 27 of its rows fell to whole-dot terms on 2026-07-31, see
-"The double-speed ladder, mostly closed" below.
+Status: every row in this cluster passes at both speeds. `scx_during_m3_spx2
+[Cgb]` was a CGB OBJ-palette value divergence, not a fetch or timing row (see
+the last section). The `_ds_` ladder fell to whole-dot terms, see "The
+double-speed ladder" below.
 
 The BG tile-map column is derived from the pixel output position, not from a
 tile counter. SameBoy `display.c` `GB_FETCHER_GET_TILE_T1` forms it as
@@ -745,7 +596,7 @@ Landed in three passes, each zero-regression with golden drift confined to
 SCX-named ROMs: **48 rows** (the position form + the CGB/DMG anchors), **+20**
 (the ring lead and its sprite gate), **+20** (the DMG pre-output lead and the
 never-matched-hunt column holdback, 2026-07-30). The single-speed half of the
-cluster is now closed; the `_ds_` half is class A.
+cluster is now closed; the `_ds_` half followed (below).
 
 ### The equivalence check (use this for any future work here)
 
@@ -926,10 +777,9 @@ passes and `ds_2` fails, so hardware honours the write at 237 and ignores the
 one at 241.
 
 Keying the lead on that phase was built and swept anyway — every 8-bit mask over
-`(dot - scx_any_dot) & 7` scores at best 20/48, i.e. never better than no lead.
-(Note `scx_write_dot` is useless as the key: it only latches when `SCX & 7`
-changes, and `scx_0060c0` never moves the fine bits. A separate `scx_any_dot`
-was added for the sweep and reverted.)
+the phase of the last SCX write's dot scores at best 20/48, i.e. never better
+than no lead. (`scx_write_dot` is useless as the key: it only latches when
+`SCX & 7` changes, and `scx_0060c0` never moves the fine bits.)
 
 So a discriminator provably exists and its two groups are known, but it is not
 the write's dot phase, the fetch phase, the anchor, or `sb_dsa8`. Five arms
@@ -1051,7 +901,7 @@ The dot-10 line-0 dispatch is **not** this ROM's control-flow fingerprint: the
 next section measures it on every rung of every directory and at both speeds,
 and settles what the references actually want done about it.
 
-### The double-speed ladder, mostly closed (LANDED 2026-07-31, +27 then +7 rows)
+### The double-speed ladder (LANDED 2026-07-31, +27 then +7 rows)
 
 Three whole-dot terms, all double-speed only, found by tracing the tile-number
 read against the SCX write-commit dot and then classifying every leg against
@@ -1154,14 +1004,6 @@ satisfied by the shipped term, so there is no split to chase.
 The shift the references want is therefore in the **write frame**, not the
 interrupt: term 3 above.
 
-#### The rows still failing, and what each needs
-
-| row(s) | shape | note |
-|---|---|---|
-| `old/offset_3/_ds_2` (8 px), `scx_0360c0/_ds_2` (160 px), `scx_0761c0/_ds_5` (8 px) | line 0 only | rungs that still straddle a fetch boundary after term 3 |
-| `scx_0761c0/_ds_6` | first tile, lines 1-143 | its `$61` write commits exactly on the hunt lock dot; see the ground truth below |
-| `old/offset_3/_ds_3` | 2723 px | out of the matrix: a 2007 drawing the `_cgb04c` capture of the same kernel supersedes (`line-start-timeline.md`, "Two pictures of one kernel") |
-
 ##### `scx_0761c0/_ds_6`: ground truth and four refuted levers (2026-07-31)
 
 `colreq` on the `[Cgb]` reference at ly 8 makes this row DISCRIMINATING at the
@@ -1198,11 +1040,9 @@ Four arms built and measured against the 178-row `scx_during_m3` corpus
 So the mechanism is identified — a commit landing ON the resolve dot must reach
 the fetch grid from that dot, the fetch-grid twin of the `dot >= hunt_match_dot`
 ordering term 2 already encodes on the comparator side — but no predicate
-available at *stage* time expresses it. The next attempt should move the
-ordering instead of the debt: sample `scx_ring` after the strobe rather than
-before it, on the lock dot only, and re-score the whole corpus.
+available at *stage* time expresses it. The row passes now.
 
-#### OPEN: the SCY line-0 rungs are a sub-dot separation (derived, 2026-07-31)
+#### The SCY line-0 rungs: no whole-dot debt separates them (2026-07-31; all pass now)
 
 Double speed only — the single-speed half of this cluster is closed by the SCY
 read frame above, which leaves the double-speed lead at 0 and so does not touch
@@ -1257,8 +1097,9 @@ single-speed side fell to a plain 2-dot lead. At double speed an M-cycle is
 2 dots: the rounds step 2 dots, all land on odd dots, and the surviving
 distinction between the two rotation groups is *which half of that dot the write
 took effect in*. That is unrepresentable on a whole-dot clock, which is exactly
-what `baselines/gambatte.txt` class A calls the "CGB double-speed sub-cycle
-phase" floor with the stated lift condition of re-clocking to a half-dot grid.
+what the floor-class index then called class A, the "CGB double-speed
+sub-cycle phase" floor, with the lift condition of re-clocking to a half-dot
+grid.
 
 ~~**Therefore the 39 CGB double-speed rows are class A.**~~ **The conclusion of
 this section is withdrawn — see "RE-OPENED" above.** The six measured arms are
@@ -1340,7 +1181,8 @@ correct: it already yields the right discard (`8 + SCX&7` dropped pixels —
 
 Both laws are **single speed only**. Letting the holdback run in double speed
 scores +3/-1 on the DS ladder — it breaks `old/offset_3/_ds_1 [Cgb]`, a
-green SameBoy-PASS row — so it is gated off there; the DS ladder stays class A.
+green SameBoy-PASS row — so it is gated off there (the DS ladder fell later, see
+"The double-speed ladder").
 
 Together: round matrix **72/72** (was 56/72), whole `scx_during_m3` tree
 108 → 128 of 172, **20 baseline rows recovered**, which is every targeted
@@ -1349,7 +1191,7 @@ single-speed row except the two below. Zero regressions across the battery.
 Method note: the round matrix runs in **3.6 s**, not 90 s — a release build of a
 15+1-frame dumper plus a numpy compare against the reference PNGs. Score
 mealybug/age guards separately (`LD B,B` + 1 frame); the two
-`m3_lcdc_obj_size_change_scx` legs fail at baseline, so the guard bar is 6/8.
+`m3_lcdc_obj_size_change_scx` legs failed at the time, so the guard bar was 6/8.
 
 #### CLOSED: `scx_m3_extend_1 [Dmg]` — the bare-exit back-out was over-correcting
 
@@ -1382,7 +1224,7 @@ Note the earlier reading in this file — "mode 3 ends at dot 256 on both models
 and every line" — was sampled on lines 0 and 100+, never on line 1, the kernel
 line. It does not.
 
-#### OPEN: `scx_during_m3_spx2 [Cgb]` is a palette-VALUE row, not a fetch row
+#### `scx_during_m3_spx2 [Cgb]` is a palette-VALUE row, not a fetch row (passes now)
 
 8 px, x0 of rows 0-7. `cmp -l` across the ladder: spx0/spx1/spx2 differ in
 **two bytes** — the OBJ X (0/1/2) and the header checksum. So X=2 is simply the
@@ -1415,12 +1257,10 @@ entry at runtime" reading was wrong; the ROM never produces it at all.
   is no `ldh (FF6A/6B)`, no `ld c,6A/6B` and no `ld (FF6A/6B),a` anywhere. The
   ROM never writes an OBJ palette, so the reference's `$4261` is whatever the
   console had in OBJ palette RAM at hand-off.
-* Ours was `$1CF2` because `interconnect/boot.rs` installed
-  `CGB_COMPAT_OBJ_PALETTE` (`7FFF 421F 1CF2 0000`) on **any** CGB-model machine
-  — including CGB-*flagged* carts. That contradicted the same function's
-  `cgb_cart_cut` comment, which subtracts `$7D8` T-cycles from the hand-off
-  precisely because "the DMG-compat path does its compatibility-palette work
-  after the logo" and a CGB cart skips it.
+* Ours was `$1CF2` because `interconnect/boot.rs` installed the DMG-compat OBJ
+  palette (`7FFF 421F 1CF2 0000`) on **any** CGB-model machine — including
+  CGB-*flagged* carts, which skip the boot ROM's compatibility-palette work
+  after the logo.
 
 That install bug was **fixed on its own merits 2026-07-31** (see "Frame skip and
 CGB boot palettes" above): the CGB-cart arm now reproduces `cgb_boot.bin`
@@ -1435,8 +1275,7 @@ palette 0 is now `$7FFF` (our `0xFF` power-on fill, which the boot ROM leaves
 untouched — it clears only colour 0's low byte) where it was `$1CF2`; the
 reference still wants `$4261`. So the row is a **power-on OBJ-palette-RAM
 residue** row, not a fetch, timing or palette-write row, and making it pass means
-knowing what one particular cgb04c unit left in undefined RAM. Keep it
-baselined.
+knowing what one particular cgb04c unit left in undefined RAM.
 
 `scx_attrib_during_m3_spx2_ds` and `scx_during_m3_spx2_ds` dropped from 1096 px
 to 16 px each (8 px on the single-speed row) with the 2026-07-31 double-speed
@@ -1471,9 +1310,9 @@ All three rows pass, at every seed; the core and the golden keep the model.
 the tile at BOTH ends of the mid-mode-3 LCDC toggle (128 px over rows 0-15, the
 pair of tiles stepping with the rung), while the DMG legs pass with an
 *identical* map-select sequence — traced fetch for fetch, the two models differ
-only by the CGB pipeline's 1-dot lead. `RENDER_LCDC_DELAY` swept CGB-only over
-1..=12 against the whole bgtilemap+bgtiledata set: 37, 37, **61**, 61, 49, 45,
-then 37 flat. The shipped 3 is already optimal and no value recovers the spx
+only by the CGB pipeline's 1-dot lead. The CGB LCDC render-view delay swept
+CGB-only over 1..=12 against the whole bgtilemap+bgtiledata set: 37, 37, **61**,
+61, 49, 45, then 37 flat. The then-shipped 3 was already optimal and no value recovers the spx
 rows, so the delay is not the lever — both failing families are sprite lines, so
 the term to look for is the CGB OBJ-stall geometry's effect on when the deferred
 LCDC view reaches the fetch grid, not the deferral length.
@@ -1499,8 +1338,8 @@ at 114/238. Only the fetch grid moves, by the sprite's alignment penalty:
 
 The demanded answer is **not monotone in the read dot** — 113 old, 114 new, 115
 old, 116 new — so no read-frame lever can express it. That rules out the whole
-family of levers at once: the deferred-view length (`RENDER_LCDC_DELAY`, swept
-1..=12 CGB-only, shipped 3 already optimal), an extra deferral on
+family of levers at once: the deferred-view length (swept 1..=12 CGB-only,
+the then-shipped 3 already optimal), an extra deferral on
 sprite-selecting lines (swept 1..=6, monotonically worse: 58, 44, 40, 36, 32,
 32 of 74), holding the deferral countdown while the pipeline is stalled (bit-for
 -bit identical to not holding it), and a per-dot ring lead on the fetch's

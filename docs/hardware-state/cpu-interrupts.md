@@ -32,7 +32,10 @@ block:
 - The whole dispatch holds any flagged VRAM-DMA block — see
   [`dma.md`](dma.md).
 
-### The LYC-anchor halt-wake dot (open, CGB single speed)
+### The LYC-anchor halt-wake dot (CGB single speed)
+
+(Measured on the earlier line clock. Every row named here passes on the
+derived one.)
 
 Measured, not swept — `SB_TRACE` `SBIF su`/`SBWAKE`/`SBACK`/`SBDISP` against a
 probe on `Interconnect::ack_impl` + the FF41 read, on
@@ -48,7 +51,7 @@ both into `cfl`.
 | LYC 153 | PPU cfl 0 | cfl 30 | dot 6, cc 2 | dot 24 |
 
 SameBoy's dispatch dot does not move with the anchor line; ours splits by 4 dots,
-and that 4 dots is the whole `gambatte/lyc-anchor` residual (the ISR's single FF41
+and that 4 dots was the whole `gambatte/lyc-anchor` residual (the ISR's single FF41
 read lands at 244/248 instead of 248/252 — see [`dma.md`](dma.md)).
 
 The split is an M-cycle snap, not a rise-dot error: our line-153 rise falls in the
@@ -82,56 +85,37 @@ Per-source sync-ahead point:
 In our grid, the following are swallowed when their bit was just acked — and only the acked source is swallowed; others just get flagged:
 
 - Timer/serial sets produced by the machine tick after the ack on CGB/AGB, none on the DMG family — `ack_squash_ticks`.
-- STAT/VBlank rises inside the LCD squash window `ack_squash_dots`: **2** dots at single speed (the two T-cycles left of the low push's M-cycle), **6** when the ack lands on line 0 or 153 or on a line's first dot — the line-start LYC/OAM emissions there sit one M-cycle past our ack where SameBoy's clear already covers them (`ly0/lycint152_lyc{0,153}irq_late_retrigger`, `lyc153int_m2irq_late_retrigger`, `m1/lycint{143_m1irq,_vblankirq}_late_retrigger`) — **1** in double speed and **2** there when HBlank is the enabled STAT source (`Ppu::stat_src_hblank`, the `late_m0irq_retrigger` family).
-
-  The 6-dot widening is **CGB-except-line-0** (2026-08-06, +4/−0: the four rows above's [Cgb] legs). CGB decouples its own line-0 emissions to dot 4 — a full M-cycle past a dot-0 ack, so the dispatch cannot fold them in and the rise is DELIVERED. The discriminator is the ack line, measured per row: the four lifted rows ack on line 153 or 144 (`lycint152_lyc0irq_2` at 153:8, `lycint152_lyc153irq_2` at 153:0, `lycint143_m1irq_2` and `lycint_vblankirq_2` at 144:0) where the emission is co-instant; `lyc153int_m2irq_late_retrigger_1` [Cgb] acks at 0:0 and wants delivery, and an unscoped CGB widening is exactly what costs it (+4/−1). Gating on the source instead (`stat_rise_oam`) does NOT separate them — measured, both read false at the ack. DMG keeps line 0: its pulse is not decoupled. Unit test `cgb_line0_acknowledge_takes_no_line_start_widening`.
+- STAT/VBlank rises inside the LCD squash window `ack_squash_dots`: **2** dots at single speed, **1** in double speed — the two T-cycles left of the low push's M-cycle after SameBoy's IF clear (`Interconnect::ack_impl`). A rise past that instant is delivered and re-sets IF (the `late_*_retrigger` `_1` rows, want E2); one at or before it is consumed (their `_2` siblings, want E0).
 
 Pins the gambatte `*_late_retrigger_2/3` model splits: tima tc00 dmg08_outE4 / cgb04c_outE0, serial trigger_int8, irq_precedence late_m0irq.
 
 **Don't** widen the LCD window to the line-anchored rises' single-speed second-half emission dots:
 
 - m2int_m2irq_late_retrigger_1 + late_m0irq_retrigger_scx1_1 pin the keeps.
-- m2int_m2irq_late_retrigger_ds_1 is the one documented ds swap.
-- The single-speed lyc/m1/m2-synced retrigger rows still in the baseline ride on their sync-IRQ's own one-cycle anchor (PPU event ordering), not on this window.
+- The lyc/m1/m2-synced retrigger rows ride on their sync-IRQ's own one-cycle anchor (PPU event ordering), not on this window.
 
 ## Halt wake sampling
 
 Halt wake uses a separate, earlier intra-cycle sample (`Bus::pending_halt_wake`, both IME states):
 
 - A timer IF committed in the second half of the M-cycle is missed for one cycle (SameBoy `GB_cpu_run`).
-- The STAT bit joins the mask per event (the PPU's dot-0 pulse commits, via `take_stat_halt_late`), **not** wholesale — masking other PPU bits breaks mooneye `intr_2_*` / `halt_ime1_timing2-GS`.
-- The CGB/AGB start-of-cycle staleness for first-half PPU commits stays unmodelled (gambatte `halt/*_cgb04c` split rows) pending a per-model widening of the mask.
+- DMG family: the STAT bit joins the mask per event — the line-start OAM pulse (`take_stat_halt_late`) and a mode-0 rise in the M-cycle's second half (`take_m0_rise`) — **not** wholesale; masking other PPU bits breaks mooneye `intr_2_*` / `halt_ime1_timing2-GS`.
+- CGB/AGB: no PPU rise inside the M-cycle wakes the halt — the cycle's STAT and VBlank bits all join the mask, at either speed (`Interconnect::fold_ppu_events`; D2 in [`line-start-timeline.md`](line-start-timeline.md)).
 
-**Parked: masking the whole CGB M-cycle's commits (halt-wake-phase fix)** — probed and DISPROVEN: it is a DOUBLE-COUNT of gambatte's `cc+=4`, because our natural CGB wake already lands at gambatte's post-+4 phase (the seam $8000 read is dot-for-dot identical). Don't pursue a halt-wake-phase fix.
+### The M-cycle after HALT's prefetch (`Interconnect::halt_wake_mid_impl`)
 
-The 6 baselined CGB `halt/` rows (`m1int_ly_2`, `lycirq_m2stat_2`, `m0int`/`m0irq_m0stat_scx{2,3}_ds_2`) actually fail READ-side (CGB getLyReg LY+1-near-boundary + getStat line-start mode-2/3), entangled with the A/B-swept CGB-C LY/STAT timeline + the parked mode-3 +1-dot — see the class-H index note in `tests/gbtr/baselines/gambatte.txt`.
+The halt loop's wake check goes through `Bus::pending_halt_wake_mid`. On the
+DMG family the M-cycle after HALT's prefetch wakes only on a flag that stood
+when the prefetch ended (`halt_entry_if`, latched by `set_cpu_halted`); a flag
+raised inside that cycle wakes the CPU one M-cycle later
+(`halt/late_m0irq_halt_m0stat_scx3_{1b,1c}` against `_{2a,2b}`). CGB uses the
+plain `pending_halt_wake`.
 
-### Sub-M-cycle wake peek (`Interconnect::halt_wake_mid_impl`, CGB single-speed)
-
-The halt idle loop samples the wake once per **whole** M-cycle, and the PPU
-commits the mode-0 STAT IF at the END of the M-cycle containing the flip, so two
-lines whose `projected_flip_dot` differ by <4 dots (an `SCX&7` delta) commit —
-and wake — at the same boundary, collapsing the sub-M-cycle wake instant the
-hardware separates. The 5 CGB halt bar rows
-(`late_m0int_halt_m0stat_scx{2,3}_3a`, `late_m0irq_halt_dec_scx{2,3}_2`,
-`late_m0irq_halt_m0stat_scx3_3b`) turn on that instant. It is restored by two
-coupled **pure value peeks** — no machine advance, timer-safe:
-
-- **`Ppu::m0_stat_flip_reached`** (`interconnect/speed.rs` wake): OR `IF_STAT` in
-  when `self.dot ∈ [flip, flip+4)` (flip = `flip_dot`/`projected_flip_dot`), so
-  the wake lands at the flip's M-cycle boundary rather than at the M-cycle-end IF
-  commit — a flip projected at dot 256 wakes at 256, one at 257 wakes at 260, so
-  the resumed stream and its FF41 read separate by the `SCX&7` delta. The `+4`
-  upper bound stops it re-firing on the stale flip after the IME=1 halt rewind.
-- **`Ppu::halt_refetch_read_override`** made the IME=1 dispatch's first FF41
-  read return mode 2 at SameBoy's cc+4 re-fetch in the next line's OAM. It
-  went with the earlier line clock, and the FF41 read-law frame it adjusted
-  with the read-law table (2026-12-07): FF41 is read after the M-cycle's
-  ticks (`Ppu::derived_stat`) and the halted wake follows the derived D2
-  rule ([`line-start-timeline.md`](line-start-timeline.md)). `halt_wake_mid_impl` carries only this CGB single-speed arm
-(`is_cgb() && !double_speed`); the DMG half-M-cycle halt sampler SameBoy runs is
-**not modelled** — `Bus::pending_halt_wake_mid`'s default is the plain
-end-sampled view. Distinct from the parked CGB whole-cycle mask above.
+`Ppu::m0_stat_flip_reached` is a pure peek of whether the mode-0 flip falls in
+the current M-cycle (`[flip, flip+4)`, flip = `flip_dot` or
+`projected_flip_dot`). The halt wake's HBlank-DMA re-evaluation
+(`Interconnect::vram_dma_unhalt`) uses it, so a wake in the flip's own M-cycle
+counts as inside the hblank.
 
 ## HALT/STOP clock gating
 
@@ -259,7 +243,7 @@ Pending HBlank block across the switch (`hdma_transition_speedchange` matrix):
 (Measured on the earlier clock, whose FF41 read laws were deleted on
 2026-12-07; the derived clock's post-STOP grid is in
 [`line-start-timeline.md`](line-start-timeline.md), "Grid phases after a
-speed switch".)
+speed switch". Every row named here passes on the derived clock.)
 
 The reading "the CPU resumes 2 dots early after entering double speed"
 (STOP→next fetch 0x20010 half-dots for us, 0x20014 for SameBoy) compared our
@@ -332,7 +316,8 @@ between the two speeds' read laws without a compensating arm.
 
 (Measured on the earlier clock; the FF41 read laws it names were deleted on
 2026-12-07, and the derived clock places these events in
-[`line-start-timeline.md`](line-start-timeline.md).)
+[`line-start-timeline.md`](line-start-timeline.md). Every row named here
+passes on the derived clock.)
 
 Our dot numbering is SameBoy's line clock for the LYC compare: both fire the
 LYC rise at dot 4 (`ly_for_comparison` −1 at dot 3, the line at dot 4 —
