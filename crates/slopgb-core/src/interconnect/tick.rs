@@ -193,20 +193,14 @@ impl Interconnect {
         }
     }
 
-    /// Gate (true) or ungate (false) the OAM DMA controller's clock.
+    /// Gate (true) or ungate (false) the CPU core clock (HALT/STOP).
     ///
-    /// HALT/STOP switch off the CPU core clock that drives the OAM DMA
-    /// controller while the PPU keeps running, so a transfer in progress freezes
-    /// mid-byte: copied bytes stay, the in-flight byte never commits, the rest
-    /// of OAM keeps its old contents, and the PPU renders that mixture for as
-    /// long as the CPU sleeps. The frozen access (the OAM index about to be
-    /// replaced plus the in-flight source byte) is handed to the PPU, whose MGB
-    /// OAM scan sees glitched data derived from exactly those bytes; a freeze
-    /// during the setup
-    /// delay has none and hands over nothing. Hardware-verified by mooneye
-    /// madness/mgb_oam_dma_halt_sprites.s ("OAM DMA is in the middle of OAM
-    /// access (but not proceeding with it!)"); see `Ppu::set_oam_dma_freeze`.
-    /// The halted CPU performs no bus accesses, so no bus conflict is modelled.
+    /// The OAM DMA controller runs on that clock while the PPU keeps its
+    /// own, so a transfer in progress freezes; the frozen access
+    /// ([`Self::oam_dma_frozen_access`]) goes to the PPU, whose MGB OAM scan
+    /// shows a glitch derived from it (mooneye
+    /// madness/mgb_oam_dma_halt_sprites.s, hardware-verified;
+    /// `Ppu::set_oam_dma_freeze`).
     pub fn set_cpu_halted(&mut self, halted: bool) {
         if self.cpu_halted == halted {
             return;
@@ -233,24 +227,7 @@ impl Interconnect {
         self.engage_halt_gate(halted);
         if !halted {
             self.halt_entry_if = 0;
-            // The halt-mode wake restarts the OAM DMA controller's clock
-            // one M-cycle ahead of the CPU pipeline: a single catch-up
-            // cycle runs at the wake itself, before the CPU's first
-            // post-wake M-cycle (on both the
-            // IME=0 resume and the dispatch path; hardware-pinned by
-            // gambatte oamdma/oamdmasrc80_halt_*_read8000 out81 and
-            // dma/hdma_transition_oamdma_2 out67, which read the
-            // in-flight source index after a wake). The speed-switch
-            // pause's gate release deliberately does NOT take this path:
-            // oamdma/oamdmasrcC0_speedchange_readC000 out11 pins the
-            // un-caught-up resume there. The conflict state left behind is unobservable —
-            // every CPU bus access ticks the machine, refreshing it,
-            // before the access.
-            self.oam_dma_tick();
-            // The catch-up byte commits at the wake itself; no PPU dots run before
-            // the next machine cycle's head, so this is indistinguishable
-            // from the regular deferred commit to the scan.
-            self.oam_dma_commit_pending();
+            self.oam_dma_wake();
             self.vram_dma_unhalt(true);
             self.halt_pc_held = false;
         }
@@ -264,9 +241,7 @@ impl Interconnect {
     pub(super) fn engage_halt_gate(&mut self, halted: bool) {
         self.cpu_halted = halted;
         let freeze = if halted {
-            self.dma_run
-                .as_ref()
-                .map(|run| (run.idx, self.oam_dma_source_read(run.src, run.idx).0))
+            self.oam_dma_frozen_access()
         } else {
             None
         };

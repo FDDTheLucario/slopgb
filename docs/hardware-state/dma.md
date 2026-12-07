@@ -1,39 +1,8 @@
 # OAM DMA & VRAM DMA
 
-## OAM DMA bus conflicts
+## OAM DMA
 
-Bus conflicts follow the gambatte `oamdma/` captures exactly (`interconnect.rs` `DmaSrcKind` + page masks). gambatte `oamdma/` is the oracle; every `oamdma/` row passes.
-
-- Conflicted writes derail into the in-flight OAM slot.
-- Each copied byte commits to OAM at its cycle's *end* (via `dma_pending_oam`).
-- FF46 rewrites retarget the transfer mid-flight.
-
-Per-model / per-source handling:
-
-| Model / source | Behavior |
-|---|---|
-| DMG, WRAM source | wire-ANDs (via `dma_pending_oam`) |
-| CGB, WRAM-region access | redirected to the FF46-bit-4 page |
-| CGB, source ≥ $E0 | reads $FF |
-| CGB-C | keeps 24 B of mirrored extra RAM at FEA0-FEFF |
-| AGB | nibble echo |
-
-## OAM DMA × VRAM DMA composition
-
-Handled by `Interconnect::oam_dma_bus_capture`. While a VRAM DMA owns the bus the OAM DMA makes no source reads:
-
-- It advances once per stolen M-cycle — on the cycle's *last* byte; every byte in double speed.
-- It latches the stolen bus byte into `OAM[hdma_src & $FF]` (≥ $A0 → CGB-C extra OAM RAM), skipping its own copies for those positions.
-- It is frozen entirely while the core clock is gated.
-
-### Catch-up M-cycle on resume
-
-Whether a resume runs one OAM-DMA catch-up M-cycle before the CPU's first post-wake cycle depends on *how* the clock was paused:
-
-| Resume context | Catch-up M-cycle? | Source / pin |
-|---|---|---|
-| halt-mode wake | Yes — one catch-up M-cycle | SameBoy agrees |
-| speed-switch pause exit | No (deliberately) | gambatte `oamdmasrcC0_speedchange_readC000` pins the un-caught-up resume |
+Being re-derived: `docs/rederivation/oam-dma.md`.
 
 ## CGB VRAM DMA
 

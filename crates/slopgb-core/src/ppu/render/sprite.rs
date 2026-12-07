@@ -79,28 +79,18 @@ impl Ppu {
     /// — does not affect selection; it only affects fetching: see
     /// `intr_2_mode0_timing_sprites`), capped at 10.
     ///
-    /// The view is not always real OAM:
-    ///
-    /// * While an OAM DMA transfer sits frozen mid-byte on MGB (HALT gates
-    ///   the core clock the DMA controller runs on), every entry reads as
-    ///   the same glitched sprite — fully characterized by
-    ///   madness/mgb_oam_dma_halt_sprites.s, hardware-verified by its
-    ///   author (see [`Self::mgb_dma_freeze_glitch_entry`]).
-    /// * While the OAM DMA controller owns OAM — running *or* frozen by
-    ///   HALT/STOP on the other models ("DMG: A different sprite ... CGB:
-    ///   Checkerboard without sprites" — the asm gives no reference data
-    ///   for their glitches) — the scan is disconnected and latches $FF, a
-    ///   disabled sprite (the dmg08-verified
-    ///   oamdma/late_sp* and oamdma_late_halt_stat families pin the
-    ///   selection loss per slot).
+    /// The view is not always real OAM: while an OAM DMA transfer sits
+    /// frozen mid-byte on MGB (HALT gates the core clock the DMA controller
+    /// runs on), every entry reads as the same glitched sprite — fully
+    /// characterized by madness/mgb_oam_dma_halt_sprites.s,
+    /// hardware-verified by its author (see
+    /// [`Self::mgb_dma_freeze_glitch_entry`]).
     fn oam_scan_entry(&mut self, i: u8) {
         let (y, x, tile, flags) = if self.model == Model::Mgb && self.dma_freeze.is_some() {
             match self.mgb_dma_freeze_glitch_entry() {
                 Some(e) => e,
                 None => return,
             }
-        } else if self.oam_dma_active {
-            (0xFF, 0xFF, 0xFF, 0xFF)
         } else {
             let b = usize::from(i) * 4;
             (

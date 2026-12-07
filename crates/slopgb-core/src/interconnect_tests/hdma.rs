@@ -531,14 +531,8 @@ fn speed_switch_defers_pending_hblank_block_leaving_double_speed() {
     assert_eq!(b.read_no_tick(0xFF55), 0x00);
 }
 
-/// While a VRAM DMA owns the bus, a concurrently running OAM DMA keeps
-/// advancing one position per M-cycle but performs no source reads of
-/// its own: each advance latches the VRAM DMA's bus traffic instead,
-/// writing the stolen byte to OAM[hdma_src & 0xFF] — the *address* the
-/// VRAM DMA drove, not the OAM DMA's own position (one advance per
-/// M-cycle, which at normal speed lands on the *second* byte of each
-/// 2-byte stolen M-cycle —
-/// hardware-pinned by dma/hdma_transition_oamdma_1's 50 9E 52 9C and
+/// An OAM DMA running while a VRAM DMA owns the bus (hardware-pinned
+/// by dma/hdma_transition_oamdma_1's 50 9E 52 9C and
 /// oamdma/oamdmasrcC000_hdmasrc0000's single 94 capture).
 #[test]
 fn vram_dma_steal_advances_oam_dma_capturing_the_bus() {
@@ -552,24 +546,17 @@ fn vram_dma_steal_advances_oam_dma_capturing_the_bus() {
     ticks(&mut b, 4); // W+2..W+4 copy idx 0..2
     b.write(0xFF55, 0x00); // W+5 copies idx 3, then flags 1 GDMA block
     b.tick(); // W+6 copies idx 4; the boundary below hosts the steal
-    // steal: 8 M-cycles (idx 5..12 advance) + teardown (idx 13)
     b.run_dma();
     for _ in 0..160 {
         b.tick(); // let the transfer finish
         b.run_dma();
     }
     let rom = |i: u8| i ^ 0x5A;
-    // Positions copied normally before the steal, even slots: kept.
     assert_eq!(b.peek_no_io(0xFE00), 0x50);
     assert_eq!(b.peek_no_io(0xFE02), 0x52);
     assert_eq!(b.peek_no_io(0xFE04), 0x54);
-    // Captures land at OAM[src & 0xFF] of the second stolen byte of
-    // each M-cycle — the odd HDMA source offsets — overwriting the
-    // earlier normal copies of idx 1/3.
     assert_eq!(b.peek_no_io(0xFE01), rom(0x01), "capture over earlier copy");
     assert_eq!(b.peek_no_io(0xFE03), rom(0x03), "capture over earlier copy");
-    // Positions 5..12 advanced during the steal without copying their
-    // own source: odd ones hold captures, even ones keep the prefill.
     assert_eq!(b.peek_no_io(0xFE05), rom(0x05));
     assert_eq!(b.peek_no_io(0xFE07), rom(0x07));
     assert_eq!(b.peek_no_io(0xFE09), rom(0x09));
@@ -577,17 +564,14 @@ fn vram_dma_steal_advances_oam_dma_capturing_the_bus() {
     for i in [0x06u16, 0x08, 0x0A, 0x0C] {
         assert_eq!(b.peek_no_io(0xFE00 + i), 0xF0, "idx {i:#x} skipped");
     }
-    // Captures at offsets 0x0D/0x0F are overwritten again by the
-    // normal copies resuming at idx 13 (teardown cycle onward).
     assert_eq!(b.peek_no_io(0xFE0D), 0x5D);
     assert_eq!(b.peek_no_io(0xFE0F), 0x5F);
     assert_eq!(b.peek_no_io(0xFE10), 0x60);
     assert_eq!(b.peek_no_io(0xFE9F), 0xEF);
 }
 
-/// A captured bus byte whose address low byte is ≥ 0xA0 lands in the
-/// CGB-C extra OAM RAM behind FEA0-FEFF, decoded with the same bits
-/// 3-4 alias (skipped on AGB).
+/// A VRAM DMA from source offsets ≥ 0xA0 while an OAM DMA runs, on the
+/// CGB-C extra OAM RAM behind FEA0-FEFF.
 #[test]
 fn vram_dma_steal_capture_reaches_extra_oam_ram() {
     let mut b = ic_cgb_mode();
@@ -602,17 +586,13 @@ fn vram_dma_steal_capture_reaches_extra_oam_ram() {
         b.tick(); // transfer done, OAM idle again
         b.run_dma();
     }
-    // Captures land at odd offsets 0xA1..0xAF; the bits-3/4 alias
-    // folds 0xA9/0xAB onto the 0xA1/0xA3 cells, so the later capture
-    // wins each cell.
     assert_eq!(b.read(0xFEA1), 0xA9 ^ 0x5A);
     assert_eq!(b.read(0xFEA3), 0xAB ^ 0x5A);
     assert_eq!(b.read(0xFEA9), 0xA9 ^ 0x5A, "bits 3-4 alias");
 }
 
-/// In double speed the VRAM DMA copies one byte per stolen M-cycle, so
-/// *every* stolen byte advances the OAM DMA and is captured (one byte per
-/// stolen M-cycle against the one-advance-per-M-cycle period).
+/// The same in double speed, where the VRAM DMA copies one byte per
+/// stolen M-cycle.
 #[test]
 fn vram_dma_steal_captures_every_byte_in_double_speed() {
     let mut b = ic_cgb_mode();
@@ -627,20 +607,14 @@ fn vram_dma_steal_captures_every_byte_in_double_speed() {
     ticks(&mut b, 4);
     b.write(0xFF55, 0x00);
     b.tick(); // the boundary below hosts the steal
-    // steal: 16 M-cycles, one advance + capture per byte
     b.run_dma();
     for _ in 0..160 {
         b.tick();
         b.run_dma();
     }
-    // All 16 block offsets captured — including 0..=4, whose earlier
-    // normal copies are overwritten; positions 5..=20 advanced during
-    // the steal, so none of the captures is re-copied afterwards.
     for i in 0..16u16 {
         assert_eq!(b.peek_no_io(0xFE00 + i), (i as u8) ^ 0x5A, "offset {i:#x}");
     }
-    // Positions 16..=20 advanced during the steal too: no capture
-    // (the block only drove offsets 0..=15), no copy — prefill stays.
     for i in 16..21u16 {
         assert_eq!(b.peek_no_io(0xFE00 + i), 0xF0, "idx {i:#x} skipped");
     }
@@ -648,8 +622,7 @@ fn vram_dma_steal_captures_every_byte_in_double_speed() {
 }
 
 /// A block serviced while the core clock is gated (the speed-switch
-/// pause) advances nothing: the OAM DMA controller is frozen with the
-/// CPU (the advance is gated on the core clock).
+/// pause): the OAM DMA controller is frozen with the CPU.
 #[test]
 fn vram_dma_steal_does_not_advance_a_halt_frozen_oam_dma() {
     let mut b = ic_cgb_mode();
@@ -665,16 +638,13 @@ fn vram_dma_steal_does_not_advance_a_halt_frozen_oam_dma() {
     b.run_vram_dma();
     assert_eq!(b.peek_no_io(0xFE01), 0x51, "no capture while frozen");
     assert_eq!(b.peek_no_io(0xFE05), 0xF0, "no position consumed");
-    assert_eq!(b.dma_run.unwrap().idx, 4, "frozen position kept");
     b.set_cpu_halted(false);
     ticks(&mut b, 170);
     assert_eq!(b.peek_no_io(0xFE05), 0x55, "transfer resumed normally");
     assert_eq!(b.peek_no_io(0xFE9F), 0xEF);
 }
 
-/// The OAM DMA setup delay keeps counting during a steal: the start
-/// promotion happens on a stolen advance, which captures instead of
-/// copying byte 0.
+/// A VRAM DMA steal during the OAM DMA setup delay.
 #[test]
 fn vram_dma_steal_counts_oam_dma_startup_delay() {
     let mut b = ic_cgb_mode();
@@ -685,16 +655,11 @@ fn vram_dma_steal_counts_oam_dma_startup_delay() {
     setup_gdma_regs(&mut b, 0x1000, 0x0000);
     b.write(0xFF46, 0xC0); // cycle W: delay = 1 at commit
     b.write(0xFF55, 0x00); // W+1 ticks delay to 0, then flags the GDMA
-    // The steal lands on the boundary below; the start promotes inside it.
     b.run_dma();
     for _ in 0..170 {
         b.tick();
         b.run_dma();
     }
-    // Steal advance 1 (2nd stolen byte, offset 1): promote, idx 0
-    // consumed by the capture at OAM[1]. Advances 2..8: idx 1..7
-    // consumed, captures at offsets 3/5/7/9/B/D/F. Normal copies
-    // resume at idx 8 (teardown cycle), overwriting captures 9/B/D/F.
     assert_eq!(b.peek_no_io(0xFE00), 0xF0, "byte 0's copy was stolen");
     assert_eq!(b.peek_no_io(0xFE01), 0x01 ^ 0x5A, "capture during promote");
     assert_eq!(b.peek_no_io(0xFE03), 0x03 ^ 0x5A);

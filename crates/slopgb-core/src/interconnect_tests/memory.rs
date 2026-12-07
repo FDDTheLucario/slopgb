@@ -86,9 +86,8 @@ fn dmg_has_no_cgb_registers() {
 
 /// CGB WRAM has its own bus: a WRAM-source transfer leaves the
 /// external bus alone, and a ROM-source transfer never puts its byte
-/// on the WRAM bus — a WRAM-region read mid-transfer goes through the
-/// conflict *redirect* (same cell here: FF46 bit 4 = 0, offset 0)
-/// rather than observing the ROM byte.
+/// on the WRAM bus: a WRAM-region read mid-transfer does not observe
+/// the ROM byte.
 #[test]
 fn cgb_wram_is_a_separate_bus() {
     let mut b = ic(Model::Cgb);
@@ -140,8 +139,7 @@ fn prohibited_area_cgb_c_is_extra_ram_with_mirrors() {
     assert_eq!(b.read(0xFEA1), 0x00, "distinct cell untouched");
 }
 
-/// The extra RAM sits behind the same OAM gating as FE00-FE9F: $FF /
-/// dropped while a DMA byte is in flight.
+/// The extra RAM during an OAM DMA transfer.
 #[test]
 fn cgb_extra_ram_blocked_during_oam_dma() {
     let mut b = ic(Model::Cgb);

@@ -79,28 +79,18 @@ impl Interconnect {
     /// * while the core clock is gated off — the halted CPU performs no
     ///   bus accesses on hardware, keeping the discarded halt prefetch
     ///   (see `cpu::execute::step`) phantom-free, and
-    /// * while the OAM DMA engine owns OAM — the interplay is untested on
-    ///   hardware, so the conservative
-    ///   gate wins; `dma_conflict` is `Some` exactly in the M-cycles a
-    ///   DMA byte copies.
+    /// * while the OAM DMA takes the access ([`Self::oam_dma_claims`]) —
+    ///   the interplay is untested on hardware, so the conservative gate
+    ///   wins.
     pub(super) fn maybe_oam_bug(&mut self, addr: u16, kind: OamBugKind) {
         if !(0xFE00..=0xFEFF).contains(&addr)
             || self.model.is_cgb()
             || self.cpu_halted
-            || self.dma_conflict.is_some()
+            || self.oam_dma_claims(addr)
         {
             return;
         }
         self.ppu.oam_bug(kind);
-    }
-
-    /// Cell of [`Self::extra_oam`] a FEA0-FEFF access decodes to: bits 3-4
-    /// of the low address byte are ignored (the OAM-relative offset is
-    /// masked with $E7), leaving 24 cells — offsets
-    /// $A0-$A7/$C0-$C7/$E0-$E7 — each mirrored 4 times.
-    pub(super) fn extra_oam_index(addr: u16) -> usize {
-        let masked = usize::from(addr & 0xE7);
-        (masked >> 5) * 8 + (masked & 7) - 40
     }
 
     /// FEA0-FEFF "prohibited" reads (Pan Docs "FEA0-FEFF range").
@@ -110,7 +100,7 @@ impl Interconnect {
     ///   [`Self::maybe_oam_bug`]).
     /// * CPU CGB C ([`Model::Cgb`], ARCHITECTURE §CGB revision policy):
     ///   extra OAM RAM behind the same lockout as OAM proper
-    ///   ([`Self::extra_oam`]; gambatte oamdma busypushFEA1/FF01 rows).
+    ///   ([`Self::cgb_extra_oam_read`]).
     /// * AGB and CPU CGB E ([`Model::CgbE`]): the high nibble of the low
     ///   address byte twice.
     fn prohibited_read(&self, addr: u16) -> u8 {
@@ -121,7 +111,7 @@ impl Interconnect {
                 if self.ppu.oam_read_blocked() {
                     0xFF
                 } else {
-                    self.extra_oam[Self::extra_oam_index(addr)]
+                    self.cgb_extra_oam_read(addr)
                 }
             }
             Model::CgbE | Model::Agb => {
@@ -134,37 +124,16 @@ impl Interconnect {
     }
 
     /// Write counterpart of [`Self::prohibited_read`]: only the CGB-C
-    /// extra OAM RAM is writable, under the same gating as OAM proper
-    /// (dropped while the PPU scans or a DMA byte is in flight).
+    /// extra OAM RAM is writable, dropped while the PPU has OAM locked.
     fn prohibited_write(&mut self, addr: u16, value: u8) {
-        if self.model == Model::Cgb && self.dma_conflict.is_none() && !self.ppu.oam_write_blocked()
-        {
-            self.extra_oam[Self::extra_oam_index(addr)] = value;
+        if self.model == Model::Cgb && !self.ppu.oam_write_blocked() {
+            self.cgb_extra_oam_write(addr, value);
         }
     }
 
     pub(super) fn read_no_tick(&mut self, addr: u16) -> u8 {
-        if let Some(c) = self.dma_conflict {
-            // OAM (and the prohibited area behind it) reads $FF while a DMA
-            // byte is in flight (gbctr OAM DMA).
-            if (0xFE00..=0xFEFF).contains(&addr) {
-                return 0xFF;
-            }
-            // Reads on conflicting pages see the DMA engine's bus, except
-            // the CGB WRAM-region redirect.
-            if self.in_dma_conflict_area(c.kind, addr) {
-                if self.model.is_cgb() && c.kind != DmaSrcKind::Wram && addr >= 0xC000 {
-                    return self.wram[self.dma_redirect_wram_index(&c, addr)];
-                }
-                if self.model.is_cgb() && c.kind == DmaSrcKind::Vram {
-                    // CGB quirk: the conflicted read also clears the
-                    // in-flight OAM byte
-                    // (after a vram-source conflict read) — replacing the cycle's pending
-                    // byte, like a derailed write.
-                    self.dma_pending_oam = Some((c.idx, 0));
-                }
-                return c.byte;
-            }
+        if self.oam_dma_claims(addr) {
+            return self.oam_dma_cpu_read(addr);
         }
         match addr {
             // Boot ROM overlays the low cart region while mapped (opt-in);
@@ -189,37 +158,8 @@ impl Interconnect {
     }
 
     pub(super) fn write_no_tick(&mut self, addr: u16, value: u8) {
-        // A CPU write on a conflicting page derails: the addressed memory
-        // (including MBC registers) never sees it. On DMG the byte lands
-        // in the in-flight OAM slot — wire-ANDed with the DMA byte for
-        // WRAM sources, as-is otherwise; CGB additionally zeroes the data
-        // for VRAM sources and redirects WRAM-region writes to WRAM
-        // instead of OAM (pinned by the gambatte
-        // oamdma_srcXXXX_busypush/busypop matrix).
-        if let Some(c) = self.dma_conflict
-            && self.in_dma_conflict_area(c.kind, addr)
-        {
-            // The derailed byte rides the transfer's own OAM write
-            // slot, so it replaces the cycle's pending byte and lands
-            // at the same end-of-cycle commit point
-            // ([`Self::oam_dma_commit_pending`]).
-            if self.model.is_cgb() {
-                if addr < 0xC000 {
-                    let byte = if c.kind == DmaSrcKind::Vram { 0 } else { value };
-                    self.dma_pending_oam = Some((c.idx, byte));
-                } else if c.kind != DmaSrcKind::Wram {
-                    let i = self.dma_redirect_wram_index(&c, addr);
-                    self.wram[i] = value;
-                }
-                // WRAM source + WRAM region: the write is swallowed.
-            } else {
-                let byte = if c.kind == DmaSrcKind::Wram {
-                    c.byte & value
-                } else {
-                    value
-                };
-                self.dma_pending_oam = Some((c.idx, byte));
-            }
+        if self.oam_dma_claims(addr) {
+            self.oam_dma_cpu_write(addr, value);
             return;
         }
         match addr {
@@ -230,12 +170,7 @@ impl Interconnect {
                 let i = self.wram_index(addr);
                 self.wram[i] = value;
             }
-            0xFE00..=0xFE9F => {
-                // CPU OAM writes are dropped while DMA owns OAM.
-                if self.dma_conflict.is_none() {
-                    self.intf |= self.ppu.write(addr, value) & IF_MASK;
-                }
-            }
+            0xFE00..=0xFE9F => self.intf |= self.ppu.write(addr, value) & IF_MASK,
             0xFEA0..=0xFEFF => self.prohibited_write(addr, value),
             0xFF00..=0xFF7F => self.io_write(addr, value),
             0xFF80..=0xFFFE => self.hram[usize::from(addr - 0xFF80)] = value,
@@ -414,19 +349,7 @@ impl Interconnect {
             0xFF10..=0xFF3F => self.apu.write(addr, value),
             0xFF46 => {
                 self.dma_reg = value;
-                let src = u16::from(value) << 8;
-                // A rewrite mid-flight retargets the running transfer
-                // immediately: the handover copies before the new
-                // transfer's byte 0 read the NEW source at the old
-                // indices, and conflict like it (the source
-                // is re-classified before the next copy; pinned by gambatte
-                // oamdma_src8000_srcchange0000_busyread0000_1/2 — mooneye
-                // oam_dma_restart restarts with the same page and cannot
-                // discriminate).
-                if let Some(run) = &mut self.dma_run {
-                    run.src = src;
-                }
-                self.dma_start = Some(OamDmaStart { src, delay: 1 });
+                self.oam_dma_ff46_write(value);
             }
             // PPU register writes can raise the STAT line in this very
             // cycle (stat_lyc_onoff round 4): `Ppu::write` returns the IF

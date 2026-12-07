@@ -248,9 +248,9 @@ impl Interconnect {
             }
             return true;
         }
-        // The OAM DMA controller freezes after the read cycle; the
-        // halt-hdma snapshot below is installed first so the wake path
-        // can re-evaluate it.
+        // The core clock stops after the read cycle; the halt-hdma
+        // snapshot below is installed first so the wake path can
+        // re-evaluate it.
         self.halt_hdma = if pending_req.is_some() && !entering_ds {
             HaltHdmaState::Requested
         } else if in_window {

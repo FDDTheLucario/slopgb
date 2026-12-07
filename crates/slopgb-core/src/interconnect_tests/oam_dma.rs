@@ -40,56 +40,6 @@ fn oam_dma_copies_all_160_bytes() {
     assert_eq!(b.read(0xFE9F), 0x80u8.wrapping_add(159));
 }
 
-/// The PPU's OAM view disconnects while the OAM DMA controller owns
-/// OAM — for the dots of cycles W+3 .. W+162 around an FF46 write at
-/// cycle W: the disconnect starts at the byte-0 copy step (the end of
-/// our W+2) and ends one step past byte 159 (the end of our W+162), and
-/// the PPU's OAM view latches real OAM up to each edge. 160
-/// disconnected M-cycles total; the gambatte oamdma/late_sp* `_1`/`_2`
-/// pairs pin both edges at M-cycle granularity per scanned sprite slot.
-#[test]
-fn oam_dma_disconnects_ppu_scan_for_160_cycles() {
-    let mut b = ic(Model::Dmg);
-    fill_wram(&mut b, 0xC000, 0x80, 160);
-    b.write(0xFF46, 0xC0); // cycle W
-    b.tick();
-    assert!(!b.ppu.oam_dma_scan_disconnected(), "W+1: setup delay");
-    b.tick();
-    assert!(
-        !b.ppu.oam_dma_scan_disconnected(),
-        "W+2: byte 0 lands at the cycle's end"
-    );
-    for k in 3..163 {
-        b.tick();
-        assert!(b.ppu.oam_dma_scan_disconnected(), "W+{k}");
-    }
-    b.tick();
-    assert!(!b.ppu.oam_dma_scan_disconnected(), "W+163: reconnected");
-}
-
-/// HALT gates the controller's clock mid-transfer: the disconnect
-/// level persists for the whole freeze (a halted controller advances no
-/// position and never ends the transfer; dmg08-verified by gambatte
-/// oamdma_late_halt_stat_1/_2).
-#[test]
-fn oam_dma_disconnect_persists_through_halt_freeze() {
-    let mut b = ic(Model::Dmg);
-    fill_wram(&mut b, 0xC000, 0x80, 160);
-    b.write(0xFF46, 0xC0);
-    ticks(&mut b, 10);
-    assert!(b.ppu.oam_dma_scan_disconnected());
-    b.set_cpu_halted(true);
-    ticks(&mut b, 400); // far past the un-frozen end of the transfer
-    assert!(
-        b.ppu.oam_dma_scan_disconnected(),
-        "frozen transfer still owns OAM"
-    );
-    b.set_cpu_halted(false);
-    // The remaining ~152 bytes finish after the wake; then reconnect.
-    ticks(&mut b, 160);
-    assert!(!b.ppu.oam_dma_scan_disconnected());
-}
-
 #[test]
 fn oam_dma_reg_reads_back_last_write() {
     let mut b = ic(Model::Dmg);
@@ -205,13 +155,10 @@ fn oam_dma_freezes_while_cpu_halted() {
     assert_eq!(b.read(0xFE9F), 0x80u8.wrapping_add(159));
 }
 
-/// Releasing the core-clock gate advances a frozen OAM DMA by one
-/// catch-up M-cycle *at the release itself*, before the CPU's first
-/// post-wake cycle: the controller's clock restarts with the halt
-/// exit, one M-cycle ahead of the CPU pipeline (on both the IME=0
-/// resume and the dispatch path). Hardware-pinned by
-/// gambatte oamdma/oamdmasrc80_halt_lycirq_read8000 /
-/// _m2irq_read8000 (out81, both models), dma/hdma_transition_oamdma_2
+/// Releasing the core-clock gate after a halt advances a frozen OAM DMA
+/// by one M-cycle at the release itself, before the CPU's first
+/// post-wake cycle. Pinned by gambatte oamdma/oamdmasrc80_halt_lycirq_read8000
+/// / _m2irq_read8000 (out81, both models), dma/hdma_transition_oamdma_2
 /// (out67) and dma/hdma_transition_speedchange_oamdma (out71), all of
 /// which observe the in-flight source index after a wake.
 #[test]
@@ -348,8 +295,8 @@ fn dmg_wram_source_write_conflict_is_wired_and() {
 
 /// CGB VRAM-source conflicts: a conflicted write puts $00 in the slot
 /// (oamdma_src8000_busypush8001_cgb04c_out00761234), and a conflicted
-/// read returns the in-flight byte but zeroes the OAM slot afterwards
-/// (for VRAM sources). DMG keeps the pure CPU byte on writes
+/// read returns the in-flight byte but zeroes the OAM slot afterwards.
+/// DMG keeps the pure CPU byte on writes
 /// (src8000_busypush8001_dmg08_out55761234).
 #[test]
 fn cgb_vram_source_conflicts_zero_oam() {
@@ -442,8 +389,8 @@ fn cgb_high_sources_read_ff_and_conflict() {
 
 /// Restarting a transfer retargets the in-flight run immediately: the
 /// handover copies before the new transfer's byte 0 read from the NEW
-/// source at the old indices (the FF46 write retargets the source before
-/// the next copy; hardware-pinned by oamdma_src8000_srcchange0000_busyread0000_1/2.
+/// source at the old indices (hardware-pinned by
+/// oamdma_src8000_srcchange0000_busyread0000_1/2.
 /// mooneye oam_dma_restart restarts with the same page and cannot
 /// discriminate).
 #[test]

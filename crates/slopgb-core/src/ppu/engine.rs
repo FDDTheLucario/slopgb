@@ -36,7 +36,6 @@ impl Ppu {
                 .unwrap_or_else(|_| unreachable!()),
             oam: [0; 0xA0],
             dma_freeze: None,
-            oam_dma_active: false,
             enabled: false,
             line: 0,
             dot: 0,

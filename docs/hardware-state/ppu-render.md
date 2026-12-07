@@ -28,7 +28,6 @@
   `late_sizechange{,_sp00,_sp01,_sp39}_ds_{1,2}` and
   `late_sizechange2_sp{00,01,39}_ds_{1,2}` [cgb04c]). Unit test:
   `ds_obj_size_write_reaches_entry_n_when_sampled_by_p_3_plus_2n`.
-- While OAM DMA owns OAM (running, or halt/stop-frozen) the scan latches `$FF` — a disabled sprite (`Ppu::oam_dma_active`, edges: the first byte's cycle still latches real OAM; the disconnect outlives the last copy by one M-cycle). In both speeds the window opens two and ends 162 M-cycles after the FF46 write.
 
 The cgb04c-only late_sp rows run on the post-boot LCDC `$91` (objects off) and still read an object-length mode 3: CGB fetches objects whatever LCDC.1 says (see "CGB fetches with LCDC.1 clear" below). strikethrough's 7-px residue is an undocumented glitch sprite (see `smallsuites.rs`) — don't chase it.
 

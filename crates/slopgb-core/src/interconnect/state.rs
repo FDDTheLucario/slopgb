@@ -22,66 +22,6 @@
 use super::*;
 use crate::state::{Reader, StateError, Writer};
 
-impl OamDmaRun {
-    fn write_state(&self, w: &mut Writer) {
-        w.u16(self.src);
-        w.u8(self.idx);
-    }
-    fn read_state(r: &mut Reader<'_>) -> Result<Self, StateError> {
-        Ok(Self {
-            src: r.u16()?,
-            idx: r.u8()?,
-        })
-    }
-}
-impl OamDmaStart {
-    fn write_state(&self, w: &mut Writer) {
-        w.u16(self.src);
-        w.u8(self.delay);
-    }
-    fn read_state(r: &mut Reader<'_>) -> Result<Self, StateError> {
-        Ok(Self {
-            src: r.u16()?,
-            delay: r.u8()?,
-        })
-    }
-}
-impl DmaSrcKind {
-    fn tag(self) -> u8 {
-        match self {
-            DmaSrcKind::Rom => 0,
-            DmaSrcKind::Vram => 1,
-            DmaSrcKind::Sram => 2,
-            DmaSrcKind::Wram => 3,
-            DmaSrcKind::Invalid => 4,
-        }
-    }
-    fn from_tag(t: u8) -> Self {
-        match t {
-            0 => DmaSrcKind::Rom,
-            1 => DmaSrcKind::Vram,
-            2 => DmaSrcKind::Sram,
-            3 => DmaSrcKind::Wram,
-            _ => DmaSrcKind::Invalid,
-        }
-    }
-}
-impl DmaConflict {
-    fn write_state(&self, w: &mut Writer) {
-        w.u8(self.kind.tag());
-        w.u8(self.src_hi);
-        w.u8(self.idx);
-        w.u8(self.byte);
-    }
-    fn read_state(r: &mut Reader<'_>) -> Result<Self, StateError> {
-        Ok(Self {
-            kind: DmaSrcKind::from_tag(r.u8()?),
-            src_hi: r.u8()?,
-            idx: r.u8()?,
-            byte: r.u8()?,
-        })
-    }
-}
 impl HdmaMode {
     fn tag(self) -> u8 {
         match self {
@@ -161,35 +101,7 @@ impl Interconnect {
         w.u8(self.ack_squash_ticks);
         w.u8(self.ack_squash_dots);
 
-        w.u8(self.dma_reg);
-        match &self.dma_run {
-            Some(d) => {
-                w.bool(true);
-                d.write_state(w);
-            }
-            None => w.bool(false),
-        }
-        match &self.dma_start {
-            Some(d) => {
-                w.bool(true);
-                d.write_state(w);
-            }
-            None => w.bool(false),
-        }
-        w.bool(self.dma_oam_owned_prev);
-        w.write_opt(&self.dma_pending_oam, |w, &(a, b)| {
-            w.u8(a);
-            w.u8(b);
-        });
-        w.bool(self.cpu_halted);
-        match &self.dma_conflict {
-            Some(d) => {
-                w.bool(true);
-                d.write_state(w);
-            }
-            None => w.bool(false),
-        }
-        w.bytes(&self.extra_oam);
+        self.write_oam_dma_state(w);
 
         w.u16(self.hdma_src);
         w.u16(self.hdma_dst);
@@ -274,26 +186,7 @@ impl Interconnect {
             r.skip(1)?; // retired: `deferred_squash`
         }
 
-        self.dma_reg = r.u8()?;
-        self.dma_run = if r.bool()? {
-            Some(OamDmaRun::read_state(r)?)
-        } else {
-            None
-        };
-        self.dma_start = if r.bool()? {
-            Some(OamDmaStart::read_state(r)?)
-        } else {
-            None
-        };
-        self.dma_oam_owned_prev = r.bool()?;
-        self.dma_pending_oam = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
-        self.cpu_halted = r.bool()?;
-        self.dma_conflict = if r.bool()? {
-            Some(DmaConflict::read_state(r)?)
-        } else {
-            None
-        };
-        r.bytes_into(&mut self.extra_oam)?;
+        self.read_oam_dma_state(r)?;
 
         self.hdma_src = r.u16()?;
         self.hdma_dst = r.u16()?;

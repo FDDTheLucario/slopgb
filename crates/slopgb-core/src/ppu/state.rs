@@ -94,7 +94,7 @@ impl Ppu {
             w.u8(a);
             w.u8(b);
         });
-        w.bool(self.oam_dma_active);
+        self.write_oam_dma_state(w);
 
         w.bool(self.enabled);
         w.u8(self.line);
@@ -199,7 +199,7 @@ impl Ppu {
         r.bytes_into(&mut self.vram[..])?;
         r.bytes_into(&mut self.oam)?;
         self.dma_freeze = r.read_opt(|r| Ok((r.u8()?, r.u8()?)))?;
-        self.oam_dma_active = r.bool()?;
+        self.read_oam_dma_state(r)?;
 
         self.enabled = r.bool()?;
         self.line = r.u8()?;
@@ -413,6 +413,21 @@ impl Ppu {
             s.read_state(r)?;
         }
         Ok(())
+    }
+}
+
+impl Ppu {
+    /// The OAM DMA portion of the PPU's save-state stream, between
+    /// `dma_freeze` and `enabled`: whatever PPU state the OAM DMA
+    /// rederivation (docs/rederivation/oam-dma.md) keeps here.
+    fn write_oam_dma_state(&self, _w: &mut Writer) {
+        todo!("rederive: oam-dma state")
+    }
+
+    /// Reads what [`Self::write_oam_dma_state`] writes, for every stream
+    /// version that loads.
+    fn read_oam_dma_state(&mut self, _r: &mut Reader<'_>) -> Result<(), StateError> {
+        todo!("rederive: oam-dma state")
     }
 }
 

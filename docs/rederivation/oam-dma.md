@@ -11,7 +11,7 @@ Paths are under `crates/slopgb-core/src/`.
 | Mechanism | Where | From | Class |
 |---|---|---|---|
 | Source classes by FF46 page; CGB `$E0-$FF` reads `$FF` | `interconnect.rs:60-79`; `interconnect/oam_dma.rs:133-144` | `OamDmaSrc`, `oamDmaInitSetup`, `oamDmaSrcPtr` | port |
-| Bus-conflict page masks per class (`0xFCFF`, `0x0300`, `0xF000`) | `interconnect/oam_dma.rs:167-187` | "transcribed from gambatte-core memptrs.cpp `OamDmaConflictMap`" | data transcription |
+| Bus-conflict page masks per class | `interconnect/oam_dma.rs:167-187` | "transcribed from gambatte-core memptrs.cpp `OamDmaConflictMap`" | data transcription |
 | Conflicted CPU reads and writes: read sees the DMA byte, write derails into the OAM slot (wire-AND for DMG WRAM sources), CGB WRAM-region redirect chosen by FF46 bit 4, CGB VRAM-source zeroing | `interconnect/memory.rs:148-171, 194-228`; `interconnect/oam_dma.rs:189-201` | `nontrivial_read` / `nontrivial_write` conflict blocks, two expressions quoted | port |
 | Byte commits to OAM at the head of the next M-cycle | `interconnect/oam_dma.rs:9-22`; `interconnect.rs:308-312` | `updateOamDma` | derived |
 | PPU scan disconnected from OAM (latches `$FF`), both edges one M-cycle late | `interconnect/oam_dma.rs:24-43`; `ppu/render/sprite.rs:90-105`; `ppu/mod.rs:96-108, 340-348` | `startOamDma` / `endOamDma`, `OamReader` | derived |
@@ -64,7 +64,7 @@ Forbidden: `libgambatte/src/mem*`, `memory.cpp`; the text of
 | CGB: WRAM-region access during a ROM/SRAM/VRAM-source transfer reaches a WRAM cell selected by the source page | `oamdma_src*_busypop{BFFF,DFFF,EFFF,FDFF}`, `busypush{C001,E001,F001,FE01}` on `cgb04c` (50 rows by probe) | pinned; the *reason* is to be derived (see Design) |
 | CGB: a VRAM-source conflict read zeroes the in-flight byte | `oamdma_src{8000,9F00}_busypop{7FFF,9FFF}` on `cgb04c` (6 rows by probe) | pinned |
 | Banking is live at the source | `srambankchange` (12), `rombankchange` (4), `vrambankchange` (4), `wrambankchange` (3) | pinned |
-| Byte reaches OAM one M-cycle after its read; scan sees `$FF` while the transfer owns OAM | `late_sp00/01/02/39{x,y}{,_ds}_{1,2}` (about 50 rows), `oamdma_late_halt_stat`, `late_speedchange_stat` | pinned two-sided |
+| Byte reaches OAM one M-cycle after its read; scan sees `$FF` while the transfer owns OAM | `late_sp00/01/02/39{x,y}{,_ds}_{1,2}` (about 50 rows), `oamdma_late_halt_stat`, `oamdma_late_speedchange_stat_{1,2}` | pinned two-sided |
 | Retarget on a mid-flight FF46 write | `oamdma_src8000_srcchange0000_busyread0000_{1,2}`, `srcchange*_busyinc` | pinned |
 | Start delay | mooneye `oam_dma_start`; `oamdma/oamdma_busydelay` | pinned |
 | Advance under a VRAM-DMA steal | `dma/hdma_transition_oamdma_{1,2}`, `oamdmasrcC000_hdmasrc0000` | pinned, three rows |
@@ -107,10 +107,9 @@ store, last cycle's ownership. No class enum.
 2. Specification (bus map per model with its row citations).
 3. A new module beside `interconnect/oam_dma.rs`, behind `SLOPGB_OAMDMA=port` (harness
    switch), differential clean, default flipped, port deleted.
-4. Save states: the serialized fields (`dma_start`, `dma_run`,
-   `dma_pending_oam`, `dma_oam_owned_prev`, `dma_conflict`) keep their
-   meaning; if the layout is unchanged no version bump is needed, otherwise
-   one bump with an exact field-for-field translation.
+4. Save states: the OAM DMA portions of the interconnect and PPU streams
+   keep loading; if the layout is unchanged no version bump is needed,
+   otherwise one bump with an exact field-for-field translation.
 
 ## Tasks
 

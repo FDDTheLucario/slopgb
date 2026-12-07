@@ -46,6 +46,8 @@ mod tick;
 // as unqualified names.
 use phase::*;
 
+use oam_dma::OamDma;
+
 pub use debug::CdlRange;
 
 /// The five implemented interrupt sources: IF/IE bits 0-4 (VBlank, STAT,
@@ -54,57 +56,6 @@ pub use debug::CdlRange;
 const IF_MASK: u8 = 0x1F;
 /// IF bit 1 (STAT), for the line-0 OAM-rise dispatch-late mask.
 const IF_STAT_BIT: u8 = 0x02;
-
-/// OAM DMA source classes, classified from the FF46 page. The class decides
-/// what the engine reads and which address pages a CPU access conflicts
-/// with while a byte is in flight (gbctr "OAM DMA": the DMA controller
-/// drives the bus it reads from).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DmaSrcKind {
-    /// FF46 $00-$7F.
-    Rom,
-    /// FF46 $80-$9F.
-    Vram,
-    /// FF46 $A0-$BF.
-    Sram,
-    /// FF46 $C0-$DF, plus $E0-$FF on the DMG family (incomplete address
-    /// decoding re-reads WRAM there, acceptance/oam_dma/sources-GS).
-    Wram,
-    /// FF46 $E0-$FF on CGB/AGB: the engine reads the idle bus value $FF
-    /// (no source memory is selected).
-    Invalid,
-}
-
-/// An OAM DMA transfer in progress: `idx` is the next byte to copy (one per
-/// M-cycle).
-#[derive(Clone, Copy)]
-struct OamDmaRun {
-    src: u16,
-    idx: u8,
-}
-
-/// Conflict state of the current M-cycle: a DMA byte was copied, and CPU
-/// accesses to conflicting pages observe or derail it (see
-/// [`Interconnect::read_no_tick`] / [`Interconnect::write_no_tick`]).
-#[derive(Clone, Copy)]
-struct DmaConflict {
-    kind: DmaSrcKind,
-    /// FF46 of the running transfer; bit 4 selects the WRAM page of the
-    /// CGB WRAM-region redirect.
-    src_hi: u8,
-    /// OAM index the byte was committed to this cycle.
-    idx: u8,
-    /// The byte the DMA engine drove onto the bus (= the byte committed).
-    byte: u8,
-}
-
-/// A freshly written FF46 value waiting out its 1 M-cycle setup delay
-/// (acceptance/oam_dma_start: the cycle after the write still reads OAM).
-#[derive(Clone)]
-struct OamDmaStart {
-    src: u16,
-    delay: u8,
-}
 
 /// The armed per-M-cycle trace: the addresses read through the debug path
 /// each M-cycle and the records taken since the last drain (layout at
@@ -263,28 +214,15 @@ pub struct Interconnect {
     /// FF46 readback is simply the last written value
     /// (acceptance/oam_dma/reg_read).
     dma_reg: u8,
-    dma_run: Option<OamDmaRun>,
-    dma_start: Option<OamDmaStart>,
-    /// A transfer owned OAM at the head of the previous M-cycle — the
-    /// one-cycle trailing edge of the PPU scan-disconnect level (see
-    /// [`Self::oam_dma_tick`]).
-    dma_oam_owned_prev: bool,
-    /// The byte copied by this M-cycle's controller advance, committed to
-    /// OAM at the head of the next one (the end-of-cycle copy
-    /// timestamp — see [`Self::oam_dma_commit_pending`]). A conflicted
-    /// CPU write derails into this slot before it lands.
-    dma_pending_oam: Option<(u8, u8)>,
+    /// The OAM DMA controller ([`OamDma`]).
+    #[expect(
+        dead_code,
+        reason = "rederive: oam-dma, read once the entry points are implemented"
+    )]
+    oam_dma: OamDma,
     /// CPU core clock gated off by HALT/STOP (see [`Self::set_cpu_halted`]).
     /// The OAM DMA controller shares that clock and freezes with it.
     cpu_halted: bool,
-    /// Set while a DMA byte is copied during the current M-cycle.
-    dma_conflict: Option<DmaConflict>,
-    /// FEA0-FEFF on CPU CGB C ([`Model::Cgb`]): 24 bytes of extra OAM RAM,
-    /// mirrored 4 times because low-address bits 3-4 don't decode (Pan
-    /// Docs "FEA0-FEFF range" revisions 0-D; the index is
-    /// `(addr - 0xFE00) & 0xE7`). CPU CGB E, AGB and the DMG family
-    /// never touch this (see [`Self::prohibited_read`]).
-    extra_oam: [u8; 24],
 
     // CGB VRAM DMA (FF51-FF55).
     /// Live source address counter as assembled from HDMA1/2 writes and
@@ -327,10 +265,7 @@ pub struct Interconnect {
     /// ticking the machine internally.
     vram_dma_stall: bool,
     /// Set for the stolen byte-copy M-cycles of a VRAM DMA service (not
-    /// the teardown cycle): the VRAM DMA owns the bus, so the OAM DMA
-    /// controller performs no source reads of its own — it advances by
-    /// latching the VRAM DMA's bus traffic instead (see
-    /// [`Self::oam_dma_bus_capture`]).
+    /// the teardown cycle): the VRAM DMA owns the bus.
     vram_dma_owns_bus: bool,
 
     // CGB misc registers.
@@ -438,13 +373,8 @@ impl Interconnect {
             ack_squash_ticks: 0,
             ack_squash_dots: 0,
             dma_reg: 0,
-            dma_run: None,
-            dma_start: None,
-            dma_oam_owned_prev: false,
-            dma_pending_oam: None,
+            oam_dma: OamDma::default(),
             cpu_halted: false,
-            dma_conflict: None,
-            extra_oam: [0; 24],
             hdma_src: 0,
             hdma_dst: 0,
             hdma5: 0xFF,

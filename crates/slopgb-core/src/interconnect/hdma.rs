@@ -50,26 +50,24 @@ impl Interconnect {
         }
         let per_m = if self.double_speed { 1 } else { 2 };
         while length > 0 {
-            // The byte-copy M-cycles own the bus: the OAM DMA controller's
-            // own clocking is suppressed (the teardown cycle below is a
-            // plain machine cycle again).
+            // The byte-copy M-cycles own the bus; the teardown cycle below
+            // does not.
             self.vram_dma_owns_bus = true;
             self.tick_machine();
             self.vram_dma_owns_bus = false;
-            for i in 0..per_m.min(length) {
+            let mut bus = [(0u16, 0u8); 2];
+            let n = per_m.min(length);
+            for slot in &mut bus[..n] {
                 let src = self.hdma_src;
                 let byte = self.vram_dma_source_read(src);
                 self.ppu
                     .vram_write_raw(0x8000 | (self.hdma_dst & 0x1FFF), byte);
                 self.hdma_src = src.wrapping_add(1);
                 self.hdma_dst = self.hdma_dst.wrapping_add(1);
-                length -= 1;
-                if i + 1 == per_m {
-                    // A concurrent OAM DMA advances once per stolen
-                    // M-cycle, latching this cycle's last bus byte.
-                    self.oam_dma_bus_capture(src, byte);
-                }
+                *slot = (src, byte);
             }
+            length -= n;
+            self.oam_dma_bus_capture(&bus[..n]);
         }
         if req != VramDmaReq::HblankHeld {
             self.tick_machine(); // teardown
@@ -104,9 +102,7 @@ impl Interconnect {
     /// one M-cycle later at dot 4, reads before any block. The speed-switch
     /// pause exit keeps the un-lagged window: it lands at dot 1 of a visible
     /// line in `hdma_late_m3speedchange_tima_scx1_ds_{1,2}`, whose TIMA count
-    /// needs the block at that line's own mode-0 entry instead. The two exits
-    /// already differ over the OAM-DMA catch-up M-cycle the same way
-    /// (docs/hardware-state/dma.md).
+    /// needs the block at that line's own mode-0 entry instead.
     pub(super) fn vram_dma_unhalt(&mut self, halt_wake: bool) {
         let in_window = if halt_wake {
             self.ppu.hdma_period_halt()

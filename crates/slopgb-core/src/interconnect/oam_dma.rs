@@ -1,193 +1,108 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! OAM DMA engine: 160-cycle transfer, FF46 setup delay/restart, per-source-class bus conflicts. Oracle: gbtr oamdma/*, blargg oam_bug/*, mooneye acceptance/oam_dma/.
+//! OAM DMA (FF46), being re-derived (docs/rederivation/oam-dma.md). Only the
+//! entry points the rest of the emulator calls remain; each says when it is
+//! called and what the caller does with the answer. What the PPU's OAM scan
+//! sees during a transfer belongs to this rederivation too: the PPU's only
+//! OAM DMA inputs left are `Ppu::oam_dma_write` (a store that ignores the
+//! mode locks) and `Ppu::set_oam_dma_freeze`.
 
 use super::*;
+use crate::state::{Reader, StateError, Writer};
+
+/// The OAM DMA controller's state, and the CPU CGB C extra OAM RAM behind
+/// FEA0-FEFF. Defined by the rederivation.
+#[derive(Clone, Default)]
+pub(super) struct OamDma {}
 
 impl Interconnect {
-    /// Commit the previous M-cycle's OAM DMA byte to OAM. Each copy is
-    /// timestamped at the *end* of its M-cycle, so the PPU dots of the copying
-    /// cycle still see the old byte — the mode-2 scan latch racing the
-    /// transfer's first byte depends on it (late_sp01x/02x `_1`: the
-    /// slot's Y is rewritten by byte 0 in the very cycle the scan latches
-    /// it, and hardware still selects the old sprite). Runs at the head
-    /// of every controller advance, before this cycle's copy is staged.
-    pub(super) fn oam_dma_commit_pending(&mut self) {
-        if let Some((idx, byte)) = self.dma_pending_oam.take() {
-            self.ppu.oam_dma_write(idx, byte);
-        }
+    /// FF46 was written with `value` (`dma_reg` already holds it). Called
+    /// from the I/O write dispatch, inside the write's own M-cycle.
+    pub(super) fn oam_dma_ff46_write(&mut self, _value: u8) {
+        todo!("rederive: oam-dma")
     }
 
+    /// Advance the controller by one M-cycle. Called by `tick_machine` at
+    /// the head of every machine M-cycle, after the timer and before the
+    /// cycle's PPU dots; also during HALT/STOP (`cpu_halted`) and during
+    /// the byte-copy M-cycles of a VRAM DMA (`vram_dma_owns_bus`).
     pub(super) fn oam_dma_tick(&mut self) {
-        self.dma_conflict = None;
-        self.oam_dma_commit_pending();
-        // The PPU's OAM view for this M-cycle's dots: disconnected while
-        // the controller owns OAM, so the mode-2 scan latches $FF
-        // Both edges trail the
-        // controller state by one M-cycle: the connection drops at the
-        // byte-0 copy step — the end of our promoting
-        // cycle, whose dots therefore still latch real OAM — and
-        // returns one position step *past* byte 159, so the dots of
-        // the cycle after the last copy are still disconnected (the
-        // `prev ||` term). The level deliberately keeps refreshing
-        // through the halted/bus-stolen early returns below: a frozen
-        // transfer owns OAM for the whole freeze
-        // (oamdma_late_halt_stat/late_speedchange_stat).
-        let owned = self.dma_run.is_some();
-        self.ppu
-            .set_oam_dma_active(owned || self.dma_oam_owned_prev);
-        self.dma_oam_owned_prev = owned;
-        // HALT/STOP gate the CPU core clock that drives this controller:
-        // neither the setup delay nor the transfer advances while the CPU
-        // is halted (see set_cpu_halted; madness/mgb_oam_dma_halt_sprites).
-        // While a VRAM DMA owns the bus the controller cannot read its
-        // source either: it advances via [`Self::oam_dma_bus_capture`]
-        // from the steal loop instead of here.
-        if self.cpu_halted || self.vram_dma_owns_bus {
-            return;
-        }
-        self.oam_dma_promote_start();
-        if let Some(run) = self.dma_run {
-            let (byte, drives) = self.oam_dma_source_read(run.src, run.idx);
-            if drives {
-                self.drive_ext_bus(byte);
-            }
-            self.dma_pending_oam = Some((run.idx, byte));
-            self.dma_conflict = Some(DmaConflict {
-                kind: self.dma_src_kind(run.src),
-                src_hi: (run.src >> 8) as u8,
-                idx: run.idx,
-                byte,
-            });
-            self.dma_run = (run.idx < 159).then_some(OamDmaRun {
-                idx: run.idx + 1,
-                ..run
-            });
-        }
+        todo!("rederive: oam-dma")
     }
 
-    /// Promote a pending start whose setup delay has elapsed. The old
-    /// transfer (if any) keeps copying during the delay cycle
-    /// (acceptance/oam_dma_restart) and is replaced exactly when the new
-    /// one copies its first byte. Shared by the controller's own clock
-    /// ([`Self::oam_dma_tick`]) and the VRAM-DMA steal advances
-    /// ([`Self::oam_dma_bus_capture`]): the position counts
-    /// toward the start position identically on both paths.
-    fn oam_dma_promote_start(&mut self) {
-        match &mut self.dma_start {
-            Some(s) if s.delay == 0 => {
-                let src = s.src;
-                self.dma_start = None;
-                self.dma_run = Some(OamDmaRun { src, idx: 0 });
-            }
-            Some(s) => s.delay -= 1,
-            None => {}
-        }
+    /// Whether the OAM DMA takes the CPU's access to `addr` in this
+    /// M-cycle instead of the addressed memory. Queried after the cycle's
+    /// `tick_machine`: by `read_no_tick` and `write_no_tick` before they
+    /// decode `addr` (a taken access goes to [`Self::oam_dma_cpu_read`] /
+    /// [`Self::oam_dma_cpu_write`] and nowhere else), by `Bus::write`
+    /// (a taken write does not drive the cartridge bus), and by
+    /// `maybe_oam_bug` (a taken access does not corrupt OAM).
+    pub(super) fn oam_dma_claims(&self, _addr: u16) -> bool {
+        todo!("rederive: oam-dma")
     }
 
-    /// One OAM DMA controller advance during a VRAM-DMA bus steal: the
-    /// controller cannot perform its own source read — the VRAM DMA owns
-    /// the bus — so it latches the stolen transfer's bus traffic instead,
-    /// writing `data` to the OAM cell addressed by the *bus address* low
-    /// byte (`src & 0xFF`, NOT the controller's own position), or to the
-    /// CGB-C extra OAM RAM with the usual bits-3/4 alias for low bytes ≥
-    /// $A0. The position still advances, so the skipped source bytes are
-    /// never copied (one write per position advance, none while the
-    /// core clock is gated; hardware-pinned by
-    /// gambatte dma/hdma_transition_oamdma_1/_2 and
-    /// oamdma/oamdmasrcC000_hdmasrc0000).
-    ///
-    /// Called once per stolen M-cycle with that cycle's *last* byte: at
-    /// normal speed the 4-cc advance grid (both M-cycle-aligned) lands every advance on the
-    /// second of the two bytes copied per M-cycle; in double speed each
-    /// M-cycle copies one byte and every byte advances.
-    pub(super) fn oam_dma_bus_capture(&mut self, src: u16, data: u8) {
-        // The speed-switch pause can service a block while the core
-        // clock is gated: the OAM DMA controller is frozen with the CPU
-        // and does not advance.
-        if self.cpu_halted {
-            return;
-        }
-        self.oam_dma_promote_start();
-        if let Some(run) = self.dma_run {
-            let p = src & 0xFF;
-            if p < 0xA0 {
-                self.ppu.oam_dma_write(p as u8, data);
-            } else if self.model == Model::Cgb {
-                // AGB skips the extra-RAM write.
-                self.extra_oam[Self::extra_oam_index(src)] = data;
-            }
-            self.dma_run = (run.idx < 159).then_some(OamDmaRun {
-                idx: run.idx + 1,
-                ..run
-            });
-        }
+    /// The value a CPU read of `addr` returns when [`Self::oam_dma_claims`]
+    /// takes it.
+    pub(super) fn oam_dma_cpu_read(&mut self, _addr: u16) -> u8 {
+        todo!("rederive: oam-dma")
     }
 
-    /// Source class of a transfer from `src` (see [`DmaSrcKind`]).
-    fn dma_src_kind(&self, src: u16) -> DmaSrcKind {
-        match src >> 8 {
-            0x00..=0x7F => DmaSrcKind::Rom,
-            0x80..=0x9F => DmaSrcKind::Vram,
-            0xA0..=0xBF => DmaSrcKind::Sram,
-            0xC0..=0xDF => DmaSrcKind::Wram,
-            _ if self.model.is_cgb() => DmaSrcKind::Invalid,
-            _ => DmaSrcKind::Wram,
-        }
+    /// The effect of a CPU write of `value` to `addr` when
+    /// [`Self::oam_dma_claims`] takes it.
+    pub(super) fn oam_dma_cpu_write(&mut self, _addr: u16, _value: u8) {
+        todo!("rederive: oam-dma")
     }
 
-    /// What the OAM DMA engine reads for byte `idx` of a transfer from
-    /// `src`, and whether that read drives the cartridge bus (ROM, cart RAM
-    /// that answers, DMG-family WRAM). Mode-based PPU blocking does not
-    /// apply; ROM/SRAM/VRAM banking is live. Pure: the transfer itself records the drive.
-    pub(super) fn oam_dma_source_read(&self, src: u16, idx: u8) -> (u8, bool) {
-        let addr = src + u16::from(idx);
-        match self.dma_src_kind(src) {
-            DmaSrcKind::Rom => (self.cart.read_rom(addr), true),
-            DmaSrcKind::Vram => (self.ppu.vram_read_raw(addr), false),
-            DmaSrcKind::Sram => self.cart.read_ram(addr, self.ext_open_bus()),
-            // DMG $E0-$FF: incomplete address decoding re-reads WRAM
-            // (acceptance/oam_dma/sources-GS: $FE/$FF read $DE00/$DF00).
-            DmaSrcKind::Wram => {
-                let addr = if addr >= 0xE000 { addr - 0x2000 } else { addr };
-                (self.wram[self.wram_index(addr)], !self.model.is_cgb())
-            }
-            DmaSrcKind::Invalid => (0xFF, false),
-        }
+    /// One M-cycle of a VRAM DMA that owns the bus: the (address, byte)
+    /// pairs it moved, in order (two at single speed, one in double speed,
+    /// fewer on a transfer's last cycle). Called after that cycle's
+    /// `tick_machine`, also while `cpu_halted` (the speed-switch pause).
+    pub(super) fn oam_dma_bus_capture(&mut self, _bus: &[(u16, u8)]) {
+        todo!("rederive: oam-dma")
     }
 
-    /// Whether a CPU access to `addr` collides with the running transfer's
-    /// bus. One 16-bit mask per source class, bit n = 4 KiB page n
-    /// conflicts (the FE/FF page never conflicts):
-    ///
-    /// * ROM/SRAM sources drive the external bus; on CGB the WRAM pages
-    ///   C-F conflict *too*, with accesses redirected to WRAM (see
-    ///   [`Self::dma_redirect_wram_index`]).
-    /// * VRAM sources collide only with the VRAM pages 8-9.
-    /// * WRAM sources collide with everything but VRAM on DMG (WRAM sits
-    ///   on the external bus there) but only with pages C-F on CGB (its
-    ///   own bus).
-    pub(super) fn in_dma_conflict_area(&self, kind: DmaSrcKind, addr: u16) -> bool {
-        let pages: u16 = match kind {
-            DmaSrcKind::Rom | DmaSrcKind::Sram | DmaSrcKind::Invalid => 0xFCFF,
-            DmaSrcKind::Vram => 0x0300,
-            DmaSrcKind::Wram if self.model.is_cgb() => 0xF000,
-            DmaSrcKind::Wram => 0xFCFF,
-        };
-        addr < 0xFE00 && pages >> (addr >> 12) & 1 != 0
+    /// A HALT or STOP wake released the core clock (`set_cpu_halted(false)`).
+    /// Not called when the speed-switch pause ends.
+    pub(super) fn oam_dma_wake(&mut self) {
+        todo!("rederive: oam-dma")
     }
 
-    /// CGB conflict redirect for WRAM-region accesses during a non-WRAM
-    /// transfer: the cell actually accessed is WRAM page 0 or the banked
-    /// page — chosen by FF46 bit 4, not by the address — at offset
-    /// `addr & 0xFFF` (pinned by
-    /// oamdma_srcXXXX_busypopDFFF/busypushC001+ cgb04c rows).
-    pub(super) fn dma_redirect_wram_index(&self, c: &DmaConflict, addr: u16) -> usize {
-        if c.src_hi & 0x10 != 0 {
-            self.wram_index(0xD000 | (addr & 0x0FFF))
-        } else {
-            usize::from(addr & 0x0FFF)
-        }
+    /// For the PPU when the core clock stops: the OAM index the transfer
+    /// was about to store and the byte it read for it, or `None` when no
+    /// store is in progress (see `Ppu::set_oam_dma_freeze`).
+    pub(super) fn oam_dma_frozen_access(&self) -> Option<(u8, u8)> {
+        todo!("rederive: oam-dma")
+    }
+
+    /// A transfer is in progress. Read only by the debugger's "OAM DMA bad
+    /// access" exception break.
+    pub(super) fn oam_dma_running(&self) -> bool {
+        todo!("rederive: oam-dma")
+    }
+
+    /// CPU CGB C ([`Model::Cgb`]) read of the extra OAM RAM at `addr`
+    /// (FEA0-FEFF), the PPU's OAM lock already checked by the caller.
+    pub(super) fn cgb_extra_oam_read(&self, _addr: u16) -> u8 {
+        todo!("rederive: oam-dma")
+    }
+
+    /// CPU CGB C write of the extra OAM RAM, the PPU's OAM lock already
+    /// checked by the caller.
+    pub(super) fn cgb_extra_oam_write(&mut self, _addr: u16, _value: u8) {
+        todo!("rederive: oam-dma")
+    }
+
+    /// The OAM DMA portion of the interconnect's save-state stream, between
+    /// the acknowledge-window bytes and the VRAM DMA counters. It carries
+    /// this module's state, the extra OAM RAM, `dma_reg` and `cpu_halted`.
+    pub(super) fn write_oam_dma_state(&self, _w: &mut Writer) {
+        todo!("rederive: oam-dma state")
+    }
+
+    /// Reads what [`Self::write_oam_dma_state`] writes, for every stream
+    /// version that loads.
+    pub(super) fn read_oam_dma_state(&mut self, _r: &mut Reader<'_>) -> Result<(), StateError> {
+        todo!("rederive: oam-dma state")
     }
 }

@@ -214,20 +214,8 @@ are in [`rederivation/README.md`](rederivation/README.md).
   and the mealybug photos (whose dispatch anchors stay bit-identical at
   SCX=0); gambatte's xpos-166/167 event pair folds to the same single
   dot under its cc+2 access offset.
-- OAM DMA is an interconnect engine: 160 M-cycles + startup delay, restart
-  semantics (an FF46 rewrite retargets the in-flight run immediately),
-  source-range quirks (CGB sources ≥ $E0 read $FF; DMG re-reads WRAM), and
-  bus conflicts mirroring gambatte-core memory.cpp: per-source-class page
-  masks decide which CPU accesses collide; conflicted reads return the
-  in-flight byte, conflicted *writes* derail into the in-flight OAM slot
-  (DMG WRAM sources wire-AND), and CGB redirects WRAM-region accesses to
-  the WRAM page picked by FF46 bit 4 (gambatte `oamdma/` is the oracle).
-  Each copied byte commits to OAM at its cycle's *end*
-  (`oam_dma_commit_pending`), and while the controller owns OAM — running
-  or halt-frozen — the PPU's dot-serial mode-2 scan is disconnected and
-  latches $FF per entry (`Ppu::oam_dma_active`; gambatte switches its
-  OamReader source to rdisabledRam — the `oamdma/late_sp*` families pin
-  both window edges per sprite slot).
+- OAM DMA (FF46) is an interconnect engine being re-derived
+  (`docs/rederivation/oam-dma.md`).
 - CGB VRAM DMA (FF51-FF55) is a *request* engine mirroring gambatte-core:
   the dot-exact mode-0 entry (led by one dot, `Ppu::hdma_trigger_level`)
   or an FF55 write flags a request, which steals the bus at the head of

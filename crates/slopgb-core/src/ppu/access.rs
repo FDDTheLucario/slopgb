@@ -50,25 +50,10 @@ impl Ppu {
         self.dma_freeze = freeze;
     }
 
-    /// Interconnect wiring: the OAM DMA controller owns (true) or released
-    /// (false) OAM for the coming M-cycle's dots — see the
-    /// [`Self::oam_dma_active`] field docs for the scan semantics and the
-    /// gambatte derivation of the level's edges.
-    pub(crate) fn set_oam_dma_active(&mut self, active: bool) {
-        self.oam_dma_active = active;
-    }
-
     /// Test hook for the interconnect wiring tests.
     #[cfg(test)]
     pub(crate) fn oam_dma_freeze(&self) -> Option<(u8, u8)> {
         self.dma_freeze
-    }
-
-    /// Test hook for the interconnect wiring tests: the scan's OAM view is
-    /// disconnected for the current M-cycle's dots.
-    #[cfg(test)]
-    pub(crate) fn oam_dma_scan_disconnected(&self) -> bool {
-        self.oam_dma_active
     }
 
     /// Test hook: raw (BG, OBJ) palette RAM. FF69/FF6B reads are gated on

@@ -99,19 +99,14 @@ impl Bus for Interconnect {
         // LCDC (`write_no_tick` commits the new one below).
         self.check_exc_lcd(addr, value);
         // The CPU drives the cartridge bus for every write that targets it:
-        // ROM-area MBC writes, cart RAM, DMG-family WRAM. A write derailed
-        // by an OAM DMA conflict never reaches that bus (gambatte
-        // `oamdma_src{A000,BF00}_busypushA001_2`: the transfer's next read of
-        // absent cart RAM still sees $FF).
+        // ROM-area MBC writes, cart RAM, DMG-family WRAM, unless the OAM DMA
+        // takes the write.
         let cart_bus = match addr {
             0x0000..=0x7FFF | 0xA000..=0xBFFF => true,
             0xC000..=0xFDFF => !self.model.is_cgb(),
             _ => false,
         };
-        let derailed = self
-            .dma_conflict
-            .is_some_and(|c| self.in_dma_conflict_area(c.kind, addr));
-        if cart_bus && !derailed {
+        if cart_bus && !self.oam_dma_claims(addr) {
             self.drive_ext_bus(value);
         }
         self.write_no_tick(addr, value);

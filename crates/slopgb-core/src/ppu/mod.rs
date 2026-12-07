@@ -84,23 +84,13 @@
 //! the test corpus pins:
 //!
 //! * An OAM mutation landing mid-scan reaches only entries the scan has
-//!   not yet consumed — a DMA byte (committed at its copy cycle's end,
-//!   `Interconnect::oam_dma_commit_pending`) or OAM-bug corruption row
-//!   ([`Ppu::oam_bug`], which by construction hits the row *at* the scan
-//!   position) never re-selects an already-latched entry. blargg's
-//!   oam_bug suite keeps checking the memory effect only; the corrupted
-//!   line's own selection is unpinned.
-//! * While the OAM DMA controller owns OAM — running or frozen by
-//!   HALT/STOP — the scan's reads are disconnected and latch $FF, a
-//!   disabled sprite ([`Ppu::oam_dma_active`]).
-//!   The gambatte oamdma/late_sp00/01/02/39{x,y} `_1`/`_2` pairs pin both
-//!   window edges against individual slots' latch dots at M-cycle
-//!   granularity, oamdma_late_halt_stat the freeze persistence, and the
-//!   strikethrough.gb reference the per-slot vanishing (its residual
-//!   7-pixel glitch-sprite cell is undocumented DMA-driver residue —
-//!   see the note in tests/gbtr/smallsuites.rs). The `_ds` siblings pass on
-//!   the same window (docs/hardware-state/ppu-render.md "Dot-serial OAM
-//!   scan").
+//!   not yet consumed — an OAM-bug corruption row ([`Ppu::oam_bug`],
+//!   which by construction hits the row *at* the scan position) never
+//!   re-selects an already-latched entry. blargg's oam_bug suite keeps
+//!   checking the memory effect only; the corrupted line's own selection
+//!   is unpinned.
+//! * What the scan sees while an OAM DMA transfer runs is being
+//!   re-derived (docs/rederivation/oam-dma.md).
 //! * The per-entry LCDC.2 sample (8×16 selection) happens at each
 //!   entry's latch dot, which the gambatte
 //!   sprites/late_sizechange* families race per slot.
@@ -108,8 +98,7 @@
 //!   every entry reads as the documented glitch sprite instead
 //!   (madness/mgb_oam_dma_halt_sprites.s — `mgb_dma_freeze_glitch_entry`
 //!   in render/sprite.rs); the other models' frozen-DMA glitches are
-//!   unreferenced and keep the plain $FF disconnect, which the
-//!   dmg08-verified oamdma_late_halt_stat rows confirm for selection.
+//!   unreferenced.
 
 // Behavior-preserving submodules (each a second `impl Ppu` block, except
 // `oam_bug` which holds free fns). The struct, its fields, the `PipeRegs`/
@@ -312,14 +301,6 @@ pub struct Ppu {
     /// (madness/mgb_oam_dma_halt_sprites.s — see
     /// `mgb_dma_freeze_glitch_entry` in render/sprite.rs).
     dma_freeze: Option<(u8, u8)>,
-    /// The OAM DMA controller owns OAM for the current M-cycle's dots: the
-    /// PPU's OAM view is disconnected and the mode-2 scan latches $FF — a
-    /// disabled sprite — instead of real entries (all $FF, for exactly the
-    /// copying window; the level
-    /// persists across HALT/STOP freezes, which is what
-    /// oamdma_late_halt_stat/late_speedchange_stat measure). Maintained
-    /// per M-cycle by `Interconnect::oam_dma_tick`.
-    oam_dma_active: bool,
 
     // Timing state.
     enabled: bool,

@@ -531,33 +531,6 @@ fn oam_scan_consumes_entries_serially() {
     assert_eq!(p.render.sprites[1].idx, 30);
 }
 
-/// While the OAM DMA controller owns OAM, the scan's reads are
-/// disconnected from it and latch $FF — a disabled sprite (the scan source
-/// reads all $FF until the DMA ends).
-#[test]
-fn oam_scan_reads_disabled_while_dma_owns_oam() {
-    let mut p = dmg_on(0x93);
-    sprite(&mut p, 0, 18, 20, 4, 0x00);
-    sprite(&mut p, 30, 18, 40, 4, 0x00);
-    run_to(&mut p, 2, 40); // entry 0 latched, entry 30 not yet
-    p.set_oam_dma_active(true);
-    run_to(&mut p, 2, 83);
-    assert_eq!(p.render.n_sprites, 1, "entry 30's slot read $FF");
-    assert_eq!(p.render.sprites[0].idx, 0);
-    // A fully covered scan selects nothing.
-    run_to(&mut p, 3, 83);
-    assert_eq!(p.render.n_sprites, 0);
-    // Reconnect mid-scan: entries scanned after it read real OAM.
-    run_to(&mut p, 4, 40);
-    p.set_oam_dma_active(false);
-    run_to(&mut p, 4, 83);
-    assert_eq!(p.render.n_sprites, 1);
-    assert_eq!(p.render.sprites[0].idx, 30, "entry 0's slot read $FF");
-    // Fully reconnected: both select again.
-    run_to(&mut p, 5, 83);
-    assert_eq!(p.render.n_sprites, 2);
-}
-
 #[test]
 fn ten_sprite_limit_by_oam_order() {
     let mut p = dmg_on(0x93);
