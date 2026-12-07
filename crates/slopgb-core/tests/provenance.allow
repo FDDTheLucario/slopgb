@@ -9,10 +9,8 @@ README.md SameBoy apu,ppu-pipeline,sgb-hle,interrupts-halt-stop
 crates/slopgb-core/src/apu/envelope.rs SameBoy apu
 crates/slopgb-core/src/apu/mod.rs SameBoy,gambatte apu
 crates/slopgb-core/src/apu/noise.rs SameBoy apu
-crates/slopgb-core/src/apu/output.rs gambatte apu
 crates/slopgb-core/src/apu/pulse.rs SameBoy apu
 crates/slopgb-core/src/apu/pulse_tests.rs SameBoy apu
-crates/slopgb-core/src/apu/tests/output.rs gambatte apu
 crates/slopgb-core/src/apu/tests/timing.rs SameBoy apu
 crates/slopgb-core/src/cartridge.rs SameBoy small-items
 crates/slopgb-core/src/cartridge/banking.rs SameBoy small-items
@@ -84,10 +82,8 @@ crates/slopgb-core/src/serial_tests.rs SameBoy,gambatte small-items
 crates/slopgb-core/src/stat_update.rs SameBoy stat-irq
 crates/slopgb-core/src/stat_update_tests.rs SameBoy stat-irq
 crates/slopgb-core/src/timer.rs SameBoy interrupts-halt-stop
-crates/slopgb-core/tests/common/framecmp.rs gambatte gambatte-suite-harness
 crates/slopgb-core/tests/doc_symbols.allow SameBoy ppu-pipeline,vram-dma,apu,sgb-hle
 crates/slopgb-core/tests/game_quirks.rs SameBoy interrupts-halt-stop
-crates/slopgb-core/tests/gbtr/gambatte.rs gambatte gambatte-suite-harness
 crates/slopgb-core/tests/gbtr/gambatte/eager_web.rs SameBoy interrupts-halt-stop
 crates/slopgb-core/tests/gbtr/gambatte/misc.rs SameBoy interrupts-halt-stop
 crates/slopgb-core/tests/gbtr/gambatte/window.rs SameBoy ppu-window
