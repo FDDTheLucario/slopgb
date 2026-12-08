@@ -71,6 +71,10 @@ an obstacle to route around.
 - Skip any task marked "fable recommended" in the plan's task list: leave
   it open, say what it needs, do not attempt it.
 - If a session before you left work in this working tree, continue from it.
+- Do not change code in the frontend crates (crates/slopgb, slopfp,
+  slopscript, slopcam, slopgb-plugin-host). Keep every public item they use
+  source-compatible (same names, signatures and meaning): `cargo test -p
+  slopgb --bins` must build and pass with the frontend untouched.
 - Do not commit. Leave your work in the working tree; the parent session
   reviews and commits it. End with a short report: what you did, what is
   open, and every command whose result you rely on.

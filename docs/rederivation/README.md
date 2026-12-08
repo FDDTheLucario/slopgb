@@ -184,6 +184,12 @@ overflow in the old code panics instead of wrapping.
 
 ## Clean-room procedure
 
+**Frontend compatibility (user rule, 2026-12-07).** The rederivation makes no
+code change in the frontend crates (`crates/slopgb`, `slopfp`, `slopscript`,
+`slopcam`, `slopgb-plugin-host`); comments may change. Every public item
+they use stays source-compatible, and `cargo test -p slopgb --bins` passes
+with the frontend unmodified. The gate checks both.
+
 Three roles, never combined in one session.
 
 | Role | Reads | Writes |
