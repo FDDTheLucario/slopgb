@@ -1,0 +1,23 @@
+# Positions just past a block boundary (b = 1, 2, 3) at pitches $3FFF, $2800, $3555 and $1800 on a looping two-block sample.
+stream state-pitch 64
+reg 0 6c 20    # FLG: unmuted, echo writes off
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003    # entry 0: two blocks, the second loops to the first
+ram 0 0300 b07654321076543210b389abcdef89abcdef
+reg 0 00 7f    # V0 VOLL
+reg 0 02 ff    # V0 pitch $3FFF
+reg 0 03 3f
+reg 0 07 7f    # V0 GAIN direct $7F
+reg 0 10 7f    # V1 VOLL
+reg 0 13 28    # V1 pitch $2800
+reg 0 17 7f    # V1 GAIN direct $7F
+reg 0 20 7f    # V2 VOLL
+reg 0 22 55    # V2 pitch $3555
+reg 0 23 35
+reg 0 27 7f    # V2 GAIN direct $7F
+reg 0 30 7f    # V3 VOLL
+reg 0 33 18    # V3 pitch $1800
+reg 0 37 7f    # V3 GAIN direct $7F
+reg 0 4c 0f    # KON V0-V3

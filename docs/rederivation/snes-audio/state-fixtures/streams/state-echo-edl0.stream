@@ -1,0 +1,22 @@
+# Echo at EDL 0 (one 4-byte entry at ESA $40, writes on), then EDL 15 written: latched at the next sample, the offset leaves 0.
+stream state-echo-edl0 400
+reg 0 6c 00    # FLG: unmuted, echo writes on
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 2c 40    # EVOLL
+reg 0 3c 40    # EVOLR
+reg 0 0d 60    # EFB
+reg 0 0f 7f    # FIR0
+reg 0 3f 40    # FIR3
+reg 0 4d 01    # EON V0
+reg 0 6d 40    # ESA $40
+reg 0 7d 00    # EDL 0
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003    # entry 0: two blocks, the second loops to the first
+ram 0 0300 b07654321076543210b389abcdef89abcdef
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 03 10    # V0 pitch $1000
+reg 0 07 7f    # V0 GAIN direct $7F
+reg 0 4c 01    # KON V0
+reg 200 7d 0f  # EDL 15

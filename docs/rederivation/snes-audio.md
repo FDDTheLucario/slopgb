@@ -477,7 +477,7 @@ counted from it, not measured.
 |---|---|---|
 | Game Boy state | magic, u16 format version, …, one byte "coprocessor tail follows", the tail | the version stays in the core; the tail never sees it |
 | SGB coprocessor tail | u32 length L, then the SPC700 plugin's blob (L bytes); then the 65C816 plugin's blob and the host's fields | L is the only length around the DSP |
-| SPC700 plugin blob (`crates/slopgb-spc700-plugin/src/lib.rs`) | SPC700 state, 65 717 bytes (the 64 KiB RAM first); **the DSP block, bytes 65 717 to 66 544**; the host's cycle and sample counters, 20 bytes | L = 66 565 in every old state |
+| SPC700 plugin blob (`crates/slopgb-spc700-plugin/src/lib.rs`) | SPC700 state, 65 717 bytes (the 64 KiB RAM first); **the DSP block, bytes 65 717 to 66 544**; the host's counters, 20 bytes: cycles (u64), cycles toward the next sample (u32), samples (u64) | L = 66 565 in every old state |
 
 The plugin receives the blob alone and loads it best-effort: a short or
 shifted blob restores part of the chip and reports nothing. L is the only
@@ -546,27 +546,26 @@ an implementation keeps (a latched ENVX or OUTX, the whole header byte, a
 separate "keyed" flag, the next block's address) is derived on read from
 the fields above.
 
-**Fixtures.** None exist yet: `dsp_trace` prints samples and hashes
-(`--voices`, `--hash`, `--aram`, `--fuzz`), never state. Generator design,
-for a role that may read the port, outside the clean room (described, not
-built):
-
-1. A worktree at the oracle's commit `64ca78d8` (its S-DSP is
-   `40b8931f^`'s but for comments) and a throwaway example beside
-   `dsp_trace` that runs one stream the same way and stops at cut n: after
-   the stream's items for sample n, before sample n, so bytes 136 and 137
-   and a just-written FLG bit 7 are caught. It prints `SDsp::write_state`
-   in hex (828 bytes, else it fails) and the FNV-1a 64 of the RAM at the
-   cut.
-2. Cuts: every stream of oracle-traces/streams and fuzz seeds 0-19 at
-   samples 1, 3, 6, 7, 100 and 2049, plus streams written for the cases
-   those may miss: KON written for the cut sample and for the one before;
-   a voice in sustain playing an end-without-loop block (stopped with
-   phase ≠ 3); pitch `$3FFF` across a block boundary (b = 1-3); EDL 0 and
-   EDL 15 cut at a non-zero offset; FLG `$80` written for the cut sample.
-3. Output: docs/rederivation/snes-audio/state-fixtures/, one line per cut:
-   stream, n, RAM hash, 1 656 hex digits. Port output, data like the
-   oracle traces, so the clean room may read it.
+**Fixtures.** docs/rederivation/snes-audio/state-fixtures/ (its README
+says how they were made and lists every cut): 364 DSP blocks cut from the
+13 oracle-traces streams, fuzz seeds 0-19 and five streams written for
+them, and three whole SPC700 plugin blobs. A throwaway example beside
+`dsp_trace` at the oracle's commit `64ca78d8` (its S-DSP is `40b8931f^`'s
+but for comments) runs a stream the same way and stops at cut n: after the
+stream's items for sample n, before sample n, so bytes 136 and 137 and a
+just-written FLG bit 7 are caught. A line holds the stream, n, the RAM
+hash at the cut, the record hash of samples n to the end and the final
+RAM hash (both as `dsp_trace --hash` computes them), and the block in
+1 656 hex digits. In the port, `SDsp::read_state` of every fixture writes
+back the same bytes and runs on to the same hashes. The written streams
+cover what the oracle streams miss: KON pending in both slots; voices
+stopped by an end-without-loop block in sustain, decay and attack; b = 1-3
+(pitch `$3FFF` alone mostly lands on b = 3, so pitches `$2800`, `$3555`
+and `$1800` join it); EDL 15 at non-zero offsets, and EDL written 0
+mid-buffer (a latched EDL 0 keeps the offset at 0 between samples, so that
+is the only EDL-0 cut at a non-zero offset); FLG `$80` written for the cut
+sample. Port output, data like the oracle traces, so the clean room may
+read it.
 
 The clean-room test over them runs the stream on the new `SDsp` to the
 cut (RAM hash equal), then checks (a) its `SDsp::write_state` equals the
