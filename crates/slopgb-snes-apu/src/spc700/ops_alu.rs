@@ -275,27 +275,39 @@ impl Spc700 {
         self.set_nz(y);
     }
 
-    /// `DIV YA, X` (`9E`): A = YA / X, Y = YA mod X when Y < 2X (A keeps the
-    /// low 8 bits of the 9-bit quotient; fullsnes gives the in-range rule).
-    /// From Y >= 2X (X = 0 included) the result is A = 255 - (YA - 512X) /
-    /// (256 - X), Y = X + (YA - 512X) mod (256 - X): a closed form fitted to
-    /// the vectors, not a documented divider. H = (Y & $F) >= (X & $F),
-    /// V = Y >= X, N Z from A. SingleStepTests `9e.json`, 1000/1000 (234
-    /// cases with Y >= 2X, 5 of them X = 0; 275 with X <= Y < 2X).
+    /// `DIV YA, X` (`9E`), one divider for every input, overflow and X = 0
+    /// included, as specified in docs/rederivation/snes-audio.md "SPC700
+    /// corners", DIV, and spc700-corners.tsv row 9E (their source: fullsnes
+    /// "SPC700 Division Overflow/Result (DIV YA,X opcode)"): a 17-bit R
+    /// starts as YA and takes nine [`Self::div_step`]s; then A = R bits 0-7,
+    /// V = R bit 8, Y = R bits 9-16, N Z from A, H = (Y & $F) >= (X & $F) on
+    /// the inputs, P B I C kept. 12 cycles ([`CYCLES`]). SingleStepTests
+    /// `9e.json`, 1000/1000.
     pub(super) fn op_div(&mut self) {
-        let (ya, x, y) = (u32::from(self.ya()), u32::from(self.x), u32::from(self.y));
-        self.psw.h = y & 0xF >= x & 0xF;
-        self.psw.v = y >= x;
-        let (q, r) = if y < 2 * x {
-            (ya / x, ya % x)
-        } else {
-            let (rest, d) = (ya - 512 * x, 256 - x);
-            (255 - rest / d, x + rest % d)
-        };
-        self.a = q as u8;
-        self.y = r as u8;
+        let x = self.x;
+        self.psw.h = self.y & 0xF >= x & 0xF;
+        let r = (0..9).fold(u32::from(self.ya()), |r, _| Self::div_step(r, x));
+        self.a = r as u8;
+        self.psw.v = r & 0x100 != 0;
+        self.y = (r >> 9) as u8;
         let a = self.a;
         self.set_nz(a);
+    }
+
+    /// One step of `DIV`'s divider on its 17-bit register `r`, X lined up
+    /// with bits 9-16: rotate left within 17 bits (the bit leaving bit 16
+    /// comes back in at bit 0); the quotient bit, that bit XOR (bits 9-16 >=
+    /// X), replaces bit 0; when it is 1, X * $200 is subtracted modulo 2^17.
+    pub(super) fn div_step(r: u32, x: u8) -> u32 {
+        let out = (r >> 16) & 1;
+        let r = (r << 1) & 0x1_FFFE;
+        let q = out ^ u32::from(r >> 9 >= u32::from(x));
+        let r = r | q;
+        if q == 1 {
+            r.wrapping_sub(u32::from(x) << 9) & 0x1_FFFF
+        } else {
+            r
+        }
     }
 
     /// `DAA A` (`DF`), after a BCD addition: if C or A > $99, A += $60 and C
