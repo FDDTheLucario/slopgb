@@ -56,7 +56,9 @@ impl Interconnect {
 
     /// WRAM read for a CPU or DMA access: the DMG-family WRAM chip sits on
     /// the cartridge bus, so its reads drive it; CGB/AGB WRAM is on the SoC's
-    /// own bus.
+    /// own bus (the CGB schematic wires the work RAM to the SoC, not to the
+    /// cartridge connector), so the cartridge bus keeps its last value. The
+    /// `gambatte/oamdma` rows with a WRAM DMA source on CGB see it.
     pub(super) fn read_wram_bus(&mut self, addr: u16) -> u8 {
         let value = self.wram[self.wram_index(addr)];
         if self.model.is_cgb() {
@@ -102,7 +104,8 @@ impl Interconnect {
     ///   extra OAM RAM behind the same lockout as OAM proper
     ///   ([`Self::cgb_extra_oam_read`]).
     /// * AGB and CPU CGB E ([`Model::CgbE`]): the high nibble of the low
-    ///   address byte twice.
+    ///   address byte twice (Pan Docs "FEA0-FEFF range", by revision;
+    ///   `docs/rederivation/small-items/fexx-reads.tsv`).
     fn prohibited_read(&self, addr: u16) -> u8 {
         match self.model {
             Model::Cgb => {
@@ -275,9 +278,10 @@ impl Interconnect {
             // while a HBlank transfer runs, bit 7 set when none is
             // registered.
             0xFF55 if self.cgb_mode => self.hdma5,
-            // RP: bits 2-5 unimplemented (1, except bit 4 on CPU CGB E),
-            // bit 1 = received
-            // signal, active low — no peer, so never receiving.
+            // RP: bits 2-5 unimplemented (1, except bit 4, which reads 0 on
+            // CPU CGB E), bit 1 = received signal, active low — no peer, so
+            // never receiving. The bit 4 revision split is oracle-only: no
+            // test ROM reads it (`docs/rederivation/small-items.md`).
             0xFF56 if self.cgb_mode => {
                 let unused = if self.model == Model::CgbE {
                     0x2C

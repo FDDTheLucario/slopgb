@@ -102,7 +102,7 @@ result is the tables in [small-items/](small-items/):
 |---|---|
 | `serial-rows.tsv`, `serial-probes.tsv` | 1-3: the serial clock, its DIV tap, the SC-write and DIV-write edges |
 | `mbc1-multicart-detection.tsv`, `mbc3-bank-width.tsv` | 8-10: MBC1M and MBC30 detection |
-| `fexx-reads.tsv`, `ff56-reads.tsv` | 11-13: FEA0-FEFF and FF56 reads (task 5, open) |
+| `fexx-reads.tsv`, `ff56-reads.tsv` | 11-13: FEA0-FEFF and FF56 reads (task 5, done) |
 
 Items 4-7 (the OAM bug and the CPU's internal-cycle bus value) were
 specified by the implementation session from Pan Docs, gbctr and its own
@@ -112,7 +112,10 @@ Oracle only (no hardware row pins the detail): the extra shift an FF02
 write takes when the toggle is high; the CALL, RST and LD SP,HL
 internal-cycle bus value; the OAM read-increase row bounds; the operands of
 the DMG line-start row-0 write (age `oam-write-dmgC` pins only that the
-glitch exists).
+glitch exists); item 12, the RP (FF56) bit 4 reading clear on CPU CGB E
+(`ff56-reads.tsv`; capture note: read FF56 on a CPU CGB E with a
+CGB-flagged cart, after writing `$00`, `$C0` and `$FF`, and record the
+byte; the CPU CGB C and AGB values `$3E` / `$FE` are the comparison).
 
 ### Clean-room record
 
@@ -144,7 +147,7 @@ Items 11-13 (task 5) are open, so this plan is not yet marked replaced.
     <test>header table tests: MBC3 sizes at and above the limits; an 8 Mbit image with a logo at bank $10 and one without</test>
     <done>the mapper game tests and mooneye emulator-only/mbc1 pass</done>
   </task>
-  <task id="5" model="sonnet" deps="none">
+  <task id="5" model="sonnet" deps="none" status="done">
     <do>re-cite items 11 and 13 to Pan Docs and the schematic; record item 12 as oracle-only with a capture note (read FF56 on a CPU CGB E)</do>
     <test>the provenance check finds no upstream identifier in interconnect/memory.rs</test>
     <done>gate green</done>
