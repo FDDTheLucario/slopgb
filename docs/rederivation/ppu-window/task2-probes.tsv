@@ -1,0 +1,58 @@
+probe	model	set-up	oracle	reading
+mode0-record	dmg	WX=None SCX=0..7 (None: window off)	[258, 258, 258, 258, 262, 262, 262, 262]	a record at p shows mode 0 iff the line's mode-0 instant E <= p; bare E = 255 + SCX
+mode0-record	dmg	WX=0 SCX=0..7 (None: window off)	[262, 266, 266, 266, 266, 270, 270, 270]	a record at p shows mode 0 iff the line's mode-0 instant E <= p; bare E = 255 + SCX
+mode0-record	dmg	WX=7 SCX=0..7 (None: window off)	[262, 262, 266, 266, 266, 266, 270, 270]	a record at p shows mode 0 iff the line's mode-0 instant E <= p; bare E = 255 + SCX
+wx0-pixel	dmg	WX=0 WY=0 SCX=0	70123456	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	dmg	WX=0 WY=0 SCX=1	12345670	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	dmg	WX=0 WY=0 SCX=2	23456701	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	dmg	WX=0 WY=0 SCX=3	34567012	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	dmg	WX=0 WY=0 SCX=4	45670123	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	dmg	WX=0 WY=0 SCX=5	56701234	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	dmg	WX=0 WY=0 SCX=6	67012345	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	dmg	WX=0 WY=0 SCX=7	70123456	line n shows row n + x offset: offset = digit - (n & 7)
+wxA6-rows	dmg	WX=A6 WY=0 SCX=0	012345670123..01234567	digit = window row + SCX, b = BG line
+wxA6-rows	dmg	WX=A6 WY=1 SCX=0	0b2345670123..01234567	digit = window row + SCX, b = BG line
+wxA6-rows	dmg	WX=A6 WY=5 SCX=0	0bbbbb234567..45670123	digit = window row + SCX, b = BG line
+wxA6-rows	dmg	WX=A6 WY=0 SCX=3	345670123456..34567012	digit = window row + SCX, b = BG line
+wy-vblank	dmg	WX=07 WY=143	bbbb..bbb0	a WY latch set in VBlank does not reach line 0
+wy-vblank	dmg	WX=07 WY=144	bbbb..bbbb	a WY latch set in VBlank does not reach line 0
+wy-vblank	dmg	WX=07 WY=148	bbbb..bbbb	a WY latch set in VBlank does not reach line 0
+wy-vblank	dmg	WX=07 WY=153	bbbb..bbbb	a WY latch set in VBlank does not reach line 0
+late-set	dmg	WX=0F (T=105) object X=None; clear only, then set at 98,102,106,110,114	[258, 262, 262, 258, 258, 258]	no object: window iff set at p <= 102 (rows: p <= T). An object on the pixel after the match does not extend it
+late-set	dmg	WX=0F (T=105) object X=16; clear only, then set at 98,102,106,110,114	[258, 274, 274, 258, 258, 258]	no object: window iff set at p <= 102 (rows: p <= T). An object on the pixel after the match does not extend it
+object-after-match	dmg	WX=0F object X=15: LCDC.5 clear all frame / cleared at p=74 of the line	[262, 262]	DMG X=16: the object costs nothing once the WY latch is set and LCDC.5 is clear at the match
+object-after-match	dmg	WX=0F object X=16: LCDC.5 clear all frame / cleared at p=74 of the line	[266, 258]	DMG X=16: the object costs nothing once the WY latch is set and LCDC.5 is clear at the match
+object-after-match	dmg	WX=0F object X=17: LCDC.5 clear all frame / cleared at p=74 of the line	[266, 266]	DMG X=16: the object costs nothing once the WY latch is set and LCDC.5 is clear at the match
+mode0-record	cgb	WX=None SCX=0..7 (None: window off)	[258, 258, 258, 258, 262, 262, 262, 262]	a record at p shows mode 0 iff the line's mode-0 instant E <= p; bare E = 255 + SCX
+mode0-record	cgb	WX=0 SCX=0..7 (None: window off)	[262, 266, 266, 266, 266, 270, 270, 270]	a record at p shows mode 0 iff the line's mode-0 instant E <= p; bare E = 255 + SCX
+mode0-record	cgb	WX=7 SCX=0..7 (None: window off)	[262, 262, 266, 266, 266, 266, 270, 270]	a record at p shows mode 0 iff the line's mode-0 instant E <= p; bare E = 255 + SCX
+wx0-pixel	cgb	WX=0 WY=0 SCX=0	70123456	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	cgb	WX=0 WY=0 SCX=1	12345670	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	cgb	WX=0 WY=0 SCX=2	23456701	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	cgb	WX=0 WY=0 SCX=3	34567012	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	cgb	WX=0 WY=0 SCX=4	45670123	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	cgb	WX=0 WY=0 SCX=5	56701234	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	cgb	WX=0 WY=0 SCX=6	67012345	line n shows row n + x offset: offset = digit - (n & 7)
+wx0-pixel	cgb	WX=0 WY=0 SCX=7	70123456	line n shows row n + x offset: offset = digit - (n & 7)
+wxA6-rows	cgb	WX=A6 WY=0 SCX=0	bbbbbbb?bbbb..bbbbbbb?	digit = window row + SCX, b = BG line
+wxA6-rows	cgb	WX=A6 WY=1 SCX=0	bbbbbbbb?bbb..?bbbbbbb	digit = window row + SCX, b = BG line
+wxA6-rows	cgb	WX=A6 WY=5 SCX=0	bbbbbbbbbbbb..bbbb?bbb	digit = window row + SCX, b = BG line
+wxA6-rows	cgb	WX=A6 WY=0 SCX=3	bbbbbbb?bbbb..bbbbbbb?	digit = window row + SCX, b = BG line
+wy-vblank	cgb	WX=07 WY=143	bbbb..bbb0	a WY latch set in VBlank does not reach line 0
+wy-vblank	cgb	WX=07 WY=144	bbbb..bbbb	a WY latch set in VBlank does not reach line 0
+wy-vblank	cgb	WX=07 WY=148	bbbb..bbbb	a WY latch set in VBlank does not reach line 0
+wy-vblank	cgb	WX=07 WY=153	bbbb..bbbb	a WY latch set in VBlank does not reach line 0
+late-set	cgb	WX=0F (T=105) object X=None; clear only, then set at 98,102,106,110,114	[258, 262, 262, 258, 258, 258]	no object: window iff set at p <= 102 (rows: p <= T). An object on the pixel after the match does not extend it
+late-set	cgb	WX=0F (T=105) object X=16; clear only, then set at 98,102,106,110,114	[266, 274, 274, 266, 266, 266]	no object: window iff set at p <= 102 (rows: p <= T). An object on the pixel after the match does not extend it
+object-after-match	cgb	WX=0F object X=15: LCDC.5 clear all frame / cleared at p=74 of the line	[262, 262]	DMG X=16: the object costs nothing once the WY latch is set and LCDC.5 is clear at the match
+object-after-match	cgb	WX=0F object X=16: LCDC.5 clear all frame / cleared at p=74 of the line	[266, 266]	DMG X=16: the object costs nothing once the WY latch is set and LCDC.5 is clear at the match
+object-after-match	cgb	WX=0F object X=17: LCDC.5 clear all frame / cleared at p=74 of the line	[266, 266]	DMG X=16: the object costs nothing once the WY latch is set and LCDC.5 is clear at the match
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 54, set at 86	356701	digit = row + 3; mode-0 record of line 1 at 258 (bare at SCX 3: 258)
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 54, set at 90	3b5670	digit = row + 3; mode-0 record of line 1 at 258 (bare at SCX 3: 258)
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 54, set at 150	3b5670	digit = row + 3; mode-0 record of line 1 at 258 (bare at SCX 3: 258)
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 54, set at 302	3b5670	digit = row + 3; mode-0 record of line 1 at 258 (bare at SCX 3: 258)
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 150, set at 198	3?6701	digit = row + 3; mode-0 record of line 1 at 258 (bare at SCX 3: 258)
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 150, set at 302	3?6701	digit = row + 3; mode-0 record of line 1 at 258 (bare at SCX 3: 258)
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 230, set at 302	3?6701	digit = row + 3; mode-0 record of line 1 at 258 (bare at SCX 3: 258)
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 270, set at 302	345670	digit = row + 3
+wxA6-row-count	dmg	WX=A6 WY=0 SCX=3, line 1: clear at 302, set at 338	345670	digit = row + 3

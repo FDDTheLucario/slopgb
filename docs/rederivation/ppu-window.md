@@ -139,14 +139,17 @@ as a hypothesis; where this section differs, this section is the result.
   write's `p` is its M-cycle's sample instant). `s` = SCX & 7 as the line's
   fine-scroll discard used it, `w` = WX.
 - **Landing dot `L`** of a write sampled at `p` (D5 and the render-register
-  table of line-start-timeline.md): DMG `p + 1` for WX and WY (an LCDC write
-  lands half a dot after the pixel of dot `p` pops, between `p` and `p + 1`);
-  CGB single speed `p + 2`; CGB double speed `p + 1`.
+  table of line-start-timeline.md): DMG `p + 1` for WX, WY and LCDC (the
+  pixel-clock edge that ends dot `p`; Analysis: task 2 replaces the earlier
+  half-dot placement of LCDC); CGB single speed `p + 2`; CGB double speed
+  `p + 1`, both in the dot's second half.
 - **Match dot `m`**: the dot on which the pixel counter holds `w`.
   `m = 89 + s + w` for `w` = 1..166 in single speed, one dot less in double
   speed (mode 3 is one dot earlier in `p` there). For `w` = 0 the counter
   holds 0 from the line start to the end of the fine-scroll discard, so the
-  match is high until `m = 89 + s`. **Start dot `T = m + 1`**: on a bare line
+  match is high until `m = 89 + s`; the start itself is on dot 90 when the
+  WY latch is already set (Analysis: task 2, "The start rule"). **Start dot
+  `T = m + 1`** for `w` ≥ 1: on a bare line
   pixel `w - 7` pops on `T` (pixel `x` pops on `97 + s + x`), the DMG
   photograph analysis of line-start-timeline.md ("The DMG window start").
 - Rungs: each kernel access was placed from an oracle dump (`obs_trace <rom>
@@ -169,8 +172,8 @@ no die schematic here and its differences (6) are fixed by rows only.
    PALO/PAFU, inputs FF4A_D0-7, V0-7, FF40_D5) and sampled into a flip-flop
    (SARY, clock TALU). Its output sets a set/reset latch (REJO) that the
    VBlank interrupt line or a video reset clears (REPU = INT_VBL or
-   RESET_VIDEO2). The samples are every fourth dot (the rows' cadence; TALU's
-   period was not traced on sheet 21): single speed in the dot
+   RESET_VIDEO2). The samples are every fourth dot (the rows' cadence, and
+   TALU's period as traced in Analysis: task 2): single speed in the dot
    `(c - 1, c]` with `c ≡ 0 mod 4`, double speed `c ≡ 3 mod 4`. The sample at
    `p = 0` (single speed) still compares the ending line's LY. A write is
    seen by the samples from DMG `p + 1`, CGB `p + 3` (single) / `p + 2`
@@ -237,7 +240,8 @@ no die schematic here and its differences (6) are fixed by rows only.
      set the latch (`late_wy_1`, `late_wy_ds_1`, `late_wy_lcdoffset1_1`
      [cgb04c]); the DMG's does (`late_wy_2` [dmg08] needs it). The latch's
      VBlank clear reaches past that sample on the CGB only.
-   - An LCDC.5 clear does not clear the WY latch:
+   - An LCDC.5 clear does not clear the WY latch (not a difference: the
+     DMG's has no such input either, and its picture shows the same):
      `on_screen/wxA6_wy01_weoff_ly02_weon_ly60_cgb04c` shows the window again
      from LY 96 with WY = 1 (row 8 on line 103), against Pan Docs
      (Window.md, the GBC note), which this capture overrides for CPU CGB C.
@@ -272,8 +276,8 @@ out (`late_disable_scx2_1`, `late_disable_scx5_ds_1` [cgb04c], where `L = T +
 | C7 | CGB LCDC.5 set starts it iff `L ≤ m` | `late_reenable_1` 94 (96 = `m`); DS `late_reenable_scx5_ds_1` 99 (100 = `m`) | `late_reenable_scx3_2` 98 (100 = `m + 1`); DS `late_reenable_ds_2` 95 (96) | two-sided |
 | C8 | DMG LCDC.5 clear: bare iff `p ≤ T - 1`; from `p = T` the restart runs (+6) | `late_disable_early_scx03_wx12_2` 110 = `T - 1` (bare) | `late_disable_early_scx03_wx11_2` 110 = `T` (+6), `late_disable_scx5_1` 102 = `T` | two-sided |
 | C9 | CGB LCDC.5 clear: line `+ min(L - T, 6)` | `L = T`: +0, `late_disable_early_scx03_wx0f_1` (A0 at 258); `L = T + 5`: ≤ 5, `late_disable_scx2_1` (A0 at 262) | `L = T + 1`: ≥ 1, `late_disable_early_scx03_wx12_2` (A3 at 258); `L = T + 5`: ≥ 5, `late_disable_late_scx03_wx12_2` (A3 at 262) | two-sided at both ends; values between bracketed by every other CGB clear row |
-| C10 | Restart length 6 | `m2int_wx07_m3stat_ds_1` (mode 3 at 259) | `_ds_2` (mode 0 at 261): bare 255 + 5..6 | 5 or 6 from rows, 6 from Pan Docs and the DMG photograph |
-| C11 | DMG carried request cleared by the line's first pixel sample | `on_screen/wxA6_late_we_reenable_3` lines 17-143, set at 86 | the same picture, line 0, set at 88 | two-sided (one picture) |
+| C10 | Restart length 6 | `m2int_wx07_m3stat_ds_1` (mode 3 at 259); mealybug `m3_window_timing` line 9 [DMG], line 10 [CPU CGB C]: ≥ 6 | `_ds_2` (mode 0 at 261): bare 255 + 5..6; the same mealybug lines: ≤ 6 | two-sided (Analysis: task 2) |
+| C11 | DMG carried request cleared by the line's first pixel sample (netlist: `R_90`, seen by the latch until `F_90`) | `on_screen/wxA6_late_we_reenable_3` lines 17-143, set at 86 | the same picture, line 0, set at 90 (line 0's handler is four dots late); `_4`, set at 90 | two-sided |
 | C12 | CGB line 0: first WY sample inert | `late_wy_2` [cgb04c] 0:6 (sample at 8 latches) | `late_wy_1` [cgb04c] 0:2 (the sample at 4 would have latched WY 0) | two-sided |
 
 Derived offsets used above: `m` and `T` (Conventions), the landing lags and
@@ -309,12 +313,11 @@ the WY cadence (line-start-timeline.md D5, its render-register table, and
 
 | Behaviour | What would settle it |
 |---|---|
-| The row drawn on line 0 when a DMG request carries from line 143 (row 0 or 1: the counter's VBlank clear against line 0's ATEJ) | a WX = 166 picture whose window tiles have eight different rows (every wxA6 tile is uniform) |
-| WY = 144..153: whether a latch set in VBlank survives to line 0 (REJO's clear is INT_VBL; level or pulse is not legible on sheet 21) | a ROM with WY = 150, WX = 7, photographed |
 | CGB: window pixels for a clear landing at `T + 5` (the line is +5; the rows read only mode 3 length) | a mealybug-style CGB photograph scanning the clear across `T + 1 .. T + 6` |
 | CGB: a WX re-match on a tile's last pixel inside a drawn window | mealybug `m3_wx_4_change` / `_5` / `_6` CGB photographs, read against element 4 (not done here) |
 | LCDC.0 on the CGB window machine; LCDC.0 clear with the DMG window active (a row rather than the netlist) | dmg-acid2's BG-off band read against element 7; a CGB ROM toggling LCDC.0 across a window start |
-| LCD off/on mid-window: every element reset (RESET_VIDEO on PYCO, NUNU, XOFO, REJO, counters) | an LCD-toggle ROM with the window active |
+| LCD off/on mid-window: every element reset (RESET_VIDEO on PYCO, NUNU, XOFO, REJO, counters): netlist only, the oracle not probed | an LCD-toggle ROM with the window active |
+| The four netlist-against-oracle cases of Analysis: task 2 | the captures named there |
 | Objects on a window start or a carried-request line (`late_disable_spx10_wx0f_{1,2}`, `m2int_wxA6_spxA7_*`): the object cost belongs to [ppu-pipeline](ppu-pipeline.md) | that plan's object rules; the 16 rows are listed `not modelled` in the TSV |
 
 ### Row families
@@ -326,6 +329,309 @@ the WY cadence (line-start-timeline.md D5, its render-register table, and
 | mealybug `m3_lcdc_win_en_change_multiple_wx` (DMG) | every line in the line-start-timeline.md table (C6, C8, element 4) | the blob/CPU B split at `p = T` is a model split, kept as the blob |
 | mealybug `m3_window_timing{,_wx_0}`, `m3_wx_{4,5,6}_change{,_sprites}`, `m3_lcdc_win_en_change_multiple`, m2_win_en_toggle, `m3_lcdc_win_map_change*`, `m3_lcdc_tile_sel_win_change*`, `win_without_bg` | not checked in this session | open: each needs its photograph read as the timeline did for `_wx` |
 | `dmg-acid2`, `cgb-acid2`, `cgb-acid-hell`, age `stat-mode-window`, `tests/game_quirks.rs` Warriors | not checked in this session | open; the oracle differential covers them |
+
+### Analysis: task 2
+
+Specification role, second session (2026-12-07). Read here: sheets 1, 21, 24,
+27, 28 and 29 of the DMG-CPU B die schematics as images (cell names are the
+sheets'), the mealybug `m3_window_timing{,_wx_0}` sources and references, the
+gambatte `window/on_screen` pictures, the row table, and oracle runs on the
+gambatte ROMs and on probe ROMs built for this task
+([ppu-window/task2_probes.py](ppu-window/task2_probes.py), results in
+[ppu-window/task2-probes.tsv](ppu-window/task2-probes.tsv)). Where this
+section and the sections above differ, this one is the result; the
+differences are listed under "Corrections".
+
+**Result.** The start is not one three-input level rule; it is two stages.
+
+1. *Stage 1, the request.* A flip-flop samples `comparator AND WY latch` on
+   pixel-clock edges and on nothing else. It keeps its value for as long as
+   the pixel clock is stopped: one dot on a running line, the whole restart
+   during a window start, and HBlank, the line start and VBlank after a
+   WX = 166 match.
+2. *Stage 2, window mode.* A set/reset latch is set by the request (retimed
+   half a dot later) and held clear while LCDC.5 is low or the line-start
+   pulse is high. "The first instant both are true" holds for this stage
+   alone; it is the DMG LCDC.5 set rule and the WX = 166 behaviour at once.
+
+The DMG rules C1, C2, C5, C6, C8 and C11 follow from that chain and **one**
+number taken from the rows: a DMG write sampled at `p` lands on the
+pixel-clock edge that ends dot `p`, for WX, WY and LCDC alike. The CGB rules
+C1, C2, C4, C7 and C9 follow from the same chain with two structural
+differences (LCDC.5 is a term of the request; the restart ends when window
+mode ends) and its own landing instant.
+
+#### Netlist readings
+
+Edges: `R_d` is the dot clock's rising edge (CLK2, the edge the pixel clock
+takes) at the start of dot `d`, and `F_d` its falling edge half a dot later.
+CLK1 is CLK2 inverted (sheet 1: ZEME, ALET). Clock polarities are as drawn;
+the README warns some are unverified, so every half-dot placement below is
+checked against a row where one exists.
+
+| What | Read from | Consequence |
+|---|---|---|
+| The `OR_2` symbols PYNU, REJO, POKY (sheet 24), ROXY and XYMU (sheet 21) are set/reset latches | as plain ORs PYNU and POKY would be high outside rendering and with LCDC.5 clear; every one has a set and a reset net on its two inputs | PYNU: set NUNU, reset XOFO. REJO: set SARY, reset REPU |
+| TALU has a 4-dot period on `F` edges | sheet 29: WUVU toggles on XOTA = CLK1, VENA on WUVU's inverted output; sheet 21: TALU = VENA | SARY (sheet 27, WY compare) and ROPO (sheet 21, LYC flag) share the clock: the WY samples are the LYC comparator's, as the rows had it |
+| INT_VBL is a level | sheet 21: POPU (D = XYVO = V4 and V7, clock NYPE) through PARU. NYPE is RUTU (the line-end flip-flop, clocked on TALU falling) resampled on TALU rising | REJO and the row counter (SYNY) are held clear from line 144 to the first TALU rising edge of line 0, the edge of line 0's first WY sample |
+| ATEJ is a one-dot pulse ending on that same TALU edge | sheet 28: ATEJ = CATU and not ANEL; CATU clocks on XUPY rising with RUTU high, ANEL on XUPY falling. With RUTU's rise at `t` = 0: ATEJ over `[1, 2)`, INT_VBL falls at 2 | line 0's line-start pulse ends window mode while the row counter is still held clear |
+| PYCO: D = NUKO (comparator and REJO), clock ROCO = not SEGU = TYFA, reset by video reset only | sheets 27, 24: TYFA = AND(SOCY, POKY, VYBO); SOCY = not the restart latch RYDY, POKY = the line's first fetch done, VYBO = NOR(FEPO, WODU, not CLK2) | the request moves on `R` edges, only in mode 3 after the first fetch, and not during the restart, an object fetch (FEPO) or after H = 167 (WODU) |
+| NUNU: D = PYCO, clock MEHE = not CLK2 | sheet 27 | the request reaches the mode latch on the `F` edge after its sample |
+| NOPA: D = PYNU, clock CLK2; NUNY = PYNU and not NOPA | sheet 27 | the start pulse lasts from PYNU's rise to the next `R` edge: half a dot on a normal start, not a dot |
+| RYDY = NOR(PUKU, PORY, reset); PUKU = NOR(NUNY, RYDY) | sheet 27 | the restart latch is set by the pulse and cleared only by the restarted fetch's done flag or a reset: LCDC.5 is not an input |
+| PASO = NOR(TEVO, not XYMU) clears the fine counter RYKU/ROGA/RUBU; ROXY (the discard) is cleared only by POVA, the fine counter reaching SCX & 7 | sheet 27 | a tile load during the discard starts the discard over: the WX = 0 rule below |
+| H counts CLKPIPE = TYFA and not ROXY; with SCX & 7 = `s` the first pixel-clock edge is `R_90` and H is 1 from `R_(90+s)` | sheet 24 (SACU), sheet 21; the dot numbers from C1 | the comparator's H = 0 is sampled on `s + 1` edges, `R_90 .. R_(90+s)` |
+| the BG fetcher's step counter (LAXU, clock LEBO = NAND(CLK2, MOCE)) is reset by NYXU = NOR(AVAP, MOSU, TEVO) and steps on `F` edges; NAFY = NOR(MOSU, not XYMU) clears the done flags NYKA and PORY | sheets 27, 24 | a start pulse restarts whatever fetch is running, the line's first one included |
+
+#### Placement on the line clock
+
+Gauge: a DMG write sampled at `p` lands on `R_(p+1)`; flip-flops clocked on
+that edge still take the old value. This is the only fitted number. It is
+the specification's `L = p + 1` for WX and WY, and it replaces "an LCDC write
+lands half a dot after the pixel of dot `p` pops": with the latch level-set,
+a half-dot landing makes the set at `p = T` and the clear at `p = T` two
+coincidences with NUNU's edges, and cannot delay a start by a pixel. On
+`R_(p+1)` there is one coincidence, a set landing on the pixel-clock edge
+`R_(T+1)`, and it is the one the two consoles of
+`m3_lcdc_win_en_change_multiple_wx` disagree on (one more pixel on the blob,
+none on the CPU B: line-start-timeline.md, lines 16 and 44).
+
+With `T = 90 + s + w` for `w` ≥ 1 (the specification's `T = m + 1`):
+
+| Instant | Event (DMG) |
+|---|---|
+| `F_c`, `c` ≡ 0 mod 4 | WY sample: SARY takes `LY == WY and LCDC.5` as landed by `R_c`; REJO follows at once. The sample at `c` = 0 still compares the ending line's LY (it changes two dots later in this gauge) |
+| `R_(T-1)` | H becomes `w`: the comparator is true during dot `T - 1` (`m`) |
+| `R_T` | pixel clock: H becomes `w + 1`; PYCO takes `H == WX and REJO` as it stood before the edge |
+| `F_T` | NUNU = 1. PYNU sets if LCDC.5 is high and stays clear if not. If set: start pulse to `R_(T+1)`, fetcher reset, RYDY set |
+| `R_(T+1) .. R_(T+6)` | no pixel clock (the restart); PYCO and NUNU keep their 1 |
+| `F_(T+1)` | the restarted fetch takes its tile number (window map if PYNU is still set, BG map if not) |
+| `R_(T+7)` | pixel clock again: the window's first pixel; PYCO resamples (0 unless WX was rewritten to the new H) |
+| no start: `R_(T+1)`, `F_(T+1)` | PYCO resamples to 0; NUNU falls. The request was visible to the latch over `[F_T, F_(T+1))` |
+
+Each rule of the specification as a consequence (rows as in C1-C12; `L` =
+`p + 1`):
+
+| Rule | From the table | In time | Too late |
+|---|---|---|---|
+| C1 WX | landed before the sample at `R_T`: `L ≤ T - 1` | `late_wx_scx3_2` [dmg08] 98 | `late_wx_scx2_2` [dmg08] 98 |
+| C2 WY sample | REJO set at `F_c` before `R_T`: `c ≤ T - 1` | `late_wy_FFto2_ly2_2` [dmg08] (c 96) | `late_wy_FFto2_ly2_scx3_3` [dmg08] (c 100) |
+| WY write lag | landed by `F_c`: `p + 1 ≤ c` | every `late_wy` row (the DMG grid has `p` ≡ 2, so `p + 1 = c` is never reached) | |
+| C5 WX = 0 | REJO set before one of `R_90 .. R_(90+s)`: `c ≤ 89 + s` | `late_scx_late_wy_FFto4_ly4_wx00_2` [dmg08] (c 92, `s` 4) | `late_wy_FFto2_ly2_wx00_3` [dmg08] (c 92, `s` 0) |
+| C6 set | landed before NUNU falls at `F_(T+1)`: `p ≤ T` | `late_reenable_scx5_2` [dmg08] 102 | `late_reenable_wx0f_2` [dmg08] 106 |
+| C8 clear | landed before NUNU rises at `F_T`: `p ≤ T - 1` gives a bare line; later the pulse has fired and RYDY runs its six dots whatever LCDC.5 does | `late_disable_early_scx03_wx12_2` [dmg08] 110 | `late_disable_early_scx03_wx11_2` [dmg08] 110 |
+| photo lines 8, 36 / 7, 35 | a clear at `p = T` lands on `R_(T+1)`, before the tile-number step at `F_(T+1)`: BG tile, line still six longer. At `p = T + 1` it lands after: one window tile | timeline table | |
+| C11 carried request | the request of a WX = 166 line is resampled on the next line's first pixel-clock edge `R_90`; NUNU falls at `F_90` | set at 86: `wxA6_late_we_reenable_3` lines 1-143, `_2` line 0 | set at 90: `_3` line 0, `_4` lines 1-143 |
+| C12 (DMG half) | INT_VBL falls on the TALU edge of line 0's sample at `c` = 4, one flip-flop (POPU behind NYPE) after SARY takes that sample: the sample can set the latch, and a match SARY held from line 153 (LY reads 0 there) cannot once the sample has dropped it | sets: `late_wy_2` [dmg08] (WY 0 until 0:6) | does not: `late_wy_1` [dmg08] (WY `FF` from 0:2) |
+
+#### The start rule
+
+- *Stage 1 is sampled, not a level.* A comparator match that no pixel-clock
+  edge samples does nothing; one that an edge samples lasts until the next
+  edge. This is why a WY latch that sets while H still equals WX starts the
+  window (C2, C5) and why nothing is needed to "expire" a match.
+- *Stage 2 is a level.* PYNU sets on the first instant NUNU and LCDC.5 are
+  both high and ATEJ is low. On a running line NUNU is high for one dot, so
+  the DMG set cut-off is `p ≤ T`. Wherever the pixel clock is stopped it is
+  high for longer (next section).
+- *One start per episode.* The pulse is PYNU's rising edge. A second match
+  while PYNU is set restarts nothing.
+- *WX = 0.* The comparator's H = 0 is sampled on every pixel-clock edge of
+  the discard. With the WY latch already set the request is taken on the
+  first one, `R_90`, for every `s`: the start dot is 90, not `90 + s` (Pan
+  Docs, Window.md: "switched to before the initial fine scroll
+  adjustment"). The restart's tile load clears the fine counter while the
+  discard is still open, so the discard starts over on the window: `s` more
+  pixels dropped, after the one already dropped on `R_90`. Mode 3 is 6 dots
+  over the bare line of the same SCX for `s` = 0 and 7 for `s` ≥ 1. Pixel 0
+  shows window pixel 7 for `s` = 0 and `8 + s` (column 1's pixel `s`) for
+  `s` ≥ 1: column 0 is not seen at all then. Pinned by mealybug
+  `m3_window_timing_wx_0` (the palette edge of lines with `s` = 0..7 at x =
+  11, 9, 8, 7, 6, 5, 4, 3 in the DMG-blob and CPU CGB D references, one more
+  on CPU CGB C: two pixels between `s` = 0 and 1, one a step after); the
+  oracle agrees on the length and on the pixel modulo 8 (probe rows
+  `mode0-record`, `wx0-pixel`). WX 1..7 have no such term (the discard has
+  ended before H can be 1): `m2int_wx03_scx{2,3,5}_m3stat` and `mode0-record`
+  WX 7. Pan Docs' pixel_fifo.md sentence ("mode 3 is shortened by 1 dot")
+  names no base and is not used.
+- *Restart length 6, two-sided.* Mealybug `m3_window_timing` (WX = LY, BGP
+  written on a fixed dot): the palette edge is at x 3 for WX ≤ 10, at
+  `WX - 7` for WX 11..16 and at 9 from 17 (DMG references; 4 / 10 on CPU CGB
+  C). With pixel `x` popping on `97 + x` before the start and `97 + x + n`
+  after, the line WX = 9 of the DMG reference needs both `n ≤ 6` (pixel 2
+  still the old palette) and `n ≥ 6` (pixel 3 the new one), and the line
+  WX = 10 of the CPU CGB C reference the same. C10 is no longer "5 or 6".
+
+#### WX = 166 persistence and the row counter
+
+On the DMG the pixel clock's last edge of a line is the one that makes H
+167 (WODU closes VYBO); it is also the edge that samples a WX = 166 match.
+The request is then held with nothing to clear it:
+
+- LCDC.5 high: PYNU sets at once and stays set through HBlank (an episode
+  that draws nothing; RYDY is set and waits). The next line's ATEJ ends the
+  episode, the row counter steps (WAZY), and when ATEJ falls PYNU sets
+  again, before mode 3: the line's first fetch is a window fetch, column 0
+  goes into the eight unseen pixels and column 1 is at x 0. The fine-scroll
+  discard runs on it as on any line (`wxA6_scx7`, probe row `wxA6-rows` SCX
+  3). The first fetch's done flag clears RYDY and nothing is restarted, so
+  the line is bare length (`m2int_wxA6_m3stat_2` [dmg08]).
+- The first pixel-clock edge `R_90` resamples the request to 0. Window mode
+  stays set to the line's end. The line's own H = 166 match renews the
+  request if the WY latch is set. The latch is not an input of a request
+  already held: line 0 shows the window with WY = 1 and line 1 does not
+  (`on_screen/wxA6_wy01` [dmg08]; with WY = 143 line 0 is the frame's only
+  window line, `on_screen/wxA6_wy8F` [dmg08]).
+- LCDC.5 low at the match: the request waits. A set before `F_90` of the
+  next line starts an episode wherever it lands: in HBlank
+  (`wxA6_weoff_at_xposA6` [dmg08]), in mode 2, or inside the first fetch,
+  which the start pulse restarts as a window fetch (`wxA6_late_we_reenable_3`,
+  set landing on `R_87`).
+- Through VBlank there is no ATEJ (CATU needs LY < 144) and no pixel clock:
+  a request of line 143 holds PYNU set until line 0's ATEJ. The row counter
+  is held clear until one dot after that pulse begins, so **line 0 shows row
+  0** and line 1 row 1 (netlist: the ATEJ and INT_VBL rows above; the oracle
+  agrees, probe row `wxA6-rows` WY = 0).
+
+Row counter: one step on every fall of PYNU (line start, LCDC.5 clear),
+none while INT_VBL is high. The oracle counts differently when a clear
+falls outside mode 3; no picture tells the two apart ("Netlist against the
+oracle" below). Checked on the two-step pictures: in
+`wxA6_late_we_reenable_1` [dmg08] (clear at 42, set at 78; line 0 at 46 and
+82) the counter is 1 after line 0's clear, 2 after ATEJ of line 1, 3 and 4
+on line 17 (ATEJ, clear), so line 17 draws row 4, line 18 row 6 and line 19
+row 8: a first band of two lines, as in the picture. In `_3` line 0's set
+(at 90) comes after `F_90`, there is no line-0 episode, line 17 draws row 3
+and the first band has three lines, as in the picture.
+
+CGB: no carried request and a window pixel at x 159 (specification, element
+6). Read against the chain: the CGB's last pixel is clocked out after the
+restart, and that edge resamples the request, where the DMG's clock has
+already stopped. Rows only.
+
+#### The disable rule
+
+DMG. LCDC.5 low holds PYNU clear and does nothing else.
+
+| Clear lands | Effect |
+|---|---|
+| before `F_T` (`p ≤ T - 1`) | no start. The request is dropped by the next pixel-clock edge; a set by `p = T` still catches it (C6) |
+| in `(F_T, F_(T+1))` (`p = T`) | the pulse has fired: six-dot restart, BG tile fetched, row counter stepped once (the episode ended) |
+| later in the restart or the window | the fetch whose tile number is already taken stays a window tile; the next tile-number step reads the BG map (timeline, LCDC.5 row: the cut-off is LCDC.3's, `p ≤ 89 + 8n + P`). Row counter stepped once |
+| while PYNU is clear | nothing: no edge, no step |
+
+A set after a clear starts a new episode only through a new request (a WX
+match sampled with the latch set) or a held one. The pixel counter does not
+move with LCDC.5 (timeline, lines 2-7).
+
+CGB (rows only). Landing instant: a write sampled at `p` lands in the second
+half of dot `p + 2` in single speed and `p + 1` in double speed, after that
+dot's `F` events and before the next `R` edge. That one placement gives the
+WY lag (a sample at `c` sees `L ≤ c - 1`, the specification's `p + 3` /
+`p + 2`), C1 (`L ≤ m`), C4 and both LCDC.5 rules:
+
+| Difference from the DMG chain | Rule it gives | Rows |
+|---|---|---|
+| LCDC.5 is a term of the sampled request (or clears the request flip-flop) | a set must have landed before `R_T`: `L ≤ T - 1` (C7). A request cannot wait for LCDC.5: no late set, no carried request | `late_reenable_1` 94, `late_reenable_scx3_2` 98; `wxA6_weoff_at_xposA6` [cgb04c] |
+| the restart ends when window mode ends | a clear landing in dot `L` frees the pixel clock from `R_(L+1)`: the line is `min(L - T, 6)` longer, 0 for `L ≤ T` (C9) | `late_disable_early_scx03_wx0f_1` (+0), `..._wx12_2` (+1), `late_disable_scx2_1` (+5), `late_disable_late_scx03_wx12_2` (≥ 5) |
+| the VBlank clear of the WY latch is released between line 0's samples at 4 and 8 | C12 | `late_wy_{1,2}` [cgb04c] |
+| the line end waits for a restart begun on H = 167 | WX = 166: +6 of mode 3, pixel 159 from the window, the request resampled | element 6's rows |
+
+#### For the implementation: order inside a dot
+
+A whole-dot model reproduces the above with two stored bits for the request
+(the flip-flop, and its copy half a dot later) and this order in dot `d`:
+
+1. pixel-clock edge, if the clock runs: H steps; request ← `H_before == WX
+   and WY latch` (CGB: `and LCDC.5`);
+2. DMG writes sampled at `p = d - 1` land;
+3. WY sample on its dots; request copy ← request; fetcher step;
+4. CGB writes sampled at `p = d - 2` (single speed) or `d - 1` (double) land.
+   In double speed every dot number of the chain is one less in `p`
+   (Conventions: `m`).
+
+Window mode is a level, re-evaluated after steps 2, 3 and 4 and at both
+edges of the line-start pulse: set when the request copy and LCDC.5 are
+high and the pulse is low, cleared when LCDC.5 is low or the pulse is high.
+A rise starts the restart (no pixel clock from the next dot, six dots on
+the DMG, until the fall on the CGB if that is sooner). A fall steps the row
+counter unless the VBlank hold is on (released in step 3 of line 0's first
+WY sample dot, after the sample).
+
+The DMG late set is the rise in step 2 of dot `T + 1`: the copy still holds
+the request step 1 has just cleared. The pixel-clock edge of that dot has
+run on `Model::Dmg` (the blob: one more pixel before the restart) and not on
+a CPU B. Besides these two bits the machine stores the mode latch, the WY
+latch, the restart flag and the row counter, and nothing per line.
+
+#### Corrections to the sections above
+
+| Where | Was | Is | Decided by |
+|---|---|---|---|
+| Conventions, `w` = 0; C5 | start dot `T = 90 + s` | start dot 90 for every `s` when the WY latch is already set; the match is sampled on `R_90 .. R_(90+s)` and a late latch is caught up to `c = 89 + s` (C5 unchanged); the discard restarts on the window (+7 for `s` ≥ 1) | sheet 27 (PASO); mealybug `m3_window_timing_wx_0`; oracle: `mode0-record` WX = 0 gives a mode-0 record at 266 for `s` = 1 where bare + 6 gives 262, and `wx0-pixel` gives offsets 7, 1, 2, .. 7 |
+| Conventions, landing dot | an LCDC write lands half a dot after the pixel of dot `p`, WX and WY at `p + 1` | all three land on `R_(p+1)` | the photograph's one-pixel split at `p = T`; C6 and C8 with no coincidence left |
+| C10 | 5 or 6 from rows | 6, two-sided | mealybug `m3_window_timing`, WX 9 and 10 |
+| C11 | line 0's set at 88; cleared in (86, 88] | line 0's handler is one M-cycle (four dots) late in single speed: its writes are at 46 and 90. In time 86, too late 90; the netlist puts the clear at `F_90` | oracle dump of `wxA6_late_we_reenable_3` [dmg]: FF40 writes at `p` = 46 / 90 on LY 0 and 42 / 86 on LY 1..143. The same dump for `_1`, `_2` and `_4`: 82, 86, 94. The row table's "line 0 at 80 / 84 / 88" notes are corrected |
+| Mechanism 1 | TALU's period not traced | traced: four dots, `F` edges, shared with the LYC flag | sheets 29, 21 |
+| Mechanism 4 | the start pulse is one dot | half a dot (NUNU on `F`, NOPA on `R`); the six-dot restart is RYDY's, unchanged | sheet 27; not observable |
+| Mechanism 6, last bullet | "an LCDC.5 clear does not clear the WY latch" listed as a CGB difference | common to both: REJO has no LCDC.5 input, and both pictures of `wxA6_wy01_weoff_ly02_weon_ly60` show the window again at LY 96. Pan Docs' GBC note is contradicted for CPU CGB C by that picture | sheet 27; the two pictures |
+| Design | "the dot the three conditions are first all true" | two stages; the level rule holds for (request, LCDC.5) only, and on the CGB LCDC.5 is sampled with the request, so nothing is left for a level to catch | this section |
+
+#### Oracle only → derived
+
+| Behaviour | Now | By |
+|---|---|---|
+| The row drawn on line 0 after a carry from line 143 | row 0 | ATEJ over `[1, 2)` against INT_VBL falling at 2 (sheets 28, 21); the oracle agrees |
+| WY = 144..153 | no window: REJO is held clear by the INT_VBL level through line 153 (also while LY reads 0 there) and SARY is false on line 0 | sheet 21 (POPU); the oracle agrees (`wy-vblank`) |
+| LCD off / on mid-window | every element has the video reset on its clear input (PYCO, NUNU, NOPA, SARY, RYDY; XOFO for PYNU and the column counter; REPU for REJO and the row counter) | sheet 27. No row; the oracle was not probed |
+
+#### Netlist against the oracle, no row
+
+The gate keeps the oracle's behaviour; these are entered for a capture, and
+the implementation marks each "oracle only" where it follows the oracle.
+
+| Case | Netlist | Oracle (probe row) | What would settle it |
+|---|---|---|---|
+| DMG, an object on the pixel after a WX match, LCDC.5 set during its fetch | FEPO stops the pixel clock, the request is held, the late set starts the window | no window from `p = T + 1` (`late-set`, object X 16; X 17 and 18 the same by hand) | `late_reenable_wx0f_{1,2}` rungs with an object at OAM X 16 on a DMG |
+| DMG, LCDC.5 set landing inside the first fetch of a carry line (`wxA6_late_we_reenable_3`) | the start pulse restarts the fetch: mode 3 four dots longer (the set lands on `R_87`, the fetch began at `F_83`) | bare length (`wxA6-row-count`, clear at 54, set at 86: the window is drawn and the mode-0 record stays at 258 with SCX 3) | that ROM at SCX 3 with a STAT read at 258 / 262 |
+| DMG row counter, a clear outside mode 3 | every fall of window mode steps it: a mode-2 clear on a carry line (window mode set since the line-start pulse), and an HBlank clear after a WX = 166 match with LCDC.5 high | no step for either. A mode-2 clear is counted only when a set re-arms the line in time (then at the set); an HBlank clear and set after the match change nothing. `wxA6-row-count`: clear 54 / set 90 shows row 2 on line 2 (netlist 3); clear 302 / set 338 row 2 (netlist 3); clear 54 / set 86, and every clear inside mode 3, agree with the netlist. Every picture is the same under both (the first band of `wxA6_late_we_reenable_3` is rows 3, 5, 7 or 2, 4, 6) | a WX = 166 picture over a window tile with eight different rows: `wxA6_late_we_reenable_3` (line 17 shows row 3 or 2), or one with LCDC.5 cleared and set in HBlank |
+| DMG, an object at OAM X = WX + 1 after a match that starts nothing (WY latch set, LCDC.5 clear) | the object is fetched as on any line | the object costs no mode-3 time (`object-after-match`: 258 against 266); CGB 266. `late_disable_spx10_wx0f_1` reads mode 0 at 266 either way | a rung at 262. The arm belongs to [ppu-pipeline](ppu-pipeline.md) ("the aborted-object rule") |
+| DMG, LCDC.5 cleared and set again inside one restart | a second pulse: the fetch restarts again, the row counter has stepped | not reachable: two writes to FF40 are at least eight dots apart and the restart is six | none needed |
+
+#### Still open
+
+- The CGB differences are behavioural fits to rows; no CGB netlist is in the
+  evidence. The two structural statements above are the smallest change to
+  the DMG chain that gives C7, C9 and the WX = 166 rows.
+- WX = 0 with a WY latch that sets mid-discard (`late_scx_late_wy_FFto4_ly4_wx00_*`):
+  the rows read only that the window starts; the netlist restarts the
+  discard from the start dot. Not probed.
+- The mealybug staircases were read from `expected/` PNGs (DMG-blob, CPU CGB
+  C, CPU CGB D); the photographs were not re-measured here.
+- Window pixels for a CGB clear at `L = T + 1 .. T + 5`; a WX re-match on a
+  tile's last pixel on the CGB; LCDC.0 on the CGB: unchanged from the
+  oracle-only table.
+- After a mid-line clear, the BG column the next fetch reads (the ported
+  `(SCX + x + 1 - cgb) >> 3`): not analysed; it is the fetch address at the
+  tile-number step and belongs with the fetcher in ppu-pipeline.
+
+#### Ported arms against the derived mechanism
+
+The ported text is not readable in this role; this maps the plan's "What is
+ported today" table.
+
+| Ported mechanism | Status |
+|---|---|
+| Per-dot WX compare, the prefill match | subsumed: the comparator on H, sampled per pixel-clock edge |
+| WX = 166 three-field carry and its row bookkeeping | subsumed: the held request and the per-episode counter (DMG); the CGB end-of-line start stays a row-fitted rule |
+| Line counter starting at `0xFF`, incremented at activation | the netlist's form is the step on each episode's end. The oracle agrees with it on every picture and on clears inside mode 3, and not on clears outside mode 3 (above): to keep the gate the implementation counts as the oracle does there, marked oracle only |
+| WY latch, activation gate, CGB's unlagged LCDC.5 | subsumed: REJO; C7 as the CGB request term |
+| "A match that failed only on WY stays live"; "a WX ≤ 7 activation lags by the locked fine scroll" | subsumed: the sampled request needs no deadline; the lag is WX = 0's discard, and only WX = 0's |
+| The discard carried into a WX ≤ 7 window ("263 + SCX & 7") | subsumed for WX = 0 (the restarted discard); no term for WX 1..7 |
+| A clear past a fetch's first dot leaves that tile window | subsumed: the tile-number step |
+| Next BG column after a disable | not analysed (above) |
+| LCDC.5 clear ignored on an unarmed window; the pre-draw abort note; the `unstarted` arm | not mapped: named only by their code. The mechanism has "a clear while window mode is clear does nothing" and the three clear cases of the table above; an arm doing more needs its row |
+| The object arms (`late_disable_spx10_wx0f_{1,2}`, `m2int_wxA6_spxA7_*`) | not subsumed: ppu-pipeline |
 
 ## Tasks
 
