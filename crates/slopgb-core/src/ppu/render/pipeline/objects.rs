@@ -152,6 +152,10 @@ impl Ppu {
         }
         let into_fetch = (o.elapsed + OBJ_FETCH_DOTS).checked_sub(o.ends[0]);
         let sgb = matches!(self.model, Model::Sgb | Model::Sgb2);
+        // Oracle only, and a predicate rather than a mechanism: the DMG family
+        // lets an LCDC.1 clear landing on the third fetch dot run that dot.
+        // Chosen against the oracle on `late_disable_group_image_{8,9}`
+        // (emulator-drawn dmg08 pictures); a hardware capture should replace it.
         let finish = !sgb && into_fetch == Some(2);
         self.render.stall = u16::from(finish);
         self.render.fetch_run = self.render.fetch_run.min(self.render.stall);

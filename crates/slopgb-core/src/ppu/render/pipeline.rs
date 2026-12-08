@@ -449,9 +449,7 @@ impl Ppu {
     /// single-speed values (mealybug `m3_bgp_change` [Cgb] line 5; age
     /// `m3-bg-bgp-ncmE` against `-ncmBC`), `ds_scx_lands_on_its_write_instant`
     /// the double-speed one: at 6 the golden moves on 16 `_ds` runs
-    /// (gambatte `scx_during_m3/*/scx_during_m3_ds_*` among them). The
-    /// single-speed SCY/SCX total has no row at its site (the specification's
-    /// "weak" cell).
+    /// (gambatte `scx_during_m3/*/scx_during_m3_ds_*` among them).
     pub(in crate::ppu) fn cgb_pipeline_write_debt(&self, addr: u16, dots: u8) -> i32 {
         let total = if self.ds {
             8

@@ -657,6 +657,17 @@ build's and the oracle's states at the same instant and confirmed by every
 fixture's exact length and summary. Conversion rules:
 docs/ui-state/save-states-and-link.md.
 
+
+**Oracle only, added by the audit (2026-12-08):** the DMG third-fetch-dot
+LCDC.1 rule is a predicate chosen against the oracle, with no mechanism,
+until a capture settles it; only the first object at a position aborts, and
+the aborted object stays fetched; the MGB is excluded from the pixel-0
+LCDC.1 rule; the DMG hunt cut-off dot.
+
+### Clean-room record
+
+Specification (37e2fb30, two Opus sessions; task-2 analysis 9dde3027, Fable) and implementation (7ef9eeae) ran as separate sandboxed sessions with no access to the ported pipeline, its history or any emulator source tree; their transcripts read nothing outside their clones but the evidence caches and the oracle binary. The implementer's base (987ef223, the preparation rebased onto the comment scrub) carried 23 lines the scrub had removed: allowlist attributions, two SameBoy conflict-class names in `doc_symbols.allow` (the session deleted them) and three comment fragments without upstream text. It also held the plan's inventory of the ported constants, kept tests holding the port's landing instants, the save-state table's description of the old fields, and a SameBoy window-match expression in kept window comments (ppu-window's to scrub). None reached the code. The audit (2026-12-08) found no copied expression or name against the replaced pipeline, SameBoy or gambatte: the hunt, the X counter, the register samples, the map-column adder and the object fetch queue differ in state and structure. The end anchors in `advance_lx`, the CGB write totals, the plane-read dots, the hunt's first dot and the miss discard equal the port's because the boundary contract or kept tests fix them, and each cites its rows. The v1-v37 reader takes the port's four positions and version gates byte for byte. Verdict PASS-WITH-CHANGES, the changes being this record, oracle-only tags on the first-object abort rule, the MGB first-pixel exception and the DMG hunt cut-off, and stating that the DMG third-dot abort rule is a predicate fitted to the oracle, with no mechanism, until a capture settles it.
+
 ## Tasks
 
 ```xml
