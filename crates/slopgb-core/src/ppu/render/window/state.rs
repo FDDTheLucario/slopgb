@@ -206,9 +206,9 @@ impl Ppu {
     }
 
     /// A v1-v40 window, built once the render block is read, from the bytes
-    /// `docs/rederivation/ppu-window-old-save-formats.md` places: the
-    /// window-Y latch (v14 on: head byte 0; v1-v13: the line's sampled latch,
-    /// head byte 0, or the immediate-compare latch `head[7]` that
+    /// `docs/rederivation/ppu-window.md` ("Frozen save-state layouts")
+    /// places: the window-Y latch (v14 on: head byte 0; v1-v13: the line's
+    /// sampled latch, head byte 0, or the immediate-compare latch `head[7]` that
     /// `skip_retired_stop_fields` appends), the dot that set it (head bytes
     /// 1-2 from v16), the CGB WY / LCDC.5 lag (head byte 3 from v25), the row
     /// counter and the DMG's held WX = 166 request (tail bytes 0 and 1), and

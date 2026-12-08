@@ -11,7 +11,8 @@
 //! build did; elsewhere the old engine differs on its own and the fixture
 //! checks no reader, so it is only reported. v1-v15 are reported too: their
 //! streams lack PPU fields outside the window that later versions added
-//! (`docs/rederivation/ppu-window-old-save-formats.md`, "Checked").
+//! (`docs/rederivation/ppu-window.md`, "Frozen save-state layouts (old
+//! versions)", "Checked").
 
 use std::path::{Path, PathBuf};
 
