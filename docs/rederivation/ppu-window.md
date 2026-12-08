@@ -985,7 +985,7 @@ structure. They are the root of items B, C and the two CGB golden lines of E.
      `m0enable/enable_wxA6_2x_spxA7*` (no LCDC.5 clear); `sprites/`, `bgen/` (no LCDC.5
      write in mode 3). Mealybug `m3_lcdc_win_en_change_multiple{,_wx}` (a clear inside a
      drawing window, but OAM all `$FF` / OBJ off), `m3_lcdc_win_map_change*`,
-     `m3_lcdc_tile_sel_win_change*` (LCDC.6 / LCDC.4), `m2_win_en_toggle`,
+     `m3_lcdc_tile_sel_win_change*` (LCDC.6 / LCDC.4), m2_win_en_toggle,
      `m3_window_timing*`, `m3_wx_{4,5,6}_change`, `win_without_bg`; `m3_wx_4_change_sprites`
      is this finding's WX-rewrite case (no LCDC.5 clear). gbmicrotest `ppu_win_vs_wx` clears
      LCDC.5 on every line with OBJ on and OAM never written, but has no verdict
@@ -1077,3 +1077,13 @@ rederivation (bf447976) the DMG0 boot leaves tile `$19` clear (no ®), so
 every DMG0 case differs from the oracle in VRAM in frame 0. That is not this
 plan's and is not exempted here; with the tile put back in a scratch build
 every case passes.
+
+The STAT fuzz (`oracle_stat_fuzz`, `STAT_FUZZ_WINDOW_EXEMPT`) has four more
+instants under this decision, each the T-cycle ending the oracle's step that
+holds the first differing record, after which the comparison resumes from the
+oracle's state: `stat_seed1` on the DMG family at 600 312 and `stat_seed3` on
+the DMG family at 436 816 (finding 4, an LCDC.5 clear on an armed line before
+the start), `stat_seed1` on the CGB family at 76 966 (finding 6, objects
+after a WX rewrite inside the drawing window) and `stat_seed7` on the CGB
+family at 143 736 (finding 6, the LCDC.5-clear case: the object charge after
+a clear inside the drawing window, line 138, double speed, WX 1).

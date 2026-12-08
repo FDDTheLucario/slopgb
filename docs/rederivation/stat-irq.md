@@ -1116,15 +1116,21 @@ CPU saw):
 | Seed | DMG family (5 models) | CGB family (3 models) |
 |---|---|---|
 | 0 | 60 → 60, no exempt rise | 1 → 60, 3 resyncs |
-| 1 | 0 → 60, 16 resyncs | 1 → 60, 34 |
+| 1 | 0 → 60, 16 resyncs (one is the exempt instant 600 312) | 1 → 60, 34 (one is the exempt instant 76 966) |
 | 2 | 2 → 60, 48 | 2 → 60, 21 |
-| 3 | 6 → 60, 26 | 4 → 60, 4 |
+| 3 | 6 → 60, 26 (one is the exempt instant 436 816) | 4 → 60, 4 |
 | 4 | 9 → 60, 1 | 9 → 60, 1 |
 | 5 | 5 → 60, about 1 810 | 4 → 60, about 4 350 |
 | 6 | 3 → 60, 1 | 3 → 60, 2 |
-| 7 | 3 → 60, 1 | 60 → 60, no exempt rise |
+| 7 | 3 → 60, 1 | 60 → 60, 1 resync (the exempt instant 143 736: line 138, double speed, an LCDC.5 clear inside the drawing window) |
 
-In all, 692 of 3 840 case-frames before, 3 840 after. Seeds 0-4, 6 and 7 ran
+The steps ending at 600 312 and 436 816 (DMG family, seeds 1 and 3) and at
+76 966 and 143 736 (CGB family, seeds 1 and 7) follow the 2026-12-08 window
+decision ([ppu-window.md](ppu-window.md), "Decision (2026-12-08)"): the
+comparison resumes there from the oracle's state, and
+`STAT_FUZZ_WINDOW_EXEMPT` fails a listed instant that stops differing.
+
+In all, 692 of 3 840 case-frames before, 3 840 after (the four exempt instants resynchronised). Seeds 0-4, 6 and 7 ran
 as one test process each (`SLOPGB_STAT_FUZZ_FIRST`); seed 5 ran per model in
 pieces of 0.1-0.2 M T-cycles (from the oracle's frame boundaries and the
 resync instants of earlier pieces), each piece run until it passed the next

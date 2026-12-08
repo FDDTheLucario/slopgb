@@ -6,9 +6,14 @@
 //! `SLOPGB_ORACLE` names (an `obs_trace` example build), and the two traces
 //! (`oracle/trace.rs`) must agree line for line. On the first differing frame
 //! both sides run again with that frame dumped, and the failure names the
-//! first differing step or M-cycle. One difference is made on purpose and
-//! exempt: the mode-0 interrupt's rise on a line where the window started
-//! (`window_rise`).
+//! first differing step or M-cycle. Exempt, each on purpose and each failing
+//! once it stops differing: the mode-0 interrupt's rise on a line where the
+//! window started (`window_rise`); the 46 `oracle_window` cases of
+//! `WINDOW_DECISION_EXEMPT`; the four STAT fuzz instants of
+//! `STAT_FUZZ_WINDOW_EXEMPT` (two on the DMG family, two on the CGB family);
+//! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`); and
+//! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
+//! (`small_items::oam_bug_exempt`).
 //!
 //! The comparisons are ignored by default:
 //! `SLOPGB_ORACLE=<binary> cargo test -p slopgb-core --test oracle -- --ignored`.
@@ -761,8 +766,10 @@ fn compare_frames_from(
         }
     }
     let (mut at, mut resyncs, start) = (from, 0, done);
-    let mut dumps = Dumps::default();
-    while let Some((frame, resume)) = compare_stretch(rom, model, at, frames - done, &mut dumps)? {
+    let (mut dumps, mut hits) = (Dumps::default(), Vec::new());
+    while let Some((frame, resume)) =
+        compare_stretch(rom, model, at, frames - done, &mut dumps, &mut hits)?
+    {
         if resyncs == 0 {
             eprintln!(
                 "{} [{model}]: without a resync compared to frame {} of {frames}",
@@ -771,6 +778,14 @@ fn compare_frames_from(
             );
         }
         (at, done, resyncs) = (Some(resume), done + frame, resyncs + 1);
+    }
+    if let Some(t) =
+        window_decision_instants(rom, model).find(|t| *t >= from.unwrap_or(0) && !hits.contains(t))
+    {
+        return Err(format!(
+            "STAT_FUZZ_WINDOW_EXEMPT lists the step ending at {t}, \
+             which no longer differs: drop it"
+        ));
     }
     if resyncs > 0 {
         eprintln!(
@@ -804,9 +819,10 @@ fn compare_stretch(
     at: Option<u64>,
     frames: u32,
     dumps: &mut Dumps,
+    hits: &mut Vec<u64>,
 ) -> Result<Option<(u32, u64)>, String> {
     if at.is_some() && frames > 1 {
-        let ahead = compare_stretch(rom, model, at, 1, dumps)?;
+        let ahead = compare_stretch(rom, model, at, 1, dumps, hits)?;
         if ahead.is_some() {
             return Ok(ahead);
         }
@@ -849,8 +865,33 @@ fn compare_stretch(
         };
         let (rise, lines) = window_rise(&ours, &theirs);
         if rise == Rise::Other || !window_lines(&windows, &lines) {
-            return Err(match first_diff(&ours, &theirs) {
-                Some(j) => format!("{loaded}frame {frame}: {}", describe(&ours, &theirs, j)),
+            // The dumped frame alone: an earlier frame of the stretch may
+            // differ in an exempt rise, and a saved stretch's dump has no
+            // earlier frame lines.
+            let dumped = |v: &[String]| -> Vec<String> {
+                let s = v
+                    .iter()
+                    .position(|l| l.starts_with("S "))
+                    .unwrap_or(v.len());
+                v[..1].iter().chain(&v[s..]).cloned().collect()
+            };
+            let (ours, theirs) = (dumped(&ours), dumped(&theirs));
+            let j = first_diff(&ours, &theirs);
+            if let Some((step, resume)) = j.and_then(|j| window_decision(rom, model, &theirs, j)) {
+                eprintln!(
+                    "{} [{model}]: {loaded}frame {frame}: window decision exempt \
+                     at the step ending {step}",
+                    rom.display()
+                );
+                hits.push(step);
+                return Ok(Some((frame, resume)));
+            }
+            return Err(match j {
+                Some(j) => format!(
+                    "{loaded}frame {frame}: {} (the oracle's step ends at {})",
+                    describe(&ours, &theirs, j),
+                    step_at(&theirs, j).map_or(0, step_cycles)
+                ),
                 None => format!("{loaded}frame {frame}: {first} (the dumped runs agree)"),
             });
         }
@@ -869,6 +910,71 @@ fn compare_stretch(
         from = i + 1;
     }
     Ok(None)
+}
+
+/// The STAT fuzz instants where the window machine follows the 2026-12-08
+/// decision (docs/rederivation/ppu-window.md, "Decision (2026-12-08)"; the
+/// finding on each line): the fuzz ROM, the models, and the T-cycle that
+/// ends the oracle's step holding the first differing record. There the
+/// comparison resumes from the oracle's state on the next line
+/// ([`window_decision`]); a listed instant that stops differing fails the
+/// case, so the list stays exact.
+const STAT_FUZZ_WINDOW_EXEMPT: &[(&str, &[&str], u64)] = &[
+    // Finding 4: a DMG LCDC.5 clear on an armed line before the start (line
+    // 60, WX $EB, SCX & 7 = 6; line 75, WX $A0, SCX & 7 = 3).
+    ("stat_seed1.gbc", DMG_FAMILY, 600_312),
+    ("stat_seed3.gbc", DMG_FAMILY, 436_816),
+    // Finding 6: objects after a WX rewrite inside the drawing window (line
+    // 13, double speed, a WX 0 window rewritten to $BB, two objects after it).
+    ("stat_seed1.gbc", CGB_FAMILY, 76_966),
+    // Finding 6's LCDC.5-clear case: the object charge after an LCDC.5 clear
+    // inside the drawing window (line 138, double speed, WX 1, two objects
+    // after it).
+    ("stat_seed7.gbc", CGB_FAMILY, 143_736),
+];
+
+/// The [`STAT_FUZZ_WINDOW_EXEMPT`] instants of `rom` on `model`.
+fn window_decision_instants<'a>(rom: &'a Path, model: &'a str) -> impl Iterator<Item = u64> + 'a {
+    STAT_FUZZ_WINDOW_EXEMPT
+        .iter()
+        .filter(move |(name, models, _)| rom.ends_with(name) && models.contains(&model))
+        .map(|e| e.2)
+}
+
+/// The `S` line of the step holding line `j` of a dump.
+fn step_at(lines: &[String], j: usize) -> Option<&str> {
+    if lines.get(j)?.starts_with("S ") {
+        return Some(&lines[j]);
+    }
+    lines[..j]
+        .iter()
+        .rev()
+        .find(|l| l.starts_with("S "))
+        .map(String::as_str)
+}
+
+/// The LY an `M` line read.
+fn record_ly(m: &str) -> Option<u8> {
+    let reads = m.split(' ').nth(1)?;
+    u8::from_str_radix(reads.get(8..10)?, 16).ok()
+}
+
+/// When the oracle's dump `theirs` first differs at line `j` in a step that
+/// [`STAT_FUZZ_WINDOW_EXEMPT`] lists for `rom` on `model`: that step's end,
+/// and where to resume ([`resume_after`] the first step on a later line).
+fn window_decision(rom: &Path, model: &str, theirs: &[String], j: usize) -> Option<(u64, u64)> {
+    let step = step_cycles(step_at(theirs, j)?);
+    window_decision_instants(rom, model).find(|t| *t == step)?;
+    let ly = theirs[..=j]
+        .iter()
+        .rev()
+        .find(|l| l.starts_with("M "))
+        .and_then(|l| record_ly(l))?;
+    let next = theirs[j..]
+        .iter()
+        .position(|l| l.starts_with("M ") && record_ly(l) != Some(ly))?;
+    let line_start = step_cycles(step_at(theirs, j + next)?);
+    Some((step, resume_after(theirs, line_start)))
 }
 
 /// Where the comparison resumes after an exempt rise that the CPU saw, in
