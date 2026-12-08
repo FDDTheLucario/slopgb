@@ -156,8 +156,5 @@ E_irq
 E_mode
 INT_HBL
 Window.md
-extract.py
 fetcher_y
-make_tsv.py
-model.py
 pixel_fifo.md
