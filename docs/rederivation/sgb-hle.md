@@ -5,6 +5,10 @@ Expat). Shared rules: [README](README.md).
 
 Paths are under `crates/slopgb-core/src/`.
 
+
+## Status (2026-12-08): replaced
+
+The SGB command layer is the clean-room HLE; the packet fuzzer and SGB observables (task 1) are in the oracle trace, and the border fade follows the oracle.
 ## What is ported today
 
 | Mechanism | Where | From | Class |
