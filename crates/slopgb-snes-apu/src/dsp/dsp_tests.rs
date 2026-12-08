@@ -198,6 +198,9 @@ fn save_state_round_trips() {
     let mut w = crate::state::Writer::new();
     dsp.write_state(&mut w);
     let bytes = w.into_vec();
+    // The frozen block size (`docs/rederivation/snes-audio.md`, "Frozen
+    // save-state layout").
+    assert_eq!(bytes.len(), 828);
 
     let mut restored = SDsp::new();
     let mut r = crate::state::Reader::new(&bytes);
@@ -320,7 +323,7 @@ fn end_without_loop_sets_endx_and_stops_the_voice() {
     assert_eq!((rows[22].1, rows[22].2), (1, 0));
     assert!(rows[23..].iter().all(|&r| r == (0, 1, 0)));
     dsp.write(0x7C, 0x55);
-    assert_eq!(dsp.read(0x7C), 0);
+    assert_eq!((dsp.read(0x7C), dsp.regs()[0x7C]), (0, 0));
 }
 
 /// O11: FLG bit 7 releases every voice once per write (before that
@@ -339,6 +342,15 @@ fn soft_reset_acts_per_write_and_mutes_while_set() {
     assert_eq!(dsp.read(0x08), 0x7F);
     dsp.write(0x6C, 0x20);
     assert_ne!(dsp.sample(&mut ram), (0, 0));
+    // The release happens at the write: ENVX reads 0 before the next sample,
+    // as the save-state layout records it (a block written then holds every
+    // voice in release at level 0).
+    dsp.write(0x6C, 0x80);
+    assert_eq!(dsp.read(0x08), 0);
+    let mut w = crate::state::Writer::new();
+    dsp.write_state(&mut w);
+    let v0 = &w.into_vec()[140..217];
+    assert_eq!((&v0[65..69], v0[69]), (&[0u8; 4][..], 3));
 }
 
 /// O8: the voices' main sum is not clamped before MVOL: two voices near

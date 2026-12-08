@@ -574,6 +574,20 @@ fresh `SDsp` given the fixture by `SDsp::read_state` and the same RAM,
 run to the stream's end, gives every later sample, ENVX, OUTX, ENDX and the
 final RAM that `dsp_trace --voices` gives for the whole stream.
 
+As built (implementation role, 2026-12-07): `SDsp::write_state` and
+`SDsp::read_state` write and read this block; that test is
+`state_fixtures_load_and_write_back` (`crates/slopgb-snes-apu/tests/dsp_oracle.rs`,
+all 364 lines, plus each stream's `# whole` line), and
+`old_save_state_blobs_load_and_run_on` (`crates/slopgb-spc700-plugin/src/lib_tests.rs`)
+loads the three plugin blobs, saves them back unchanged and matches their
+PCM (each pair L then R, little-endian, FNV-1a 64) and RAM hashes. To keep
+the conversion lossless the implementation holds the block's own terms
+where they differ from a derived form: the address the buffer's block was
+read from (not the next one), its end and loop bits, a power-on position of
+16, an EDL-0 latch of 4 bytes, and the soft reset applied at the FLG write
+(the block has no pending flag; ENVX then reads 0 before the next sample,
+as the ported DSP's did).
+
 ### Open
 
 - No task in the plan is marked "fable recommended"; none was skipped.

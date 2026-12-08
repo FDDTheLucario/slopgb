@@ -187,8 +187,8 @@ fn key_on_reads_the_directory_and_the_first_block() {
         (true, 5, 0, Phase::Attack)
     );
     assert_eq!(
-        (v.next, v.loop_addr, v.pos, v.header),
-        (0x309, 0x312, 0, 0x00)
+        (v.addr, v.loop_addr, v.pos, v.end_loop),
+        (0x300, 0x312, 0, 0)
     );
     // Four zeros, then block 0 (shift 0, nibble 1: (1 << 0) >> 1 = 0).
     assert_eq!(v.decoded, [0; 20]);
@@ -215,22 +215,14 @@ fn play_one_block(first: u8) -> Voice {
 #[test]
 fn block_end_bits_choose_the_next_block() {
     // Neither: the next block ($0309, header $10).
-    assert_eq!(
-        (play_one_block(0x00).header, play_one_block(0x00).next),
-        (0x10, 0x312)
-    );
+    assert_eq!(play_one_block(0x00).addr, 0x309);
     // Loop without end: also the next block.
-    assert_eq!(play_one_block(0x02).header, 0x10);
+    assert_eq!(play_one_block(0x02).addr, 0x309);
     // End + loop: the loop address ($0312, header $20).
-    assert_eq!(
-        (play_one_block(0x03).header, play_one_block(0x03).next),
-        (0x20, 0x31B)
-    );
-    // End alone: the ended block again.
-    assert_eq!(
-        (play_one_block(0x01).header, play_one_block(0x01).next),
-        (0x01, 0x309)
-    );
+    assert_eq!(play_one_block(0x03).addr, 0x312);
+    // End alone: the ended block again, its flags kept.
+    let v = play_one_block(0x01);
+    assert_eq!((v.addr, v.end_loop), (0x300, 1));
 }
 
 #[test]

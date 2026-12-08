@@ -7,6 +7,8 @@
 
 use super::brr::decode_block;
 use super::tables::{Counter, GAUSS};
+use crate::StateError;
+use crate::state::{Reader, Writer};
 
 /// The envelope phase. GAIN modes never change it (oracle, `o6-envelope`);
 /// it matters when ADSR1 bit 7 is set and for release.
@@ -25,7 +27,7 @@ impl Phase {
     }
 
     pub(super) fn from_u8(v: u8) -> Self {
-        match v & 3 {
+        match v {
             0 => Self::Attack,
             1 => Self::Decay,
             2 => Self::Sustain,
@@ -45,8 +47,8 @@ const KEY_ON_WAIT: u8 = 5;
 const ONE: u32 = 1 << 12;
 
 /// The position never rests past this: at 17 samples the next block is
-/// read and the position drops by 16 (save-state reads clamp to it).
-pub(super) const POS_LIMIT: u32 = 17 * ONE - 1;
+/// read and the position drops by 16.
+const POS_LIMIT: u32 = 17 * ONE - 1;
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub(super) struct Voice {
@@ -60,16 +62,18 @@ pub(super) struct Voice {
     pub(super) level: u16,
     pub(super) phase: Phase,
     /// Position on [`Self::decoded`], in 1/4096 samples: the interpolator's
-    /// taps are `decoded[pos >> 12 ..][..4]`, oldest first.
+    /// taps are `decoded[pos >> 12 ..][..4]`, oldest first, so the integer
+    /// part counts the block's samples that have entered the taps (0-16
+    /// between samples).
     pub(super) pos: u32,
     /// The last four samples of the previous block (zeros after a key-on),
     /// then the sixteen of the block being played.
     pub(super) decoded: [i16; 20],
-    /// The block being played's header (its end and loop bits decide what
-    /// is read after it).
-    pub(super) header: u8,
-    /// Address of the next block to read.
-    pub(super) next: u16,
+    /// The end (bit 0) and loop (bit 1) flags of the block being played's
+    /// header: they decide what is read after it.
+    pub(super) end_loop: u8,
+    /// Address the block being played was read from.
+    pub(super) addr: u16,
     /// The loop address, read from the directory at key-on (oracle,
     /// `o10-end`: a directory rewrite after the key-on is not seen).
     pub(super) loop_addr: u16,
@@ -86,6 +90,82 @@ fn word(ram: &[u8; 0x1_0000], addr: u16) -> u16 {
 }
 
 impl Voice {
+    /// A voice at power-on: never keyed on, released at level 0, its empty
+    /// block played to the end (position 16, as the save-state layout has it).
+    pub(super) fn power_on() -> Self {
+        Self {
+            pos: 16 * ONE,
+            ..Self::default()
+        }
+    }
+
+    /// Write the voice's 77-byte record of the save-state layout
+    /// (`docs/rederivation/snes-audio.md`, "Frozen save-state layout").
+    /// Decoded samples go out doubled (the 16-bit scale), the four taps and
+    /// the filter history as 32-bit words. A stopped voice is always in
+    /// release here, so its phase byte is 3.
+    pub(super) fn write_state(&self, w: &mut Writer) {
+        let x2 = |d: i16| (i32::from(d) * 2) as u32;
+        let b = (self.pos >> 12) as usize;
+        w.u16(self.addr);
+        w.u16(self.loop_addr);
+        for &d in &self.decoded[4..] {
+            w.u16(x2(d) as u16);
+        }
+        w.u8(b as u8);
+        w.u8(self.end_loop & 1);
+        w.u8(self.end_loop >> 1 & 1);
+        // The filter history: the block's last two samples, newest first.
+        w.u32(x2(self.decoded[19]));
+        w.u32(x2(self.decoded[18]));
+        for &d in &self.decoded[b..b + 4] {
+            w.u32(x2(d));
+        }
+        w.u16((self.pos & 0xFFF) as u16);
+        w.u32(u32::from(self.level));
+        w.u8(self.phase.to_u8());
+        w.u8(self.wait);
+        w.bool(!self.playing);
+        w.u8((self.out >> 8) as u8);
+        w.u32(i32::from(self.out) as u32);
+    }
+
+    /// Read what [`Self::write_state`] writes. The filter history and OUTX
+    /// are skipped (the block's last two samples, and `out`'s high byte);
+    /// of the taps only those before the block's first sample are kept,
+    /// the previous block's tail that no other field holds. Out-of-range
+    /// values are brought into range: a count past 16 reads as 16, a level
+    /// past `$7FF` as `$7FF`, an unknown phase, or any phase of a stopped
+    /// voice, as release.
+    pub(super) fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let half32 = |v: u32| ((v as i32) >> 1) as i16;
+        self.decoded = [0; 20];
+        self.addr = r.u16()?;
+        self.loop_addr = r.u16()?;
+        for d in &mut self.decoded[4..] {
+            *d = (r.u16()? as i16) >> 1;
+        }
+        let b = r.u8()?.min(16);
+        let end = u8::from(r.bool()?);
+        self.end_loop = end | u8::from(r.bool()?) << 1;
+        r.skip(8)?;
+        for k in 0..4 {
+            let tap = half32(r.u32()?);
+            if usize::from(b) + k < 4 {
+                self.decoded[usize::from(b) + k] = tap;
+            }
+        }
+        self.pos = u32::from(b) << 12 | u32::from(r.u16()? & 0xFFF);
+        self.level = r.u32()?.min(0x7FF) as u16;
+        let phase = Phase::from_u8(r.u8()?);
+        self.wait = r.u8()?;
+        self.playing = !r.bool()?;
+        self.phase = if self.playing { phase } else { Phase::Release };
+        r.skip(1)?;
+        self.out = r.u32()? as i16;
+        Ok(())
+    }
+
     /// Key on from directory entry `entry` (DIR·`$100` + SRCN·4): the start
     /// and loop words are read now; level 0, attack, position 0, the decoded
     /// samples and filter history zeros, and the first block is read.
@@ -94,26 +174,25 @@ impl Voice {
             playing: true,
             wait: KEY_ON_WAIT,
             phase: Phase::Attack,
-            next: word(ram, entry),
+            addr: word(ram, entry),
             loop_addr: word(ram, entry.wrapping_add(2)),
             ..Self::default()
         };
         self.read_block(ram);
     }
 
-    /// Read the 9-byte block at [`Self::next`] (each byte address wrapping)
+    /// Read the 9-byte block at [`Self::addr`] (each byte address wrapping)
     /// and decode all sixteen samples at once, with the filter history the
     /// last two decoded samples (oracle, `o3-brr-timing`: the whole block is
     /// read in one sample).
     fn read_block(&mut self, ram: &[u8; 0x1_0000]) {
         let block: [u8; 9] =
-            std::array::from_fn(|k| ram[usize::from(self.next.wrapping_add(k as u16))]);
-        self.header = block[0];
+            std::array::from_fn(|k| ram[usize::from(self.addr.wrapping_add(k as u16))]);
+        self.end_loop = block[0] & 3;
         self.decoded.copy_within(16..20, 0);
         let prev = [self.decoded[18], self.decoded[19]];
         let new = decode_block(&block, prev);
         self.decoded[4..].copy_from_slice(&new);
-        self.next = self.next.wrapping_add(9);
     }
 
     /// Advance the position by `step` and, when the newest tap passes the
@@ -132,11 +211,11 @@ impl Voice {
             return 0;
         }
         self.pos -= 16 * ONE;
-        let ended = self.header & 3;
+        let ended = self.end_loop;
         match ended {
-            1 => self.next = self.next.wrapping_sub(9),
-            3 => self.next = self.loop_addr,
-            _ => {}
+            1 => {}
+            3 => self.addr = self.loop_addr,
+            _ => self.addr = self.addr.wrapping_add(9),
         }
         self.read_block(ram);
         ended

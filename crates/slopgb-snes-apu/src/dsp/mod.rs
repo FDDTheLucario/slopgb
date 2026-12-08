@@ -69,8 +69,6 @@ pub struct SDsp {
     /// KON bits written before the last sample: keyed on at the next one
     /// (oracle, `o2-key-on`: one sample late, every sample).
     kon_due: u8,
-    /// FLG was written with bit 7 since the last sample.
-    reset_written: bool,
     echo: Echo,
 }
 
@@ -80,7 +78,8 @@ pub struct SDsp {
 struct Echo {
     /// Byte offset of this sample's entry from ESA·`$100`.
     offset: u16,
-    /// Buffer length in bytes, latched from EDL when the offset is 0.
+    /// Buffer length in bytes, latched from EDL when the offset is 0 (0
+    /// until the first sample).
     length: u16,
     /// The last eight words read per side (left, right), oldest first.
     history: [[i16; 8]; 2],
@@ -119,13 +118,12 @@ impl SDsp {
         regs[usize::from(FLG)] = FLG_POWER_ON;
         Self {
             regs,
-            voices: Default::default(),
+            voices: std::array::from_fn(|_| Voice::power_on()),
             counter: Counter::default(),
             noise: NOISE_POWER_ON,
             endx: 0,
             kon_written: 0,
             kon_due: 0,
-            reset_written: false,
             echo: Echo::default(),
         }
     }
@@ -157,9 +155,15 @@ impl SDsp {
     /// Write a DSP register. `addr` is the raw `$F2` value; writes with bit 7
     /// set (the read-only mirror) are ignored. Called by the SPC700 on a `$F3`
     /// write, and by tests; register writes with side effects take effect
-    /// through this call: KON bits collect for the sample after next, FLG
-    /// bit 7 releases every voice at the next sample (once per write: oracle,
-    /// `o11-flg7`), and any ENDX write clears all eight end flags.
+    /// through this call: KON bits collect for the sample after next; FLG
+    /// bit 7 releases every voice at level 0, once per write (oracle,
+    /// `o11-flg7`: a voice keyed on afterwards plays while the bit stays
+    /// set); any ENDX write clears all eight end flags and leaves 0 in the
+    /// register file (where the save-state layout keeps 0; reads of ENDX
+    /// return the flags). The soft reset acts before the next sample's key-ons
+    /// and nothing before that sample touches the voices, so acting at the
+    /// write gives the same samples as acting at the sample, and a save
+    /// state taken between them needs no pending flag.
     pub fn write(&mut self, addr: u8, val: u8) {
         if addr & 0x80 != 0 {
             return;
@@ -167,8 +171,16 @@ impl SDsp {
         self.regs[usize::from(addr)] = val;
         match addr {
             KON => self.kon_written |= val,
-            FLG if val & 0x80 != 0 => self.reset_written = true,
-            ENDX => self.endx = 0,
+            FLG if val & 0x80 != 0 => {
+                for v in &mut self.voices {
+                    v.phase = Phase::Release;
+                    v.level = 0;
+                }
+            }
+            ENDX => {
+                self.endx = 0;
+                self.regs[usize::from(ENDX)] = 0;
+            }
             _ => {}
         }
     }
@@ -179,20 +191,14 @@ impl SDsp {
     /// reads and writes the echo buffer there.
     ///
     /// The stages, in order: the shared counter steps; the noise generator
-    /// steps on its rate; a soft reset written since the last sample releases
-    /// every voice at level 0; the KON bits written before the last sample
-    /// key their voices on, voice 0 first; the voices run in index order;
-    /// then the echo and the main output.
+    /// steps on its rate; the KON bits written before the last sample key
+    /// their voices on, voice 0 first; the voices run in index order; then
+    /// the echo and the main output. (A soft reset written since the last
+    /// sample has already acted, at the write.)
     pub fn sample(&mut self, ram: &mut [u8; 0x1_0000]) -> (i16, i16) {
         self.counter.step();
         if self.counter.fires(self.regs[usize::from(FLG)] & 0x1F) {
             self.noise = next_noise(self.noise);
-        }
-        if std::mem::take(&mut self.reset_written) {
-            for v in &mut self.voices {
-                v.phase = Phase::Release;
-                v.level = 0;
-            }
         }
         let kon = std::mem::replace(&mut self.kon_due, std::mem::take(&mut self.kon_written));
         let dir = u16::from(self.regs[DIR]) << 8;
@@ -290,9 +296,9 @@ impl SDsp {
             }
         }
         // The length is taken from EDL when an entry at offset 0 is done:
-        // EDL·$800 bytes, 0 behaving as one 4-byte entry.
+        // EDL·$800 bytes, EDL 0 one 4-byte entry.
         if self.echo.offset == 0 {
-            self.echo.length = u16::from(self.regs[EDL] & 0xF) * 0x800;
+            self.echo.length = (u16::from(self.regs[EDL] & 0xF) * 0x800).max(4);
         }
         self.echo.offset += 4;
         if self.echo.offset >= self.echo.length {
@@ -304,71 +310,59 @@ impl SDsp {
         (out[0], out[1])
     }
 
-    /// Write the DSP's portion of the plugin's save-state stream. Called by
-    /// `Spc700Cop::save_state` after the SPC700's own state and before the
-    /// host-side cycle counter, the DSP divider and the sample counter (all
-    /// held outside the DSP). The registers are part of what it carries.
+    /// Write the DSP's portion of the plugin's save-state stream: the
+    /// 828-byte block every earlier slopgb version wrote, a file format with
+    /// no version or length of its own (`docs/rederivation/snes-audio.md`,
+    /// "Frozen save-state layout"). Called by `Spc700Cop::save_state` after
+    /// the SPC700's own state and before the host-side cycle counter, the
+    /// DSP divider and the sample counter (all held outside the DSP).
+    /// Little-endian, 32-bit fields sign-extended: the register file, the
+    /// counter, the noise, the KON bits written since and before the last
+    /// sample, KON as last written, ENDX, the eight voice records, then the
+    /// echo history (entry 0 to 7, left then right), offset and length.
     pub fn write_state(&self, w: &mut Writer) {
         w.bytes(&self.regs);
-        for v in &self.voices {
-            w.bool(v.playing);
-            w.u8(v.wait);
-            w.u16(v.level);
-            w.u8(v.phase.to_u8());
-            w.u32(v.pos);
-            for &d in &v.decoded {
-                w.u16(d as u16);
-            }
-            w.u8(v.header);
-            w.u16(v.next);
-            w.u16(v.loop_addr);
-            w.u16(v.out as u16);
-        }
-        w.u16(self.counter.0);
-        w.u16(self.noise);
-        w.u8(self.endx);
+        w.u32(u32::from(self.counter.0));
+        w.u32(u32::from(self.noise));
         w.u8(self.kon_written);
         w.u8(self.kon_due);
-        w.bool(self.reset_written);
-        w.u16(self.echo.offset);
-        w.u16(self.echo.length);
-        for &h in self.echo.history.as_flattened() {
-            w.u16(h as u16);
+        w.u8(self.regs[usize::from(KON)]);
+        w.u8(self.endx);
+        for v in &self.voices {
+            v.write_state(w);
         }
+        for n in 0..8 {
+            for side in &self.echo.history {
+                w.u32(i32::from(side[n]) as u32);
+            }
+        }
+        w.u32(u32::from(self.echo.offset));
+        w.u32(u32::from(self.echo.length));
     }
 
-    /// Read back what [`Self::write_state`] wrote, from the same stream
+    /// Read the block [`Self::write_state`] writes, from the same stream
     /// position (after the SPC700 state, before the host-side counters).
     /// Called by `Spc700Cop::load_state`; a truncated buffer is an `Err`.
     /// Out-of-range values from a corrupt stream are brought into range, so
     /// the DSP never panics on them.
     pub fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         r.bytes_into(&mut self.regs)?;
-        for v in &mut self.voices {
-            v.playing = r.bool()?;
-            v.wait = r.u8()?;
-            v.level = r.u16()? & 0x7FF;
-            v.phase = Phase::from_u8(r.u8()?);
-            v.pos = r.u32()?.min(voice::POS_LIMIT);
-            for d in &mut v.decoded {
-                *d = r.u16()? as i16;
-            }
-            v.header = r.u8()?;
-            v.next = r.u16()?;
-            v.loop_addr = r.u16()?;
-            v.out = r.u16()? as i16;
-        }
-        self.counter = Counter(r.u16()? % Counter::PERIOD);
-        self.noise = r.u16()? & 0x7FFF;
-        self.endx = r.u8()?;
+        self.counter = Counter((r.u32()? % u32::from(Counter::PERIOD)) as u16);
+        self.noise = (r.u32()? & 0x7FFF) as u16;
         self.kon_written = r.u8()?;
         self.kon_due = r.u8()?;
-        self.reset_written = r.bool()?;
-        self.echo.offset = r.u16()? & 0x7FFC;
-        self.echo.length = r.u16()?;
-        for h in self.echo.history.as_flattened_mut() {
-            *h = r.u16()? as i16;
+        r.skip(1)?; // KON as last written: register $4C
+        self.endx = r.u8()?;
+        for v in &mut self.voices {
+            v.read_state(r)?;
         }
+        for n in 0..8 {
+            for side in &mut self.echo.history {
+                side[n] = r.u32()? as i16;
+            }
+        }
+        self.echo.offset = (r.u32()? & 0x7FFC) as u16;
+        self.echo.length = r.u32()?.min(0x7800) as u16;
         Ok(())
     }
 }

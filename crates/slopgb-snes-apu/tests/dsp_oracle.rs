@@ -27,9 +27,31 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use stream::{Aram, Item, Stream};
+use slopgb_snes_apu::dsp::SDsp;
+use slopgb_snes_apu::state::{Reader, Writer};
+use stream::{Aram, Fnv, Item, Stream, ram_hash};
 
 static ZERO: Aram = [0; 0x1_0000];
+
+/// `docs/rederivation/snes-audio`, where the recorded oracle output lives.
+fn spec_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/rederivation/snes-audio")
+}
+
+fn read(p: &Path) -> String {
+    std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p:?}: {e}"))
+}
+
+/// The files in `spec_dir()/sub` ending in `.ext`, sorted.
+fn with_ext(sub: &str, ext: &str) -> Vec<std::path::PathBuf> {
+    let mut v: Vec<_> = std::fs::read_dir(spec_dir().join(sub))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == ext))
+        .collect();
+    v.sort();
+    v
+}
 
 /// Streams per oracle process.
 const BATCH: u64 = 100;
@@ -135,17 +157,7 @@ fn dsp_fuzz_matches_oracle() {
 /// twenty fuzz seeds (the stream text and its hash).
 #[test]
 fn recorded_oracle_traces_reproduce() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/rederivation/snes-audio");
-    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p:?}: {e}"));
-    let with_ext = |sub: &str, ext: &str| {
-        let mut v: Vec<_> = std::fs::read_dir(dir.join(sub))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == ext))
-            .collect();
-        v.sort();
-        v
-    };
+    let dir = spec_dir();
     let probes = with_ext("probes", "stream");
     assert!(probes.len() >= 11, "probe files: {probes:?}");
     for p in probes {
@@ -178,6 +190,142 @@ fn recorded_oracle_traces_reproduce() {
         assert_eq!(s.to_text(), text, "fuzz seed {seed}");
         assert_eq!(stream::hash_line(&s, &ZERO), want, "fuzz seed {seed}");
     }
+}
+
+/// Size of the S-DSP block in a save state, and where its voice records sit
+/// (`docs/rederivation/snes-audio.md`, "Frozen save-state layout").
+const BLOCK: usize = 828;
+const VOICE0: usize = 140;
+const VOICE_LEN: usize = 77;
+const PHASE: usize = 69;
+const STOPPED: usize = 71;
+const ECHO: usize = 756;
+
+/// One line of a `state-fixtures/*.state` file.
+struct Cut {
+    n: u32,
+    ram_at_cut: u64,
+    records: u64,
+    final_ram: u64,
+    block: Vec<u8>,
+}
+
+fn parse_cut(line: &str) -> Cut {
+    let f: Vec<&str> = line.split_ascii_whitespace().collect();
+    let [_, n, ram, rec, fin, hex] = f[..] else {
+        panic!("fixture line: {line}")
+    };
+    let h = |s: &str| u64::from_str_radix(s, 16).unwrap();
+    Cut {
+        n: n.parse().unwrap(),
+        ram_at_cut: h(ram),
+        records: h(rec),
+        final_ram: h(fin),
+        block: stream::hex_bytes(hex).unwrap(),
+    }
+}
+
+fn state_of(dsp: &SDsp) -> Vec<u8> {
+    let mut w = Writer::new();
+    dsp.write_state(&mut w);
+    w.into_vec()
+}
+
+/// Names byte `k` of the block for a failure message.
+fn field(k: usize) -> String {
+    match k {
+        0..128 => format!("register ${k:02X}"),
+        128..VOICE0 => format!("global +{k}"),
+        VOICE0..ECHO => format!(
+            "voice {} +{}",
+            (k - VOICE0) / VOICE_LEN,
+            (k - VOICE0) % VOICE_LEN
+        ),
+        _ => format!("echo +{}", k - ECHO),
+    }
+}
+
+/// `got` equals the fixture `want` byte for byte, except the phase byte of a
+/// voice the fixture has stopped: that one may hold the phase at the stop
+/// (0-2) in the fixture, and a writer puts 3 there.
+fn assert_block(got: &[u8], want: &[u8], at: &str) {
+    assert_eq!(got.len(), BLOCK, "{at}: block length");
+    for k in 0..BLOCK {
+        let x = k.wrapping_sub(VOICE0) / VOICE_LEN;
+        if x < 8 && k == VOICE0 + VOICE_LEN * x + PHASE && want[k + STOPPED - PHASE] != 0 {
+            assert_eq!(got[k], 3, "{at}: stopped voice {x}'s phase");
+        } else {
+            assert_eq!(got[k], want[k], "{at}: byte {k} ({})", field(k));
+        }
+    }
+}
+
+/// Cut `cut` of `s`, reached by the stream run from power-on: `dsp` and
+/// `ram` hold the state after sample n's items, before sample n.
+fn check_cut(s: &Stream, cut: &Cut, dsp: &SDsp, ram: &Aram) {
+    let at = format!("{} cut {}", s.name, cut.n);
+    assert_eq!(ram_hash(ram), cut.ram_at_cut, "{at}: RAM at the cut");
+    assert_block(&state_of(dsp), &cut.block, &format!("{at}, written"));
+    let mut loaded = SDsp::new();
+    let mut r = Reader::new(&cut.block);
+    loaded.read_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0, "{at}: the reader takes the whole block");
+    assert_block(&state_of(&loaded), &cut.block, &format!("{at}, loaded"));
+    let mut ram = Box::new(*ram);
+    let mut h = Fnv::new();
+    for i in cut.n..s.samples {
+        if i > cut.n {
+            stream::apply(s, i, &mut loaded, &mut ram);
+        }
+        stream::sample(&mut loaded, &mut ram).hash(&mut h);
+    }
+    assert_eq!(
+        (h.0, ram_hash(&ram)),
+        (cut.records, cut.final_ram),
+        "{at}: records from the cut and final RAM, run on from the loaded block"
+    );
+}
+
+/// The frozen save-state layout against the blocks the ported S-DSP wrote
+/// (`snes-audio/state-fixtures`, every line). Running a stream from
+/// power-on to cut n gives the line's RAM hash and writes the line's block;
+/// a power-on `SDsp` that reads the block, with that RAM, writes it back and
+/// runs samples n to the end to the line's record and final-RAM hashes.
+#[test]
+fn state_fixtures_load_and_write_back() {
+    let dir = spec_dir();
+    let mut cuts_checked = 0;
+    for file in with_ext("state-fixtures", "state") {
+        let text = read(&file);
+        let mut notes = text.lines().filter(|l| l.starts_with('#'));
+        let from = notes
+            .next()
+            .and_then(|l| l.split("(from ").nth(1)?.strip_suffix(')'))
+            .unwrap_or_else(|| panic!("{file:?}: no `(from <stream>)` header"));
+        let whole = notes.next().unwrap();
+        let [s] = &stream::parse(&read(&dir.join(from))).unwrap()[..] else {
+            panic!("{from}: one stream")
+        };
+        let cuts: Vec<Cut> = text
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+            .map(parse_cut)
+            .collect();
+        let mut pending = cuts.iter().peekable();
+        let (mut dsp, mut ram, mut h) = (SDsp::new(), Box::new(ZERO), Fnv::new());
+        for i in 0..s.samples {
+            stream::apply(s, i, &mut dsp, &mut ram);
+            while let Some(cut) = pending.next_if(|c| c.n == i) {
+                check_cut(s, cut, &dsp, &ram);
+                cuts_checked += 1;
+            }
+            stream::sample(&mut dsp, &mut ram).hash(&mut h);
+        }
+        assert!(pending.next().is_none(), "{file:?}: cuts out of order");
+        let got = format!("# whole {} {:016x} {:016x}", s.name, h.0, ram_hash(&ram));
+        assert_eq!(got, whole, "{file:?}");
+    }
+    assert_eq!(cuts_checked, 364);
 }
 
 #[test]

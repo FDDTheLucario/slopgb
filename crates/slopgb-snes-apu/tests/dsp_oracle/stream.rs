@@ -111,7 +111,7 @@ pub fn parse(text: &str) -> Result<Vec<Stream>, String> {
     Ok(streams)
 }
 
-fn hex_bytes(s: &str) -> Option<Vec<u8>> {
+pub fn hex_bytes(s: &str) -> Option<Vec<u8>> {
     if !s.len().is_multiple_of(2) || s.len() > 2 * 0x1_0000 {
         return None;
     }
@@ -146,36 +146,58 @@ impl Record {
     }
 }
 
+impl Record {
+    /// Add the record to `h` the way `--hash` does: L, R (little-endian),
+    /// ENVX 0-7, OUTX 0-7, ENDX.
+    pub fn hash(&self, h: &mut Fnv) {
+        h.bytes(&self.l.to_le_bytes());
+        h.bytes(&self.r.to_le_bytes());
+        h.bytes(&self.envx_reads);
+        h.bytes(&self.outx_reads);
+        h.bytes(&[self.endx_read]);
+    }
+}
+
+/// Apply the stream's items for sample `i`, in file order.
+pub fn apply(stream: &Stream, i: u32, dsp: &mut SDsp, ram: &mut Aram) {
+    let first = stream.events.partition_point(|e| e.sample < i);
+    for e in stream.events[first..].iter().take_while(|e| e.sample == i) {
+        match &e.item {
+            Item::Reg { reg, val } => dsp.write(*reg, *val),
+            Item::Ram { addr, bytes } => {
+                for (k, &b) in bytes.iter().enumerate() {
+                    ram[usize::from(addr.wrapping_add(k as u16))] = b;
+                }
+            }
+        }
+    }
+}
+
+/// Run one sample, then read ENDX, ENVX and OUTX.
+pub fn sample(dsp: &mut SDsp, ram: &mut Aram) -> Record {
+    let (l, r) = dsp.sample(ram);
+    let mut rec = Record {
+        l,
+        r,
+        envx_reads: [0; 8],
+        outx_reads: [0; 8],
+        endx_read: dsp.read(0x7C),
+    };
+    for v in 0..8u8 {
+        rec.envx_reads[usize::from(v)] = dsp.read(v << 4 | 0x08);
+        rec.outx_reads[usize::from(v)] = dsp.read(v << 4 | 0x09);
+    }
+    rec
+}
+
 /// Run `stream` from power-on with `base` as the initial RAM, calling `each`
 /// after every sample; returns the final RAM (the echo buffer lives there).
 pub fn run(stream: &Stream, base: &Aram, mut each: impl FnMut(u32, &Record)) -> Box<Aram> {
     let mut dsp = SDsp::new();
     let mut ram = Box::new(*base);
-    let mut events = stream.events.iter().peekable();
     for i in 0..stream.samples {
-        while let Some(e) = events.next_if(|e| e.sample == i) {
-            match &e.item {
-                Item::Reg { reg, val } => dsp.write(*reg, *val),
-                Item::Ram { addr, bytes } => {
-                    for (k, &b) in bytes.iter().enumerate() {
-                        ram[usize::from(addr.wrapping_add(k as u16))] = b;
-                    }
-                }
-            }
-        }
-        let (l, r) = dsp.sample(&mut ram);
-        let mut rec = Record {
-            l,
-            r,
-            envx_reads: [0; 8],
-            outx_reads: [0; 8],
-            endx_read: dsp.read(0x7C),
-        };
-        for v in 0..8u8 {
-            rec.envx_reads[usize::from(v)] = dsp.read(v << 4 | 0x08);
-            rec.outx_reads[usize::from(v)] = dsp.read(v << 4 | 0x09);
-        }
-        each(i, &rec);
+        apply(stream, i, &mut dsp, &mut ram);
+        each(i, &sample(&mut dsp, &mut ram));
     }
     ram
 }
@@ -195,19 +217,18 @@ impl Fnv {
     }
 }
 
+/// The FNV-1a hash of the whole 64 KiB RAM.
+pub fn ram_hash(ram: &Aram) -> u64 {
+    let mut a = Fnv::new();
+    a.bytes(&ram[..]);
+    a.0
+}
+
 /// `<name> <hash of every sample's record> <hash of the final RAM>`.
 pub fn hash_line(stream: &Stream, base: &Aram) -> String {
     let mut h = Fnv::new();
-    let ram = run(stream, base, |_, rec| {
-        h.bytes(&rec.l.to_le_bytes());
-        h.bytes(&rec.r.to_le_bytes());
-        h.bytes(&rec.envx_reads);
-        h.bytes(&rec.outx_reads);
-        h.bytes(&[rec.endx_read]);
-    });
-    let mut a = Fnv::new();
-    a.bytes(&ram[..]);
-    format!("{} {:016x} {:016x}", stream.name, h.0, a.0)
+    let ram = run(stream, base, |_, rec| rec.hash(&mut h));
+    format!("{} {:016x} {:016x}", stream.name, h.0, ram_hash(&ram))
 }
 
 /// The header, one line per sample (`<i> <L> <R>`, with `voices`
@@ -215,8 +236,6 @@ pub fn hash_line(stream: &Stream, base: &Aram) -> String {
 pub fn dump(stream: &Stream, base: &Aram, voices: bool) -> Vec<String> {
     let mut lines = vec![format!("{HEADER} {} {}", stream.name, stream.samples)];
     let ram = run(stream, base, |i, rec| lines.push(rec.line(i, voices)));
-    let mut a = Fnv::new();
-    a.bytes(&ram[..]);
-    lines.push(format!("aram {:016x}", a.0));
+    lines.push(format!("aram {:016x}", ram_hash(&ram)));
     lines
 }
