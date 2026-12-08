@@ -345,7 +345,10 @@ fn vram_dma_steal_advances_oam_dma_capturing_the_bus() {
 }
 
 /// A VRAM DMA from source offsets ≥ 0xA0 while an OAM DMA runs, on the
-/// CGB-C extra OAM RAM behind FEA0-FEFF.
+/// CGB-C extra OAM RAM behind FEA0-FEFF: the hwtests hardware images
+/// `oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_{1,2}.dump` hold $B9, $BB,
+/// $BD, $BF in FEA1-FEA7's odd cells (source offsets $B9-$BF, the last of
+/// each cell's four aliases).
 #[test]
 fn vram_dma_steal_capture_reaches_extra_oam_ram() {
     let mut b = ic_cgb_mode();
@@ -366,7 +369,9 @@ fn vram_dma_steal_capture_reaches_extra_oam_ram() {
 }
 
 /// The same in double speed, where the VRAM DMA copies one byte per
-/// stolen M-cycle.
+/// stolen M-cycle (the hwtests `oamdmasrcC000_gdmasrc*_oamdumper_ds_*.dump`
+/// hardware images; reading the transfer's own source instead breaks all
+/// five).
 #[test]
 fn vram_dma_steal_captures_every_byte_in_double_speed() {
     let mut b = ic_cgb_mode();

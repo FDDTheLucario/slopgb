@@ -367,11 +367,11 @@ fn cgb_wram_source_wram_write_swallowed() {
     assert_eq!(b.read(0xC050), 0x34, "write swallowed");
 }
 
-/// CGB: FF46 ≥ $E0 is an invalid source — the engine reads $FF
-/// (every srcE000/EF00/F000/FE00/FF00 cgb04c expectation shows $FF OAM
-/// bytes) while conflicting like a ROM source
-/// (srcE000_busypush8001_cgb04c_outFFAA1255). DMG keeps the WRAM echo
-/// (mooneye sources-GS, `oam_dma_high_sources_read_wram_echo`).
+/// CGB: FF46 ≥ $E0 drives the cartridge bus and nothing answers, so with
+/// the bus idle the transfer reads $FF (every srcE000/EF00/F000/FE00/FF00
+/// cgb04c expectation shows $FF OAM bytes) while conflicting like a ROM
+/// source (srcE000_busypush8001_cgb04c_outFFAA1255). DMG keeps the WRAM
+/// echo (mooneye sources-GS, `oam_dma_high_sources_read_wram_echo`).
 #[test]
 fn cgb_high_sources_read_ff_and_conflict() {
     let mut b = ic(Model::Cgb);
@@ -385,6 +385,22 @@ fn cgb_high_sources_read_ff_and_conflict() {
     assert_eq!(b.read(0xFE00), 0xFF);
     assert_eq!(b.read(0xFE02), 0xAA, "CPU byte in slot 2");
     assert_eq!(b.read(0xFE9F), 0xFF);
+}
+
+/// CGB, FF46 = $E0-$FF: the transfer puts the address on the cartridge bus
+/// with /CS asserted (gbctr Table 9.1) and no device answers: WRAM has a bus
+/// of its own, and the cgb04c `srcE000`-`srcFF00` rows read $FF where
+/// cartridge RAM at `addr - $4000` holds data. So the transfer reads the
+/// undriven cartridge bus (gbctr §3.1, [`Interconnect::ext_open_bus`]):
+/// $FF, except right after something drove it.
+#[test]
+fn cgb_high_source_reads_undriven_cartridge_bus() {
+    let mut b = ic(Model::Cgb);
+    b.write(0xFF46, 0xE0); // W
+    assert_eq!(b.read(0x1000), 0x5A, "W+1 drives the cartridge bus");
+    ticks(&mut b, 161);
+    assert_eq!(b.read(0xFE00), 0x5A, "byte 0, one M-cycle after the drive");
+    assert_eq!(b.read(0xFE01), 0xFF, "byte 1: the lines have drained");
 }
 
 /// Restarting a transfer retargets the in-flight run immediately: the

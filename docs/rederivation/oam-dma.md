@@ -224,7 +224,9 @@ the DMG family the on-board WRAM), *VRAM*, *WRAM* (CGB only), *OAM*,
    gates stay closed throughout. Recommended structure: the transfer's
    clock stops one M-cycle after the CPU's and restarts with the CPU's first
    fetch. The alternative (stop at once, one catch-up cycle at the wake)
-   gives the same CPU reads and the same OAM.
+   gives the same CPU reads and the same OAM. (Refuted 2026-12-08: the PPU
+   tells them apart, and `late_halt_stat_1` and `mgb_oam_dma_halt_sprites`
+   allow only the alternative; [De-bias](#de-bias-rom-source-analysis) 2.)
 9. **VRAM DMA steal (CGB).** In an M-cycle the VRAM DMA occupies, a running
    OAM transfer does not read its source: it stores the last byte the VRAM
    DMA moved in that M-cycle at OAM index = that byte's source address low
@@ -267,7 +269,7 @@ form is taken because it also says why VRAM sources do not redirect.
 | Advancing M-cycles inside a HALT span | 1 | `oamdmasrc80_halt_{m2irq,lycirq}_read8000` `out81`: byte `$1F` at W+120 (0 would print `82`, 2 `80`) |
 | Advancing M-cycles inside a speed-switch STOP span | 1 | `oamdmasrcC0_speedchange_readC000` `out11` (0 would print `10`, 2 `12`) |
 | CGB extra-RAM index mask | `$E7` | `fexx_ffxx_dumper_cgb.bin` (hwtests root): `FEA0-FEBF`, `FEC0-FEDF`, `FEE0-FEFF` each repeat one 8-byte block |
-| PPU disconnect edges | W+3 … W+162 | oracle only for this specification (the port's figure); to be bracketed by `late_sp*` `_1`/`_2` |
+| PPU disconnect edges | W+3 … W+162 | start W+2 breaks `late_sp{00,01,02,39}x_2`, W+4 their `_1`; end after W+161 breaks `late_sp*y_2`, after W+163 their `_1` ([De-bias](#de-bias-rom-source-analysis) 6) |
 
 ### Evidence
 
@@ -280,13 +282,13 @@ form is taken because it also says why VRAM sources do not redirect.
 | CGB VRAM conflict stores `$00` | 12 rows (`src{8000,9F00}_busypop{7FFF,9FFF,9FFF_2}`, `busypush{8001,A001,A001_2}`) | pinned two-sided (DMG prints the byte) |
 | CGB WRAM-bus write lost | the `src{C000}` push to `C001`, `cgb04c_out6576AA34` | pinned |
 | CGB WRAM bank select (item 6) | 32 push rows with external sources; 7 VRAM-source rows reject the wider form | pinned two-sided |
-| CGB `$E0-$FF` source reads `$FF` | every `src{E0,EF,F0,FE,FF}` CGB row (cart RAM absent or the matching cell unwritten) | pinned for those carts; oracle only with cart RAM enabled and written (probe below) |
+| CGB `$E0-$FF` source: no device answers | every `src{E0,EF,F0,FE,FF}` CGB row; `oamdma_srcE000_readFE00_dmg08_out2_cgb04c_out0` over a written `A000`; `sources-GS` fails on CGB/AGB | pinned; the value read is the undriven bus (De-bias 7) |
 | DMG `$FE`/`$FF` sources read `DE00-DEFF`/`DF00-DFFF` | 6 rows (`src{FE,FF}00_busyread{0000,A000,C000}`) agree only through the pinned power-on WRAM (`DE9x = $FF`, `DF9x = $00` in the oracle) | one-sided: depends on power-on data |
 | Banking live at the source | `rombankchange` (2), `srambankchange` (6), `vrambankchange` (4), `wrambankchange` (3) ROMs | pinned |
 | Restart and retarget | `srcchange*` (4 ROMs), mooneye `oam_dma_restart`; retarget 2 M-cycles late breaks the `src8000` `srcchange0000` `busyinc` row | pinned for "by W'+1"; within W' unobservable |
 | HALT freeze | `oamdmasrc80_halt_*_read8000` (4 rows); mooneye `madness/mgb_oam_dma_halt_sprites` | pinned (count) |
 | STOP freeze | `oamdmasrcC0_speedchange_readC000`, `dma/hdma_transition_speedchange_oamdma` | pinned (count) |
-| VRAM DMA steal | `oamdmasrcC000_hdmasrc0000` (1 row), `dma/hdma_transition_oamdma_{1,2}`; dumps in `dumpers.tsv` | one row by hand; rest open |
+| VRAM DMA steal | `oamdmasrcC000_hdmasrc0000` (1 row), `dma/hdma_transition_oamdma_{1,2}`; dumps in `dumpers.tsv` | pinned: rows plus the hardware dumps, past `$9F` and in double speed too (De-bias 9-11) |
 | Extra OAM RAM gate | `busypush{FEA1,FF01}` CGB (`FEA0`, `FEFF` keep their old value) | pinned for those two cells |
 | PPU sees `$FF` while OAM is owned | `late_sp*` (46 rows), `oamdma_late_halt_stat_{1,2}`, `oamdma_late_speedchange_stat_{1,2}` (6 rows) | rows pass on the oracle; edges not replayed here |
 
@@ -295,11 +297,11 @@ form is taken because it also says why VRAM sources do not redirect.
 | Behaviour | Oracle observation | What would settle it |
 |---|---|---|
 | Page change inside the rewrite cycle W' | unobservable: the restart rewrites every index | nothing CPU-visible; take the register-drives-lines structure |
-| Which M-cycle of a HALT or STOP span advances | unobservable to the CPU; OAM gate closed throughout | a PPU-visible probe mid-span |
-| CGB `$E0` source with MBC5 RAM enabled and `A000-A09F` written `$5A` | reads `$FF` (probe built for this session, all of `cgb`, `cgbe`) | the same probe on a CGB with an MBC5 cartridge |
-| Bank-select redirect at W+2 and W+161 | follows the source-bus window | a push at W+2/W+161 into `DFFF` |
-| VRAM DMA steal at indices ≥ `$A0`, and in double speed | per the oracle | GDMA sources whose low byte crosses `$A0` |
-| MGB, SGB, SGB2, DMG0 | DMG rules (only `dmg08` rows exist) | the `busy*` matrix on those models |
+| Which M-cycle of a HALT or STOP span advances | unobservable to the CPU; OAM gate closed throughout | **settled**: the PPU sees it; `late_halt_stat_1`, `mgb_oam_dma_halt_sprites`, `late_speedchange_stat_2` pin it ([De-bias](#de-bias-rom-source-analysis) 2-3) |
+| CGB `$E0` source with MBC5 RAM enabled and `A000-A09F` written `$5A` | reads `$FF` (probe built for this session, all of `cgb`, `cgbe`) | **settled**: `oamdma_srcE000_readFE00_dmg08_out2_cgb04c_out0` cgb04c reads `$FF` over a written `A000`; the value is now the undriven bus (De-bias 7) |
+| Bank-select redirect at W+2 and W+161 | follows the source-bus window | a push at W+2/W+161 into `DFFF` (De-bias 8: no row moves either edge) |
+| VRAM DMA steal at indices ≥ `$A0`, and in double speed | per the oracle | **settled** by the hwtests `*_oamdumper*.dump` hardware images (De-bias 9-11) |
+| MGB, SGB, SGB2, DMG0 | DMG rules (only `dmg08` rows exist) | source decode: `sources-GS` and the MGB/SGB boards; conflicts: the `busy*` matrix on those models (De-bias 13) |
 | CGB E, AGB | CGB rules; Pan Docs says their `FEA0-FEFF` is not RAM | an AGB run of `busypush{FEA1,FF01}` |
 
 ### Hardware dumps the oracle does not reproduce
@@ -390,6 +392,192 @@ preparation commits also strip upstream quotes from the files they keep.
 | mooneye `oam_dma_{start,restart,timing}`, `oam_dma/{basic,reg_read,sources-GS}` (DMG) | 6 ROMs | all, CPU-trace identical | none |
 | `dma/dma_oam_read` | 1 | identical | none |
 | `dma/hdma_transition_oamdma_{1,2}`, `hdma_transition_speedchange_oamdma` | 3 | | need items 8-9; not replayed |
+
+### De-bias: ROM-source analysis
+
+Written 2026-12-08 in the implementation role. Every behaviour this plan
+took from the oracle (the oracle-only table above, the PPU edges in
+Constants, Implementation notes items 8 and 11, and the open items of
+`docs/hardware-state/dma.md`) was switched off or moved one M-cycle in a
+scratch copy (one build, the variants chosen by an environment switch) and
+the full gbtr census run (G1, as two filtered runs under ten minutes each);
+[`oam-dma/debias-census.tsv`](oam-dma/debias-census.tsv) lists every
+mutation, the rows it breaks and whether `golden_fingerprint` moves. The
+VRAM-DMA items were also run against the hardware images that the hwtests
+`*_oamdumper*` ROMs dump (their `.dump` files: the cartridge RAM after the
+ROM copies FE01-FEFF into it), compared byte for byte in
+[`oam-dma/debias-dumps.tsv`](oam-dma/debias-dumps.tsv). Then the sources of
+the rows that broke were read to see what each measures.
+
+| # | Item | What pins it | Verdict | Change |
+|---|---|---|---|---|
+| 1 | Page change inside the rewrite cycle W' | nothing | undecided (unobservable) | none |
+| 2 | HALT: which M-cycles of the span advance | `oamdma_late_halt_stat_1` (DMG, CGB), mooneye `madness/mgb_oam_dma_halt_sprites` (MGB, both copies), `oamdmasrc80_halt_{m2irq,lycirq}_read8000`, golden | hardware, two-sided | none; spec item 8's "recommended structure" is refuted |
+| 3 | Speed-switch STOP: which M-cycle advances | `oamdma_late_speedchange_stat_2`, `oamdmasrcC0_speedchange_readC000`, golden | hardware | none |
+| 4 | Halt-wake byte stored at once or at the next M-cycle head | nothing | undecided | none |
+| 5 | Scan released when the last read lands before the freeze | `oamdma_late_halt_stat_2` (DMG, CGB), `oamdma_late_speedchange_stat_2`, golden | hardware | none |
+| 6 | PPU scan cut-off W+3 … W+162 | `late_sp*x_{1,2}` (start), `late_sp*y_{1,2}` (end), 11-12 rows each way, golden | hardware, two-sided | the code comment cites the rows |
+| 7 | CGB `$E0-$FF` source value | cartridge RAM answering: 31 rows; WRAM echo: 129 rows; `$FF` against the undriven-bus value: nothing | no device answers (hardware); the value is the undriven cartridge bus (gbctr §3.1) | `ext_open_bus()` instead of `$FF` |
+| 8 | CGB WRAM bank redirect at W+2 and W+161 | nothing (W+1, W+3, W+160, W+162 each break no row, golden same) | undecided; kept on the source-bus window | none |
+| 9 | VRAM DMA steal stores the pair's last byte | `dma/hdma_transition_oamdma_1`, `oamdmasrcC000_hdmasrc0000`, golden; 7 single-speed dumps | hardware | comment |
+| 10 | VRAM DMA steal past `$9F` reaches the extra OAM RAM | no row; 3 single-speed dumps (12 extra-RAM cells each) | hardware (dumps) | comments cite the dumps |
+| 11 | VRAM DMA steal in double speed | no row; 5 double-speed dumps | hardware (dumps) | test comment |
+| 12 | A VRAM DMA block in the speed-switch pause leaves the transfer frozen | `dma/hdma_transition_speedchange_oamdma` | hardware | test comment |
+| 13 | MGB, SGB, SGB2, DMG0 on DMG rules; CGB E, AGB on CGB rules | source decode: mooneye `oam_dma/sources-GS`; conflicts: nothing (off on those six models: no row, golden same) | bus map: hardware for MGB, SGB, SGB2, CGB, AGB; conflict outcomes off the two measured models undecided | none |
+
+**1. Page change inside W'.** Mutation *retarget0* (the W' read redone
+from the new page): no row, golden same. The rows that rewrite FF46
+mid-transfer (`oamdma_src8000_srcchange0000_busyread0000_{1,2}`, `_busyinc`,
+`oamdma_src8000_srcchangeC000_busyread8000_dmg08_cgb04c_out1`) start a VRAM-source transfer from an HRAM
+routine, rewrite FF46 to `$00` or `$C0` after a fixed loop and read one
+address later in the restarted transfer; the byte read in W' goes to an
+index the restarted transfer rewrites, and the CPU is writing FF46 in W',
+so no access sees it. The port retargeted "at once" (the ported table); the
+oracle's W' byte is the old page's. Kept: FF46 drives A8-A15 directly, and
+in this emulator's tick-then-access M-cycle the transfer's read precedes
+the CPU's write. Settles it: nothing CPU-visible (spec, oracle-only table).
+
+**2. HALT span.** Mutation *haltentry* (the transfer advances in the first
+gated M-cycle and not at the wake, the same count): breaks
+`oamdma_late_halt_stat_1` on DMG and CGB, both copies of
+`madness/mgb_oam_dma_halt_sprites` on MGB, and golden. What the ROMs
+measure: `late_halt_stat_1` starts a `$C0` transfer from an HRAM routine
+(source sprite 0 at Y = 16), waits a fixed loop, clears IF and executes
+HALT with IME off; the timer wakes it and a fixed run of NOPs later it reads
+STAT. `_1` HALTs one M-cycle earlier than `_2`: its transfer still has byte
+159 unread when the clock stops, the scan stays cut off through the halt,
+mode 3 stays short and the read gives mode 0. `mgb_oam_dma_halt_sprites`
+runs `ldh (DMA),a / nop / halt` with no interrupt enabled, and its source
+comments describe the MGB picture as OAM bytes 0-1 replaced and byte 2
+(`$30` old, `$1A` new) in progress: the transfer copied exactly two bytes
+before the clock stopped. A read in the first gated M-cycle copies byte 159
+in `_1` and three bytes in the MGB ROM. The total count inside the span is
+the `oamdmasrc80_halt_*_read8000` rows' (`out81`, spec Constants), so the one advancing
+M-cycle is at the wake. How the port got there: its halt-exit catch-up
+(ported table, "one catch-up cycle at a halt wake"); the rows require that
+shape, so it is hardware, not an artefact. Spec item 8's "recommended
+structure" (clock stops one M-cycle after the CPU's) is the refuted
+*haltentry* form; the code's "stop at once, one cycle at the wake" is the
+one the rows allow.
+
+**3. Speed-switch STOP span.** Mutation *stop_exit* (no advance in STOP's
+operand-read M-cycle, one at the pause exit): breaks
+`oamdma_late_speedchange_stat_2` and golden. The ROM starts a `$C0`
+transfer (sprite 0 on line 0-7) in the LYC = 11 handler, waits a fixed
+loop and switches speed; after the pause it reads STAT. `_2` (one NOP later
+than `_1`) has the transfer's last byte read in STOP's operand M-cycle, so
+OAM is released before the pause and the read sees mode 3 (`out3`); `_1`
+leaves a byte for after the pause and sees mode 0. Hardware; the operand
+read is a running M-cycle and the pause has no catch-up.
+
+**4. Halt-wake byte stored at once.** Mutation *wake_store_later*: no row,
+golden same. No ROM observes OAM or the scan within the wake M-cycle.
+Undecided; kept (spec allows either).
+
+**5. Scan release at the last read.** Mutation *halt_hold_cut* (the cut-off
+held through a freeze even after the last read): breaks
+`oamdma_late_halt_stat_2` (DMG, CGB), `oamdma_late_speedchange_stat_2` and
+golden. These are the `_2` rungs of items 2 and 3: the last byte is read in
+the last running M-cycle, and the scan on the next line already finds the
+object. Hardware: the run latch clears with the count's `$9F`, and the
+store edge at the head of the first gated M-cycle is enough to release OAM.
+The implementation notes record this as "refined by the oracle"; the rows
+pin it.
+
+**6. PPU cut-off edges.** Mutations *cut_start_early* / *cut_start_late*
+(W+2 / W+4) break the `late_sp{00,01,02,39}x` `_2` / `_1` rungs (with
+`late_sp39x_4` / `_3` and the `_ds` rungs), and *cut_end_early* /
+*cut_end_late* (after W+161 / W+163) the `late_sp{00,01,02,39}y` `_2` /
+`_1` rungs; golden moves for all four. The ROMs: an HRAM routine started
+from the LYC = 2 interrupt waits a fixed loop, writes FF46 = `$C0`, waits,
+and reads STAT; `_2` writes FF46 one M-cycle later than `_1` against the
+same read. In the `x` ROMs the old OAM holds one object on the line and the
+source holds ten; the read falls on the line whose scan meets the
+transfer's start, so mode 3 is long (`out3`) only if the scan still saw OAM.
+In the `y` ROMs the old OAM is empty and the source puts objects on the
+line whose scan meets the transfer's end, so mode 3 is long only if the
+scan was already reconnected. So both edges are measured two-sided, at
+W+3 and after W+162. How the port got there: its scan disconnect was one
+M-cycle late on both edges (ported table); the rows require exactly that.
+The Constants row "PPU disconnect edges: oracle only" is retired.
+
+**7. CGB `$E0-$FF` source.** Mutations *e0cartram* (cartridge RAM at
+`addr - $4000` answers) and *e0wram* (WRAM at `addr - $2000`, the DMG echo)
+break 31 and 129 cgb04c rows and golden; *e0open* (the undriven-bus value)
+breaks nothing and leaves golden alone. The ROMs: every
+`oamdma_src{E000,EF00,F000,FE00,FF00}` row is MBC5 + RAM with RAM enabled.
+`oamdma_srcE000_readFE00_dmg08_out2_cgb04c_out0` writes `$01` to `A000` (cartridge RAM) and to `E000`
+(WRAM `C000`), runs a `$E0` transfer and prints OAM byte 0 plus one: DMG
+`out2` (WRAM answered), CGB `out0` (`$FF`), so the written cartridge-RAM
+cell does not answer; `oamdma_srcF000_busyreadA000_dmg08_out6_cgb04c_out0` reads `A000` late in a `$F0`
+transfer and gets the transfer's byte, WRAM `D09E` on DMG (`out6`), `$FF`
+on CGB (`out0`); the `busypush`/`busypop` rows read OAM bytes `$9D`/`$9E`
+and the popped conflict bytes, all `$FF` on CGB.
+mooneye `oam_dma/sources-GS` says the WRAM echo past `$DFFF` passes on DMG,
+MGB, SGB, SGB2 and fails on CGB, AGB, AGS. Why nothing answers: gbctr Table
+9.1 puts pages `$A0-$FF` on the external bus with /CS; the MBC sees A13-A15
+(gbctr §14.3), and on the DMG board the WRAM chip answers every /CS access
+with A14 high (DMG-CPU-06: /CE1 = /CS, CE2 = A14), so cartridge RAM must
+stay off at A14 high; on the CGB the WRAM has its own bus. A read nobody
+answers returns the undriven external bus (gbctr §3.1: 1s, except bits
+driven low shortly before), which this emulator models as
+`Interconnect::ext_open_bus`, already used for a transfer from disabled
+cartridge RAM. How the port got there: a source class "CGB `$E0-$FF` reads
+`$FF`" (ported table), right whenever the bus is idle, which is every row.
+Changed to `ext_open_bus()` test first
+(`cgb_high_source_reads_undriven_cartridge_bus`). Census identical, golden
+identical. Oracle differential: `oracle_oam_dma_fuzz` differs in 3 cases
+(seed 11 on `cgb`, `cgbe`, `agb`, OAM hash), and only through this change
+(the scratch copy with the switch off is clean, with it on gives the same
+3): after an FF46 rewrite moves a running transfer from a cartridge page to
+`$E0-$FF`, the first `$E0+` read comes one M-cycle (in double speed up to
+two) after the cartridge drove `$00`, and reads that held `$00` where the
+oracle reads `$FF`. `oracle_oam_dma` on the `oamdma_srcE*`/`oamdma_srcF*`
+ROMs, `oracle_corpus`, `oracle_fuzz`, `oracle_save_state` and
+`oracle_oam_dma_save_state` are identical.
+
+**8. Redirect edges.** Mutations *redir_late_start*, *redir_early_end*,
+*redir_early_start*, *redir_late_end* each break no row, golden same. The
+32 redirect rows (`busypush{C001,E001,F001}`, `busypop{DFFF,EFFF,FDFF}`
+with external sources) push or pop in the middle of the transfer. Kept: the
+redirect and the source-bus conflict are one signal (the transfer drives
+the external address lines), and the conflict's edges are pinned by the
+`busyread` rungs (Constants). Settles it: a push at W+2 and at W+161 into
+`DFFF` (oracle-only table).
+
+**9-11. VRAM DMA steal.** *steal_first* (the pair's first byte) breaks
+`dma/hdma_transition_oamdma_1` and `oamdmasrcC000_hdmasrc0000`, and
+mismatches 7 single-speed dumps in 44-159 OAM bytes. *steal_noextra*
+(captures past `$9F` dropped) breaks no row and keeps OAM `01-9F` of every
+dump, but in `oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_{1,2}` and
+`gdmasrcC0F0_gdmalen13_oamdumper_1` the hardware's extra OAM RAM odd cells
+hold the bytes of source offsets `$B9`, `$BB`, `$BD`, `$BF`, `$D9`-`$DF`,
+`$F9`-`$FF` (for `C0F0`, `$46`, `$44`, ... = `C1B9`, `C1BB`, ...), the last
+of each cell's four aliases under `index & $E7`, while even cells keep
+power-on values; the code reproduces all 12 cells, *steal_noextra* none.
+*steal_ds_read* (double speed: the transfer reads its own source in a steal
+M-cycle) breaks no row but mismatches all five `_ds` dumps (4-159 bytes):
+the single byte is captured. So the oracle-only rows "steal at indices
+≥ `$A0`, and in double speed" are hardware, settled by the dumps already in
+the hwtests tree. The port's "latch the VRAM-DMA bus byte" (ported table)
+is what the dumps show. The dumps the code still misses
+(`2xgdmalen09` at `01`, `03`, `05`, `07`, `13`, `25`; `gdmasrcC0F0` at `01`,
+`03`, `05`, `07`) are unchanged findings.
+
+**12. Steal during the speed-switch pause.** *steal_halted* breaks
+`dma/hdma_transition_speedchange_oamdma` (`out71`: after the pause a
+conflicting read of `C000` returns transfer byte `$2F`; advancing under the
+HBlank block that the pause services moves it). Hardware.
+
+**13. Model families.** *model_gate* (no source-bus conflict on MGB, SGB,
+SGB2, DMG0, CGB E, AGB; OAM gate kept) breaks no row, golden same: no ROM
+measures a conflict outside `dmg08` and `cgb04c`. What is pinned: source
+decode, by `sources-GS` (above); the WRAM chip select on MGB-xCPU
+(LH52A64N, /CE1 = /CS, CE2 = A14) and on the SGB board (SRAM /CS1 =
+`GB./CS`, A14) is the DMG-CPU-06 wiring, so the DMG bus map holds there.
+The conflict outcomes (who wins the data lines) are the SoC's and stay
+undecided off the two measured models; settles it: the `busy*` matrix on
+those models.
 
 ## Tasks
 

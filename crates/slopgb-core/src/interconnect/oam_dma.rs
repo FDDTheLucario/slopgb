@@ -15,6 +15,10 @@
 //! both edges; mooneye `acceptance/oam_dma_start` runs an opcode from OAM at
 //! W+1 and reads `$FF` at W+2). The PPU's scan is cut off one M-cycle later,
 //! W+3 … W+162: a registered copy of "a byte was read" ([`Self::oam_dma_tick`]).
+//! Both edges are bracketed: starting at W+2 fails `oamdma/late_sp{00,01,
+//! 02,39}x_2` and W+4 their `_1`; ending after W+161 fails `late_sp*y_2` and
+//! after W+163 their `_1` (each rung moves the FF46 write one M-cycle
+//! against a fixed STAT read, docs/rederivation/oam-dma/debias-census.tsv).
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
@@ -96,7 +100,8 @@ impl OamDma {
     /// The bus page `page` of a transfer reads from: pages $80-$9F decode
     /// onto the video bus (`A15 & !A14 & !A13`, DMG die p.4); the CGB's WRAM
     /// pages $C0-$DF are on its WRAM bus; everything else is the external
-    /// bus (on the CGB $E0-$FF too, where nothing answers).
+    /// bus (on the CGB $E0-$FF too, where nothing answers: see
+    /// `oam_dma_source_read`).
     fn source_bus(cgb: bool, page: u8) -> BusKind {
         match page {
             0x80..=0x9F => BusKind::Video,
@@ -128,7 +133,10 @@ impl Interconnect {
     /// and clocks the PPU's cut-off from that cycle's ownership. A gated
     /// core clock (HALT, STOP, the speed-switch pause) stops the controller
     /// there: the first gated M-cycle still stores, nothing reads until
-    /// the clock runs again (spec item 8).
+    /// the clock runs again (spec item 8). A read in that first gated
+    /// M-cycle fails `oamdma_late_halt_stat_1` (DMG, CGB: byte 159 would land
+    /// under HALT and the scan would find the object) and mooneye
+    /// madness/mgb_oam_dma_halt_sprites (bytes 0-1 copied, byte 2 frozen).
     pub(super) fn oam_dma_tick(&mut self) {
         self.ppu.set_oam_scan_cut(self.oam_dma.bus.is_some());
         self.oam_dma_store();
@@ -189,6 +197,13 @@ impl Interconnect {
     /// The transfer's read of `addr` from the device its page decodes to
     /// (spec item 3). External-bus reads drive the cartridge data lines as
     /// a CPU read does.
+    ///
+    /// CGB pages $E0-$FF put the address on the cartridge bus with /CS
+    /// asserted (gbctr Table 9.1) and no device answers: WRAM is on its own
+    /// bus, and the cgb04c `oamdma_src{E000,EF00,F000,FE00,FF00}` rows read
+    /// $FF even where cartridge RAM at `addr - $4000` holds data. The
+    /// transfer reads the undriven bus (gbctr §3.1, [`Self::ext_open_bus`]):
+    /// $FF in every row, the last driven byte only right after a drive.
     fn oam_dma_source_read(&mut self, addr: u16) -> u8 {
         match addr >> 8 {
             0x00..=0x7F => {
@@ -197,7 +212,7 @@ impl Interconnect {
             }
             0x80..=0x9F => self.ppu.vram_read_raw(addr),
             0xA0..=0xBF => self.read_cart_ram(addr),
-            0xE0..=0xFF if self.model.is_cgb() => 0xFF,
+            0xE0..=0xFF if self.model.is_cgb() => self.ext_open_bus(),
             _ => self.read_wram_bus(addr),
         }
     }
@@ -208,7 +223,7 @@ impl Interconnect {
             0x00..=0x7F => self.cart.read_rom(addr),
             0x80..=0x9F => self.ppu.vram_read_raw(addr),
             0xA0..=0xBF => self.cart.read_ram(addr, self.ext_open_bus()).0,
-            0xE0..=0xFF if self.model.is_cgb() => 0xFF,
+            0xE0..=0xFF if self.model.is_cgb() => self.ext_open_bus(),
             _ => self.wram[self.wram_index(addr)],
         }
     }
@@ -322,9 +337,16 @@ impl Interconnect {
     ///
     /// A transfer that counted this M-cycle did not read its source: it
     /// latches the last byte the VRAM DMA put on the bus, for the OAM index
-    /// that byte's address low byte selects (spec item 9). Hand-checked rows:
+    /// that byte's address low byte selects (spec item 9). Rows:
     /// `oamdmasrcC000_hdmasrc0000` (OAM $0B = ROM $000B), `dma/
-    /// hdma_transition_oamdma_1`.
+    /// hdma_transition_oamdma_1` (the first byte of the pair fails both).
+    /// The hwtests `oamdmasrcC000_gdmasrc*_oamdumper*.dump` hardware images
+    /// pin the rest: the double-speed dumps (`_ds_1`-`_ds_3`) need the
+    /// capture of the single byte, and in `gdmasrcC000_gdmalen13_oamdumper_
+    /// {1,2}` and `gdmasrcC0F0_gdmalen13_oamdumper_1` the odd cells of the
+    /// extra OAM RAM hold the bytes of source offsets $B9-$BF, $D9-$DF and
+    /// $F9-$FF: captures past $9F land at `index & $E7`, the last one wins
+    /// (docs/rederivation/oam-dma/debias-dumps.tsv).
     pub(super) fn oam_dma_bus_capture(&mut self, bus: &[(u16, u8)]) {
         if self.oam_dma.bus.is_none() || self.cpu_halted {
             return;

@@ -16,7 +16,9 @@ Bus ownership, from the specification in `docs/rederivation/oam-dma.md`
   C000-FDFF external on the DMG family (the board WRAM shares the cartridge
   pins), the CGB's own WRAM bus otherwise; FF00-FFFF never conflicts.
   Pages $80-$9F are the video bus, $C0-$DF the CGB WRAM bus, the rest
-  external (CGB $E0-$FF read `$FF`; DMG $E0-$FF read WRAM at `addr - $2000`).
+  external (CGB $E0-$FF: no device answers, the transfer reads the undriven
+  cartridge bus, `ext_open_bus`: `$FF` unless something drove it within the
+  last M-cycle; DMG $E0-$FF read WRAM at `addr - $2000`).
 - **Conflicts.** A CPU access on the transfer's bus in its M-cycle: a read
   returns the transfer's byte; a write reaches no memory and sets the OAM
   byte in flight to the CPU's byte (cartridge sources, DMG VRAM, CGB
@@ -40,10 +42,16 @@ Bus ownership, from the specification in `docs/rederivation/oam-dma.md`
   `oracle_oam_dma` (every `gambatte/oamdma` ROM, the `dma/` OAM DMA ROMs,
   mooneye `oam_dma*`, eight models), `oracle_oam_dma_save_state`,
   `oracle_oam_dma_fuzz` (`SLOPGB_OAM_DMA_FUZZ=<programs>`).
-- **Open** (oracle only, from the specification): the CGB `$E0-$FF` source
-  with cartridge RAM enabled, the VRAM DMA steal at indices past $9F and in
-  double speed, MGB/SGB/DMG0 and CGB-E/AGB beyond the `dmg08`/`cgb04c`
-  rows, the hardware dumps the oracle does not reproduce
+- **Evidence** (docs/rederivation/oam-dma.md §De-bias): the HALT and STOP
+  spans, the scan release and both scan cut-off edges are pinned by
+  `oamdma_late_halt_stat_{1,2}`, `oamdma_late_speedchange_stat_{1,2}`,
+  `late_sp*` and mooneye
+  `mgb_oam_dma_halt_sprites`; the steal past $9F and in double speed by the
+  hwtests `*_oamdumper*.dump` hardware images.
+- **Open**: the redirect's first and last M-cycle and the byte read in a
+  rewrite's own M-cycle (no row moves them); bus conflicts on MGB, SGB,
+  SGB2, DMG0, CGB E and AGB (no row measures one; the source decode is
+  `sources-GS`'s); the hardware dumps the code does not reproduce
   (`oamdma_src80_oambusy_dumper_1` and three GDMA dumpers).
 
 ## CGB VRAM DMA
