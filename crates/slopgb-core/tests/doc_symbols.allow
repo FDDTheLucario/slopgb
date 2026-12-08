@@ -8,15 +8,7 @@
 # on purpose (cross-check citations; no code or comment of the tree repeats them)
 bus_for_addr
 CGB_D
-GB_CONFLICT_PALETTE_DMG
-GB_CONFLICT_STAT_CGB
-GB_display_run
-GB_random
-GB_IO_SC
-GB_serial_master_edge
-call_a16
-dma_sync
-ld_sp_hl
+pixel_to_bits
 reset_ram
 write_high_memory
 CGB_C
@@ -147,3 +139,7 @@ camera_capture
 foo.rs
 sameboy_tester
 ssh_askpass
+
+# Names the small-items plan's docs cite
+call_a16
+ld_sp_hl
