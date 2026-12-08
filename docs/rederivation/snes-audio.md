@@ -116,7 +116,7 @@ never read or disassembled (the binary holds the original bytes).
 | ADSR/GAIN rates and step formulas | fullsnes "SNES APU DSP ADSR/Gain"; anomie | documented |
 | Key-on/key-off timing, ENDX, pitch counter | fullsnes; anomie | documented; per-sample ordering is **weak** (no vector suite for the DSP in this tree) |
 | Echo buffer, FIR, feedback, write-disable | fullsnes "SNES APU DSP Echo"; anomie | documented; ordering **weak** |
-| SPC700 arithmetic corner flags (ADDW, SUBW, DIV, DAA, DAS), BRK, reset | SingleStepTests vectors | pinned by vectors: the bsnes citations are unnecessary |
+| SPC700 arithmetic corner flags (ADDW, SUBW, DIV, DAA, DAS), BRK, reset | SingleStepTests vectors; DIV's divider: fullsnes "SPC700 Division Overflow/Result" | pinned by vectors: the bsnes citations are unnecessary |
 | N-SPC volume chain and tables | Nintendo's ROM engine, by the spec's own account | not clean-room; kept by the user's decision of 2026-12-07 and said so in `THIRD_PARTY_LICENSES.md` |
 
 The DSP has no hardware test suite here: "documented" plus "identical to
@@ -346,22 +346,44 @@ action are not snapshot behaviour).
 **SPC700 corners** (vectors, not any emulator): formulas, files and fields
 in [spc700-corners.tsv](snes-audio/spc700-corners.tsv), each 1000/1000 by
 `spc700_corners_check.py`, which compares every register, PC, SP, the RAM
-the vector lists and the cycle count. fullsnes gives the flag sets and the
-in-range DIV, H for ADDW/SUBW ("carry from bit11 to bit12"), BRK's vector
-and flags ("Push $+1,PSW,PC=[FFDE] ...1.0..") and the reset ("PC=[FFFEh]
-..00.0.."); the vectors pin the rest:
+the vector lists and the cycle count. fullsnes gives the flag sets, DIV's
+divider step by step ("SPC700 Division Overflow/Result (DIV YA,X opcode)"),
+H for ADDW/SUBW ("carry from bit11 to bit12"), BRK's vector and flags
+("Push $+1,PSW,PC=[FFDE] ...1.0..") and the reset ("PC=[FFFEh] ..00.0..");
+the vectors pin the rest:
 
 - ADDW: YA + word(dp), no carry in; C out of bit 15, H out of bit 11, V
   signed overflow, N Z on 16 bits.
 - SUBW: YA − word(dp), no borrow in; C = no borrow, H = (YA & `$FFF`) ≥
   (word & `$FFF`), V signed overflow, N Z on 16 bits. CMPW: the same flags N
   Z C only, no store.
-- DIV YA,X (12 cycles): H = (Y & `$F`) ≥ (X & `$F`), V = Y ≥ X. If Y < 2X:
-  A = YA / X, Y = YA mod X (A keeps the low 8 bits of the 9-bit quotient).
-  Otherwise A = 255 − (YA − 512X) / (256 − X), Y = X + (YA − 512X) mod
-  (256 − X). N Z from A. fullsnes gives only the in-range rule; the rest is
-  fitted to the 509 vectors with Y ≥ X: 275 with X ≤ Y < 2X (the 9-bit
-  quotient), 234 with Y ≥ 2X (5 of them X = 0).
+- DIV YA,X is one shift-and-subtract divider for every input, overflow
+  included (fullsnes "SPC700 Division Overflow/Result (DIV YA,X opcode)").
+  Its working register R is 17 bits wide and starts as YA (bit 16 clear);
+  the divisor X lines up with R's top eight bits (9-16), so one subtraction
+  takes X · `$200`. Nine steps, each:
+  1. rotate R left one place within its 17 bits: the bit leaving bit 16
+     comes back in at bit 0;
+  2. the step's quotient bit is that returning bit XOR (R's bits 9-16 ≥ X),
+     and it replaces bit 0;
+  3. if the quotient bit is 1, R −= X · `$200` modulo 2¹⁷ (bit 0 is
+     unaffected: the subtrahend's low nine bits are 0).
+
+  Then A = R bits 0-7, V = R bit 8, Y = R bits 9-16; N = A bit 7 and Z =
+  (A = 0), though the division is unsigned; H = (Y & `$F`) ≥ (X & `$F`) on
+  the inputs (fullsnes: "odd dirt effect"); P B I C unchanged. 12 cycles
+  (fullsnes "16bit ALU Operations"): the opcode read, a read of the next
+  address whose value is unused, then 10 internal cycles (all 1000 vectors).
+  What follows from the steps, checked on every input rather than added as
+  rules: V is the first step's quotient bit, Y ≥ X, since bit 16 starts
+  clear. If X ≠ 0 and Y < 2X, the quotient is below `$200`, each step's
+  partial remainder stays below X, and V:A = YA / X, Y = YA mod X
+  (fullsnes' "A=YA/X, Y=YA MOD X" below `$100`, its "intact 9bit result" in
+  V:A below `$200`). Otherwise (Y ≥ 2X, X = 0 included) A and Y are still
+  the steps' values, which fullsnes calls "useless garbage". The 1000
+  vectors split 491 Y < X, 275 X ≤ Y < 2X, 234 Y ≥ 2X (5 of them X = 0); in
+  609 of them a bit leaves bit 16 at some step, and the divider without the
+  XOR term in step 2 fails exactly those 609.
 - DAA: if C or A > `$99`: A += `$60`, C = 1; then if H or (A & `$F`) > 9:
   A += 6. DAS: if not C or A > `$99`: A −= `$60`, C = 0; then if not H or
   (A & `$F`) > 9: A −= 6. N Z from A; H unchanged.
@@ -418,7 +440,7 @@ Equality with the DSP decoder is by construction, not a hardware claim.
 | Noise generator | fullsnes; anomie; noise trace; o9 noise-seed | documented, oracle-confirmed |
 | Power-on state | o9-power-on | oracle (hardware: registers are garbage per fullsnes and anomie) |
 | Whole DSP | 13 hand streams + 20 recorded seeds + 116 probe streams + fuzz seeds 0-22 999 (`dsp_trace --fuzz`): `dsp_model.py` equals the oracle on every one (samples, ENVX, OUTX, ENDX, final RAM) | the specification reproduces the oracle |
-| SPC700 ADDW, SUBW, CMPW, DIV, DAA, DAS, BRK | SingleStepTests 7a, 9a, 5a, 9e, df, be, 0f: 1000/1000 each | pinned by vectors |
+| SPC700 ADDW, SUBW, CMPW, DIV, DAA, DAS, BRK | SingleStepTests 7a, 9a, 5a, 9e, df, be, 0f: 1000/1000 each; DIV also fullsnes "SPC700 Division Overflow/Result", equal to its text on all 65 536 × 256 inputs | pinned by vectors; DIV documented, vector-confirmed |
 | SPC700 reset | fullsnes "/RESET" row; IPL listing | documented for PC, P, B, I; open for the rest |
 | S-DSP output reaches no Game Boy test row | the first pass's `obs_trace` probe | settled for this tree |
 | SF2 decode = DSP decode | construction | n/a |
@@ -603,9 +625,6 @@ as the ported DSP's did).
   Until one does, the oracle is the bar and these stay "oracle only".
 - SPC700 reset: A, X, Y, SP and N V H Z C at reset are undocumented and
   unobserved by an IPL-booted program.
-- DIV's overflow rule is fitted to the vectors, not derived from a
-  documented divider; a mechanism that reproduces all 65 536 × 256 inputs
-  would replace the closed form.
 
 Commands this section relies on (run from the repository root unless
 noted; `O=~/.cache/slopgb-oracle/dsp_trace`, `S=docs/rederivation/snes-audio`):
@@ -614,6 +633,7 @@ noted; `O=~/.cache/slopgb-oracle/dsp_trace`, `S=docs/rederivation/snes-audio`):
 sha256sum ~/.cache/slopgb-oracle/dsp_trace ~/.cache/slopgb-evidence/fullsnes.htm \
   ~/.cache/slopgb-evidence/anomie-apudsp-jwdonal.txt       # the identities above
 python3 -I $S/spc700_corners_check.py                       # 7 lines, each 1000/1000
+python3 -I $S/spc700_corners_check.py --div-exhaustive      # "16777216 equal, 0 differ", "fails on 0", "1000/1000"
 for f in $S/probes/*.stream; do                             # 116 streams, no diff
   python3 -I $S/dsp_model.py $f | diff - ${f%.stream}.oracle-hash; done
 for f in $S/oracle-traces/streams/*.stream $S/oracle-traces/fuzz/*.stream; do
@@ -1064,7 +1084,7 @@ $O --fuzz 5000 3000 > fuzz5000.script; $O fuzz5000.script     # seeds 6020, 7575
   </task>
   <task id="6" model="opus" deps="none">
     <do>SPC700 corners: for each bsnes-cited routine, find the vectors that pin it; rewrite where the routine is not justified by vectors and fullsnes</do>
-    <test>the SingleStepTests sweep, plus named vector subsets as non-ignored unit tests for ADDW, SUBW, DIV, DAA, DAS, BRK</test>
+    <test>the SingleStepTests sweep, plus named vector subsets as non-ignored unit tests for ADDW, SUBW, DIV, DAA, DAS, BRK; DIV equal to the specification's nine-step divider on all 65 536 × 256 inputs</test>
     <done>256000/256000; no emulator name under src/spc700</done>
   </task>
   <task id="7" model="sonnet" deps="5,6">

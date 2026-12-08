@@ -2,12 +2,16 @@
 the SingleStepTests SPC700 vectors (hardware-traced, one JSON per opcode).
 
     python3 -I spc700_corners_check.py [vector dir]
+    python3 -I spc700_corners_check.py --div-exhaustive [vector dir]
 
 Prints, per opcode, how many of the file's cases each formula reproduces
-(registers, PSW, RAM written, cycle count). No emulator is involved."""
+(registers, PSW, RAM written, cycle count). --div-exhaustive instead checks
+DIV's divider against the fullsnes text on every input (a few minutes). No
+emulator is involved."""
 import json, os, sys
 
-VEC = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser('~/.cache/slopgb-evidence/spc700-singlestep/v1')
+ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+VEC = ARGS[0] if ARGS else os.path.expanduser('~/.cache/slopgb-evidence/spc700-singlestep/v1')
 N, V, P, B, H, I, Z, C = 0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01
 
 
@@ -52,18 +56,70 @@ def cmpw(s, ram, op):
     return dict(psw=f | (C if ya >= w else 0) | nz16(r))
 
 
+def divide(ya, x):
+    """The specification's divider: a 17-bit register r starts as YA; X sits
+    against r's top eight bits (9-16). Nine steps, each: rotate r left one
+    place inside 17 bits; the quotient bit is (the bit that left bit 16) XOR
+    (r's top eight bits >= X); it replaces r's bit 0, and when it is 1, X * 512
+    is subtracted from r modulo 2^17. Returns (A, V, Y) = (r bits 0-7, bit 8,
+    bits 9-16)."""
+    r = ya
+    for _ in range(9):
+        out = r >> 16
+        r = (r << 1 | out) & 0x1FFFF
+        q = out ^ (r >> 9 >= x)
+        r = r & ~1 | q
+        if q:
+            r = (r - (x << 9)) & 0x1FFFF
+    return r & 0xFF, r >> 8 & 1, r >> 9
+
+
 def div(s, ram, op):
-    ya, x = s['y'] << 8 | s['a'], s['x']
+    a, v, y = divide(s['y'] << 8 | s['a'], s['x'])
     f = s['psw'] & ~(N | V | H | Z) & 0xFF
-    f |= H if (s['y'] & 0xF) >= (x & 0xF) else 0
-    f |= V if s['y'] >= x else 0
-    if s['y'] < x << 1:
-        q, rem = ya // x, ya % x
-    else:
-        q = 255 - (ya - (x << 9)) // (256 - x)
-        rem = x + (ya - (x << 9)) % (256 - x)
-    q &= 0xFF
-    return dict(a=q, y=rem & 0xFF, psw=f | nz8(q))
+    f |= H if (s['y'] & 0xF) >= (s['x'] & 0xF) else 0
+    f |= V if v else 0
+    return dict(a=a, y=y, psw=f | nz8(a))
+
+
+def div_fullsnes_text(ya, x):
+    """fullsnes "SPC700 Division Overflow/Result", line by line, kept apart
+    from divide() as the independent model. Returns (A, V, Y)."""
+    temp = ya
+    for i in range(1, 10):
+        temp = temp * 2
+        if temp & 0x20000:
+            temp = temp ^ 0x20001
+        if temp >= x * 0x200:
+            temp = temp ^ 1
+        if temp & 1:
+            temp = (temp - x * 0x200) & 0x1FFFF
+    return temp & 0xFF, temp >> 8 & 1, temp // 0x200
+
+
+def div_exhaustive():
+    """divide() against div_fullsnes_text() on all 65536 x 256 inputs, the
+    in-range identity, and div_fullsnes_text() against every 9E vector."""
+    differ = in_range_bad = 0
+    for x in range(256):
+        for ya in range(0x10000):
+            got = divide(ya, x)
+            differ += got != div_fullsnes_text(ya, x)
+            if x and ya >> 8 < x << 1:   # Y < 2X: quotient below $200
+                q = ya // x
+                in_range_bad += got != (q & 0xFF, q >> 8, ya % x)
+    print(f'divide vs fullsnes text: {(1 << 24) - differ} equal, {differ} differ')
+    print(f'Y < 2X: V:A = YA / X and Y = YA mod X fails on {in_range_bad}')
+    tests = json.load(open(os.path.join(VEC, '9e.json')))
+    bad = 0
+    for t in tests:
+        i, f = t['initial'], t['final']
+        a, v, y = div_fullsnes_text(i['y'] << 8 | i['a'], i['x'])
+        h = (i['x'] & 0xF) <= (i['y'] & 0xF)
+        psw = i['psw'] & ~(N | V | H | Z) | (V if v else 0) | (H if h else 0) | nz8(a)
+        bad += (f['a'], f['y'], f['psw']) != (a, y, psw)
+    print(f'fullsnes text vs 9e.json: {len(tests) - bad}/{len(tests)}')
+    return differ + in_range_bad + bad
 
 
 def daa(s, ram, op):
@@ -131,6 +187,8 @@ def check(op, fn, cycles, length):
 
 
 if __name__ == '__main__':
+    if '--div-exhaustive' in sys.argv:
+        sys.exit(1 if div_exhaustive() else 0)
     total = 0
     for op, name, fn, cycles, length in CASES:
         ok, n, fails = check(op, fn, cycles, length)
