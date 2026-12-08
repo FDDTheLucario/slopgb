@@ -64,6 +64,15 @@ impl GameBoy {
         self.bus.ppu().sgb_flags()
     }
 
+    /// The SGB view's portion of [`Self::save_state`]: the screen palettes,
+    /// attribute map, mask, the last frame's shades, the pending `*_TRN`
+    /// capture, the system palettes, attribute files, border tiles and map,
+    /// then the SNES-side payloads, queues and flags. For the rederivation
+    /// oracle's trace (`tests/oracle/trace.rs`). `None` off SGB. Read-only.
+    pub fn sgb_view_state(&self) -> Option<Vec<u8>> {
+        self.bus.ppu().sgb_view_state()
+    }
+
     /// Supply the optional, user-provided **SGB BIOS** (the SGB cartridge's
     /// SNES-side ROM image) — the single BIOS entry point. Mirrors the opt-in
     /// boot-ROM plumbing ([`Self::new_with_boot`]): absent it, SGB audio is

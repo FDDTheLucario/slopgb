@@ -104,7 +104,26 @@ port, establishes the edge cases.
 
 ## Migration
 
-1. Packet fuzzer and SGB observables in the oracle trace.
+1. Packet fuzzer and SGB observables in the oracle trace. As built: the
+   trace's `--sgb` hashes ([README](README.md#the-oracle)) and
+   `oracle_sgb_fuzz` (`tests/oracle/sgb_hle.rs`), which packs
+   `SLOPGB_SGB_FUZZ` sequences (default 2000) into 32 KiB ROMs, each an
+   interpreter of P1 writes, reads, waits, delays and register writes over
+   a random screen, and compares each ROM on `sgb` and `sgb2` with the
+   SGB-flagged oracle build. Sequence kinds: any command with every packet
+   sent, multi-packet commands cut short, malformed packets (stop slot 1,
+   no stop slot, cut mid-packet, no reset pulse), `*_TRN` with BGP, SCX
+   and SCY flips in the capture window then PAL_SET or ATTR_SET, MLT_REQ
+   with P1 probes, raw P1 writes mostly not returning to `$30`. A
+   difference names the first differing line and the sequences that ran
+   in its frame, in the Specification's notation. 50 000 sequences are
+   805 ROMs and 108 650 frames: 4080 CPU-seconds, re-runs of the
+   differing cases included (40 minutes on 24 cores at a load average of
+   130-230; about 3 minutes idle). First run (2026-12-08, against the tree at
+   `200f0d3b`): 1468 of 1610 cases differ, 1466 in `border=` alone (the
+   oracle starts the border cross-fade on every CHR_TRN or PCT_TRN
+   capture, this tree only once both have landed) and 2 in a scanline of
+   `fb` after a mid-mode-3 SCY write (also on `dmg`, so outside this plan).
 2. New modules beside the old (`SLOPGB_SGB=port`), differential clean,
    default flipped, port deleted.
 3. Save states: the SGB view's serialized state is the documented SGB state;

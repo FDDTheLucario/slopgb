@@ -128,6 +128,8 @@ The existing implementation, used as a black box.
   from a later tree. A plan that adds observables changes only
   `crates/slopgb-core/tests/oracle/trace.rs`, on a branch from the tag, and
   builds that into `target/oracle-<plan>/`: the emulator stays the tag's.
+  State with no public accessor gets a read-only `&self` one that advances
+  no cycle (`GameBoy::sgb_view_state`).
 - **What it emits** (`tests/oracle/trace.rs`). It runs a ROM on a model
   with the harness's pinned power-on RAM and prints a header naming the
   format, then one line per frame (a frame as `GameBoy::run_frame` ends it)
@@ -141,7 +143,14 @@ The existing implementation, used as a black box.
   WRAM, HRAM, cart RAM, the I/O page with IE, and CGB palette RAM. CPU
   registers are taken per instruction, not per M-cycle: mid-instruction
   values are not architectural state. `--dump <frame>` prints that frame's
-  steps and M-cycles in full, to locate a divergence.
+  steps and M-cycles in full, to locate a divergence. `--sgb` (the SGB HLE
+  plan's build, branch `rederive-tools/obs-trace-sgb`) marks the header
+  `sgb` and adds four hashes to every frame line: `sgb=` the SGB command
+  state (screen palettes, attribute map, mask, system palettes, attribute
+  files, border tiles, map and palettes), `snes=` the rest of the SGB view
+  (`GameBoy::sgb_view_state`), `p1=` the CPU's P1 reads, `border=` the
+  bordered 256×224 frame (`GameBoy::sgb_border`). Without it that build
+  prints the tag's traces byte for byte.
 - **How it is compared.** `crates/slopgb-core/tests/oracle.rs`, ignored
   unless run with `SLOPGB_ORACLE=<binary>`, runs each case in process and
   through the binary and compares the traces line for line, on all eight
@@ -149,6 +158,8 @@ The existing implementation, used as a black box.
   frames) and `oracle_fuzz` (seeded xorshift programs, as `tests/fuzz.rs`
   does, writing random values to random I/O registers at random M-cycle
   offsets; a plan's fuzzer calls `fuzz_rom` with its subsystem's registers).
+  The plans' own differentials sit beside them (`oracle_oam_dma`,
+  `oracle_sgb_fuzz` and the like).
   On the first differing frame both sides run again with that frame dumped,
   and the failure names the first differing step or M-cycle.
 - **Cross-version save states.** `--save-at <cycles> <file>` saves the

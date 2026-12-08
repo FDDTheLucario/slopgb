@@ -21,6 +21,9 @@ mod trace;
 #[path = "oracle/small_items.rs"]
 mod small_items;
 
+#[path = "oracle/sgb_hle.rs"]
+mod sgb_hle;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -301,15 +304,31 @@ fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
         frames,
         dump: None,
         save_at: None,
+        sgb: false,
     };
+    match first_difference(rom, model, run)? {
+        None => Ok(()),
+        Some((_, e)) => Err(e),
+    }
+}
+
+/// Where the two traces of `run` first differ: the frame (counting `F`
+/// lines from 0) and, from both sides re-run with that frame dumped, its
+/// first differing line. `None` when they agree.
+fn first_difference(
+    rom: &Path,
+    model: &str,
+    run: trace::Run,
+) -> Result<Option<(u32, String)>, String> {
+    let sgb: &[&str] = if run.sgb { &["--sgb"] } else { &[] };
     let ours = local_trace(rom, model, run, None)?.lines;
-    let theirs = oracle_trace(rom, model, frames, &[])?;
+    let theirs = oracle_trace(rom, model, run.frames, sgb)?;
     let Some(i) = first_diff(&ours, &theirs) else {
-        return Ok(());
+        return Ok(None);
     };
     let first = describe(&ours, &theirs, i);
     if i == 0 {
-        return Err(first);
+        return Ok(Some((0, first)));
     }
     let frame = ours[..i].iter().filter(|l| l.starts_with("F ")).count() as u32;
     let dump = frame.to_string();
@@ -323,11 +342,14 @@ fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
         None,
     )?
     .lines;
-    let theirs = oracle_trace(rom, model, frames, &["--dump", &dump])?;
-    Err(match first_diff(&ours, &theirs) {
-        Some(j) => format!("frame {frame}: {}", describe(&ours, &theirs, j)),
-        None => format!("frame {frame}: {first} (the dumped runs agree)"),
-    })
+    let theirs = oracle_trace(rom, model, run.frames, &[sgb, &["--dump", &dump]].concat())?;
+    Ok(Some((
+        frame,
+        match first_diff(&ours, &theirs) {
+            Some(j) => format!("frame {frame}: {}", describe(&ours, &theirs, j)),
+            None => format!("frame {frame}: {first} (the dumped runs agree)"),
+        },
+    )))
 }
 
 /// The oracle saves at T-cycle `at`; the state loaded here must then trace
@@ -353,6 +375,7 @@ fn compare_after_load(rom: &Path, model: &str, at: u64, frames: u32) -> Result<(
         frames,
         dump: None,
         save_at: None,
+        sgb: false,
     };
     let ours = local_trace(rom, model, run, Some(&state))?.lines;
     match first_diff(&ours, &after) {

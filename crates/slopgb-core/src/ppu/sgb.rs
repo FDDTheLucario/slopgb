@@ -209,6 +209,16 @@ impl Ppu {
         self.sgb.as_ref().and_then(SgbView::border_fb)
     }
 
+    /// The view's save-state portion (`SgbView::write_view_state`), or
+    /// `None` off SGB. Read-only.
+    pub(crate) fn sgb_view_state(&self) -> Option<Vec<u8>> {
+        self.sgb.as_ref().map(|s| {
+            let mut w = crate::state::Writer::new();
+            s.write_view_state(&mut w);
+            w.into_vec()
+        })
+    }
+
     /// Attach a border-only [`SgbView`] to a non-SGB machine, showing the
     /// built-in default SGB border: the "GBC + initial SGB border" fallback.
     /// On a CGB machine the inner screen keeps rendering GBC color, so only
