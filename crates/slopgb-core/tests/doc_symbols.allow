@@ -7,18 +7,8 @@
 # Upstream source symbols the rederivation plans and docs/ARCHITECTURE.md name
 # on purpose (cross-check citations; no code or comment of the tree repeats them)
 bus_for_addr
-CGB_D
-GB_CONFLICT_PALETTE_DMG
-GB_CONFLICT_STAT_CGB
-GB_CONFLICT_WRITE_CPU
-GB_display_run
-GB_random
-dma_sync
-reset_ram
+pixel_to_bits
 write_high_memory
-CGB_C
-CGB_E
-double_speed_alignment
 EventTimes
 GB_apu_div_event
 GB_apu_div_secondary_event
@@ -45,10 +35,6 @@ pending_cycles
 screen_buffer
 set_envelope_clock
 transfer_dest
-write_oam
-
-# gambatte source symbols
-dmgBgPaletteChange
 
 # Test-ROM names the shape rule in doc_symbols.rs does not catch
 _ds_lcdoffset1
@@ -57,7 +43,6 @@ channel_4_align
 channel_4_freq_change
 halt_op_dupe
 hblank_ly_scx_timing_nops
-hdma_cycles
 hdma_late_disable
 hdma_late_enable
 hdma_transition_speedchange
@@ -177,3 +162,7 @@ hdma_m3halt_m1unhalt_hdma5
 hdma_vs_m0int_pc
 read_vram_dma_halt_state
 write_vram_dma_halt_state
+
+# Names the interrupts-halt-stop plan's docs cite
+hdma_cycles
+speedchange_ly44_m3_ly
