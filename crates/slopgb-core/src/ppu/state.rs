@@ -295,12 +295,13 @@ impl Ppu {
             self.pal_open_dot = r.u16()?;
         }
 
-        self.read_window_state(r)?;
+        let earlier_window = self.read_window_state(r)?;
         self.skip_retired_stop_fields(r)?;
         if r.version() < 36 {
             r.skip(1)?; // retired: `staged_ds`
         }
         self.ds = r.bool()?;
+        self.read_earlier_window_tail(r, &earlier_window)?;
 
         self.eff.read_state(r)?;
         self.staged = if r.bool()? {

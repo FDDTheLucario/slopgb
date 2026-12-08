@@ -4,8 +4,9 @@
 //! The fetch pipeline's save state (see `crate::state`), the fields of
 //! [`Render`] in declaration order, the pipeline's portion in one block
 //! ([`Render::write_pipeline_state`]). The window machine's fields are
-//! `Ppu::write_window_state`'s. An older stream's fields are read when its
-//! version has them (`lib/savestate.rs`).
+//! `Ppu::write_window_state`'s; up to v40 the block also held the earlier
+//! window machine's bytes (`window::render_bytes_*`). An older stream's
+//! fields are read when its version has them (`lib/savestate.rs`).
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
@@ -136,7 +137,7 @@ impl Render {
         self.bg_count = r.u8()?;
         self.phase = FetchPhase::from_u8(r.u8()?)?;
         self.fetch_x = r.u8()?;
-        r.skip(if v >= 25 { 2 } else { 1 })?; // the earlier window flags
+        r.skip(window::render_bytes_after_fetch_x(v))?;
         self.first_discard = r.bool()?;
         self.t_no = r.u8()?;
         self.t_attr = r.u8()?;
@@ -163,22 +164,14 @@ impl Render {
         for p in &mut self.sp_fifo {
             p.read_state(r)?;
         }
-        // The earlier window fields, `scx_write_dot` among them.
-        r.skip(match v {
-            1 => 4,
-            2..=14 => 15,
-            15..=35 => 16,
-            _ => 12,
-        })?;
+        r.skip(window::render_bytes_before_prefill(v))?;
         if interleaved {
             self.read_interleaved_pipeline_state(r, InterleavedPart::Window, cgb)?;
         }
-        r.skip(match v {
-            1 => 0,
-            2..=13 => 3,
-            14..=35 => 5,
-            _ => 4,
-        })?;
+        r.skip(window::render_bytes_after_prefill(v))?;
+        if v >= 41 {
+            self.scx_write_dot = r.u16()?;
+        }
         if !interleaved {
             self.read_pipeline_state(r, cgb)?;
         }

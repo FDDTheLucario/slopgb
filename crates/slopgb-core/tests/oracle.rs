@@ -149,6 +149,97 @@ fn oracle_oam_dma_save_state() {
 /// Frames a loaded OAM DMA state must track the oracle for.
 const OAM_DMA_FRAMES_AFTER_LOAD: u32 = 4;
 
+/// Frames per window corpus case: every gambatte `window` ROM prints its
+/// verdict and every mealybug ROM reaches its breakpoint within them.
+const WINDOW_FRAMES: u32 = 24;
+
+/// The window plan's corpus (docs/rederivation/ppu-window.md §Acceptance):
+/// every gambatte `window` ROM, the mealybug window ROMs, the acid tests and
+/// age `stat-mode-window`, on every model. `SLOPGB_ORACLE_FILTER=<substring>`
+/// keeps the ROMs whose path contains it.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_window() {
+    let Some(root) = corpus_root() else { return };
+    let filter = std::env::var("SLOPGB_ORACLE_FILTER").unwrap_or_default();
+    let mut roms = Vec::new();
+    let mut walk = vec![root.join("gambatte/window")];
+    while let Some(dir) = walk.pop() {
+        for p in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let p = p.path();
+            if p.is_dir() {
+                walk.push(p);
+            } else if p.extension().is_some_and(|e| e == "gbc" || e == "gb") {
+                roms.push(p);
+            }
+        }
+    }
+    let mealybug = root.join("mealybug-tearoom-tests/ppu");
+    for p in std::fs::read_dir(&mealybug).into_iter().flatten().flatten() {
+        let p = p.path();
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+        if name
+            .as_deref()
+            .is_some_and(|n| n.ends_with(".gb") && (n.contains("win") || n.contains("_wx_")))
+        {
+            roms.push(p);
+        }
+    }
+    for rel in [
+        "cgb-acid2/cgb-acid2.gbc",
+        "dmg-acid2/dmg-acid2.gb",
+        "cgb-acid-hell/cgb-acid-hell.gbc",
+        "age-test-roms/stat-mode-window/stat-mode-window-dmgC.gb",
+        "age-test-roms/stat-mode-window/stat-mode-window-cgbBCE.gb",
+        "age-test-roms/stat-mode-window/stat-mode-window-ds-cgbBCE.gb",
+        "age-test-roms/stat-mode-window/stat-mode-window-ncmBCE.gb",
+    ] {
+        roms.push(root.join(rel));
+    }
+    roms.retain(|p| p.exists() && p.to_string_lossy().contains(&filter));
+    roms.sort();
+    assert!(!roms.is_empty(), "no ROM matched");
+    check_all_parallel(&roms, |rom, model| {
+        compare_frames(rom, model, WINDOW_FRAMES)
+    });
+}
+
+/// [`check_all`] on as many threads as the machine has: every ROM × model
+/// case is independent (its own oracle process and its own machine).
+fn check_all_parallel(roms: &[PathBuf], check: impl Fn(&Path, &str) -> Result<(), String> + Sync) {
+    let cases: Vec<(&PathBuf, &str)> = roms
+        .iter()
+        .flat_map(|rom| trace::MODELS.iter().map(move |(model, _)| (rom, *model)))
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&(rom, model)) = cases.get(i) else {
+                        break;
+                    };
+                    if let Err(e) = check(rom, model) {
+                        let line = format!("{} [{model}]: {e}", rom.display());
+                        failed.lock().expect("no poisoned lock").push(line);
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().expect("no poisoned lock");
+    failed.sort();
+    assert!(
+        failed.is_empty(),
+        "{} case(s) differ from the oracle:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+}
+
 /// One CPU step of a local run: its closing T-cycle, whether it wrote FF46,
 /// and whether it wrote FF0F or FF41.
 struct Step {

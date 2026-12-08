@@ -159,26 +159,6 @@ impl Ppu {
         }
     }
 
-    /// STAT reads mode 2 or 3 on this visible line.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "rederive: ppu-window, read once the entry points are implemented"
-        )
-    )]
-    pub(super) fn scanning_or_drawing(&self) -> bool {
-        if !self.enabled {
-            return false;
-        }
-        let mode = if self.glitch_line {
-            (self.dot < line_clock::LCD_ON_MODE3_DOT).then_some(0)
-        } else {
-            line_clock::line_start_mode(self.ly_late(), self.line, self.dot)
-        };
-        mode.map_or(!self.line_render_done, |m| m == 2)
-    }
-
     /// The FF41 LYC flag with the LCD on.
     fn derived_lyc_flag(&self) -> bool {
         if self.glitch_line {

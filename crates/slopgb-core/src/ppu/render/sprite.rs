@@ -27,24 +27,6 @@ impl Ppu {
         self.model.is_cgb() || self.eff.render_lcdc & LCDC_OBJ_ENABLE != 0
     }
 
-    /// Whether this line's selected objects cost mode-3 time: the scan chose
-    /// one that can match a pixel (`Render::has_line_objects`) and the
-    /// fetcher fetches objects. A DMG with LCDC.1 clear selects objects but
-    /// never fetches them, so its line times bare (gambatte `scx_during_m3`
-    /// and `window/late_wx_scx{3_2,5_1}` [dmg08]: OBJ off, references
-    /// captured over a power-on OAM with objects on the measured lines —
-    /// `power_on::dmg_obj_off_frame_ignores_power_on_oam`). CGB fetches
-    /// regardless of LCDC.1, so it keeps the selection. With power-on OAM in
-    /// place, a selection-only count would time every DMG OBJ-off line as if
-    /// its garbage objects were fetched.
-    #[expect(
-        dead_code,
-        reason = "rederive: ppu-window, read once the entry points are implemented"
-    )]
-    pub(in crate::ppu) fn line_fetches_objects(&self) -> bool {
-        self.render.has_line_objects() && self.obj_fetch_enabled()
-    }
-
     /// One dot of the serial OAM scan: latch + evaluate the entry whose
     /// slot this dot is, if any. Called for every dot below mode-3 start
     /// (84) of a visible non-glitch line.

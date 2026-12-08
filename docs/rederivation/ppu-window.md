@@ -686,3 +686,71 @@ ported today" table.
   the result to keep some per-family arms.
 - Mode-3 length couples this plan to the mode-0 flip in ppu-pipeline.
 - Size: **L**. `render/window.rs` is 657 lines, about 200 of them ported.
+
+## Implementation status
+
+Implementation role, 2026-12-07. Code: `ppu/render/window.rs` (entry points
+and state), `ppu/render/window/machine.rs` (the latch episodes, request
+clocking, start and restart, pixel-counter edges), `ppu/render/window/state.rs`
+(save state). Elements 1-6 of the Specification are implemented on the
+pipeline's entry points; the pipeline itself is unchanged.
+
+**Engine mapping.** The pixel counter `H` counts pixel-clock edges: every
+pipeline dot that is not stalled, from `pos_dot` 5 (the bare line's
+fine-scroll walk start), held at 0 until the walk's match, not counted during
+a window restart. The request flip-flop takes `H == WX` with the window-Y
+latch as seen two dots after its compare (`WY_LATCH_LAG`); it is clocked on
+the next pipeline dot, so the start lands on `T = m + 1`. A start empties the
+pipe and restarts the fetcher on window column 0; the pipe pops again when
+that fetch loads (6 dots); the window pixels the pipe still owes before
+output position 0 (`8 - H`) are dropped. The row counter steps when the
+window-mode latch rises.
+
+**Where the rows or the oracle overrode the Specification** (each cited at
+its code):
+
+| Specification | Implemented | Evidence |
+|---|---|---|
+| Row counter steps when the latch falls (element 5) | steps when it rises, preset to -1 in VBlank | `on_screen/wx17_weoff_wxA5_weon` [cgb04c] line 103: the fetch under way when a clear ends the episode reads the episode's row |
+| VBlank row clear vs line 0 (oracle-only item 1) | the clear reaches past line 0's line start | `on_screen/wxA6_wy00` [dmg08]: row 0 on line 0 |
+| First pixel sample at dot 86/87 (C11) | at the walk start, `pos_dot` 5 | WX = 0 grid (`obj_alignment_follows_a_left_edge_window_grid`); `wxA6_late_we_reenable_3` still passes |
+| Restart stalls the pipeline | the pipe empties and the other counters run on (`pos_dot = mode3_dot`, a prefill object fetched during the restart) | oracle v36 states; probe grid WX 0-7 x object X 0-7 |
+| CGB compares WX at the match (C1) | only for a match before the first output pixel (WX 0-7) at single speed; WX 8-166 use the DMG's instant | `late_wx*` rows; oracle probes (WX 26/27/30, oracle only above 7) |
+| WX = 0 (C5) | the start comes on the dot its request rises (the walk's second dot, or the dot the latch is seen); window pixel `7 + SCX&7 + (SCX&7 > 0)` at x 0, object alignment on window pixel 7's grid | mealybug `m3_window_timing_wx_0` photographs; gbmicrotest `win0_scx3_*` picture (oracle compared); `late_scx_late_wy_FFto4_ly4_wx00_*` |
+| Tile-load hold DMG only | DMG, and a CGB match inside a drawing window | mealybug `m3_wx_{4,5}_change` [Cgb] (oracle); `cgb-acid2` excludes the LCDC.5-clear case on CGB |
+| (none) flip lead on a window line | 1; 0 once a clear ended a window on or after its first tile load, for the rest of the line | oracle probes (clears landing T+1..T+5, re-enable) |
+| CGB WY lag on the compare only | FF4A itself takes a CGB write after the lag | oracle (debugger snapshot at the write's M-cycle end) |
+
+`window_y_latched` (the SCX commit debt of `stage_write_dots`) answers the
+window-mode latch, not the frame latch: an SCX write on an armed line that
+has no window yet commits after the fine-scroll lock
+(`late_scx_late_disable_0` [dmg08]).
+
+**Save states.** `STATE_VERSION` 38; see `docs/ui-state/save-states-and-link.md`
+(v38 row and the migration row). The v1-v37 window bytes sit at five places,
+recovered from the fixtures and oracle `--save-at` files (`earlier_layout`,
+`EARLIER_TAIL`): a head after `pal_open_dot`, a two-byte tail after `ds`
+(the oracle's double-speed states set the byte between them), and three
+places in the render block.
+
+**Checks** (2026-12-07, this tree): `cargo test -p slopgb-core --lib` 1097
+pass; gbtr 231 of 232 pass (gambatte `window/` 478/478, the mealybug and
+acid matrices), `golden_fingerprint` drifting on the two CGB rows below that
+have no CGB reference (`m3_lcdc_win_en_change_multiple_wx`,
+`m3_wx_6_change`); `oracle_corpus`, `oracle_fuzz`, `oracle_save_state`,
+`oracle_oam_dma` (run per ROM), `oracle_oam_dma_fuzz` and
+`oracle_oam_dma_save_state` report no divergence. `oracle_window` (added
+here: gambatte `window/`, mealybug window ROMs, acid tests, age
+`stat-mode-window`, all models) reports 55 divergent cases in 13 ROMs,
+listed below.
+
+**Open: oracle divergences** (every one passes its gbtr row or reference):
+
+| ROMs | What the oracle does that this does not |
+|---|---|
+| `late_disable_scx5_0` [dmg], `late_scx_late_disable_{1,2}` [dmg] | an LCDC.5 clear that cancels an armed start gives back the fine-scroll pixels already dropped: the line ends `256 + (discard left)` and `lx` jumps ahead (probe: WX 15 under SCX 5, clear at `p` 102, line 256 against 261) |
+| `late_disable_ds_1`, `late_disable_scx5_ds_1`, `late_enable_ly0_ds_2`, `late_reenable_ds_2` [cgb] | double-speed call-off length: the oracle's line is shorter than `min(L - T, 6)` (e.g. `late_disable_ds_1`: bare 256 against 260) |
+| `late_disable_scx{2,3}_1`, `late_reenable_scx3_2` [cgb] | single-speed call-off with a fine scroll |
+| mealybug `m3_lcdc_win_en_change_multiple_wx` (all), `m3_wx_4_change_sprites` (all), `m3_wx_6_change` [cgb] | per-line differences not yet located |
+
+The golden fingerprint drifts on the cases above that it covers.

@@ -147,10 +147,6 @@ const LCDC_ENABLE: u8 = 0x80;
 /// LCDC bit 6: window tile map area (0 = 9800, 1 = 9C00).
 const LCDC_WIN_MAP: u8 = 0x40;
 /// LCDC bit 5: window enable.
-#[expect(
-    dead_code,
-    reason = "rederive: ppu-window, read once the entry points are implemented"
-)]
 const LCDC_WIN_ENABLE: u8 = 0x20;
 /// LCDC bit 4: BG/window tile data area (1 = unsigned 8000 addressing).
 const LCDC_TILE_DATA: u8 = 0x10;
@@ -401,11 +397,7 @@ pub struct Ppu {
     /// `m0_flip_events`; the gambatte *_ds STAT rows pin the halved
     /// lead the same way the write strobe's 1-dot staging is pinned).
     ds: bool,
-    /// The window machine's state (see `window.rs`).
-    #[expect(
-        dead_code,
-        reason = "rederive: ppu-window, read once the entry points are implemented"
-    )]
+    /// The window machine's state (see `render/window.rs`).
     window: Window,
 
     /// Pipeline-view rendering registers (see [`PipeRegs`]).

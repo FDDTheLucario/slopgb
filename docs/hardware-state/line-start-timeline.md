@@ -1441,7 +1441,6 @@ them passes without.
 | line 144's OAM pulse is a rise of the STAT line: line 143's mode-0 source or held match blocks it | `m1/m2m1irq_ifw_*`, `m1/ly143_late_m2enable*`, `m1/lyc143_late_m2enable_lycdisable*` unchanged with the delayed-copy predicate removed | `stat_update_vblank_oam_pulses`, `Ppu::line_144_oam_tail` |
 | LCD off: the comparator stops on the FF41 flag's value and the STAT line keeps seeing it; FF45 does not reach it; FF41 writes act on the line at once | the LCD-off table | `Ppu::derived_lcd_off`, `derived_lyc_write`, `derived_stat_write` |
 | LCD on: the enabling write compares LYC against LY 0 and the LCD-on line keeps comparing LY 0 | the LCD-off table; gbmicrotest `stat_write_glitch_l0_a` (the DMG write glitch finds the LY 0 match on the LCD-on line) | `Ppu::derived_lcd_on`, `derived_lyc_compare` |
-| an LCDC.5 clear arms the window re-enable deadline when STAT reads mode 2 or 3 | the timeline's mode-2 and mode-3 rows | `Ppu::scanning_or_drawing` |
 
 Rows these recovered: `lycEnable/lcdoff_lycirqen_4`,
 `m0enable/lycdisable_ff41_scx3_2`,

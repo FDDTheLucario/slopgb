@@ -242,19 +242,6 @@ fn the_cgb_comparator_takes_a_new_lyc_every_fourth_dot() {
 }
 
 #[test]
-fn a_window_disable_counts_from_the_mode_2_reading() {
-    let mut p = on(Model::Cgb);
-    run_to(&mut p, 5, line_clock::MODE2_DOT - 1);
-    assert!(!p.scanning_or_drawing());
-    p.tick();
-    assert!(p.scanning_or_drawing());
-    run_to(&mut p, 5, 120);
-    assert!(p.scanning_or_drawing());
-    run_to(&mut p, 5, 400);
-    assert!(!p.scanning_or_drawing());
-}
-
-#[test]
 fn line_144s_oam_pulse_is_a_rise_of_the_stat_line() {
     // gbmicrotest line_144_oam_int_*: the pulse exists with the OAM source
     // alone. Line 143's mode-0 source, still up, or its held LYC match
