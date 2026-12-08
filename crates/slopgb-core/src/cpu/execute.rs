@@ -41,6 +41,12 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // wake.
         let pc_before = cpu.regs.pc;
         let opcode = fetch_opcode(cpu, bus);
+        // The first idle fetch is HALT's prefetch, whose sample takes the
+        // entry decision (`Bus::pending_at_halt_prefetch`).
+        if bus.pending_at_halt_prefetch() != 0 {
+            halt_not_entered(cpu, bus, pc_before, opcode);
+            return;
+        }
         // The wake check uses the halt-exit sampling point, which sits
         // earlier *within* the M-cycle than the running CPU's end-of-fetch
         // `pending()` view (see `Bus::pending_halt_wake`): an IF bit
@@ -185,10 +191,40 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     }
 }
 
+/// HALT's prefetch `P` (fetched from `pc_before`, read as `opcode`) saw
+/// `IE AND IF` at its sample: the HALT was not entered, as when the flag
+/// already stood at HALT's own fetch (`op_halt`), and the core clock never
+/// gated. IME clear: the halt bug, `P`'s fetch leaves PC on the byte it read,
+/// which runs now and is fetched again. IME set: the dispatch follows with
+/// PC back on the HALT, so the handler returns into it (Pan Docs halt.md).
+fn halt_not_entered(cpu: &mut Cpu, bus: &mut impl Bus, pc_before: u16, opcode: u8) {
+    cpu.halted = false;
+    bus.run_dma();
+    let (exec_pc, opcode) = if cpu.ime {
+        cpu.regs.pc = pc_before.wrapping_sub(1);
+        bus.set_dispatching(true);
+        dispatch_interrupt(cpu, bus);
+        bus.set_dispatching(false);
+        let vec_pc = cpu.regs.pc;
+        let vector_opcode = fetch_opcode(cpu, bus);
+        bus.run_dma();
+        (vec_pc, vector_opcode)
+    } else {
+        cpu.regs.pc = pc_before;
+        (pc_before, opcode)
+    };
+    bus.profile_pc(exec_pc);
+    bus.check_exec(exec_pc, opcode);
+    execute(cpu, bus, opcode);
+}
+
 /// Interrupt dispatch, after the opcode fetch that found `IME && IE & IF`
-/// (`step`, the running path, and the halt wake with IME set). Called with
-/// `cpu.regs.pc` at the aborted instruction's address and `cpu.regs.sp` as
-/// the program left it. On return the dispatch's M-cycles have run on `bus`,
+/// (`step`: the running path, the halt wake with IME set, and
+/// [`halt_not_entered`] when HALT's prefetch found it). Called with
+/// `cpu.regs.pc` at the return address (the aborted instruction's; the
+/// HALT's own from [`halt_not_entered`], Pan Docs halt.md) and
+/// `cpu.regs.sp` as the program left it. On return the dispatch's M-cycles
+/// have run on `bus`,
 /// IME is clear (a pending EI enable swallowed), `cpu.regs.sp` points at the
 /// pushed return address and `cpu.regs.pc` is where the caller fetches the
 /// handler's first opcode. Behaviour: docs/rederivation/carryover.md, S1.
@@ -510,7 +546,10 @@ fn op_halt(cpu: &mut Cpu, bus: &mut impl Bus) {
     // Halt bug: HALT with IME=0 while IE & IF != 0 does not halt; instead
     // the next opcode fetch fails to increment PC (gbctr). An EI directly
     // before HALT behaves like the IME=1 case instead, because the delayed
-    // enable commits while halting (mooneye acceptance/halt_ime0_ei).
+    // enable commits while halting (mooneye acceptance/halt_ime0_ei). The
+    // decision is the sample of HALT's prefetch M-cycle: what stands now is
+    // taken here, a flag rising inside that M-cycle at the first halted
+    // fetch ([`halt_not_entered`]).
     if !cpu.ime && !cpu.ime_pending {
         if bus.pending_halt_entry() != 0 {
             cpu.halt_bug = true;

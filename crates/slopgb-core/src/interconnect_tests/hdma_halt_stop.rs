@@ -210,7 +210,6 @@ fn a_rise_right_after_an_unheld_halts_prefetch_requests_as_usual() {
         run_to_tick(&mut b, 1, 200, true);
         b.write(0xFF55, 0x80);
         run_to_tick(&mut b, 1, pf_dot, true);
-        b.vram_dma_halt_not_taken();
         run_to_tick(&mut b, 1, 400, true);
         assert_eq!(b.debug_read(0xFF55), want, "prefetch at {pf_dot}");
     }

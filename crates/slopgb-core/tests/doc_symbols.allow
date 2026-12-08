@@ -157,13 +157,17 @@ hdma_vs_m0int_pc
 lcdoff_armed
 read_vram_dma_halt_state
 unheld_halt
+vram_dma_halt_not_taken
 write_vram_dma_halt_state
 
 # Names the interrupts-halt-stop plan's docs cite
 EdgeKind
 W41
 Wif
+channel_3_and_glitch
 event_phase
+halt_entry_impl
+halt_entry_rewind_impl
 halt_exit_blocks_hdma
 interconnect/phase.rs
 speedchange_ly44_m3_ly
@@ -183,6 +187,7 @@ eager_ff0f_read_peek_passes
 eager_window_m0irq_deliver_passes
 ff0f_stat_peek
 intr_2_timing
+m0_irq_rise_within
 m0_stat_flip_reached
 stat_halt_late
 stat_m0_rise_within

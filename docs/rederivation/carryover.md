@@ -41,7 +41,12 @@ oracle). Paths are under `crates/slopgb-core/src/` unless noted.
 
 **Called by** `step` (`cpu/execute.rs`) in two places: on the running path,
 after the opcode fetch at which `IME` is set and `IE & IF & $1F` is non-zero;
-and at a halt wake with `IME` set. The caller has already performed the
+and at a halt wake with `IME` set. Also by `halt_not_entered` (same file)
+when the first halted fetch, HALT's prefetch, finds `IE & IF` with IME
+set: PC is set back onto the HALT, so the pushed return address is the
+HALT's own (Pan Docs halt.md), and the call is wrapped in
+`Bus::set_dispatching` as on the running path (the core clock never
+gated). The caller has already performed the
 opcode fetch that found the interrupt (the fetched byte is discarded and PC
 was not advanced past it); on the running path it wraps the call in
 `Bus::set_dispatching`. After the call it fetches the opcode at
@@ -159,8 +164,12 @@ at HALT's entry has an interrupt pending and enabled (the same view the IME =
 it answers false the CPU halts as before. With IME already set, a flag that
 was up at HALT's opcode fetch dispatches there and HALT never runs, so the
 branch is reached by `EI; HALT` with a flag already up, or by a flag the
-entry view sees and the fetch's dispatch check did not (the DMG mode-0 rise
-inside HALT's fetch: gambatte `halt/late_m0int_halt_m0stat_*`).
+entry view sees and the fetch's dispatch check did not. The entry view is
+`IE AND IF` as it stands when HALT executes; a flag that rises inside HALT's
+prefetch M-cycle (the mode-0 rise of gambatte
+`halt/late_m0int_halt_m0stat_*`) is decided at that M-cycle's sample by
+`halt_not_entered` instead, which returns onto the HALT the same way
+([interrupts-halt-stop](interrupts-halt-stop.md), "De-bias" item 1).
 
 **Observable:** the CPU does not halt, and the handler that is dispatched next
 returns **onto the HALT itself**, which then executes again (and halts, or

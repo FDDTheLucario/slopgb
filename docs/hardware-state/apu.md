@@ -216,9 +216,11 @@ of a whole cycle. `speedchange2_…_ds_1` (three rows),
 `speedchange_…_nop_ds_1`, `speedchange4_…_nop_1` and `speedchange5_…_1`
 (three) need the lost cycle; their `_2` siblings bracket it.
 
-Not measured: the wave and noise units across a switch (they share the grid),
-and a switch taken with an interrupt pending (it has no pause; the leave moves
-the grid all the same).
+Not measured: the wave and noise units across a switch (they share the grid).
+A switch taken with an interrupt pending has no pause and holds the PPU no
+dot, so it moves the APU's grid none either
+(`docs/rederivation/interrupts-halt-stop.md`, "De-bias" item 12); no row sees
+the APU after one.
 
 ### The step grid, and CPU CGB C one cycle ahead of CPU CGB E
 

@@ -255,15 +255,6 @@ impl Interconnect {
     /// FF55 unchanged after three halted lines).
     pub(super) fn vram_dma_halt_enter(&mut self) {}
 
-    /// A HALT executed on a CGB model without holding because IE & IF was
-    /// already pending (IME clear). Called by `Bus::pending_halt_entry`
-    /// when it reports a wake; takes no time. Nothing to do: the prefetch
-    /// M-cycle that follows is a fetch whose tick may request
-    /// (`hdma_late_if_and_ie_halt_2`: served after it), and the ticks after
-    /// it request as any tick does (`_1` ends at the read before such a
-    /// request could be served).
-    pub(super) fn vram_dma_halt_not_taken(&mut self) {}
-
     /// The core clock restarted. Called with `halt_wake` true by
     /// `set_cpu_halted` when a HALT or deep STOP wakes (after the OAM DMA
     /// controller's catch-up), and with `halt_wake` false by `stop_impl` when

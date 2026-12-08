@@ -283,8 +283,8 @@ fn an_immediate_switch_takes_one_extra_m_cycle_on_later_revisions() {
 }
 
 /// The pause ends in the M-cycle whose tick raises `IE AND IF`, with no
-/// wake lag (age `caution/spsw-interrupts` timer cases; oracle only to the
-/// M-cycle).
+/// wake lag (age `caution/spsw-interrupts-cgbBC` / `-cgbE` timer cases: DIV
+/// `0F` / `10` after `DELAY` 6 / 7 in the handler, to the M-cycle).
 #[test]
 fn the_pause_ends_on_the_rise_itself() {
     let mut b = ic_cgb_mode();

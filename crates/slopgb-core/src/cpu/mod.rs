@@ -100,11 +100,20 @@ pub trait Bus {
     fn pending_halt_wake_mid(&mut self) -> u8 {
         self.pending_halt_wake()
     }
-    /// `IF & IE & 0x1F` as HALT's own entry decision sees it (nonzero with
-    /// IME clear: do not halt, arm the halt bug). Defaults to
+    /// `IF & IE & 0x1F` standing when HALT executes, the part of its entry
+    /// decision known before its prefetch M-cycle (nonzero with IME clear:
+    /// do not halt, arm the halt bug). Defaults to
     /// [`pending`](Bus::pending).
     fn pending_halt_entry(&mut self) -> u8 {
         self.pending()
+    }
+    /// `IF & IE & 0x1F` at the sample of HALT's prefetch M-cycle, asked by
+    /// the halted CPU once per idle fetch: nonzero only on that first fetch,
+    /// before the core clock gates, and then the HALT was not entered (a
+    /// rise inside the prefetch M-cycle; IME clear: the halt bug, IME set:
+    /// the dispatch returns onto the HALT). Takes no time; defaults to 0.
+    fn pending_at_halt_prefetch(&mut self) -> u8 {
+        0
     }
     /// `IF & IE & 0x1F` as the running CPU's end-of-fetch dispatch check
     /// sees it. Defaults to [`pending`](Bus::pending).

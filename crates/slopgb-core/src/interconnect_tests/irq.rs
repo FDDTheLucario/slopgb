@@ -250,6 +250,34 @@ fn joypad_press_requests_if_bit4() {
     assert_eq!(b.read(0xFF00), 0xD7);
 }
 
+/// The joypad flag is clocked on the divider's edge, as the timer and serial
+/// flags are (DMG-CPU-B sheet 2: `BATU`, `ACEF`, `AGEM`, `APUG`, `ASOK` on
+/// the 1 MHz clock): the halted check misses it in the M-cycle it is set in,
+/// and on the CGB family an acknowledge consumes its re-set in the M-cycle
+/// after the acknowledge, as it does theirs. No row times it
+/// (docs/rederivation/interrupts-halt-stop.md "De-bias", item 11).
+#[test]
+fn joypad_flag_is_set_on_the_divider_edge() {
+    for (model, survives) in [(Model::Dmg, 0x10), (Model::Cgb, 0x00)] {
+        let mut b = ic(model);
+        b.ie = 0x10;
+        b.write(0xFF00, 0x10);
+        b.joypad_mut().press(crate::joypad::Button::Start);
+        b.tick();
+        assert_eq!(b.pending(), 0x10, "{model:?}");
+        assert_eq!(b.pending_halt_wake(), 0, "{model:?}: missed when set");
+        b.tick();
+        assert_eq!(b.pending_halt_wake(), 0x10, "{model:?}: next M-cycle");
+
+        let mut b = ic(model);
+        b.write(0xFF00, 0x10);
+        b.ack(4);
+        b.joypad_mut().press(crate::joypad::Button::Start);
+        b.tick();
+        assert_eq!(b.read_no_tick(0xFF0F) & 0x10, survives, "{model:?}: ack");
+    }
+}
+
 #[test]
 fn vblank_requests_if_bit0() {
     let mut b = ic(Model::Dmg);

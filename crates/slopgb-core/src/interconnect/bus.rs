@@ -161,15 +161,11 @@ impl Bus for Interconnect {
         self.set_cpu_halted(halted);
     }
 
-    fn pending_halt_entry(&mut self) -> u8 {
-        let w = self.halt_entry_impl();
-        if w != 0 && self.model.is_cgb() {
-            self.vram_dma_halt_not_taken();
-        }
-        w
+    fn pending_at_halt_prefetch(&mut self) -> u8 {
+        self.halt_prefetch_entry_impl()
     }
 
     fn halt_entry_rewind(&mut self) -> bool {
-        self.halt_entry_rewind_impl()
+        self.pending() != 0
     }
 }

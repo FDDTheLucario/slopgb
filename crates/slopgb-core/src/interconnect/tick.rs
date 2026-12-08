@@ -43,9 +43,8 @@ impl Interconnect {
         self.vram_dma_mcycle_tail();
         let div = self.timer.div_counter();
         self.apu.tick(div, self.double_speed);
-        let serial_if = self.serial.tick(div);
-        self.irq_fold_serial(serial_if);
-        self.intf |= self.joypad.take_irq() & IF_MASK;
+        let edge_if = self.serial.tick(div) | self.joypad.take_irq();
+        self.irq_fold_serial(edge_if);
         // RTC wall time is dot time (2 dots per M-cycle in double speed).
         self.cart.tick_time(dots as u32);
         // The cartridge PHI pin runs at the CPU clock: one pulse per M-cycle

@@ -250,6 +250,7 @@ impl Ppu {
 
     /// The FF41 enable bits (3-6) as the line currently sees them: `stat_en`
     /// except while a CGB write is on its way.
+    #[cfg(test)]
     pub(super) fn stat_enables(&self) -> u8 {
         self.stat_engine.enables
     }
@@ -288,6 +289,7 @@ impl Ppu {
     }
 
     /// The level of the STAT line now.
+    #[cfg(test)]
     pub(super) fn stat_line_high(&self) -> bool {
         self.stat_engine.high
     }

@@ -617,6 +617,50 @@ fn halt_bug_with_multibyte_instruction_reads_opcode_as_operand() {
     assert_eq!(c.regs.pc, PC0 + 2);
 }
 
+/// HALT's entry is decided at the sample of `P`, the M-cycle after its fetch
+/// (the CPU's first halted iteration): a rise inside `P` means the HALT was
+/// not entered. With IME clear that is the halt bug, the byte after HALT
+/// running twice, and the core clock never gates
+/// (docs/rederivation/interrupts-halt-stop.md "HALT"; age
+/// `halt/halt-m0-interrupt`, gambatte `halt/late_m0irq_halt_dec_scx2_2`).
+#[test]
+fn a_rise_in_halts_prefetch_gives_the_halt_bug() {
+    let mut c = cpu();
+    let mut b = bus(&[0x76, 0x3C]); // HALT; INC A
+    b.prefetch_entry = true;
+    b.mem[0xFFFF] = 0x02;
+    b.raise_if = Some((1, 0x02)); // M-cycle 0 fetches HALT, 1 is P
+    step(&mut c, &mut b);
+    assert!(c.halted, "nothing stood at HALT's fetch");
+    step(&mut c, &mut b);
+    assert!(!c.halted);
+    assert_eq!((c.regs.a, c.regs.pc), (1, PC0 + 1), "PC stuck on INC A");
+    step(&mut c, &mut b);
+    assert_eq!((c.regs.a, c.regs.pc), (2, PC0 + 2), "INC A ran twice");
+    assert_eq!(b.log[..2], [Read(PC0, 0x76), Read(PC0 + 1, 0x3C)]);
+    assert!(b.halt_calls.is_empty(), "the core clock never gated");
+}
+
+/// The same with IME set (`ei; halt`): the dispatch follows `P` and the
+/// pushed return address is the HALT itself (Pan Docs halt.md; age `ei-halt`).
+#[test]
+fn a_rise_in_halts_prefetch_returns_onto_the_halt() {
+    let mut c = cpu();
+    let mut b = bus(&[0xFB, 0x76]); // EI; HALT
+    b.prefetch_entry = true;
+    b.mem[0xFFFF] = 0x02;
+    b.raise_if = Some((2, 0x02)); // EI 0, HALT 1, P 2
+    step(&mut c, &mut b);
+    step(&mut c, &mut b);
+    assert!(c.halted && c.ime);
+    step(&mut c, &mut b);
+    assert!(!c.halted);
+    let ret = u16::from_le_bytes([b.mem[usize::from(SP0 - 2)], b.mem[usize::from(SP0 - 1)]]);
+    assert_eq!(ret, PC0 + 1, "returns onto the HALT");
+    assert_eq!(c.regs.pc, 0x0049, "the STAT handler's first opcode ran");
+    assert!(b.halt_calls.is_empty());
+}
+
 #[test]
 fn ei_halt_with_pending_behaves_like_ime1() {
     // mooneye acceptance/halt_ime0_ei: EI directly before HALT means the
