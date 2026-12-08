@@ -40,8 +40,6 @@ transfer_dest
 
 # Test-ROM names the shape rule in doc_symbols.rs does not catch
 _ds_lcdoffset1
-bgtiledata_spx09
-bgtilemap_spx09
 ch2_init_env_counter_timing
 channel_4_align
 channel_4_freq_change
@@ -174,6 +172,7 @@ speedchange_ly44_m3_ly
 # Names the sgb-hle plan's docs cite
 SgbWait
 _1_incrementing
+
 # Names the ppu-window plan's docs cite
 m3_lcdc_win_en_change_multiple
 wxA6_weoff_at_xposA6
