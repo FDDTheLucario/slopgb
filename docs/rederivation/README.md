@@ -194,11 +194,13 @@ overflow in the old code panics instead of wrapping.
 
 Each test runs its cases in parallel on every hardware thread
 (`SLOPGB_ORACLE_JOBS=<n>` sets the count; `SLOPGB_ORACLE_MODEL=<name>` keeps
-one model) and lists its failures in case order. It holds the machine-wide
-lock the gbtr matrices take (`/tmp/slopgb-gbtr.lock`,
+one model) and lists its failures in case order. Each case holds one
+machine-wide CPU slot while it runs (`/tmp/slopgb-slot-<i>.lock`, one per
+hardware thread, `SLOPGB_SLOTS=<n>` overrides; shared with the gbtr matrices,
 `crates/slopgb-core/tests/common/par.rs`), so gates run at once, from any
-session or worktree, take turns on the cores instead of slowing each other;
-`SLOPGB_GBTR_NO_LOCK=1` skips the wait.
+session or worktree, interleave case by case at about one busy case per core.
+Slot files are created if possible, else opened read-only (a sandbox that
+cannot open any runs unthrottled); `SLOPGB_GBTR_NO_LOCK=1` skips the slots.
 
 ## Clean-room procedure
 
