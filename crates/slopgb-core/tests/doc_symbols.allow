@@ -36,6 +36,8 @@ screen_buffer
 set_envelope_clock
 transfer_dest
 
+# gambatte source symbols
+
 # Test-ROM names the shape rule in doc_symbols.rs does not catch
 _ds_lcdoffset1
 ch2_init_env_counter_timing
@@ -43,9 +45,6 @@ channel_4_align
 channel_4_freq_change
 halt_op_dupe
 hblank_ly_scx_timing_nops
-hdma_late_disable
-hdma_late_enable
-hdma_transition_speedchange
 int_lyc_halt
 int_lyc_incs
 int_oam_halt
@@ -145,7 +144,6 @@ E_irq
 E_mode
 INT_HBL
 Window.md
-fetcher_y
 pixel_fifo.md
 
 # Names the vram-dma plan's docs cite
@@ -164,10 +162,10 @@ read_vram_dma_halt_state
 write_vram_dma_halt_state
 
 # Names the interrupts-halt-stop plan's docs cite
-hdma_cycles
-speedchange_ly44_m3_ly
-
-# Notation, not code: the CPU-side instants of the interrupts-halt-stop plan's
-# "Analysis: task 2" (the FF0F write end and the FF41 commit of M-cycle `c`)
-Wif
+EdgeKind
 W41
+Wif
+event_phase
+halt_exit_blocks_hdma
+interconnect/phase.rs
+speedchange_ly44_m3_ly

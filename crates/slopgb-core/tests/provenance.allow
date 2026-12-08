@@ -23,7 +23,6 @@ crates/slopgb-core/src/interconnect.rs SameBoy,gambatte vram-dma,interrupts-halt
 crates/slopgb-core/src/interconnect/bus.rs SameBoy interrupts-halt-stop
 crates/slopgb-core/src/interconnect/hdma.rs SameBoy,gambatte vram-dma
 crates/slopgb-core/src/interconnect/memory.rs SameBoy,gambatte vram-dma,small-items
-crates/slopgb-core/src/interconnect/phase.rs gambatte interrupts-halt-stop
 crates/slopgb-core/src/interconnect/speed.rs SameBoy,gambatte interrupts-halt-stop
 crates/slopgb-core/src/interconnect/tick.rs SameBoy,gambatte vram-dma,interrupts-halt-stop
 crates/slopgb-core/src/interconnect_tests.rs gambatte interrupts-halt-stop
