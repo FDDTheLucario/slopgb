@@ -82,6 +82,10 @@ an obstacle to route around.
   emulator or other software does it. Each one must come from evidence you
   opened in this session (cite the section or row) or from oracle runs (mark
   it "oracle only"); if neither gives it, say so and leave it open.
+- The oracle's save-state files (`--save-at`) may be decoded only to convert
+  old save states to your layout. Never use them to design your internal
+  state or mechanisms: build those from the specification and observable
+  behaviour (traces, reads, pictures, sound).
 - Run everything in the foreground. Do not start background agents, forks
   or background shell jobs and wait on them: a headless session is stopped
   when its turn ends, and background work past 10 minutes is killed. Split a
