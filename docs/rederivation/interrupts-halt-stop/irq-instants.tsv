@@ -1,0 +1,201 @@
+kind	rom	model	speed	source / anchor	sample p of the event M-cycle (F for ack and vector, the write for ifw, the wake M-cycle for halt); for timer and serial rows its index c against R2, the first M-cycle that reads the next rise	rise r	r - p	captured	bound on the cell k (ack and vector: counted from F)
+ack	late_m0irq_retrigger_1_dmg08_cgb04c_outE2	dmg	SS	mode 0, SCX 0	234	256	22	delivered	k < 22
+ack	late_m0irq_retrigger_1_dmg08_cgb04c_outE2	cgb	SS	mode 0, SCX 0	234	256	22	delivered	k < 22
+ack	late_m0irq_retrigger_2_dmg08_cgb04c_outE0	dmg	SS	mode 0, SCX 0	238	256	18	swallowed	k >= 18
+ack	late_m0irq_retrigger_2_dmg08_cgb04c_outE0	cgb	SS	mode 0, SCX 0	238	256	18	swallowed	k >= 18
+ack	late_m0irq_retrigger_ds_1_cgb04c_outE2	cgb	DS	mode 0, SCX 0	245	255	10	delivered	k < 10
+ack	late_m0irq_retrigger_ds_2_cgb04c_outE0	cgb	DS	mode 0, SCX 0	247	255	8	swallowed	k >= 8
+ack	late_m0irq_retrigger_scx1_1_dmg08_cgb04c_outE2	dmg	SS	mode 0, SCX 1	238	257	19	delivered	k < 19
+ack	late_m0irq_retrigger_scx1_1_dmg08_cgb04c_outE2	cgb	SS	mode 0, SCX 1	238	257	19	delivered	k < 19
+ack	late_m0irq_retrigger_scx1_2_dmg08_cgb04c_outE0	dmg	SS	mode 0, SCX 1	242	257	15	swallowed	k >= 15
+ack	late_m0irq_retrigger_scx1_2_dmg08_cgb04c_outE0	cgb	SS	mode 0, SCX 1	242	257	15	swallowed	k >= 15
+ack	late_m0irq_retrigger_scx1_ds_1_cgb04c_outE2	cgb	DS	mode 0, SCX 1	245	256	11	delivered	k < 11
+ack	late_m0irq_retrigger_scx1_ds_2_cgb04c_outE0	cgb	DS	mode 0, SCX 1	247	256	9	swallowed	k >= 9
+ack	m2int_m2irq_late_retrigger_1_dmg08_cgb04c_out2	dmg	SS	OAM, lines 1-143	438	458	20	delivered	k < 20
+ack	m2int_m2irq_late_retrigger_1_dmg08_cgb04c_out2	cgb	SS	OAM, lines 1-143	438	458	20	delivered	k < 20
+ack	m2int_m2irq_late_retrigger_2_dmg08_cgb04c_out0	dmg	SS	OAM, lines 1-143	442	458	16	swallowed	k >= 16
+ack	m2int_m2irq_late_retrigger_2_dmg08_cgb04c_out0	cgb	SS	OAM, lines 1-143	442	458	16	swallowed	k >= 16
+ack	m2int_m2irq_late_retrigger_ds_1_cgb04c_out2	cgb	DS	OAM, lines 1-143	447	457	10	delivered	k < 10
+ack	m2int_m2irq_late_retrigger_ds_2_cgb04c_out0	cgb	DS	OAM, lines 1-143	449	457	8	swallowed	k >= 8
+ack	lyc153int_m2irq_late_retrigger_1_dmg08_cgb04c_out2	dmg	SS	OAM, line 0	894	916	22	delivered	k < 22
+ack	lyc153int_m2irq_late_retrigger_1_dmg08_cgb04c_out2	cgb	SS	OAM, line 0	894	916	22	delivered	k < 22
+ack	lyc153int_m2irq_late_retrigger_2_dmg08_cgb04c_out0	dmg	SS	OAM, line 0	898	916	18	swallowed	k >= 18
+ack	lyc153int_m2irq_late_retrigger_2_dmg08_cgb04c_out0	cgb	SS	OAM, line 0	898	916	18	swallowed	k >= 18
+ack	lyc153int_m2irq_late_retrigger_ds_1_cgb04c_out2	cgb	DS	OAM, line 0	905	915	10	delivered	k < 10
+ack	lyc153int_m2irq_late_retrigger_ds_2_cgb04c_out0	cgb	DS	OAM, line 0	907	915	8	swallowed	k >= 8
+ack	lycint152_lyc0irq_late_retrigger_1_dmg08_cgb04c_outE2	dmg	SS	LYC = 0 on line 153	446	467/468/469/470	21/22/23/24	delivered	k < 24
+ack	lycint152_lyc0irq_late_retrigger_1_dmg08_cgb04c_outE2	cgb	SS	LYC = 0 on line 153	446	467/468/469/470	21/22/23/24	delivered	k < 24
+ack	lycint152_lyc0irq_late_retrigger_2_dmg08_cgb04c_outE0	dmg	SS	LYC = 0 on line 153	450	467/468/469/470	17/18/19/20	swallowed	k >= 17
+ack	lycint152_lyc0irq_late_retrigger_2_dmg08_cgb04c_outE0	cgb	SS	LYC = 0 on line 153	450	467/468/469/470	17/18/19/20	swallowed	k >= 17
+ack	lycint152_lyc0irq_late_retrigger_ds_1_cgb04c_outE2	cgb	DS	LYC = 0 on line 153	457	466/467	9/10	delivered	k < 10
+ack	lycint152_lyc0irq_late_retrigger_ds_2_cgb04c_outE0	cgb	DS	LYC = 0 on line 153	459	466/467	7/8	swallowed	k >= 7
+ack	lycint152_lyc153irq_late_retrigger_1_dmg08_cgb04c_outE2	dmg	SS	LYC = 153	438	460	22	delivered	k < 22
+ack	lycint152_lyc153irq_late_retrigger_1_dmg08_cgb04c_outE2	cgb	SS	LYC = 153	438	460	22	delivered	k < 22
+ack	lycint152_lyc153irq_late_retrigger_2_dmg08_cgb04c_outE0	dmg	SS	LYC = 153	442	460	18	swallowed	k >= 18
+ack	lycint152_lyc153irq_late_retrigger_2_dmg08_cgb04c_outE0	cgb	SS	LYC = 153	442	460	18	swallowed	k >= 18
+ack	lycint152_lyc153irq_late_retrigger_ds_1_cgb04c_outE2	cgb	DS	LYC = 153	449	459	10	delivered	k < 10
+ack	lycint152_lyc153irq_late_retrigger_ds_2_cgb04c_outE0	cgb	DS	LYC = 153	451	459	8	swallowed	k >= 8
+ack	lycint143_m1irq_late_retrigger_1_dmg08_cgb04c_out3	dmg	SS	STAT mode 1	438	460	22	delivered	k < 22
+ack	lycint143_m1irq_late_retrigger_1_dmg08_cgb04c_out3	cgb	SS	STAT mode 1	438	460	22	delivered	k < 22
+ack	lycint143_m1irq_late_retrigger_2_dmg08_cgb04c_out1	dmg	SS	STAT mode 1	442	460	18	swallowed	k >= 18
+ack	lycint143_m1irq_late_retrigger_2_dmg08_cgb04c_out1	cgb	SS	STAT mode 1	442	460	18	swallowed	k >= 18
+ack	lycint143_m1irq_late_retrigger_ds_1_cgb04c_out3	cgb	DS	STAT mode 1	449	459	10	delivered	k < 10
+ack	lycint143_m1irq_late_retrigger_ds_2_cgb04c_out1	cgb	DS	STAT mode 1	451	459	8	swallowed	k >= 8
+ack	lycint_vblankirq_late_retrigger_1_dmg08_cgb04c_out1	dmg	SS	VBlank	438	460	22	delivered	k < 22
+ack	lycint_vblankirq_late_retrigger_1_dmg08_cgb04c_out1	cgb	SS	VBlank	438	460	22	delivered	k < 22
+ack	lycint_vblankirq_late_retrigger_2_dmg08_cgb04c_out0	dmg	SS	VBlank	442	460	18	swallowed	k >= 18
+ack	lycint_vblankirq_late_retrigger_2_dmg08_cgb04c_out0	cgb	SS	VBlank	442	460	18	swallowed	k >= 18
+ack	lycint_vblankirq_late_retrigger_ds_1_cgb04c_out1	cgb	DS	VBlank	449	459	10	delivered	k < 10
+ack	lycint_vblankirq_late_retrigger_ds_2_cgb04c_out0	cgb	DS	VBlank	451	459	8	swallowed	k >= 8
+ifw	m2int_m0irq_scx3_ifw_1_dmg08_cgb04c_out2	dmg	SS	mode 0, SCX 3	254	259	5	survives	k < 5
+ifw	m2int_m0irq_scx3_ifw_1_dmg08_cgb04c_out2	cgb	SS	mode 0, SCX 3	254	259	5	survives	k < 5
+ifw	m2int_m0irq_scx3_ifw_2_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 3	258	259	1	cleared	k >= 1
+ifw	m2int_m0irq_scx3_ifw_2_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 3	258	259	1	cleared	k >= 1
+ifw	m2int_m0irq_scx3_ifw_ds_1_cgb04c_out2	cgb	DS	mode 0, SCX 3	255	258	3	survives	k < 3
+ifw	m2int_m0irq_scx3_ifw_ds_2_cgb04c_out0	cgb	DS	mode 0, SCX 3	257	258	1	cleared	k >= 1
+ifw	m2int_m0irq_scx4_ifw_1_dmg08_cgb04c_out2	dmg	SS	mode 0, SCX 4	258	260	2	survives	k < 2
+ifw	m2int_m0irq_scx4_ifw_1_dmg08_cgb04c_out2	cgb	SS	mode 0, SCX 4	258	260	2	survives	k < 2
+ifw	m2int_m0irq_scx4_ifw_2_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 4	262	260	-2	cleared	k >= -2
+ifw	m2int_m0irq_scx4_ifw_2_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 4	262	260	-2	cleared	k >= -2
+ifw	m2int_m0irq_scx4_ifw_ds_1_cgb04c_out2	cgb	DS	mode 0, SCX 4	257	259	2	survives	k < 2
+ifw	m2int_m0irq_scx4_ifw_ds_2_cgb04c_out0	cgb	DS	mode 0, SCX 4	259	259	0	cleared	k >= 0
+ifw	m2int_m2irq_ifw_1_dmg08_cgb04c_out2	dmg	SS	OAM, lines 1-143	454	458	4	survives	k < 4
+ifw	m2int_m2irq_ifw_1_dmg08_cgb04c_out2	cgb	SS	OAM, lines 1-143	454	458	4	survives	k < 4
+ifw	m2int_m2irq_ifw_2_dmg08_cgb04c_out0	dmg	SS	OAM, lines 1-143	2	2	0	cleared	k >= 0
+ifw	m2int_m2irq_ifw_2_dmg08_cgb04c_out0	cgb	SS	OAM, lines 1-143	2	2	0	cleared	k >= 0
+ifw	m2int_m2irq_ifw_ds_1_cgb04c_out2	cgb	DS	OAM, lines 1-143	455	457	2	survives	k < 2
+ifw	m2int_m2irq_ifw_ds_2_cgb04c_out0	cgb	DS	OAM, lines 1-143	1	1	0	cleared	k >= 0
+ifw	lyc153int_m2irq_ifw_1_dmg08_cgb04c_out2	dmg	SS	OAM, line 0	914	916	2	survives	k < 2
+ifw	lyc153int_m2irq_ifw_1_dmg08_cgb04c_out2	cgb	SS	OAM, line 0	914	916	2	survives	k < 2
+ifw	lyc153int_m2irq_ifw_2_dmg08_cgb04c_out0	dmg	SS	OAM, line 0	918	916	-2	cleared	k >= -2
+ifw	lyc153int_m2irq_ifw_2_dmg08_cgb04c_out0	cgb	SS	OAM, line 0	918	916	-2	cleared	k >= -2
+ifw	lyc153int_m2irq_ifw_ds_1_cgb04c_out2	cgb	DS	OAM, line 0	913	915	2	survives	k < 2
+ifw	lyc153int_m2irq_ifw_ds_2_cgb04c_out0	cgb	DS	OAM, line 0	915	915	0	cleared	k >= 0
+ifw	lycint152_lyc0irq_ifw_1_dmg08_cgb04c_outE2	dmg	SS	LYC = 0 on line 153	466	467/468/469/470	1/2/3/4	survives	k < 4
+ifw	lycint152_lyc0irq_ifw_1_dmg08_cgb04c_outE2	cgb	SS	LYC = 0 on line 153	466	467/468/469/470	1/2/3/4	survives	k < 4
+ifw	lycint152_lyc0irq_ifw_2_dmg08_cgb04c_outE0	dmg	SS	LYC = 0 on line 153	470	467/468/469/470	-3/-2/-1/0	cleared	k >= -3
+ifw	lycint152_lyc0irq_ifw_2_dmg08_cgb04c_outE0	cgb	SS	LYC = 0 on line 153	470	467/468/469/470	-3/-2/-1/0	cleared	k >= -3
+ifw	lycint152_lyc0irq_ifw_ds_1_cgb04c_outE2	cgb	DS	LYC = 0 on line 153	465	466/467	1/2	survives	k < 2
+ifw	lycint152_lyc0irq_ifw_ds_2_cgb04c_outE0	cgb	DS	LYC = 0 on line 153	467	466/467	-1/0	cleared	k >= -1
+ifw	lycint152_lyc153irq_ifw_1_dmg08_cgb04c_outE2	dmg	SS	LYC = 153	458	460	2	survives	k < 2
+ifw	lycint152_lyc153irq_ifw_1_dmg08_cgb04c_outE2	cgb	SS	LYC = 153	458	460	2	survives	k < 2
+ifw	lycint152_lyc153irq_ifw_2_dmg08_cgb04c_outE0	dmg	SS	LYC = 153	462	460	-2	cleared	k >= -2
+ifw	lycint152_lyc153irq_ifw_2_dmg08_cgb04c_outE0	cgb	SS	LYC = 153	462	460	-2	cleared	k >= -2
+ifw	lycint152_lyc153irq_ifw_ds_1_cgb04c_outE2	cgb	DS	LYC = 153	457	459	2	survives	k < 2
+ifw	lycint152_lyc153irq_ifw_ds_2_cgb04c_outE0	cgb	DS	LYC = 153	459	459	0	cleared	k >= 0
+ifw	lycint143_m1irq_ifw_1_dmg08_cgb04c_out3	dmg	SS	STAT mode 1	2	4	2	survives	k < 2
+ifw	lycint143_m1irq_ifw_1_dmg08_cgb04c_out3	dmg	SS	VBlank	2	4	2	survives	k < 2
+ifw	lycint143_m1irq_ifw_1_dmg08_cgb04c_out3	cgb	SS	STAT mode 1	2	4	2	survives	k < 2
+ifw	lycint143_m1irq_ifw_1_dmg08_cgb04c_out3	cgb	SS	VBlank	2	4	2	survives	k < 2
+ifw	lycint143_m1irq_ifw_2_dmg08_cgb04c_out0	dmg	SS	STAT mode 1	6	4	-2	cleared	k >= -2
+ifw	lycint143_m1irq_ifw_2_dmg08_cgb04c_out0	dmg	SS	VBlank	6	4	-2	cleared	k >= -2
+ifw	lycint143_m1irq_ifw_2_dmg08_cgb04c_out0	cgb	SS	STAT mode 1	6	4	-2	cleared	k >= -2
+ifw	lycint143_m1irq_ifw_2_dmg08_cgb04c_out0	cgb	SS	VBlank	6	4	-2	cleared	k >= -2
+ifw	lycint143_m1irq_ifw_ds_1_cgb04c_out3	cgb	DS	STAT mode 1	1	3	2	survives	k < 2
+ifw	lycint143_m1irq_ifw_ds_1_cgb04c_out3	cgb	DS	VBlank	1	3	2	survives	k < 2
+ifw	lycint143_m1irq_ifw_ds_2_cgb04c_out0	cgb	DS	STAT mode 1	3	3	0	cleared	k >= 0
+ifw	lycint143_m1irq_ifw_ds_2_cgb04c_out0	cgb	DS	VBlank	3	3	0	cleared	k >= 0
+ifw	m2m1irq_ifw_1_dmg08_cgb04c_out3	dmg	SS	OAM pulse, line 144	454	458	4	survives	k < 4
+ifw	m2m1irq_ifw_1_dmg08_cgb04c_out3	dmg	SS	VBlank	454	460	6	survives	k < 6
+ifw	m2m1irq_ifw_1_dmg08_cgb04c_out3	cgb	SS	OAM pulse, line 144	454	458	4	survives	k < 4
+ifw	m2m1irq_ifw_1_dmg08_cgb04c_out3	cgb	SS	VBlank	454	460	6	survives	k < 6
+ifw	m2m1irq_ifw_2_dmg08_cgb04c_out1	dmg	SS	OAM pulse, line 144	2	2	0	cleared	k >= 0
+ifw	m2m1irq_ifw_2_dmg08_cgb04c_out1	dmg	SS	VBlank	2	4	2	survives	k < 2
+ifw	m2m1irq_ifw_2_dmg08_cgb04c_out1	cgb	SS	OAM pulse, line 144	2	2	0	cleared	k >= 0
+ifw	m2m1irq_ifw_2_dmg08_cgb04c_out1	cgb	SS	VBlank	2	4	2	survives	k < 2
+ifw	m2m1irq_ifw_3_dmg08_cgb04c_out0	dmg	SS	OAM pulse, line 144	6	2	-4	cleared	k >= -4
+ifw	m2m1irq_ifw_3_dmg08_cgb04c_out0	dmg	SS	VBlank	6	4	-2	cleared	k >= -2
+ifw	m2m1irq_ifw_3_dmg08_cgb04c_out0	cgb	SS	OAM pulse, line 144	6	2	-4	cleared	k >= -4
+ifw	m2m1irq_ifw_3_dmg08_cgb04c_out0	cgb	SS	VBlank	6	4	-2	cleared	k >= -2
+ifw	m2m1irq_ifw_ds_1_cgb04c_out3	cgb	DS	OAM pulse, line 144	455	457	2	survives	k < 2
+ifw	m2m1irq_ifw_ds_1_cgb04c_out3	cgb	DS	VBlank	455	459	4	survives	k < 4
+ifw	m2m1irq_ifw_ds_2_cgb04c_out1	cgb	DS	OAM pulse, line 144	1	1	0	cleared	k >= 0
+ifw	m2m1irq_ifw_ds_2_cgb04c_out1	cgb	DS	VBlank	1	3	2	survives	k < 2
+ifw	m2m1irq_ifw_ds_3_cgb04c_out0	cgb	DS	OAM pulse, line 144	3	1	-2	cleared	k >= -2
+ifw	m2m1irq_ifw_ds_3_cgb04c_out0	cgb	DS	VBlank	3	3	0	cleared	k >= 0
+read/timer	tc00_irq_1_dmg08_cgb04c_outE0	dmg	SS	halted anchor, first dispatch F0 = R+1	c = R2-1	-	-	clear	
+read/timer	tc00_irq_1_dmg08_cgb04c_outE0	cgb	SS	halted anchor, first dispatch F0 = R+1	c = R2-1	-	-	clear	
+read/timer	tc00_irq_2_dmg08_cgb04c_outE4	dmg	SS	halted anchor, first dispatch F0 = R+1	c = R2+0	-	-	set	
+read/timer	tc00_irq_2_dmg08_cgb04c_outE4	cgb	SS	halted anchor, first dispatch F0 = R+1	c = R2+0	-	-	set	
+read/timer	tc00_irq_ds_1_cgb04c_outE0	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	clear	
+read/timer	tc00_irq_ds_2_cgb04c_outE4	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	set	
+read/timer	tc01_irq_1_dmg08_cgb04c_outE0	dmg	SS	halted anchor, first dispatch F0 = R+1	c = R2-1	-	-	clear	
+read/timer	tc01_irq_1_dmg08_cgb04c_outE0	cgb	SS	halted anchor, first dispatch F0 = R+1	c = R2-1	-	-	clear	
+read/timer	tc01_irq_2_dmg08_cgb04c_outE4	dmg	SS	halted anchor, first dispatch F0 = R+1	c = R2+0	-	-	set	
+read/timer	tc01_irq_2_dmg08_cgb04c_outE4	cgb	SS	halted anchor, first dispatch F0 = R+1	c = R2+0	-	-	set	
+ifw/timer	tc00_irq_ifw_1_dmg08_cgb04c_outE4	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	survives	
+ifw/timer	tc00_irq_ifw_1_dmg08_cgb04c_outE4	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	survives	
+ifw/timer	tc00_irq_ifw_2_dmg08_cgb04c_outE0	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	cleared	
+ifw/timer	tc00_irq_ifw_2_dmg08_cgb04c_outE0	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	cleared	
+ifw/timer	tc00_irq_ifw_ds_1_cgb04c_outE4	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	survives	
+ifw/timer	tc00_irq_ifw_ds_2_cgb04c_outE0	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	cleared	
+ack/timer	tc00_irq_late_retrigger_1_dmg08_cgb04c_outE4	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-6	-	-	delivered	
+ack/timer	tc00_irq_late_retrigger_1_dmg08_cgb04c_outE4	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-6	-	-	delivered	
+ack/timer	tc00_irq_late_retrigger_2_dmg08_outE4_cgb04c_outE0	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-5	-	-	delivered	
+ack/timer	tc00_irq_late_retrigger_2_dmg08_outE4_cgb04c_outE0	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-5	-	-	swallowed	
+ack/timer	tc00_irq_late_retrigger_3_dmg08_cgb04c_outE0	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-4	-	-	swallowed	
+ack/timer	tc00_irq_late_retrigger_3_dmg08_cgb04c_outE0	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-4	-	-	swallowed	
+ack/timer	tc00_irq_late_retrigger_ds_1_cgb04c_outE4	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-6	-	-	delivered	
+ack/timer	tc00_irq_late_retrigger_ds_2_cgb04c_outE0	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-5	-	-	swallowed	
+read/serial	start_wait_read_if_1_dmg08_cgb04c_outE0	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	clear	
+read/serial	start_wait_read_if_1_dmg08_cgb04c_outE0	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	clear	
+read/serial	start_wait_read_if_2_dmg08_cgb04c_outE8	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	set	
+read/serial	start_wait_read_if_2_dmg08_cgb04c_outE8	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	set	
+read/serial	start_wait_read_if_ds_1_cgb04c_outE0	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	clear	
+read/serial	start_wait_read_if_ds_2_cgb04c_outE8	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	set	
+ifw/serial	start_wait_clear_if_read_if_1_dmg08_cgb04c_outE8	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	survives	
+ifw/serial	start_wait_clear_if_read_if_1_dmg08_cgb04c_outE8	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	survives	
+ifw/serial	start_wait_clear_if_read_if_2_dmg08_cgb04c_outE0	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	cleared	
+ifw/serial	start_wait_clear_if_read_if_2_dmg08_cgb04c_outE0	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	cleared	
+ifw/serial	start_wait_clear_if_read_if_ds_1_cgb04c_outE8	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-1	-	-	survives	
+ifw/serial	start_wait_clear_if_read_if_ds_2_cgb04c_outE0	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2+0	-	-	cleared	
+ack/serial	start_wait_trigger_int8_read_if_1_dmg08_cgb04c_outE8	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-6	-	-	delivered	
+ack/serial	start_wait_trigger_int8_read_if_1_dmg08_cgb04c_outE8	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-6	-	-	delivered	
+ack/serial	start_wait_trigger_int8_read_if_2_dmg08_outE8_cgb04c_outE0	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-5	-	-	delivered	
+ack/serial	start_wait_trigger_int8_read_if_2_dmg08_outE8_cgb04c_outE0	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-5	-	-	swallowed	
+ack/serial	start_wait_trigger_int8_read_if_3_dmg08_cgb04c_outE0	dmg	SS	running anchor, first dispatch F0 = R+0	c = R2-4	-	-	swallowed	
+ack/serial	start_wait_trigger_int8_read_if_3_dmg08_cgb04c_outE0	cgb	SS	running anchor, first dispatch F0 = R+0	c = R2-4	-	-	swallowed	
+ack/serial	start_wait_trigger_int8_read_if_ds_1_cgb04c_outE8	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-6	-	-	delivered	
+ack/serial	start_wait_trigger_int8_read_if_ds_2_cgb04c_outE0	cgb	DS	running anchor, first dispatch F0 = R+0	c = R2-5	-	-	swallowed	
+vector	late_m0irq_vs_tima_scx2_1_dmg08_cgb04c_out4	dmg	SS	mode 0, SCX 2, line 1 after an LCD enable	242	258	16	STAT vector	k >= 16
+vector	late_m0irq_vs_tima_scx2_1_dmg08_cgb04c_out4	cgb	SS	mode 0, SCX 2, line 1 after an LCD enable	242	258	16	STAT vector	k >= 16
+vector	late_m0irq_vs_tima_scx2_2_dmg08_cgb04c_out2	dmg	SS	mode 0, SCX 2, line 1 after an LCD enable	238	258	20	timer vector	k < 20
+vector	late_m0irq_vs_tima_scx2_2_dmg08_cgb04c_out2	cgb	SS	mode 0, SCX 2, line 1 after an LCD enable	238	258	20	timer vector	k < 20
+vector	late_m0irq_vs_tima_scx2_halt_1_dmg08_cgb04c_out4	dmg	SS	mode 0, SCX 2, line 1 after an LCD enable	242	258	16	STAT vector	k >= 16
+vector	late_m0irq_vs_tima_scx2_halt_1_dmg08_cgb04c_out4	cgb	SS	mode 0, SCX 2, line 1 after an LCD enable	242	258	16	STAT vector	k >= 16
+vector	late_m0irq_vs_tima_scx2_halt_2_dmg08_cgb04c_out2	dmg	SS	mode 0, SCX 2, line 1 after an LCD enable	238	258	20	timer vector	k < 20
+vector	late_m0irq_vs_tima_scx2_halt_2_dmg08_cgb04c_out2	cgb	SS	mode 0, SCX 2, line 1 after an LCD enable	238	258	20	timer vector	k < 20
+vector	late_m0irq_vs_tima_scx3_1_dmg08_cgb04c_out4	dmg	SS	mode 0, SCX 3, line 1 after an LCD enable	246	259	13	STAT vector	k >= 13
+vector	late_m0irq_vs_tima_scx3_1_dmg08_cgb04c_out4	cgb	SS	mode 0, SCX 3, line 1 after an LCD enable	246	259	13	STAT vector	k >= 13
+vector	late_m0irq_vs_tima_scx3_2_dmg08_cgb04c_out2	dmg	SS	mode 0, SCX 3, line 1 after an LCD enable	242	259	17	timer vector	k < 17
+vector	late_m0irq_vs_tima_scx3_2_dmg08_cgb04c_out2	cgb	SS	mode 0, SCX 3, line 1 after an LCD enable	242	259	17	timer vector	k < 17
+vector	late_m0irq_vs_tima_scx3_halt_1_dmg08_cgb04c_out4	dmg	SS	mode 0, SCX 3, line 1 after an LCD enable	246	259	13	STAT vector	k >= 13
+vector	late_m0irq_vs_tima_scx3_halt_1_dmg08_cgb04c_out4	cgb	SS	mode 0, SCX 3, line 1 after an LCD enable	246	259	13	STAT vector	k >= 13
+vector	late_m0irq_vs_tima_scx3_halt_2_dmg08_cgb04c_out2	dmg	SS	mode 0, SCX 3, line 1 after an LCD enable	242	259	17	timer vector	k < 17
+vector	late_m0irq_vs_tima_scx3_halt_2_dmg08_cgb04c_out2	cgb	SS	mode 0, SCX 3, line 1 after an LCD enable	242	259	17	timer vector	k < 17
+halt	m0int_m0stat_scx2_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 2	262	258	-4	wakes at this M-cycle, not the one before	-4 <= k < 0
+halt	m0int_m0stat_scx2_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 2	262	258	-4	wakes at this M-cycle, not the one before	-4 <= k < 0
+halt	m0int_m0stat_scx2_ds_1_cgb04c_out0	cgb	DS	mode 0, SCX 2	259	257	-2	wakes at this M-cycle, not the one before	-2 <= k < 0
+halt	m0int_m0stat_scx3_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 3	262	259	-3	wakes at this M-cycle, not the one before	-3 <= k < 1
+halt	m0int_m0stat_scx3_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 3	266	259	-7	wakes at this M-cycle, not the one before	-7 <= k < -3
+halt	m0int_m0stat_scx3_ds_1_cgb04c_out0	cgb	DS	mode 0, SCX 3	261	258	-3	wakes at this M-cycle, not the one before	-3 <= k < -1
+halt	m0int_m0stat_scx4_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 4	262	260	-2	wakes at this M-cycle, not the one before	-2 <= k < 2
+halt	m0int_m0stat_scx4_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 4	266	260	-6	wakes at this M-cycle, not the one before	-6 <= k < -2
+halt	m0int_m0stat_scx5_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 5	266	261	-5	wakes at this M-cycle, not the one before	-5 <= k < -1
+halt	m0int_m0stat_scx5_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 5	266	261	-5	wakes at this M-cycle, not the one before	-5 <= k < -1
+halt	m0irq_m0stat_scx2_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 2	262	258	-4	wakes at this M-cycle, not the one before	-4 <= k < 0
+halt	m0irq_m0stat_scx2_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 2	262	258	-4	wakes at this M-cycle, not the one before	-4 <= k < 0
+halt	m0irq_m0stat_scx2_ds_1_cgb04c_out0	cgb	DS	mode 0, SCX 2	259	257	-2	wakes at this M-cycle, not the one before	-2 <= k < 0
+halt	m0irq_m0stat_scx3_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 3	262	259	-3	wakes at this M-cycle, not the one before	-3 <= k < 1
+halt	m0irq_m0stat_scx3_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 3	266	259	-7	wakes at this M-cycle, not the one before	-7 <= k < -3
+halt	m0irq_m0stat_scx3_ds_1_cgb04c_out0	cgb	DS	mode 0, SCX 3	261	258	-3	wakes at this M-cycle, not the one before	-3 <= k < -1
+halt	m0irq_m0stat_scx4_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 4	262	260	-2	wakes at this M-cycle, not the one before	-2 <= k < 2
+halt	m0irq_m0stat_scx4_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 4	266	260	-6	wakes at this M-cycle, not the one before	-6 <= k < -2
+halt	m0irq_m0stat_scx5_1_dmg08_cgb04c_out0	dmg	SS	mode 0, SCX 5	266	261	-5	wakes at this M-cycle, not the one before	-5 <= k < -1
+halt	m0irq_m0stat_scx5_1_dmg08_cgb04c_out0	cgb	SS	mode 0, SCX 5	266	261	-5	wakes at this M-cycle, not the one before	-5 <= k < -1
+halt	lycirq_m2stat_1_dmg08_cgb04c_out2	dmg	SS	LYC	6	4	-2	wakes at this M-cycle, not the one before	-2 <= k < 2
+halt	lycirq_m2stat_1_dmg08_cgb04c_out2	cgb	SS	LYC	10	4	-6	wakes at this M-cycle, not the one before	-6 <= k < -2
+halt	m1int_ly_1_dmg08_cgb04c_out90	dmg	SS	VBlank	6	4	-2	wakes at this M-cycle, not the one before	-2 <= k < 2
+halt	m1int_ly_1_dmg08_cgb04c_out90	cgb	SS	VBlank	10	4	-6	wakes at this M-cycle, not the one before	-6 <= k < -2
+halt	noime_m2irq_m0stat_1_dmg08_cgb04c_out0	dmg	SS	OAM, lines 1-143	6	2	-4	wakes at this M-cycle, not the one before	-4 <= k < 0
+halt	noime_m2irq_m0stat_1_dmg08_cgb04c_out0	cgb	SS	OAM, lines 1-143	6	2	-4	wakes at this M-cycle, not the one before	-4 <= k < 0

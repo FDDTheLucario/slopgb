@@ -155,14 +155,12 @@ was read. Row tables beside this file, in
 | `stop-ppu-rows.tsv` | 131 | every `speedchange` STAT/LY row (87 anchored on an LYC interrupt before the switches, 44 on the LCD-enable write or an OAM interrupt after them) placed on the line clock with D↑/D↓ below, the timeline's prediction, and the range of read shift that keeps the prediction |
 | `stop-dma.tsv` | `dma/*speedchange*` | VRAM and OAM DMA across a speed switch |
 | `rows-other.tsv` | 70 | the mooneye, gbmicrotest and age rows the plan names, with the mechanism each pins |
+| `irq-instants.tsv` | 200 | task 2: every retrigger, `ifw`, timer, serial, vector and halt rung placed against its source's rise, with the bound it puts on the instant |
 
 **Task status.** Task 2 (deriving `A`, `W`, `L` as one instant per family)
-is marked fable-recommended and is not attempted:
-[Acknowledge instant A](#acknowledge-instant-a) lists its evidence and what
-it needs. `W` and `L` are stated as the line-start timeline already derived
-them for the PPU sources; their extension to the timer and serial sources is
-part of task 2. Task 6 (the STOP sequence in T-cycles, with its rows) is done
-here: [STOP](#stop).
+is done in [Analysis: task 2](#analysis-task-2), by a later session; where
+it corrects the sections before it, they are changed and say so. Task 6
+(the STOP sequence in T-cycles, with its rows) is done here: [STOP](#stop).
 
 ### Time base and gauge
 
@@ -206,9 +204,13 @@ set"); a level-sensitive IF is excluded by every `late_*_retrigger_2` row
 `hblank_int_scxN_if_{b,c}` [Dmg] step at the same SCX as the dispatch;
 `m2int_m0irq_scx{2,3,5}_{1,2}` on both models).
 
-**Write commit `W`** (FF0F and FF41), from line-start-timeline.md D3:
+**Write commit `W`**, from line-start-timeline.md D3. The table is the FF41
+commit, and on CGB the FF0F one too. On DMG an FF0F write is **not** at
+this instant: its clear ends one dot cell later, where the CGB's does
+(corrected by [Analysis: task 2](#analysis-task-2), `Wif`; every `ifw` row
+has one want for both models at the same write sample):
 
-| | DMG | CGB single speed | CGB double speed |
+| | DMG (FF41 only) | CGB single speed | CGB double speed |
 |---|---|---|---|
 | a write is effective at | `[0, 1)` after `p_s` | `(1, 2]` after `p_s` | `(0, 1]` after `p_s` |
 | a rise on the commit instant | the rise wins | the rise wins | not reached |
@@ -219,9 +221,10 @@ The plan's "gap for the double-speed FF0F arm" is closed by
 `(257, 258]` survives a clear sampled at 255 and is removed by one sampled at
 257; SCX 4 the same two dots later). The DMG FF41 write additionally enables
 every source for an instant (D4, Pan Docs "STAT bug"): that glitch belongs
-to the STAT plan, its instant is this `W`. The commit against the timer and
-serial bits (`tima/tc00_irq_ifw{,_ds}_*`) is the same `W` against those
-sources' set instants: task 2.
+to the STAT plan, its instant is this `W`. Against the timer and serial
+bits (`tima/tc00_irq_ifw{,_ds}_*`, `serial/start_wait_clear_if_read_if{,_ds}_*`)
+an FF0F write ends before the divider edge of its own M-cycle, on both
+models and speeds ([Analysis: task 2](#analysis-task-2)).
 
 ### Dispatch
 
@@ -243,8 +246,11 @@ sit inside it.
   mooneye `intr_timing`. The line-start timeline's rung constant
   26 = dispatch sample 6 + 5 M-cycles is this count.
 - **Vector** = the lowest set bit of `IE AND IF` evaluated after the PC-high
-  push; none set (the push wrote IE): PC = 0000 and nothing is acknowledged
-  (mooneye `ie_push`). The dispatch clears IME.
+  push, at the sample of the PC-low push `F+4` (16 dots after `F`'s in
+  single speed, to the dot: `irq_precedence/late_m0irq_vs_tima_scx{2,3}{,_halt}_{1,2}`,
+  [Analysis: task 2](#analysis-task-2)); none set (the push wrote IE):
+  PC = 0000 and nothing is acknowledged (mooneye `ie_push`). The dispatch
+  clears IME.
 - **Acknowledge.** The chosen IF bit is cleared at the instant `A` inside the
   dispatch (next section).
 
@@ -271,8 +277,8 @@ reads IF. `_1` and `_2` differ by one NOP. `DC` = one want for `dmg08` and
 | `ly0/lycint152_lyc0irq_late_retrigger_{1,2}` DC, `_ds` C | `E2` | `E0` | LYC = 0 on line 153: `(10, 14]`, `(9, 11]` |
 | `m1/lycint143_m1irq_late_retrigger_{1,2}` DC, `_ds` C | `3` | `1` | line-144 STAT mode 1: `(3, 4]`, `(2, 3]` |
 | `m1/lycint_vblankirq_late_retrigger_{1,2}` DC, `_ds` C | `1` | `0` | VBlank: `(3, 4]`, `(2, 3]` |
-| `tima/tc00_irq_late_retrigger_{1,2,3}` | `E4` both models | `dmg08` `E4`, `cgb04c` `E0`; `_3` `E0` both | timer reload (task 2) |
-| `tima/tc00_irq_late_retrigger_ds_{1,2}` C | `E4` | `E0` | timer reload, DS |
+| `tima/tc00_irq_late_retrigger_{1,2,3}` | `E4` both models | `dmg08` `E4`, `cgb04c` `E0`; `_3` `E0` both | timer flag: the divider edge one M-cycle after the overflow |
+| `tima/tc00_irq_late_retrigger_ds_{1,2}` C | `E4` | `E0` | the same, DS |
 | `serial/start_wait_trigger_int8_read_if_{1,2,3}` | `E8` both models | `dmg08` `E8`, `cgb04c` `E0`; `_3` `E0` both | serial transfer end (IF = 08 forced at `$13e7`/`$13e8`/`$13e9`) |
 | `serial/start_wait_trigger_int8_read_if_ds_{1,2}` C | `E8` | `E0` | serial transfer end, DS |
 
@@ -288,9 +294,12 @@ cancels the dispatch to `0000`, the low push does not) and
 inside the dispatch is: vector chosen after `F+3`'s write, `F+4`'s write, then
 `A`.
 
-Status: every family is pinned two-sided by its own rung pair; the instant
-itself is **not derived here** (task 2, fable recommended). What task 2
-needs: for each pair, the check sample `p_s` of `F` of the forced dispatch (the
+Status: derived in [Analysis: task 2](#analysis-task-2): the clear ends in
+the dot cell 18 after `F`'s sample in single speed and 9 in double speed,
+one value for every source and both models; the model split of the timer
+and serial `_2` rungs is the order of that end against the divider's clock
+edge. The paragraph below is the earlier session's statement of the
+problem, kept for the record. What task 2 needed: for each pair, the check sample `p_s` of `F` of the forced dispatch (the
 rung formulas of line-start-timeline.md "Method" with the CPU's M-cycle
 count from the oracle trace), the second source's rise interval (the table;
 for the timer the reload instant from the `tc*_irq` rows; for serial the
@@ -362,8 +371,11 @@ after `P`). The same `L` predicts, with no further constant:
 | mooneye `halt_ime1_timing2-GS`, `di_timing-GS` | pass: wake timing as a NOP sled | fail on hardware per their headers: the one-M-cycle CGB lag (not a DI delay) |
 
 The timer row says the DMG timer flag rises within the two dots before the
-running dispatch sample; placing the timer and serial set instants is
-task 2. Joypad: no row.
+running dispatch sample: after the halted check, on the divider's clock
+edge. On CGB the halted wake on a timer flag is also one M-cycle after the
+running dispatch (`tima/tc00_irq_{1,2}`, `tc01_irq_{1,2}` [cgb04c]), there
+through the whole-M-cycle `L` ([Analysis: task 2](#analysis-task-2)).
+Joypad: no row.
 
 ### STOP
 
@@ -564,10 +576,14 @@ the sub-dot phase is oracle only (below).
 |---|---|---|---|---|
 | dispatch check | `p_s` of the fetch M-cycle `F` | D1 SCX ladders | same | two-sided (timeline) |
 | dispatch length | 5 M-cycles, `F` to the vector fetch | mooneye `intr_timing` | same | two-sided |
-| `W` DMG | `[0, 1)` after `p_s` | `m0enable/disable_scx2_*` [dmg08]: sampled at 258, too late for the rise at `(257, 258]` (a coincident rise fires) | `disable_scx3_*`: at 258, in time for `(258, 259]` | two-sided |
+| `W` DMG, FF41 | `[0, 1)` after `p_s` | `m0enable/disable_scx2_*` [dmg08]: sampled at 258, too late for the rise at `(257, 258]` (a coincident rise fires) | `disable_scx3_*`: at 258, in time for `(258, 259]` | two-sided |
 | `W` CGB SS | `(1, 2]` after `p_s` | `m0enable/disable_scx0_*` [cgb04c]: STAT = 00 sampled at 254 is too late for the rise at `(255, 256]` | `disable_scx1_*`: at 254 in time for `(256, 257]`; IF side `m2int_m0irq_scx{3,4}_ifw_*` puts the clear in `(0, 2)` | two-sided |
 | `W` CGB DS | `(0, 1]` after `p_s` | `m2int_m0irq_scx3_ifw_ds_2`: a clear sampled at 257 removes the rise at `(257, 258]` | `m0enable/disable_ds_1`: STAT = 00 sampled at 253 prevents the rise at `(254, 255]` | two-sided |
-| `A`, per family and model | not derived; after `F+4`'s write (`late_if_via_sp_if_1`) | retrigger `_2` rows (rise swallowed: `A` at or after it) | retrigger `_1` rows (rise delivered: `A` before it) | rows two-sided; constant open (task 2) |
+| `A`, every source, DMG and CGB SS | the dot cell 18 after `F`'s sample (2 after `F+4`'s) | `irq_precedence/late_m0irq_retrigger_2` (`F` at 238 swallows the rise of `(255, 256]`) and four more families | `late_m0irq_retrigger_scx1_1` (`F` at 238 leaves the rise of `(256, 257]`) | two-sided, to the dot (task 2) |
+| `A`, CGB DS | the dot cell 9 after `F`'s sample (1 after `F+4`'s) | `late_m0irq_retrigger_scx1_ds_2` (`F` at 247, rise `(255, 256]`) | `late_m0irq_retrigger_ds_1`, `m2int_m2irq_late_retrigger_ds_1` and four more | two-sided, to the dot (task 2) |
+| `A` against the divider edge `D` | DMG `D(F+3) ≤ A < D(F+4)`; CGB, both speeds, `D(F+4) ≤ A < D(F+5)` | `tima/tc00_irq_late_retrigger_3`, `serial/start_wait_trigger_int8_read_if_3` (DMG); the `_2` rungs [cgb04c], `…_ds_2` | the `_2` rungs [dmg08]; the `_1` rungs [cgb04c], `…_ds_1` | two-sided, to the M-cycle (all a divider-clocked source can give) |
+| FF0F write end `Wif`, every model and speed | the dot cell 1 after `p_s`; before `D` of its M-cycle | `m2int_m0irq/m2int_m0irq_scx3_ifw_2`, `…_ifw_ds_2`; `tima/tc00_irq_ifw{,_ds}_2` | `m2int_m0irq_scx4_ifw_1`, `…_ifw_ds_1` and five more families; `tc00_irq_ifw{,_ds}_1`, `serial/start_wait_clear_if_read_if{,_ds}_1` | two-sided, to the dot (task 2) |
+| vector choice, SS | the sample of `F+4` | `irq_precedence/late_m0irq_vs_tima_scx2{,_halt}_1` | `late_m0irq_vs_tima_scx3{,_halt}_2` | two-sided, to the dot; double speed has no row |
 | `L` DMG | `p_s − 2` | `halt/m0int_m0stat_scx5_*`: the rise at `(260, 261]` is missed by the check before the running sample 262 (wake 266) | `scx4_*`: `(259, 260]` is seen by it (wake 262) | two-sided (timeline D2) |
 | `L` CGB SS | `p_s − 4` | `halt/m0int_m0stat_scx3_*` [cgb04c]: `(258, 259]` missed by the check before 262 (wake 266) | `scx2_*` [cgb04c]: `(257, 258]` seen by it (wake 262) | two-sided |
 | `L` CGB DS | `p_s − 2` | `halt/m0int_m0stat_scx3_ds_*`: `(257, 258]` missed by the check before 259 (wake 261) | `scx2_ds_*`: `(256, 257]` seen by the check before 259 (wake 259) | two-sided |
@@ -585,7 +601,7 @@ the sub-dot phase is oracle only (below).
 
 | Behaviour | What the implementation reproduces | What would settle it |
 |---|---|---|
-| `A`, and the timer and serial set instants against `W` and `L` | the oracle's IF and dispatch trace | task 2 places them from the rows; nothing would then be oracle-only |
+| The vector choice in double speed; a PC-low push into FF0F in double speed (the order of the write's end and the acknowledge's inside one dot cell); a halted wake on a timer or serial flag in double speed (follows from `L`, no row of its own) | the oracle's | the `irq_precedence/late_m0irq_vs_tima_scx{2,3}_{1,2}`, late_if_via_sp_if and `tima/tc00_irq_{1,2}` kernels with the double-speed preamble ([Analysis: task 2](#analysis-task-2), "Still open") |
 | Where inside the pause the speed changes; the split of `D` | only `D`, the divider phase and the timer counts are observable | a ROM reading the timer at one-dot resolution across the release |
 | The wake from the pause on an interrupt, to the dot | the CGB `L` | an `spsw-interrupts`-style ROM with a NOP ladder on the timer reload |
 | CPU CGB E STOP timer edges (65 / 16 KHz) | the oracle's `cgbe` model | a CGB E capture of the divider bits across the clear |
@@ -617,15 +633,15 @@ said. Kernel groups and their mechanism tags: `kernels-gambatte.tsv`.
 | Family | Rows | What it pins here | Predicted | Not predicted here |
 |---|---|---|---|---|
 | gambatte `halt` | 166 (the plan's 162, plus the four `lycint_dmgpalette_during_m3_*` PNG rows, a CGB palette capture behind a HALT) | `L`, HALT entry, the halt bug, IME = 1 return to HALT | mode-0, LYC and VBlank ladders by the timeline's consistency report; the `late_*` entry rungs placed (P samples 254 / 258 / 262, oracle trace) | `ifandie_*`, `noime_ifandie_*`, `*_nolcdirq_readstat` by kernel only; the PNG rows are PPU content |
-| gambatte `irq_precedence` | 64 | vector choice and the pushes into IE/IF (`if_and_ie_0_*`, late_if_via_sp_if), `A` (`late_m0irq_retrigger*`), the timer rise against the mode-0 rise (`late_m0irq_vs_tima*`), VRAM DMA against dispatch (`*hdma*`) | the push-order rows by kernel | `A` (task 2); `late_m0irq_vs_tima*` needs the timer set instant (task 2); `hdma_vs_m0_scx{1,2,3}` (`1234` / `0183` / `1234`) is the VRAM-DMA plan's |
+| gambatte `irq_precedence` | 64 | vector choice and the pushes into IE/IF (`if_and_ie_0_*`, late_if_via_sp_if), `A` (`late_m0irq_retrigger*`), the timer rise against the mode-0 rise (`late_m0irq_vs_tima*`), VRAM DMA against dispatch (`*hdma*`) | the push-order rows by kernel; `late_m0irq_retrigger*` (12) and `late_m0irq_vs_tima*` (16) placed to the dot (`irq-instants.tsv`) | `hdma_vs_m0_scx{1,2,3}` (`1234` / `0183` / `1234`) is the VRAM-DMA plan's |
 | gambatte `lcdirq_precedence` | 62 | the STAT line's OR and the IF read sample | by kernel (IF read at `p_s`, dispatch at the boundary) | the STAT-line timing itself (stat-irq plan) |
 | gambatte `speedchange` | 244 | the speed switch | 131 PPU rows to the dot (`stop-ppu-rows.tsv`); 8 DIV rows (divider after the release); 6 KEY1 rows | 35 TIMA rows (`speedchange{,2}_tima0*`, `speedchange_lcdoff_tima*`: divider clear in `F+1`, counting through the pause; not placed per row, oracle); 64 APU rows (`*_ch1_*`, `*_ch2_nr52_*`: jointly with the APU plan's clock tree) |
 | gambatte `lcd_offset` | 62 | the grids D↑/D↓ produce | by the grid table (line-start-timeline.md consistency report) | — |
-| gambatte `tima` | 232 | `L` for the timer (`tc0{0,1}_irq`), `W` against the timer (`tc00_irq_ifw{,_ds}`), `A` (`tc00_irq_late_retrigger{,_ds}`) | — | those 24 rows wait on task 2's timer set instant; the other 208 are timer internals (`timer.rs`, clean) seen through IF reads |
-| gambatte `serial` | 82 | `W` against serial (`start_wait_clear_if_read_if{,_ds}`), `A` (`start_wait_trigger_int8_read_if{,_ds}`) | — | those 14 rows: task 2; the other 68 are serial-clock internals (small-items plan) |
+| gambatte `tima` | 232 | `L` for the timer (`tc0{0,1}_irq`), `W` against the timer (`tc00_irq_ifw{,_ds}`), `A` (`tc00_irq_late_retrigger{,_ds}`) | those 24 rows, each against the divider edge (`irq-instants.tsv`) | the other 208 are timer internals (`timer.rs`, clean) seen through IF reads |
+| gambatte `serial` | 82 | `W` against serial (`start_wait_clear_if_read_if{,_ds}`), `A` (`start_wait_trigger_int8_read_if{,_ds}`) | those 14 rows and the six `start_wait_read_if{,_ds}` reads, each against the divider edge (`irq-instants.tsv`) | the other 62 are serial-clock internals (small-items plan) |
 | gambatte `dma/*speedchange*` | 51 (+ `oamdma/oamdmasrcC0_speedchange_readC000`) | VRAM DMA cases A/B/C, the byte after STOP in case B, OAM DMA frozen in the pause | every row placed by case (`stop-dma.tsv`), the case edges two-sided in SS and A'/B' in DS | the B'/C' edge (one-sided); the case-B copy instant, multi-block B', GDMA (oracle only); the halted anchors' DS wake taken from `L`, not from a row |
 | mooneye `interrupts/ie_push`, `intr_timing`, `reti_intr_timing`, `ei_*`, `di_timing-GS`, `rapid_di_ei`, `halt_ime*` | see `rows-other.tsv` | dispatch, EI/DI, `L` | by kernel (headers' verified results; the `-GS` CGB failures follow from `L`) | — |
-| gbmicrotest `int_*`, `halt_*` [Dmg] | 48 | D1, `L`, the halt bug | the hblank, OAM, LYC and VBlank ladders by the timeline (D1, D2) | `int_timer_*` place the DMG timer set instant one-sided (within two dots before the running sample): task 2 |
+| gbmicrotest `int_*`, `halt_*` [Dmg] | 48 | D1, `L`, the halt bug | the hblank, OAM, LYC and VBlank ladders by the timeline (D1, D2) | — (`int_timer_*`: the timer flag rises on the divider edge, after the halted check and before the next sample; the same order the gambatte `tc0{0,1}_irq` rows give on `dmg08`) |
 | age `halt/*` | 3 | HALT entry, return to HALT, `L` | by kernel | — |
 | age `speed-switch/*` | 8 | the speed switch | `spsw-mode0`: all 126 LY/STAT reads placed from its LCD-enable write across its four switches, allowed common shift exactly 0 (one LY read lands on `p = 0` and returns `1A`, the CGB `old AND new` of line-start-timeline.md; the author's note that a CGB B reads `18` there without the extra delay is the same rule on `1B`/`1C`); `spsw-div` (divider after the release), `spsw-tima` (clear in `F+1`; TEST_DS_IF), `spsw-stop-prefetch`, `spsw-interrupts` (both cases) by kernel and oracle trace | `spsw-ch2-lc-delay` is the APU plan's; the CGB E 65 / 16 KHz edge has no mechanism |
 | `tests/game_quirks.rs` | 2 | a STAT rise during dispatch takes the vector (vector chosen after `F+3`); the halt bug | by kernel | — |
@@ -676,6 +692,259 @@ All from this clone, offline; `O=~/.cache/slopgb-oracle/obs_trace`,
   split, PNG-only ROMs one CGB row); counts match the plan (halt 162 + 4 PNG,
   irq_precedence 64, lcdirq_precedence 62, speedchange 244, lcd_offset 62,
   tima 232, serial 82).
+
+### Analysis: task 2
+
+Written by a second specification session, 2026-12-07, under the same
+clean-room rules. Evidence used: furrtek's DMG-CPU-B die schematics
+(`~/.cache/slopgb-evidence/DMG-CPU-Inside/Schematics/`, sheets 1 CLOCKS AND
+RESET, 2 INTERRUPTS, 3 TIMER, 6 SERIAL LINK, 7 SYS DECODE, read directly),
+Pan Docs, the hwtests sources and expected values, line-start-timeline.md,
+and oracle runs used only to count CPU M-cycles between an anchor and an
+access. Per-row placements: [irq-instants.tsv](interrupts-halt-stop/irq-instants.tsv)
+(200 rows).
+
+#### Result
+
+- **One instant per kind, shared by every source.** Six CPU-side instants
+  per M-cycle place every retrigger, `ifw`, `tc*_irq`, serial and halt rung:
+  the sample `S`, the halted check `H`, the vector choice `V`, the end of an
+  FF0F write's set/clear `Wif`, the FF41 commit `W41`, and the end of the
+  acknowledge clear `A`. Timer and serial **share `A`** with the LCD
+  sources. The `dmg08` / `cgb04c` split of `tc00_irq_late_retrigger_2` and
+  `start_wait_trigger_int8_read_if_2` is not a second `A`: it is the order
+  of `A` and the divider's clock edge, which is the one thing the two
+  models do differently there.
+- **`A` is the end of a level, not an edge.** On the die an IF bit is a
+  flip-flop clocked by its source and held in reset while the CPU's
+  acknowledge line is high. A rise during the acknowledge is lost; the
+  observable is where the level ends. The same holds for an FF0F write.
+- **Timer and serial flags rise on the divider's clock edge** (once per
+  M-cycle, at one fixed phase of it), so no ROM can place them finer than
+  "before or after" each CPU-side instant. Those orders are all pinned.
+
+#### What the die shows (DMG-CPU-B)
+
+| Fact | Where on the sheets |
+|---|---|
+| IF bit `n` is a flip-flop with its data input tied high and its clock on the source line: a rising source edge sets it | sheet 2: `LOPE` (VBlank), `LALU` (STAT), `NYBO` (timer), `UBUL` (serial), `ULAK` (joypad) |
+| Its asynchronous reset is held for as long as the CPU's acknowledge line for that vector is high, or an FF0F write drives a 0 on that bit; its asynchronous set is held while an FF0F write drives a 1, and the acknowledge line blocks that set | sheet 2: `LETY`/`LYTA`/`MYZU`/`MUXE` and their four copies |
+| An FF0F read goes through one latch per bit gated by the read strobe (read here as closing when the strobe begins): a read returns the state at one instant | sheet 2: `MATY`, `NEJY`, `NUTY`, `MOPO`, `PAVY` |
+| The FF0F write strobe is decoded from the CPU's own write line, not from the ring-gated three-phase strobe that DIV, TMA and TAC writes use (sheets 1, 3) | sheet 7: `REFA` takes the net labelled CPU_WR_RAW; `UBAL`/`TAPU` make the net CPU_WR from the ring-gated signal |
+| An M-cycle is eight half-dot phases of a four-flop ring. The 1 MHz clock is high in one phase (`n = 0` below); the ring-gated write strobe is high in `n = 4, 5, 6` and ends one phase before the next 1 MHz rise | sheet 1: ring `AFUR → ALEF → APUK → ADYK`; `BOGA1MHZ` = `AFUR ∧ ¬ALEF` through `BUTO`/`BELE`/`BYJU`; strobe gate `AFAS` = `ADYK ∧ ¬AFUR` |
+| The divider counts the 1 MHz clock | sheet 1: `UKUP` and the ripple chain behind it |
+| The timer flag is a flip-flop on the 1 MHz clock: it rises on the edge after the one that saw TIMA bit 7 fall, stays up one M-cycle and reloads TIMA while up | sheet 3: `NYDU`, `MERY`, `MOBA` (net INT_TIMER), `MEXU` |
+| The serial flag is the last stage of a ripple bit counter clocked, on the internal clock, from the divider's 16384 Hz tap | sheet 6: `COTY`, `CAFA`-`CALY` (net INT_SERIAL) |
+| The joypad flag passes four flip-flops on the 1 MHz clock | sheet 2: `BATU`, `ACEF`, `AGEM`, `APUG`, `ASOK` |
+
+Not on the sheets: the CPU core. So the acknowledge line's timing, the
+phase at which the CPU looks at the request lines, and the length of its
+raw write line are not readable; they are placed from rows below. The
+sheets' own caveat applies (flip-flop clock polarities unverified); the
+ring is read as alternating-edge, which its 1 MHz label requires.
+
+Consequences used below: the timer, serial and joypad flags rise just after
+a 1 MHz edge (call that edge `D`; one per M-cycle, same phase for all
+three); an acknowledge or a write is a window whose end is what a late rise
+is measured against.
+
+#### Notation
+
+- **Cell.** Source rises of the PPU fall once per dot. An instant `X`
+  belonging to an M-cycle with sample `p_s` is "in cell `k`", written
+  `p_s ⊕ k`, when a rise in `(p_s + k − 1, p_s + k]` is before `X` and a
+  rise in `(p_s + k, p_s + k + 1]` is after it. The sample itself is cell 0
+  (the gauge). "Before" means seen by a check, removed by a clear, or fired
+  under the old value of a register being written. Cells are exact
+  statements about rows; they carry no sub-dot assumption.
+- **`D(c)`**: the divider edge that lies between `S(c)` and `S(c + 1)`. The
+  first M-cycle whose FF0F read returns a timer or serial flag is the one
+  after its `D`.
+- `M` = 4 dots in single speed (SS), 2 in double speed (DS). `F` is the
+  dispatch's first M-cycle; `F ⊕ k` counts from its sample.
+
+#### The instants
+
+| Instant | DMG | CGB SS | CGB DS | Rows below (`k ≥`) | Rows above (`k <`) |
+|---|---|---|---|---|---|
+| `S`: register read; running dispatch check of `F` | 0 | 0 | 0 | gauge; D1 | |
+| `H`: halted check that makes `F` the wake M-cycle | −2 | −4 | −2 | `halt/m0int_m0stat_scx4_1` [dmg08] (rise 260, wake 262); `scx2_1` [cgb04c] (258, 262); `scx2_ds_1` (257, 259) | `scx5_1` [dmg08] (261 misses 262); `scx3_1` [cgb04c] (259 misses 262); `scx3_ds_1` (258 misses 259) |
+| `V`: vector choice | `F ⊕ 16` = cell 0 of `F+4` | `F ⊕ 16` | no row | `irq_precedence/late_m0irq_vs_tima_scx2{,_halt}_1`: `F` at 242, rise 258, STAT vector | `late_m0irq_vs_tima_scx3{,_halt}_2`: `F` at 242, rise 259, timer vector |
+| `Wif`: an FF0F write's clear and set end | 1 | 1 | 1 | `m2int_m0irq_scx3_ifw_2` (write at 258 removes the rise of 259); `scx3_ifw_ds_2` (257, 258) | `m2int_m0irq_scx4_ifw_1` (258 leaves 260), `m1/m2m1irq_ifw_2` (2 leaves VBlank at 4), `ly0/lycint152_lyc153irq_ifw_1`, `lyc153int_m2irq_ifw_1`, `m1/lycint143_m1irq_ifw_1`; DS: `scx4_ifw_ds_1`, `m2int_m2irq_ifw_ds_1`, `m2m1irq_ifw_ds_{1,2}` and three more |
+| `W41`: FF41 commit | 0 | 2 | 1 | [Constants](#constants) (`m0enable/disable_*`); unchanged | |
+| `A`: the acknowledge clear ends | `F ⊕ 18` = cell 2 of `F+4` | `F ⊕ 18` | `F ⊕ 9` = cell 1 of `F+4` | SS: `late_m0irq_retrigger_2` (`F` at 238, rise 256), `lyc153int_m2irq_late_retrigger_2`, `ly0/lycint152_lyc153irq_late_retrigger_2`, `m1/lycint143_m1irq_late_retrigger_2`, `m1/lycint_vblankirq_late_retrigger_2`. DS: `late_m0irq_retrigger_scx1_ds_2` (247, 256) | SS: `late_m0irq_retrigger_scx1_1` (238, 257). DS: `late_m0irq_retrigger_ds_1`, `m2int_m2irq_late_retrigger_ds_1`, `lyc153int_m2irq_late_retrigger_ds_1`, `lycint152_lyc153irq_late_retrigger_ds_1`, `lycint143_m1irq_late_retrigger_ds_1`, `lycint_vblankirq_late_retrigger_ds_1` |
+
+Every row of the seven LCD retrigger families and of the eight `ifw`
+families is on its expected side of these cells (114 placements, both
+models; the `lyc0irq` rows only to the width of that rise's own bracket).
+Every `ifw` and LCD retrigger ROM has one want for `dmg08` and `cgb04c`,
+and the write and dispatch samples are the same on both models, so `Wif`
+and `A` are the same cell on DMG and on CGB in single speed.
+
+In M-cycle terms: `Wif` falls within two dots after the write's sample at
+either speed; `A` about half an M-cycle after the sample of the PC-low push
+(cell 2 of 4, cell 1 of 2); `V` is the PC-low push's own sample; `H` is
+half an M-cycle before the sample on DMG and a whole one on CGB.
+
+`A` against the push (the earlier lower bound, restated): `Wif(F+4)` is
+cell 1 and `A` is cell 2, so the PC-low push's own FF0F write is over
+before the acknowledge ends, and the die's gating says the acknowledge wins
+over the write's set while both are up: `late_if_via_sp_if_1` reads `FD`.
+In double speed both are cell 1 and no row orders them (no `_ds` twin).
+
+#### Divider-clocked sources
+
+`R` is the first M-cycle whose FF0F read returns the flag (so the rise is
+`D(R − 1)`); periods are fixed by the ROMs (512 M-cycles for `tc00`, 64 for
+`tc01`, 1024 for a serial byte), so every access is counted from the
+previous rise. Timer and serial give the same answer in every column.
+
+| Order | DMG | CGB SS | CGB DS | Rows |
+|---|---|---|---|---|
+| running dispatch `F` on the flag | `F = R` | `F = R` | `F = R` | `serial/start_wait_read_if_{1,2}` (read at `F + 1023` `E0`, `F + 1024` `E8`), `…_ds_{1,2}`; `tima/tc00_irq_ds_{1,2}` (`F + 511` / `F + 512`); in SS for the timer by `tc00_irq_ifw_1` |
+| halted wake `F` | `F = R + 1`: `H(c+1)` is before `D(c)` | `F = R + 1`: `H(c+1)` is `S(c)` | by `H`; no row | `tima/tc00_irq_{1,2}` (FF0F read at `F + 510` clear, `F + 511` set, both models), `tc01_irq_{1,2}` (`F + 62` / `F + 63`), `tc00_ff_tma_{2,3}` (TIMA `00` at `F + 510`, reloaded at `F + 511`); gbmicrotest int_timer_halt 15 against int_timer_nops 14 [Dmg]; `irq_precedence/late_m0irq_vs_tima_*_halt_*` one rung after their running twins |
+| `Wif(c)` against `D(c)` | `Wif < D` | `Wif < D` | `Wif < D` | `tima/tc00_irq_ifw{,_ds}_1`, `serial/start_wait_clear_if_read_if{,_ds}_1`: a write in `R − 1` leaves the flag. `_2`: a write in `R` removes it |
+| `A(F+4)` against `D` | `D(F+3) ≤ A < D(F+4)` | `D(F+4) ≤ A < D(F+5)` | `D(F+4) ≤ A < D(F+5)` | `tima/tc00_irq_late_retrigger_{1,2,3}`, `serial/start_wait_trigger_int8_read_if_{1,2,3}`: forced `F` at `R − 6` / `R − 5` / `R − 4`: delivered / **`dmg08` delivered, `cgb04c` swallowed** / swallowed; `…_ds_{1,2}`: `R − 6` delivered, `R − 5` swallowed |
+
+So within one M-cycle, in time order:
+
+| | |
+|---|---|
+| DMG | `S(c)` · `W41(c)` (cell 0) → `Wif(c)` (cell 1) → `A`, `H(c+1)` (cell 2) → `D(c)` → `S(c+1)` |
+| CGB SS | `H(c+1)` = `S(c)` (cell 0) → `Wif(c)` (cell 1) → `D(c)` → `A` (cell 2; `W41(c)` is in cell 2 too) → `S(c+1)` |
+| CGB DS | `H(c+1)` = `S(c)` (cell 0) → `Wif(c)` → `D(c)` → `A` (all cell 1; `W41(c)` is in cell 1 too) → `S(c+1)` |
+
+`D` is the only entry not located on the dot grid, and cannot be: it has
+one fixed phase against every CPU-side instant, so the rows give its
+neighbours and nothing finer. Joypad: on the die it is a `D`-clocked flag
+like the timer's; no row.
+
+#### Does `A` differ by model, or does the divider edge?
+
+The rows say only that DMG has `A < D` and CGB has `D ≤ A`, with `A` in the
+same dot cell on both. Two readings fit:
+
+1. the divider edge sits at the same place in the M-cycle on both and the
+   CGB's acknowledge lasts past it (by less than a dot, since `A` is still
+   in cell 2), or
+2. the acknowledge ends at the same place and the CGB's divider edge comes
+   earlier.
+
+No ROM separates them: both instants are locked to the CPU clock, and every
+other CPU-locked instant (`S`, `Wif`) has the same order against `D` on
+both models. The specification therefore fixes the order, not the cause.
+Reading 1 is preferred as the description because it follows the die. On
+DMG `A` and `H(c+1)` are in the same cell and both come before `D(c)`, the
+1 MHz rise, with less than a dot between them and it
+([next section](#on-the-t-cycle-count)). The simplest structure with that
+property is a CPU that releases the acknowledge and takes the halted check
+**on the 1 MHz rise itself**: a flag clocked by an edge changes after that
+edge, so a timer flag born on it survives the acknowledge and is missed by
+the check. That is one edge for three rows' worth of behaviour, and the
+divider is where the die puts it. The CGB differs from the DMG in two more
+CPU-side instants (`H` half an M-cycle earlier, `W41` two cells later) and
+in none of the divider-side rows, which points at the CPU side again. A CGB
+die trace, or a logic-analyser capture of the acknowledge against the 1 MHz
+clock on both models, would settle it.
+
+#### On the T-cycle count
+
+DMG, phases `n` of the ring (half-dots; `n = 0` is the 1 MHz rise, T-cycle
+`t = n / 2`). The PPU's rises fall once per two phases. The cells tie to
+the ring through two things: `D` is `n = 0`, and (assumption, to be checked
+by the STAT plan on the FF41 sheet) the DMG FF41 commit is the ring-gated
+strobe's leading edge, `n = 4`.
+
+| `n` | `t` | What | From |
+|---|---|---|---|
+| 0 | 0 | divider counts; timer, serial and joypad flags rise just after | die |
+| in `(6, 8]`, that is up to and including the next `n = 0` | 3 to 4 | `A` of a dispatch whose PC-low push is this M-cycle; `H` for the next M-cycle | rows: cell 2, and before `D` |
+| 4 | 2 | ring-gated write strobe begins: `W41`. The read sample, the running dispatch check and `V` are in the same cell: within two phases of it | die (strobe); rows (cell 0) |
+| 7 | 3.5 | ring-gated strobe ends | die |
+| in `(4, 8)` | 2 to 4 | `Wif`, the end of the CPU's raw write line: one PPU rise after `n = 4`, and before `A` | rows: cell 1, `Wif < A` |
+
+Cell 0 holding `n = 4` puts cell 2 inside `(6, 10)`, and `A`, `H < D` cut
+that to `(6, 8]`. Where the PPU's rises fall inside a two-phase step is not
+fixed by any row; if the raw write line ends with the gated strobe
+(`n = 7`), they fall between an odd phase and the next even one.
+
+CGB: no die sheet. In T-cycles from the sample (1 dot in SS, half a dot in
+DS) the cells of both speeds allow one set of offsets: `Wif` in `(0, 2)`,
+`W41` and `A` in `(1, 3)`, `H` in `(−5, −3)`, with `Wif < D ≤ A`; `V` in
+`(15, 17)` in SS (no DS row). Whether `W41` and `A` coincide is not
+observable.
+
+#### What an implementation needs
+
+1. A source rise sets its IF bit unless a clear is in force.
+2. An FF0F write acts at `Wif` of its M-cycle (cell 1): bits written 0 lose
+   every rise up to and including that cell and read 0 after it; bits
+   written 1 are set. An earlier start of the write's effect is not
+   observable (nothing samples between `S` and `Wif` of a write M-cycle).
+3. The acknowledge clears the dispatched bit at `A` (`F ⊕ 18` SS, `F ⊕ 9`
+   DS), together with every rise of that bit up to and including that cell,
+   and after the PC-low push's own FF0F write.
+4. Timer, serial and joypad flags rise at `D(c)`: after `Wif(c)`; before
+   `S(c+1)`; on DMG after `A` and after `H(c+1)`, on CGB not after `A`.
+5. Checks: running at `S(F)`; halted at `H`; vector at `S(F+4)`.
+
+Nothing here is a window per source, a per-source mask or a model-specific
+delay on the timer: the DMG/CGB differences are `H`, `W41` and the one
+order `A` against `D`.
+
+#### Corrections to the specification above
+
+| Where | Was | Is | Decided by |
+|---|---|---|---|
+| [Request lines and IF](#request-lines-and-if), write commit `W` | one instant for FF0F and FF41: DMG `[0, 1)` after `p_s` | two instants. FF41: unchanged (cell 0 DMG, 2 CGB SS, 1 CGB DS). FF0F: cell 1 on **every** model and speed. For CGB the old single instant with its "the rise wins" rule gives the same outcomes; for DMG it does not | `m2int_m0irq_scx3_ifw_2` [dmg08] wants `0`: oracle run `dmg`, the FF0F write's M-cycle samples `p = 258` and the SCX-3 rise is `(258, 259]`; an FF0F clear in cell 0 would leave it. Same sample and want on `cgb`. All 66 `ifw` placements agree |
+| same, "the commit against the timer and serial bits … task 2" | open | `Wif(c) < D(c)` on both models and speeds | `tc00_irq_ifw{,_ds}_{1,2}`, `start_wait_clear_if_read_if{,_ds}_{1,2}` |
+| [Dispatch](#dispatch), vector | "evaluated after the PC-high push" | at the sample of the PC-low push, `F ⊕ 16` (SS, both models), to the dot | `late_m0irq_vs_tima_scx{2,3}{,_halt}_{1,2}` |
+| [Acknowledge instant A](#acknowledge-instant-a), status | not derived | `F ⊕ 18` SS, `F ⊕ 9` DS, one value for every source; DMG/CGB split = order against `D` | this section |
+| [HALT](#halt), timer row | "rises within the two dots before the running dispatch sample; task 2" | `H(c+1) < D(c) < S(c+1)` on DMG, with `H` = `A`'s cell | `tc00_irq_{1,2}`, `tc01_irq_{1,2}` [dmg08]; gbmicrotest `int_timer_*` |
+
+No oracle run contradicts a hardware row here; the oracle passes every row
+used, and it was needed only for M-cycle counts.
+
+#### Still open
+
+| Item | State | What would settle it |
+|---|---|---|
+| Which of `A` and `D` moves between DMG and CGB | not observable by a ROM; the order is pinned | a CGB die trace, or a capture of the acknowledge line against the 1 MHz clock |
+| `V` in double speed | no row; oracle only | `late_m0irq_vs_tima_scx{2,3}` rebuilt with the double-speed preamble |
+| Order of `Wif` and `A` inside cell 1 in double speed (a PC-low push into FF0F) | no row; the die's gating says the acknowledge wins; oracle only | late_if_via_sp_if with the double-speed preamble |
+| Halted wake on a timer or serial flag in double speed | follows from `H` (LCD rows) and `S(c) < D(c)`; no row of its own | `tima/tc00_irq_{1,2}` (the halted anchor) with the double-speed preamble |
+| Joypad flag | die: `D`-clocked after four 1 MHz stages; no row | a joypad-driven ROM on hardware |
+| HALT entry against a `D`-clocked flag | by rule (`P`'s sample is cell 0, so it sees `D(P − 1)`); no row | a ladder like `halt/late_m0irq_halt_dec_scx2_{1,2}` on the timer |
+| Start of the acknowledge and of an FF0F write's effect | not observable through IF | none needed |
+| CPU CGB E, AGB | the hwtests are `cgb04c` only; no row of these families separates E or AGB | the retrigger `_2` rungs on those models |
+
+#### Commands relied on
+
+`O=~/.cache/slopgb-oracle/obs_trace`, `G=test-roms/game-boy-test-roms-v7.0/gambatte`.
+
+- Die sheets: read as images; crops with `magick <sheet>.png -crop WxH+X+Y`
+  (ring and 1 MHz chain of sheet 1; one IF bit of sheet 2; `REFA` and
+  `UBAL` of sheet 7).
+- `$O <rom> <model> <n> --dump <frame>` for frames 0 to 5 of each ROM,
+  flattened to one record per M-cycle. Column check: in every `r FF05`,
+  `r FF0F`, `r FF41`, `r FF44` record of `tima/tc00_ff_tma_*`,
+  `tc00_irq_{1,2}`, `lycint_ly_{1,2}`, `m2int_m2irq_{1,2}`,
+  `m2int_m2stat_{1,2}` (29 227 reads) the value read equals that record's
+  column, so a column is what a read in that M-cycle returns.
+- LCD placement: `p` of a record = 2 (SS) or 1 (DS) at the first record
+  whose LY column shows the new line (lines 1-152), plus 4 or 2 per record;
+  the anchors land where the timeline puts them (OAM dispatch at `p = 2`).
+  Rise = the upper end of the timeline's unit interval. For each row
+  `r − p` and the captured outcome give `k ≥ r − p` (removed, swallowed,
+  seen) or `k < r − p`; the table's last column.
+- Divider placement: `R` = the first record whose IF column gains the bit
+  with no FF0F write in it or before it; `R2 = R + period`; the event's
+  M-cycle is given against `R2`.
+- Models: `dmg` for `dmg08`, `cgb` for `cgb04c`.
+- Oracle against the wants: for the 159 ROM and model pairs of the table
+  that end in an FF0F read, the last FF0F read's low nibble equals the
+  file name's want (159 of 159), so the M-cycle counts come from runs that
+  produce the hardware result.
 
 ## Tasks
 
