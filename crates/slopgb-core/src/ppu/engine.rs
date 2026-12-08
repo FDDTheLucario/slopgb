@@ -148,7 +148,7 @@ impl Ppu {
         // (see `scan_obj_size`).
         self.scan_obj_size = self.eff.lcdc & LCDC_OBJ_SIZE != 0;
         // Runs after step_dot so it sees this dot's render events.
-        self.stat_update_tick();
+        self.stat_dot_events();
         std::mem::take(&mut self.pending_if)
     }
 

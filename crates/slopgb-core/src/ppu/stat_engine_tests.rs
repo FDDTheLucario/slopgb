@@ -186,6 +186,79 @@ fn a_v36_write_on_its_way_lands_on_the_next_dot() {
     assert_eq!(p.stat_enables(), 0x08, "landed on the next dot");
 }
 
+/// Read the two STAT holes of an older stream at `version` from `bytes`,
+/// then derive what it lacks, as `Ppu::read_state` does.
+fn load_old(p: &mut Ppu, version: u16, bytes: &[u8]) {
+    let mut r = Reader::new(bytes);
+    r.set_version(version);
+    p.read_stat_enables_state(&mut r).unwrap();
+    p.read_stat_line_state(&mut r).unwrap();
+    assert_eq!(
+        r.remaining(),
+        0,
+        "v{version}: the holes end where the layout does"
+    );
+    p.stat_state_from_older(version);
+}
+
+#[test]
+fn a_v2_to_v35_write_on_its_way_is_read() {
+    // v2-v35: the enable view; the write (tag, value, four retired bytes);
+    // from v5 an optional slot; a mode byte; an optional slot; seven bytes.
+    // Then the line hole: two bytes, the level, the LYC register (v2-v5:
+    // two more).
+    let write = [0x00, 0x01, 0x08, 0x08, 0x00, 0x03, 0x00];
+    for (version, v5_slot, line_hole) in [(35, &[0][..], 4), (5, &[0], 6), (4, &[], 6)] {
+        let mut p = on(Model::Cgb, false);
+        run_to(&mut p, 5, 100);
+        let mut bytes = write.to_vec();
+        bytes.extend_from_slice(v5_slot);
+        bytes.extend_from_slice(&[0x03, 0x00]);
+        bytes.extend_from_slice(&[0; 7]);
+        bytes.extend(std::iter::repeat_n(0, line_hole));
+        load_old(&mut p, version, &bytes);
+        assert_eq!(p.stat_enables(), 0x00, "v{version}");
+        p.tick();
+        assert_eq!(p.stat_enables(), 0x08, "v{version}: landed on the next dot");
+    }
+}
+
+#[test]
+fn a_v29_to_v35_lcd_off_state_keeps_its_lyc_register() {
+    // v29-v35 with the LCD off: the line hole's third and fourth bytes hold
+    // the level and the stopped register, which FF41 bit 2 reads. With no
+    // write on its way the line sees `stat_en`, not the stored view (00).
+    let mut p = on(Model::Dmg, false);
+    p.write(0xFF41, 0x40);
+    p.write(0xFF40, 0x11);
+    assert!(!p.lyc_latch());
+    let mut bytes = vec![0x00, 0x00, 0x00, 0xFF, 0x00];
+    bytes.extend_from_slice(&[0; 7]);
+    bytes.extend_from_slice(&[0xFF, 0x00, 0x01, 0x01]);
+    load_old(&mut p, 35, &bytes);
+    assert!(p.lyc_latch());
+    assert!(p.stat_line_high());
+    assert_eq!(p.read(0xFF41) & 0x04, 0x04);
+}
+
+#[test]
+fn a_v36_level_is_derived_so_loading_raises_nothing() {
+    // v36-v38 kept a level the earlier engine computed: low on dots 0-1 of a
+    // visible line with HBlank alone enabled (the mode-0 source held into
+    // the line) and on line 144's dots 0-1 with OAM alone (the 2-dot pulse).
+    for version in [36, 37, 38] {
+        for (stat, line, dot) in [(0x08, 5, 0), (0x08, 5, 1), (0x20, 144, 0)] {
+            let mut p = on(Model::Cgb, false);
+            p.write(0xFF41, stat);
+            run_to(&mut p, line, dot);
+            let bytes = [stat, 0x00, 0x00, 0x00, 0x00, 0x00];
+            load_old(&mut p, version, &bytes);
+            assert!(p.stat_line_high(), "v{version} {stat:02x} {line}:{dot}");
+            assert_eq!(p.tick() & IF_STAT, 0, "v{version} {stat:02x} {line}:{dot}");
+        }
+    }
+}
+
 #[test]
 fn the_engine_round_trips() {
     let mut p = on(Model::Cgb, false);

@@ -107,11 +107,13 @@ m0_access_edge
 m0_halt_hold
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
-# the theme loader refuses, the deleted port tooling)
+# the theme loader refuses, the deleted port tooling, the STAT engine's
+# renamed per-dot step)
 bevel_dark
 bevel_light
 docs/sameboy-port/tools
 needs_more
+stat_update_tick
 
 # Other external names (a boot-ROM disassembly label, a bgb.ini key, a macOS
 # Info.plist key, a rejected crate, an external program, a placeholder)

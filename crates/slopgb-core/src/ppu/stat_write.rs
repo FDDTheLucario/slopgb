@@ -40,7 +40,7 @@ impl Ppu {
     /// 1-3).
     ///
     /// DMG, LCD on: the LYC register sees the value from the next dot and
-    /// takes it on its next dot `2 mod 4` (`Ppu::stat_update_tick`), ahead
+    /// takes it on its next dot `2 mod 4` (`Ppu::stat_dot_events`), ahead
     /// of that dot's mode-0 rise. `m0enable/lycdisable_ff45{,_scx1,_scx2,
     /// _scx3}_{1,2,3,4}` [dmg08] write LYC=`FF` under a held match with
     /// STAT=`48`: sampled at `p = 254` (dot 252, taken on 254) the rise finds

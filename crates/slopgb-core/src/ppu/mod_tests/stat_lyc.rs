@@ -5,7 +5,7 @@
 
 use super::*;
 
-/// The STAT line is edge-triggered (`stat_update_tick`). With only the LYC
+/// The STAT line is edge-triggered (`stat_dot_events`). With only the LYC
 /// source enabled (LYC=2), the engine raises exactly one STAT IF per frame — on
 /// the rising edge when the comparator reaches line 2 — and the held match
 /// across the line-2→3 carryover does not re-fire (STAT blocking).
@@ -92,7 +92,7 @@ fn ly153_reads_zero_from_dot_4() {
 
 /// An FF41 write that enables a source whose condition is already met fires the
 /// STAT IF exactly ONCE: the write is placed on the one STAT line (`Ppu::land_stat_enables`), so the
-/// next dot-clocked `stat_update_tick` finds it already high.
+/// next dot-clocked `stat_dot_events` finds it already high.
 #[test]
 fn ff41_enable_lyc_fires_once() {
     let count = || -> u32 {
@@ -182,7 +182,7 @@ fn lyc_latch_holds_across_line_start_carryover() {
 /// Write-coherence guard — an FF40 LCD-enable that raises the STAT line (LYC
 /// source pre-enabled, LY=0=LYC matches on the glitch line) fires the STAT IF
 /// exactly ONCE: the enabling write raises it (`Ppu::derived_lcd_on`) and the
-/// dot-clocked `stat_update_tick` finds the line already high on the glitch
+/// dot-clocked `stat_dot_events` finds the line already high on the glitch
 /// line, where the comparator keeps comparing LY 0. A future change that made
 /// the engine re-edge the match there would double-fire and trip here.
 #[test]

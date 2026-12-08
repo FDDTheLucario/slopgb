@@ -26,7 +26,7 @@
 //! - **LYC** = the LY == LYC comparator registered on the line clock, every
 //!   fourth dot in single speed.
 //!
-//! The events of one dot run in a fixed order ([`Ppu::stat_update_tick`]); a
+//! The events of one dot run in a fixed order ([`Ppu::stat_dot_events`]); a
 //! step that changes several sources changes the line once.
 //!
 //! Callers: `Ppu::tick` (the per-dot driver), the FF0F read in
@@ -178,7 +178,7 @@ impl Ppu {
     /// Sets the halt tags `stat_halt_late` (the line-start pulse raised the
     /// flag) and `m0_rise` (the mode-0 rise did) that `stat_irq.rs` and the
     /// interconnect drain.
-    pub(super) fn stat_update_tick(&mut self) {
+    pub(super) fn stat_dot_events(&mut self) {
         let cgb = self.model.is_cgb();
         let before_edge = self.vblank_latch(false);
         // 1. The line clock.
@@ -298,7 +298,7 @@ impl Ppu {
 
     /// Stage a CGB FF41 write made with the LCD on: it lands on the next
     /// dot, single speed in one step with the vblank edge and double speed
-    /// after it ([`Self::stat_update_tick`]). With the write's sample on dot
+    /// after it ([`Self::stat_dot_events`]). With the write's sample on dot
     /// `d` that is dot `d + 2` single speed, `d + 1` double speed (the
     /// interconnect's write borrows a dot in single speed). Constant 13: one
     /// dot earlier departs at `m0enable/disable_2`, `late_enable_2` [cgb04c];
@@ -345,31 +345,46 @@ impl Ppu {
     /// Reads what [`Self::write_stat_enables_state`] wrote, for every stream
     /// version the loader accepts, retired slots of older versions included.
     ///
-    /// v36-v38 hold the same enables and write, the write with a second
-    /// byte (0 in every state seen: it lands on the next dot), then a retired
-    /// mode byte. v1-v35 hold the earlier engines' slots, dropped: the
-    /// enables are `stat_en` and nothing is on its way.
+    /// v2-v38 hold the same enables and write, the write followed by retired
+    /// bytes (one from v36, four before; 0 in every state seen: it lands on
+    /// the next dot). After it, v36-v38 hold a retired mode byte; v2-v35
+    /// retired slots: from v5 an optional one, a mode byte, another optional
+    /// one and seven bytes. v1 has no slot: nothing is on its way. With
+    /// nothing on its way the enables are `stat_en`, as here, whatever an
+    /// older stream stored.
     pub(super) fn read_stat_enables_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let e = &mut self.stat_engine;
         e.landing = None;
         e.enables = self.stat_en;
-        match r.version() {
-            39.. => {
-                e.enables = r.u8()?;
-                e.landing = r.read_opt(Reader::u8)?;
-            }
-            36..=38 => {
-                e.enables = r.u8()?;
-                e.landing = r.read_opt(|r| {
-                    let v = r.u8()?;
-                    r.skip(1)?;
-                    Ok(v)
-                })?;
+        let version = r.version();
+        if version < 2 {
+            return Ok(());
+        }
+        e.enables = r.u8()?;
+        let retired = match version {
+            39.. => 0,
+            36..=38 => 1,
+            _ => 4,
+        };
+        e.landing = r.read_opt(|r| {
+            let v = r.u8()?;
+            r.skip(retired)?;
+            Ok(v)
+        })?;
+        if version < 39 && e.landing.is_none() {
+            e.enables = self.stat_en;
+        }
+        match version {
+            39.. => {}
+            36..=38 => r.skip(1)?,
+            _ => {
+                if version >= 5 {
+                    skip_empty_slot(r)?;
+                }
                 r.skip(1)?;
+                skip_empty_slot(r)?;
+                r.skip(7)?;
             }
-            5..=35 => r.skip(12)?,
-            2..=4 => r.skip(11)?,
-            _ => {}
         }
         Ok(())
     }
@@ -386,9 +401,13 @@ impl Ppu {
     /// version the loader accepts, retired slots of older versions between
     /// `m0_src` and `m0_rise` included.
     ///
-    /// v36-v38: a retired mode byte, then the level and the LYC register.
-    /// v1-v35: the earlier engines' slots, dropped. What an older stream
-    /// lacks, [`Self::stat_state_from_older`] derives once the PPU is read.
+    /// v36-v38: a retired mode byte, the earlier engine's level (dropped)
+    /// and the LYC register. v2-v35: two retired bytes, the level and the
+    /// LYC register (v2-v5: two more retired bytes); the register is kept
+    /// only from a v29-v35 stream saved with the LCD off, where it is the
+    /// stopped comparator FF41 bit 2 reads (v1-v28 held it low and restore
+    /// it through `Ppu::derived_lcd_off`). What an older stream lacks,
+    /// [`Self::stat_state_from_older`] derives once the PPU is read.
     pub(super) fn read_stat_line_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let e = &mut self.stat_engine;
         match r.version() {
@@ -398,11 +417,17 @@ impl Ppu {
                 e.mode0 = r.bool()?;
             }
             36..=38 => {
-                r.skip(1)?;
-                e.high = r.bool()?;
+                r.skip(2)?;
                 e.lyc = r.bool()?;
             }
-            6..=35 => r.skip(4)?,
+            29..=35 => {
+                r.skip(3)?;
+                let lyc = r.bool()?;
+                if !self.enabled {
+                    e.lyc = lyc;
+                }
+            }
+            6..=28 => r.skip(4)?,
             2..=5 => r.skip(6)?,
             _ => {}
         }
@@ -411,10 +436,14 @@ impl Ppu {
 
     /// The engine state a stream older than v39 lacks, from the PPU it
     /// loaded: the mode-0 source from the line clock and the render's
-    /// IRQ-side flag; before v36 also the LYC register (FF41's flag with the
-    /// LCD on; with it off v1-v28 restore it through `Ppu::derived_lcd_off`,
-    /// later streams kept it in a slot this reader drops) and the level, a
-    /// function of the sources and the enables.
+    /// IRQ-side flag; before v36, with the LCD on, the LYC register as
+    /// FF41's flag; and the level, a function of the sources and the
+    /// enables. The stored level of v36-v38 is the earlier engine's, low
+    /// where the sources here are up and enabled: dots 0-1 of lines 1-143
+    /// with HBlank alone (the mode-0 source held into the line), line 144's
+    /// dots 0-1 with OAM alone, and the end of line 0 with HBlank alone
+    /// (`oracle_stat_irq_save_state_line_start`). Kept, it would raise IF
+    /// bit 1 on the first dot after the load.
     pub(super) fn stat_state_from_older(&mut self, version: u16) {
         self.stat_engine.mode0 = self.enabled
             && match self.line {
@@ -423,13 +452,21 @@ impl Ppu {
                 144 => self.dot < line_clock::LINE_IRQ_DOT,
                 _ => false,
             };
-        if version < 36 {
-            if self.enabled {
-                self.stat_engine.lyc = self.derived_lcd_off_match();
-            }
-            self.stat_engine.high = self.stat_sources_now() & self.stat_engine.enables != 0;
+        if version < 36 && self.enabled {
+            self.stat_engine.lyc = self.derived_lcd_off_match();
         }
+        self.stat_engine.high = self.stat_sources_now() & self.stat_engine.enables != 0;
     }
+}
+
+/// A retired optional slot of a v2-v35 stream, empty in every state seen.
+/// Its payload's width is not in this reader's evidence, so a set tag is
+/// rejected rather than read shifted.
+fn skip_empty_slot(r: &mut Reader<'_>) -> Result<(), StateError> {
+    if r.bool()? {
+        return Err(StateError::Truncated);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

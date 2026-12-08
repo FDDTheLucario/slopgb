@@ -674,7 +674,7 @@ cut by the vblank edge, and the LYC register (dots `2 mod 4` in single
 speed on both models, every dot in double speed, holding where
 `Ppu::derived_lyc_compare` holds). The engine keeps the enables, a CGB
 write on its way, the LYC register, the mode-0 source and the line's level;
-`Ppu::stat_update_tick` runs the dot's steps in the specified order and
+`Ppu::stat_dot_events` runs the dot's steps in the specified order and
 sets IF bit 1 on a 0→1 change of the level. `ppu/stat_write.rs` lands
 writes through `Ppu::land_stat_enables` (DMG: the all-enabled instant) and
 `Ppu::stage_stat_write`; the single mode-source selector, its line-start
@@ -700,13 +700,102 @@ tail patches and the line-144 compare/bridge helpers are gone from
 **Save states.** `STATE_VERSION` 39 (38 in the session; renumbered when
 merged onto `rederive`, where 38 is the pixel pipeline's layout): the
 enables and the write on its way after `stat_en`; the level, the LYC
-register and the mode-0 source after `m0_src`. v36-v38 keep their enables,
-write (`Some(value, 0)`, landing on the next dot), level and LYC register,
-and drop the two mode-source bytes; v1-v35's slots (widths 0 / 11 / 12 and
-0 / 6 / 4 by version, found against the fixtures) are dropped and the
-engine is derived from the loaded PPU (`Ppu::stat_state_from_older`).
-Recorded in `docs/ui-state/save-states-and-link.md`. The v37 and v38
-fixtures are `regen.sh`'s `cd4beeb4` and `200f0d3b` lines.
+register and the mode-0 source after `m0_src`. Older streams (v36-v38 the
+v36-v37 form): [Save-state fixes](#save-state-fixes-audit-s1-s3). Recorded
+in `docs/ui-state/save-states-and-link.md`. The v37 and v38 fixtures are
+`regen.sh`'s `cd4beeb4` and `200f0d3b` lines.
+
+#### Save-state fixes (audit S1-S3)
+
+Implementation role, 2026-12-08, written against `STATE_VERSION` 38;
+renumbered on merge (layout 39, v36-v38 the old form). The two holes as
+read now, by version (bytes; `opt(n)` is a tag byte and, when set, an
+`n`-byte payload):
+
+| Versions | After `stat_en` | After `m0_src` |
+|---|---|---|
+| 39 | enables; write `opt(1)` | level, LYC register, mode-0 source |
+| 36-38 | enables; write `opt(1 + 1)`; mode | mode, level (dropped), LYC register |
+| 29-35 | enables; write `opt(1 + 4)`; `opt(?)`; mode; `opt(?)`; 7 | 2; level (dropped); LYC register, kept with the LCD off |
+| 6-28 | as 29-35 | 4, dropped |
+| 5 | as 29-35 | 6, dropped |
+| 2-4 | enables; write `opt(1 + 4)`; mode; `opt(?)`; 7 | 6, dropped |
+| 1 | — | — |
+
+Sources: the v2-v35 field order is the audit's statement (a write `(tag,
+value)` and four retired bytes, from v5 an optional slot, one byte, an
+optional slot, seven bytes); the widths are fixed by every v2-v35 fixture
+(hole lengths 11 / 12 and 6 / 4 with every tag clear, byte 0 = `40`, the
+fixture ROM's STAT); reading the four retired bytes as the write's payload
+is the only reading under which the audit's widths add up to those lengths,
+and v36's `opt(1 + 1)` is that payload with three bytes retired. The two
+`opt(?)` payload widths are in no evidence this session could read: a set
+tag is rejected (`StateError::Truncated`) instead of read shifted. The
+frozen layout section the preparation role writes settles them.
+
+- **S1** (`Ppu::read_stat_enables_state`): v2-v35 keep a CGB write on its
+  way, landing on the next dot as v36's does, and with it the stored
+  enables (the field v36-v38 keep, "the STAT engine's enable view" from v2
+  in `docs/ui-state/save-states-and-link.md`); with `stat_en` there the
+  write would land on enables that already hold it. With nothing on its way
+  every version below 39 takes `stat_en`: here the enables differ from
+  `stat_en` only while a CGB write is on its way, so a stored view that
+  differs otherwise would never be corrected. Tests:
+  `stat_engine_tests::a_v2_to_v35_write_on_its_way_is_read` (v4, v5, v35;
+  before the fix 5 bytes were left over) and the view byte `00` of the next
+  test.
+- **S2** (`Ppu::read_stat_line_state`): v29-v35 saved with the LCD off keep
+  the LYC register from the hole's fourth byte; FF41 bit 2 and the LCD-on
+  edge read it. With the LCD on, v1-v35 still take FF41's flag; v1-v28 with
+  it off keep the `cmp` conversion. Test:
+  `a_v29_to_v35_lcd_off_state_keeps_its_lyc_register`.
+- **S3** (`Ppu::stat_state_from_older`): the level is derived from the
+  sources and the enables for every version below 39. Tests:
+  `a_v36_level_is_derived_so_loading_raises_nothing` (lines 5 dots 0-1 with
+  HBlank alone, line 144 dot 0 with OAM alone, v36-v38) and
+  `tests/oracle.rs` `oracle_stat_irq_save_state_line_start`
+  (`m0int_m0irq_{1,2}`, the oracle's states saved 98-106 M-cycles after the
+  FF41 write, across the line 0 to 1 change): identical on all eight models;
+  with the stored level kept it departs on all sixteen runs at the first
+  instant (end of line 0, HBlank alone).
+- `tests/savestate_migration.rs` `stat_engine_fixtures_load_as_their_old_builds_did`
+  (rewritten on merge: the session's version assumed fixture names
+  `v<NN>-<model>-<point>`) consumes `tests/savestate_fixtures/stat/`
+  (`<build>-<scenario>.slz` and `.txt`, the scenarios in its `fixture.rs`)
+  with the README's checks: the load and its version, the registers a
+  misread span shifts and FF41 bits 2-6, and each continuation line this
+  engine's own run of the scenario reproduces (the others are reported:
+  every line of `v18-ff41_pending`, the `end50000` line of the later
+  `ff41_pending`). It requires at least one fixture.
+- `stat_update_tick` is now `Ppu::stat_dot_events`.
+
+Results (2026-12-08, default profile, `SLOPGB_REQUIRE_ROMS=1`): core lib
+1106 pass; mooneye 94; gbtr 232 pass, 2 ignored, golden included, census
+7199 rows pass (+5 demo); the `tests/` files `fuzz.rs`, `game_quirks.rs`,
+`integration.rs`, `line_clock.rs`, `source_size.rs`, `bootrom.rs`,
+`mbc6.rs`, `sgb_bootrom.rs`, `audio_input_smoke.rs` pass;
+`tests/savestate_migration.rs` 7 of 8 (the v37 fixture, open above). Oracle: `oracle_save_state`, `oracle_oam_dma_save_state`,
+`oracle_stat_irq_save_state` (by `SLOPGB_ORACLE_FILTER` shard) and
+`oracle_stat_irq_save_state_line_start` identical; the other oracle tests
+were not rerun (the change is load-only: `Ppu::read_state` is the one
+caller). Fails not from this change: `provenance_allowlist_is_exact` (the
+untracked `.claude/settings.local.json`, the read-denied
+`floor-history.md`), `tests/realtime_perf.rs` (17-18 ms a frame at a host load
+average of 60-140), the frontend's recovery save-state test (power-on WRAM
+`F1` from the developer's `slopgb.conf`; frontend otherwise 793 pass).
+clippy `-D warnings` and fmt clean. Not run: `doc_symbols` (read-denied
+doc), `/rust-diff-review` (`git diff` denied).
+
+Merged onto `rederive-int/stat-irq` (2026-12-08, default profile,
+`SLOPGB_REQUIRE_ROMS=1`): core lib 1142 pass; `tests/savestate_migration.rs` 8 of 8
+(29 `stat/` fixtures); `doc_symbols`, `provenance`, `source_size` pass;
+gbtr 232 pass, 2 ignored, its census (7199 rows, demo excluded) identical
+to the merge base's; clippy `-D warnings` and fmt clean.
+
+Open: the two `opt(?)` payloads, which the frozen layout below gives
+(`opt<2>` the line-153 DMG write from v5, `opt<3>` the double-speed drop
+marker; set only by v2-v25's earlier clock): the reader still rejects a set
+tag. The `stat/` fixtures and the v37 fixture were added on merge.
 
 **Tests rewritten (G6).**
 
@@ -743,6 +832,95 @@ speed; it catches the mode-0 fall moved by one dot: 8 of 16 cases) and
 - Not run here: `doc_symbols` (a read-denied doc), the provenance
   exactness (the untracked settings file and the read-denied
   `floor-history.md`), `/rust-diff-review` (git is denied).
+
+### Frozen save-state layouts (old versions)
+
+Parent-side record (2026-12-08), read off the writers of the last commit of
+each version (`docs/ui-state/save-states-and-link.md` § Format versions; v2's
+BGB-UI-line variant has v1's layout; v38, `200f0d3b`, writes these spans
+as v37 does). This plan's state sits in four places of the PPU block of an
+older stream: span A right after the enables byte
+(FF41 bits 3-6) and before SCY; the comparator byte after the frame-skip
+flag (v1-v35); span B right after the mode-0 source flag and before the
+mode-0 halt flag; the FF45 write on its way, an `opt<u8 u8>` after the
+retired FF45 event bytes. Encodings: `u8`; `bool` one byte, 0 or 1; `u16`
+little-endian; `opt<…>` a tag byte, 0 (absent, nothing follows) or 1
+followed by the payload. The v39 state named below: the four enables, the
+FF41 value on its way, the LYC register, the mode-0 source, the line's level
+and `LYC'` (the FF45 value not yet seen).
+
+**Span A** (after the enables byte):
+
+| Versions | Bytes | Layout |
+|---|---|---|
+| v1 | 0 | nothing |
+| v2-v4 | 11 + 0/5/3 | `u8` the engine's enables; `opt<5>` the FF41 write on its way: `u8` the value it lands first (v2-v25: the mode-source bits new, the LYC enable old; from v26 the written value), `u8` the final value, `bool` the line level before the write, `u8` the selected mode source at the write, `u8` dots elapsed since the write; `u8` the previous dot's selected mode source; `opt<3>` `u8` line, `u16` dot of the last double-speed write that dropped the LYC enable; `u8` dots left of an FF0F-race squash of a STAT rise; `u8`, `u8` a PPU-side acknowledge mask and window (never set); `u8` line-0 OAM pulse age; `u8` + `u16` a mode-0 read-shadow age and dot |
+| v5-v35 | 12 + 0-10 | as v2-v4 with, right after the write on its way, `opt<2>` a DMG write on line 153 landing two half-dots late: `u8` value, `u8` half-dots left. The last v35 writer writes that write and the drop marker absent, the squash and shadow bytes 0, and the final value equal to the first |
+| v36-v38 | 3 or 5 | `u8` the engine's enables; `opt<2>` the FF41 write on its way: `u8` the written value, `u8` dots elapsed (0 at every instruction boundary); `u8` the previous dot's selected mode source |
+
+The three options make span A's length depend on its content: a reader walks
+the tags, it never skips a fixed count. Only the derived line clock (the
+default from v26) wrote a write on its way with the first value equal to the
+final one; v2-v25 streams came from the earlier clock, which also wrote the
+line-153 DMG write and the drop marker (CGB double speed). In v2-v5 the earlier
+clock staged a CGB write only with span B's first clock-mode flag set (off
+by default: the fixture generator found no write on its way in a v4
+build's 2 000 000 steps); from v6 every single-speed CGB write with the LCD on is on its way
+at the end of its M-cycle.
+
+**Span B** (after the mode-0 source flag):
+
+| Versions | Layout |
+|---|---|
+| v1 | `bool` a retired mode-0 dot flag (the line level and comparator sit after the frame-skip flag) |
+| v2-v4 | `bool` retired mode-0 dot flag; `u8` the selected mode source; `bool` its previous-dot copy; `bool` the line level; `bool` the LYC latch; `bool` ×2 clock-mode flags |
+| v5 | as v2-v4, the two flags a clock-mode flag and the eager-value flag |
+| v6-v35 | the first five of v2-v4 (5 bytes) |
+| v36-v38 | `u8` the selected mode source; `bool` the line level; `bool` the LYC latch |
+
+**The comparator byte** (v1-v35, a `bool` after the frame-skip flag, then a
+retired line-level byte): the LY = LYC comparator; with the LCD off in
+v1-v28 it holds the stopped comparator (the latch and the level were held
+low). From v29 the latch and the level of span B hold the stopped
+comparator; the last v35 writer writes the comparator byte 0.
+
+**The FF45 write on its way** (every version): v26-v38 (derived clock):
+`(value, dots)` until it lands as FF45 (a CGB write with the LCD on). v1-v25:
+FF45 already holds `value`; the dots delayed an event copy of the earlier
+engine only.
+
+What the v39 reader sets:
+
+| v39 state | v36-v38 | v29-v35 | v26-v28 | v2-v25 | v1 |
+|---|---|---|---|---|---|
+| enables | A byte 0 | A byte 0 | A byte 0 | A byte 0, or the line-153 DMG write's value when present (a DMG write lands at once here) | the FF41 byte |
+| FF41 value on its way | A's option present: its value | present: the first value | present: the first value | present: the final value (the earlier clock's split landing has no exact match) | none |
+| LYC register | B's latch | LCD on: derived from line, dot, LY, LYC; LCD off: B's latch | LCD on: derived; LCD off: the comparator byte | as v26-v28 | as v26-v28 |
+| mode-0 source | derived from line, dot and the render's interrupt-side flag | same | same | same | same |
+| line level | derived: the sources AND the enables | same | same | same | same |
+| `LYC'` | the FF45 write on its way | same | same | same (lands the value FF45 already holds) | same |
+
+Everything else in the spans is the earlier engines' and is skipped. The
+line level is never taken from the stream: the stored one is the earlier
+engine's single selected source. On dots 0-1 of lines 1-143 with only the
+mode-0 enable it reads 0 (that engine had switched to the OAM source) while
+the mode-0 source of this engine still holds until dot 2; a reader that
+keeps the 0 raises a STAT flag on the next dot that neither engine raised.
+
+The branch's reader (`ppu/stat_engine.rs`, `read_stat_enables_state`,
+`read_stat_line_state`) as committed: (1) skips span A as a fixed 11 / 12
+bytes for v2-v4 / v5-v35, so any option present (5, 2 or 3 more bytes)
+shifts every later PPU field; (2) for v2-v35 takes the enables from the
+FF41 byte and drops a write on its way; (3) for v29-v35 with the LCD off
+drops the LYC latch, so FF41 bit 2 and the LYC source read the fresh
+machine's comparator; (4) for v36-v37 reads the line level instead of
+deriving it. Fixtures: `crates/slopgb-core/tests/savestate_fixtures/stat/`
+(its README lists them and what a loader test checks). Loaded by that
+reader, `ff41_pending` fails to load for v18-v35 (1, 2), `lcdoff_nomatch`
+(DMG) and `lcdoff_match_cgb` diverge for v30 and v35 (3; the fresh
+comparator is set on DMG and clear on CGB), `hblank_ds` diverges for v36 and
+v37 (4). Run natively on that branch the `lcdoff` and `hblank_ds` scenarios
+match the old builds' lines, so those divergences are the reader's.
 
 ## Tasks
 

@@ -247,6 +247,93 @@ fn irq_block_fixtures_restore_and_agree_per_save_point() {
     }
 }
 
+mod stat {
+    #![expect(
+        dead_code,
+        reason = "the builds and search bounds of a scenario are the generator's"
+    )]
+    include!("savestate_fixtures/stat/fixture.rs");
+}
+
+/// `key=value` from a `savestate_fixtures/stat/` summary.
+fn value<'a>(txt: &'a str, key: &str) -> &'a str {
+    txt.split_whitespace()
+        .find_map(|t| t.strip_prefix(key)?.strip_prefix('='))
+        .unwrap_or_else(|| panic!("no {key}= in the summary"))
+}
+
+#[test]
+fn stat_engine_fixtures_load_as_their_old_builds_did() {
+    // `savestate_fixtures/stat/`: older states saved where the STAT engine's
+    // conversion decides (a CGB FF41 write on its way, the LCD off with the
+    // comparator stopped, a line level the earlier engine computed). The
+    // README's checks: the load and its version, the registers a misread
+    // span shifts, and the old build's continuation, asserted on each line
+    // this engine's own run of the scenario from power-on reproduces.
+    let dir = Path::new(FIXTURES).join("stat");
+    let scenarios = stat::scenarios();
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).expect("stat fixture dir") {
+        let path = entry.unwrap().path();
+        if path.extension().is_none_or(|e| e != "slz") {
+            continue;
+        }
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let txt = std::fs::read_to_string(path.with_extension("txt")).unwrap();
+        let sc = scenarios
+            .iter()
+            .find(|s| s.name == value(&txt, "scenario"))
+            .unwrap_or_else(|| panic!("{name}: no such scenario"));
+        assert_eq!(value(&txt, "model"), sc.model_name, "{name}: model");
+        let state = unpack(&std::fs::read(&path).unwrap());
+        let version = value(&txt, "version").parse().unwrap();
+        assert_eq!(
+            GameBoy::state_migrated_from(&state),
+            Some(version),
+            "{name}"
+        );
+        let mut gb = GameBoy::new(sc.model, (sc.rom)()).unwrap();
+        gb.load_state(&state)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let io = value(&txt, "io_ff00");
+        let io = |port: usize| u8::from_str_radix(&io[port * 2..port * 2 + 2], 16).unwrap();
+        for port in [0x40, 0x42, 0x43, 0x45, 0x47, 0x48, 0x49, 0x4A, 0x4B] {
+            let read = gb.debug_read(0xFF00 | port as u16);
+            assert_eq!(read, io(port), "{name}: FF{port:02X}");
+        }
+        assert_eq!(
+            gb.debug_read(0xFF41) & 0x7C,
+            io(0x41) & 0x7C,
+            "{name}: FF41"
+        );
+        let ie = u8::from_str_radix(value(&txt, "ie"), 16).unwrap();
+        assert_eq!(gb.debug_read(0xFFFF), ie, "{name}: IE");
+        let steps = value(&txt, "cont_steps").parse().unwrap();
+        let want: Vec<&str> = txt
+            .lines()
+            .skip_while(|l| !l.starts_with("cont_steps="))
+            .skip(1)
+            .take_while(|l| !l.starts_with("live"))
+            .collect();
+        let mut native = GameBoy::new(sc.model, (sc.rom)()).unwrap();
+        for _ in 0..value(&txt, "steps").parse::<u32>().unwrap() {
+            native.step();
+        }
+        let native = stat::continuation(&mut native, steps);
+        let got = stat::continuation(&mut gb, steps);
+        assert_eq!(got.lines().count(), want.len(), "{name}: continuation");
+        for ((w, n), g) in want.iter().zip(native.lines()).zip(got.lines()) {
+            if n == *w {
+                assert_eq!(g, *w, "{name}: continuation");
+            } else {
+                eprintln!("{name}: not asserted, the scenario's own run differs: {w}");
+            }
+        }
+        checked += 1;
+    }
+    assert!(checked > 0, "no fixtures in {}", dir.display());
+}
+
 #[test]
 fn fixtures_cover_every_older_version() {
     let have: Vec<(u16, Model)> = fixtures().iter().map(|f| (f.version, f.model)).collect();

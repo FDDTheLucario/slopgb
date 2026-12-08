@@ -283,6 +283,28 @@ fn oracle_stat_irq_save_state() {
     });
 }
 
+/// The line's level in a loaded state at a line start: `m0int_m0irq_{1,2}`
+/// enable HBlank alone in mode 2 and run NOPs through the next line's first
+/// dots, where the mode-0 source still holds the line. Saved on every
+/// M-cycle from 98 to 106 after the FF41 write (LY changes at 101-102).
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_stat_irq_save_state_line_start() {
+    let Some(root) = corpus_root() else { return };
+    let roms: Vec<PathBuf> = ["1_dmg08_cgb04c_out0", "2_dmg08_cgb04c_out2"]
+        .iter()
+        .map(|n| root.join(format!("gambatte/m0int_m0irq/m0int_m0irq_{n}.gbc")))
+        .collect();
+    check_all(roms.iter(), |rom, model| {
+        let steps = steps(rom, model)?;
+        let write = steps.iter().find(|s| s.stat).ok_or("no FF41 write")?;
+        for m in 98..=106 {
+            compare_after_load(rom, model, write.end + 4 * m, STAT_FRAMES_AFTER_LOAD)?;
+        }
+        Ok(())
+    });
+}
+
 /// STAT fuzz programs per run (`SLOPGB_STAT_FUZZ=<n>` overrides); the odd
 /// seeds switch a CGB to double speed first.
 const STAT_FUZZ_PROGRAMS: u64 = 8;
