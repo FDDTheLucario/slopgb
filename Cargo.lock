@@ -1642,6 +1642,9 @@ dependencies = [
 [[package]]
 name = "slopgb-sf2"
 version = "0.1.0"
+dependencies = [
+ "slopgb-snes-apu",
+]
 
 [[package]]
 name = "slopgb-sf2-plugin"

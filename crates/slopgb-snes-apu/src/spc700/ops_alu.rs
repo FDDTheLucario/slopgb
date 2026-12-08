@@ -178,16 +178,44 @@ impl Spc700 {
 
     // -- 16-bit word ops (operand = a dp byte; word at dp / dp+1) ----------
 
-    /// `ADDW YA, dp`. Called by the opcode dispatch (`7A`); fetches the dp operand,
-    /// adds the word at dp/dp+1 to YA and sets the flags the instruction defines.
+    /// `ADDW YA, dp` (`7A`): YA + the word at dp/dp+1, no carry in. C out of
+    /// bit 15, H out of bit 11 (fullsnes: "carry from bit11 to bit12"), V
+    /// signed overflow, N Z on 16 bits. SingleStepTests `7a.json`, 1000/1000.
     pub(super) fn op_addw(&mut self) {
-        todo!("rederive: snes-audio")
+        let off = self.fetch();
+        let m = self.read_word_dp(off);
+        let ya = self.ya();
+        let r = ya.wrapping_add(m);
+        self.psw.c = r < ya;
+        self.psw.h = (ya & 0xFFF) + (m & 0xFFF) > 0xFFF;
+        self.psw.v = !(ya ^ m) & (ya ^ r) & 0x8000 != 0;
+        self.set_ya(r);
     }
 
-    /// `SUBW YA, dp`. Called by the opcode dispatch (`9A`); fetches the dp operand,
-    /// subtracts the word at dp/dp+1 from YA and sets the flags the instruction defines.
+    /// `SUBW YA, dp` (`9A`): YA - the word at dp/dp+1, no borrow in. C = no
+    /// borrow, H = no borrow out of bit 11, V signed overflow, N Z on 16 bits.
+    /// SingleStepTests `9a.json`, 1000/1000.
     pub(super) fn op_subw(&mut self) {
-        todo!("rederive: snes-audio")
+        let off = self.fetch();
+        let m = self.read_word_dp(off);
+        let ya = self.ya();
+        let r = ya.wrapping_sub(m);
+        self.psw.c = ya >= m;
+        self.psw.h = ya & 0xFFF >= m & 0xFFF;
+        self.psw.v = (ya ^ m) & (ya ^ r) & 0x8000 != 0;
+        self.set_ya(r);
+    }
+
+    /// YA as one word (Y high).
+    fn ya(&self) -> u16 {
+        u16::from_le_bytes([self.a, self.y])
+    }
+
+    /// Store a word to YA; N Z from all 16 bits.
+    fn set_ya(&mut self, w: u16) {
+        [self.a, self.y] = w.to_le_bytes();
+        self.psw.n = w & 0x8000 != 0;
+        self.psw.z = w == 0;
     }
 
     /// `CMPW YA, dp`: 16-bit compare, sets N Z C only.
@@ -247,20 +275,57 @@ impl Spc700 {
         self.set_nz(y);
     }
 
-    /// `DIV YA, X`. Called by the opcode dispatch (`9E`); divides YA by X into A (quotient)
-    /// and Y (remainder), including the documented overflow and `X == 0` results, and sets the flags.
+    /// `DIV YA, X` (`9E`): A = YA / X, Y = YA mod X when Y < 2X (A keeps the
+    /// low 8 bits of the 9-bit quotient; fullsnes gives the in-range rule).
+    /// From Y >= 2X (X = 0 included) the result is A = 255 - (YA - 512X) /
+    /// (256 - X), Y = X + (YA - 512X) mod (256 - X): a closed form fitted to
+    /// the vectors, not a documented divider. H = (Y & $F) >= (X & $F),
+    /// V = Y >= X, N Z from A. SingleStepTests `9e.json`, 1000/1000 (234
+    /// cases with Y >= 2X, 5 of them X = 0; 275 with X <= Y < 2X).
     pub(super) fn op_div(&mut self) {
-        todo!("rederive: snes-audio")
+        let (ya, x, y) = (u32::from(self.ya()), u32::from(self.x), u32::from(self.y));
+        self.psw.h = y & 0xF >= x & 0xF;
+        self.psw.v = y >= x;
+        let (q, r) = if y < 2 * x {
+            (ya / x, ya % x)
+        } else {
+            let (rest, d) = (ya - 512 * x, 256 - x);
+            (255 - rest / d, x + rest % d)
+        };
+        self.a = q as u8;
+        self.y = r as u8;
+        let a = self.a;
+        self.set_nz(a);
     }
 
-    /// `DAA`. Called by the opcode dispatch (`DF`); decimal-adjusts A after an addition and sets the flags.
+    /// `DAA A` (`DF`), after a BCD addition: if C or A > $99, A += $60 and C
+    /// = 1; then if H or A's low digit > 9, A += 6. N Z from A, H kept.
+    /// SingleStepTests `df.json`, 1000/1000.
     pub(super) fn op_daa(&mut self) {
-        todo!("rederive: snes-audio")
+        if self.psw.c || self.a > 0x99 {
+            self.a = self.a.wrapping_add(0x60);
+            self.psw.c = true;
+        }
+        if self.psw.h || self.a & 0xF > 9 {
+            self.a = self.a.wrapping_add(6);
+        }
+        let a = self.a;
+        self.set_nz(a);
     }
 
-    /// `DAS`. Called by the opcode dispatch (`BE`); decimal-adjusts A after a subtraction and sets the flags.
+    /// `DAS A` (`BE`), after a BCD subtraction: if not C or A > $99, A -= $60
+    /// and C = 0; then if not H or A's low digit > 9, A -= 6. N Z from A, H
+    /// kept. SingleStepTests `be.json`, 1000/1000.
     pub(super) fn op_das(&mut self) {
-        todo!("rederive: snes-audio")
+        if !self.psw.c || self.a > 0x99 {
+            self.a = self.a.wrapping_sub(0x60);
+            self.psw.c = false;
+        }
+        if !self.psw.h || self.a & 0xF > 9 {
+            self.a = self.a.wrapping_sub(6);
+        }
+        let a = self.a;
+        self.set_nz(a);
     }
 
     /// `XCN A`: exchange the nibbles of A (a rotate by 4). N,Z from the result.

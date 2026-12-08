@@ -99,3 +99,17 @@ fn decode_errors_on_truncated_buffer() {
     let buf = [0x00u8; 5]; // header claims 9 bytes/block but buffer is shorter
     assert!(decode(&buf, 0).is_err());
 }
+
+/// The filter history carries from block to block, and the output is the
+/// DSP's 15-bit sample doubled: block 0 (shift 4, every nibble 7) decodes to
+/// 56 each; block 1 (filter 1, nibble 0) starts at 56 + (-56 >> 4) = 52.
+#[test]
+fn history_carries_across_blocks() {
+    let mut brr = [0x40u8, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77].to_vec();
+    brr.extend([0x05, 0, 0, 0, 0, 0, 0, 0, 0]); // filter 1, end
+    let decoded = decode(&brr, 0).unwrap();
+    assert_eq!(decoded.pcm.len(), 32);
+    assert_eq!(decoded.pcm[15], 112);
+    assert_eq!(decoded.pcm[16], 104);
+    assert!(!decoded.loops);
+}

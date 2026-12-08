@@ -124,10 +124,13 @@ m0_halt_hold
 wy2_delay
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
-# the theme loader refuses, the deleted port tooling)
+# the theme loader refuses, the deleted port tooling, the S-DSP port's echo
+# file and the IPL constant docs/rederivation/snes-audio.md inventories)
+IPL_ROM
 bevel_dark
 bevel_light
 docs/sameboy-port/tools
+dsp/echo.rs
 needs_more
 
 # Other external names (a boot-ROM disassembly label, a bgb.ini key, a macOS

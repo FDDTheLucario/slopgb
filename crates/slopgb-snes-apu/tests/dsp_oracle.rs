@@ -129,6 +129,57 @@ fn dsp_fuzz_matches_oracle() {
     );
 }
 
+/// The oracle output recorded beside the specification
+/// (`docs/rederivation/snes-audio/`), reproduced without the binary: every
+/// probe's `--hash` lines, every hand stream's `--voices` trace, and the
+/// twenty fuzz seeds (the stream text and its hash).
+#[test]
+fn recorded_oracle_traces_reproduce() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/rederivation/snes-audio");
+    let read = |p: &Path| std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{p:?}: {e}"));
+    let with_ext = |sub: &str, ext: &str| {
+        let mut v: Vec<_> = std::fs::read_dir(dir.join(sub))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == ext))
+            .collect();
+        v.sort();
+        v
+    };
+    let probes = with_ext("probes", "stream");
+    assert!(probes.len() >= 11, "probe files: {probes:?}");
+    for p in probes {
+        let want = read(&p.with_extension("oracle-hash"));
+        let got: Vec<String> = stream::parse(&read(&p))
+            .unwrap()
+            .iter()
+            .map(|s| stream::hash_line(s, &ZERO))
+            .collect();
+        assert_eq!(got, want.lines().collect::<Vec<_>>(), "{p:?}");
+    }
+    let hand = with_ext("oracle-traces/streams", "stream");
+    assert_eq!(hand.len(), 13);
+    for p in hand {
+        let name = p.file_stem().unwrap().to_str().unwrap();
+        let want = read(&dir.join(format!("oracle-traces/traces/{name}.trace")));
+        let [s] = &stream::parse(&read(&p)).unwrap()[..] else {
+            panic!("{p:?}: one stream")
+        };
+        assert_eq!(
+            stream::dump(s, &ZERO, true),
+            want.lines().collect::<Vec<_>>(),
+            "{name}"
+        );
+    }
+    let hashes = read(&dir.join("oracle-traces/fuzz/hashes.txt"));
+    for (seed, want) in hashes.lines().enumerate() {
+        let text = read(&dir.join(format!("oracle-traces/fuzz/seed{seed}.stream")));
+        let s = fuzz::stream(seed as u64);
+        assert_eq!(s.to_text(), text, "fuzz seed {seed}");
+        assert_eq!(stream::hash_line(&s, &ZERO), want, "fuzz seed {seed}");
+    }
+}
+
 #[test]
 fn stream_text_round_trips() {
     for seed in 0..20 {

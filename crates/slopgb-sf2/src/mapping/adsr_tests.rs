@@ -48,3 +48,29 @@ fn full_sustain_means_zero_centibels() {
     let env = adsr_to_vol_env(0x80, adsr2);
     assert_eq!(env.sustain_cb, 0);
 }
+
+/// Every ADSR setting maps to a distinct envelope and back.
+#[test]
+fn every_adsr_setting_round_trips() {
+    for adsr1 in 0x80..=0xFFu8 {
+        for adsr2 in 0..=0xFFu8 {
+            let env = adsr_to_vol_env(adsr1, adsr2);
+            assert_eq!(
+                vol_env_to_adsr(&env),
+                (adsr1, adsr2),
+                "{adsr1:#04x} {adsr2:#04x}"
+            );
+        }
+    }
+}
+
+/// Times from the S-DSP rate table: A = 0 is 64 steps of 2048 samples
+/// (4.096 s, 1200·log2 4.096 = 2441 tc), A = 15 two samples (clamped to the
+/// SF2 minimum).
+#[test]
+fn attack_times_follow_the_rate_table() {
+    assert_eq!(adsr_to_vol_env(0x80, 0).attack_tc, 2441);
+    assert_eq!(adsr_to_vol_env(0x8F, 0).attack_tc, -12_000);
+    // SR = 0 never decays: the longest release.
+    assert_eq!(adsr_to_vol_env(0x80, 0).release_tc, 8_000);
+}

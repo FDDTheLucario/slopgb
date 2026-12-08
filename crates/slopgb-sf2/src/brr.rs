@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
-// Portions from snes_spc 0.9.0 SPC_DSP.cpp, Copyright (C) 2007 Shay Green,
-// LGPL-2.1-or-later, used under GPL-2.0 by LGPL-2.1 section 3; translated
-// to Rust and modified. See THIRD_PARTY_LICENSES.md.
 
 //! BRR (Bit Rate Reduction) codec — the SNES ADPCM sample format.
 //!
@@ -11,9 +8,12 @@
 //! 1), end `E` (bit 0). Bytes 1-8 hold 16 signed 4-bit nibbles (high nibble
 //! first); each block yields 16 PCM16 samples.
 //!
-//! The decode math and the block search are defined by the rederivation
-//! (`docs/rederivation/snes-audio.md`); [`decode`] and [`encode`] are
-//! `todo!("rederive: snes-audio")` until it lands.
+//! Decoding is the S-DSP's own decoder ([`decode_block`]), so a sample
+//! exported here is the sample the DSP plays; its 15-bit output is doubled
+//! to the 16-bit PCM scale. The encoder searches each block's filter and
+//! shift against that same decoder.
+
+use slopgb_snes_apu::dsp::{decode_block, decode_sample};
 
 /// A decoded BRR sample: the full PCM16 chain plus whether the block that set
 /// the end flag also set the loop flag (the hardware only consults the loop
@@ -37,8 +37,30 @@ pub struct Decoded {
 /// directory entry, on the APU RAM image; the caller stores `pcm` as an SF2
 /// sample (using `loops` and the directory's loop address for the loop points)
 /// and propagates the `Err` as an export failure.
-pub fn decode(_buf: &[u8], _start: usize) -> Result<Decoded, String> {
-    todo!("rederive: snes-audio")
+pub fn decode(buf: &[u8], start: usize) -> Result<Decoded, String> {
+    let mut pcm = Vec::new();
+    let mut prev = [0i16; 2];
+    let mut at = start;
+    loop {
+        let block: &[u8; 9] = buf
+            .get(at..at.saturating_add(9))
+            .and_then(|b| b.try_into().ok())
+            .ok_or_else(|| {
+                format!(
+                    "BRR sample at {start:#06X} runs off the data at {at:#06X} with no end block"
+                )
+            })?;
+        let decoded = decode_block(block, prev);
+        prev = [decoded[14], decoded[15]];
+        pcm.extend(decoded.map(|s| s << 1));
+        if block[0] & 1 != 0 {
+            return Ok(Decoded {
+                pcm,
+                loops: block[0] & 2 != 0,
+            });
+        }
+        at += 9;
+    }
 }
 
 /// Result of [`encode`]: the BRR byte chain plus, if the sample loops, the
@@ -58,8 +80,65 @@ pub struct Encoded {
 /// into the directory's absolute loop address. The stream is a chain of
 /// 9-byte blocks whose last block carries the end flag, and that [`decode`]
 /// reads back.
-pub fn encode(_pcm: &[i16], _loop_sample: Option<usize>) -> Encoded {
-    todo!("rederive: snes-audio")
+///
+/// Each block takes the filter and shift (0-12) whose nibbles, chosen one by
+/// one as the nearest the decoder can reach from the samples already
+/// encoded, give the least squared error; ties go to the lower filter and
+/// shift, so silence encodes as shift 0, filter 0. The first block and the
+/// loop block use filter 0 only: playback reaches them with a history the
+/// encoder cannot know (zeros after a key-on, the sample's tail after a
+/// loop). The last block carries the end flag, plus the loop flag when
+/// looping; a short last block is padded with silence, an empty `pcm` gives
+/// one silent block.
+pub fn encode(pcm: &[i16], loop_sample: Option<usize>) -> Encoded {
+    let blocks = pcm.len().div_ceil(16).max(1);
+    let loop_block = loop_sample.map(|s| (s.saturating_add(8) / 16).min(blocks - 1));
+    let mut bytes = Vec::with_capacity(blocks * 9);
+    let mut prev = [0i16; 2];
+    for b in 0..blocks {
+        // The decoder's 15-bit scale.
+        let target: [i16; 16] = std::array::from_fn(|k| pcm.get(b * 16 + k).map_or(0, |&s| s >> 1));
+        let filters = if b == 0 || loop_block == Some(b) {
+            0
+        } else {
+            3
+        };
+        let (mut block, decoded) = (0..=filters)
+            .flat_map(|f| (0..=12).map(move |shift| shift << 4 | f << 2))
+            .map(|header| encode_block(header, &target, prev))
+            .min_by_key(|(_, _, err)| *err)
+            .map(|(block, decoded, _)| (block, decoded))
+            .expect("at least one header");
+        if b == blocks - 1 {
+            block[0] |= 1 | u8::from(loop_block.is_some()) << 1;
+        }
+        prev = [decoded[14], decoded[15]];
+        bytes.extend_from_slice(&block);
+    }
+    Encoded { bytes, loop_block }
+}
+
+/// One block under `header`: each nibble the one whose decoded sample is
+/// nearest the target. Returns the block, its decoded samples and the
+/// squared error.
+fn encode_block(header: u8, target: &[i16; 16], prev: [i16; 2]) -> ([u8; 9], [i16; 16], i64) {
+    let mut block = [0u8; 9];
+    block[0] = header;
+    let mut hist = prev;
+    let mut decoded = [0i16; 16];
+    let mut err = 0i64;
+    for (k, &t) in target.iter().enumerate() {
+        let dist = |s: i16| (i64::from(s) - i64::from(t)).abs();
+        let (nibble, s) = (0..16u8)
+            .map(|n| (n, decode_sample(header, n, hist)))
+            .min_by_key(|&(_, s)| dist(s))
+            .expect("16 nibbles");
+        block[1 + k / 2] |= if k % 2 == 0 { nibble << 4 } else { nibble };
+        decoded[k] = s;
+        err += dist(s) * dist(s);
+        hist = [hist[1], s];
+    }
+    (block, decoded, err)
 }
 
 #[cfg(test)]

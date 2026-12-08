@@ -9,11 +9,14 @@
 //! - [`timers`]  — timer divider + read-and-clear behaviour.
 //! - [`ipl`]     — reset, IPL ROM visibility, the `$AA`/`$BB` handshake, and
 //!   the comm-port latch model.
+//! - [`corners`] — named SingleStepTests vectors for `ADDW`, `SUBW`, `DIV`,
+//!   `DAA`, `DAS` and `BRK`.
 //! - [`harness`] — an always-run 256-opcode smoke test plus the `#[ignore]`d
 //!   `SingleStepTests/spc700` conformance harness (10⁶ hardware-traced cases).
 
 use super::*;
 
+mod corners;
 mod harness;
 mod ipl;
 mod ops;

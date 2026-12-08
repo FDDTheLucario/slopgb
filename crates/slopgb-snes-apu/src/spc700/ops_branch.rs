@@ -59,10 +59,18 @@ impl Spc700 {
         self.pc = self.pull16();
     }
 
-    /// `BRK` (`0F`). Called by the opcode dispatch; takes the software interrupt through the
-    /// vector at `$FFDE`, saving PC and PSW on the stack.
+    /// `BRK` (`0F`): push the address after the opcode (high, then low),
+    /// then PSW; B = 1, I = 0; PC = the word at `$FFDE` (fullsnes "Push
+    /// $+1,PSW,PC=[FFDE]", flags "...1.0.."). SingleStepTests `0f.json`,
+    /// 1000/1000.
     pub(super) fn brk(&mut self) {
-        todo!("rederive: snes-audio")
+        let pc = self.pc;
+        self.push16(pc);
+        let p = self.psw.to_byte();
+        self.push(p);
+        self.psw.b = true;
+        self.psw.i = false;
+        self.pc = self.read16(0xFFDE);
     }
 
     /// `CBNE dp,rel` / `CBNE dp+X,rel`: branch if `[dp(+X)] != A`. No flags.

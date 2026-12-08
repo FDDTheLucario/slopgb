@@ -118,7 +118,7 @@ fn cycle_table_matches_documented_source() {
 // ---- minimal JSON parser (std-only; tailored to the SingleStepTests shape) --
 
 #[derive(Debug)]
-enum Json {
+pub(super) enum Json {
     Null,
     Num(i64),
     Str(String),
@@ -257,12 +257,12 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn parse(data: &[u8]) -> Json {
+pub(super) fn parse(data: &[u8]) -> Json {
     Parser { b: data, i: 0 }.value()
 }
 
 /// Run one SingleStepTests case; `Ok` on an exact match, `Err(details)` else.
-fn run_case(t: &Json) -> Result<(), String> {
+pub(super) fn run_case(t: &Json) -> Result<(), String> {
     let init = t.get("initial");
     let fin = t.get("final");
     let cycles = t.get("cycles").arr().len();
