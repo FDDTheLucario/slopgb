@@ -169,3 +169,5 @@ event_phase
 halt_exit_blocks_hdma
 interconnect/phase.rs
 speedchange_ly44_m3_ly
+SgbWait
+_1_incrementing
