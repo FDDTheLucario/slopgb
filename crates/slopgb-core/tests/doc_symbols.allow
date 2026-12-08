@@ -50,13 +50,9 @@ _ds_lcdoffset1
 ch2_init_env_counter_timing
 channel_4_align
 channel_4_freq_change
-gdma_cycles_long
-gdma_cycles_short
 halt_op_dupe
 hblank_ly_scx_timing_nops
 hdma_late_disable
-hdma_late_enable
-hdma_transition_speedchange
 int_lyc_halt
 int_lyc_incs
 int_oam_halt
@@ -161,24 +157,15 @@ pixel_fifo.md
 
 # Names the vram-dma plan's docs cite
 dma_hiram_read
-dma_hiram_read_result
-dma_oam_read
-dma_src_wrap
-dma_vram_read
 gbc_dma_cont
-gdma_addr_mask
 gdma_start
 gdma_weird
-hblank_lcdoff
 hdma_disable_display
 hdma_disabled_display
 hdma_late_destl
 hdma_late_length
 hdma_late_wrambank
-hdma_lcd_off
 hdma_m3halt_m1unhalt_hdma5
-hdma_start
 hdma_vs_m0int_pc
-lcdoff_armed
 read_vram_dma_halt_state
 write_vram_dma_halt_state
