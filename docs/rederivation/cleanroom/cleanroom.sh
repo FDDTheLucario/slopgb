@@ -78,6 +78,10 @@ an obstacle to route around.
 - `cargo test -p slopgb-core --test doc_symbols` cannot run here (one doc
   is read-denied, so it fails with PermissionDenied): grep each name you cite
   instead; the parent's gate runs it.
+- Never write a formula, constant or algorithm from memory of how an
+  emulator or other software does it. Each one must come from evidence you
+  opened in this session (cite the section or row) or from oracle runs (mark
+  it "oracle only"); if neither gives it, say so and leave it open.
 - Run everything in the foreground. Do not start background agents, forks
   or background shell jobs and wait on them: a headless session is stopped
   when its turn ends, and background work past 10 minutes is killed. Split a
