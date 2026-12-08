@@ -628,7 +628,10 @@ as the ported DSP's did).
   says.
 - Hardware truth where the oracle and the documents disagree (O1-O4,
   O6-O11; O5 agrees with anomie): no hardware capture exists in this tree.
-  Until one does, the oracle is the bar and these stay "oracle only".
+  Until one does, the oracle is the bar and these stay "oracle only". No
+  test ROM drives these crates either; the verdict on each item, and the
+  documents against the oracle where it is an artefact, are in
+  [De-bias: ROM-source analysis](#de-bias-rom-source-analysis).
 - SPC700 reset: A, X, Y, SP and N V H Z C at reset are undocumented and
   unobserved by an IPL-booted program.
 
@@ -652,6 +655,141 @@ CARGO_TARGET_DIR=target/spec cargo test --offline -p slopgb-core --test doc_symb
 ### Clean-room record
 
 Specification (1c86eea3, 73bd4065), implementation (e3db4afd) and the save-state implementation (87b6a199) ran as separate sandboxed sessions; the two implementation sessions had no access to the ported code, its history, fullsnes or any emulator source. Their transcripts show no read outside the clone, the SingleStepTests vectors, oracle runs and the session's own task output; the specification sessions read fullsnes and anomie's S-DSP document, as allowed. The implementer's base (40b8931f, rebased as 2beee9fc) kept the snes_spc notice line in `dsp/mod.rs` and in slopgb-sf2's `brr.rs` and `mapping/adsr.rs`, which the session removed; its kept tests assert behaviour only. The plan's inventory names upstream identifiers (`counter_rates`, `new_kon`, `instructionDivide`); none reappears in the new code. The audit (2026-12-07) compared the new code with the port at 40b8931f^ and with snes_spc 0.9.0's `SPC_DSP.cpp` (bsnes is not on disk; its SPC700 routines were compared as published). The S-DSP follows neither: it has no per-cycle voice steps, no BRR ring buffer and no mirrored echo history; BRR decode uses fullsnes's 15-bit formulas; the envelope follows the specification's mode table. The Gaussian table is generated from `gauss-table.tsv` and the rate periods and offsets come from `envelope-rates.tsv`, both documented hardware data. ADDW and SUBW compute their 16-bit flags directly where bsnes chains two 8-bit adds; DAA, DAS and BRK are the textbook forms the vectors pin. DIV's overflow branch was bsnes's closed form, written by the specification session from recall while it called fullsnes silent; fullsnes's "SPC700 Division Overflow/Result" divider gives the same A, Y and V on all 65 536 × 256 inputs, and the audit asks that the specification cite it and `op_div` implement it. slopgb-sf2 now decodes through the DSP's decoder and times envelopes from its rate table; nothing of the old codec remains. The frozen save-state layout (555b1882, 23d22357), written by a role that read the port's serializer, gives offsets, widths and meanings in specification terms, with no port field names. The state session made each voice hold its current block's address and end and loop bits, which a lossless conversion needs, and applied the soft reset at the FLG write as the port did; the format does not force the latter, which shows only in ENVX reads before the next sample. Verdict PASS-WITH-CHANGES, the changes being this record, DIV rewritten from the fullsnes divider, and the README, `THIRD_PARTY_LICENSES.md`, `sgb-audio.md` and `spc700.md` brought up to date with the code. DIV was then rewritten from the fullsnes divider by a second specification/implementation pair (commits 2a068b84, 46c9a3da).
+
+### De-bias: ROM-source analysis
+
+Implementation role, 2026-12-08, in a clean room on this branch. The method
+per oracle-only item: switch it off and run the gbtr census, read the
+source of every test ROM whose row moves, and decide from what those ROMs
+measure whether the oracle's behaviour is hardware or an artefact of how the
+port was built. The session could read anomie's S-DSP document, the
+SingleStepTests vectors, this plan and its probe files. fullsnes was denied,
+so its statements here are taken from this plan and `probes/results.tsv`.
+
+**Rows: none, for every item.** One mutation covers them all. In a scratch
+copy, `SDsp::read`, `SDsp::write`, `SDsp::sample`, `Spc700::step` and
+`ipl_rom` panic on entry. Its gbtr census is identical to the unmodified
+tree's (7204 lines: 7202 `pass`, plus the harness's two `demo` self-test
+`fail`s), `golden_fingerprint` passes, and so do mooneye (94/94),
+`tests/savestate_migration.rs` (8/8) and `tests/sgb_bootrom.rs` (1/1). The gbtr binary does
+not even link those functions: the scratch `slopgb_snes_apu` rlib holds all
+five panic strings and the test binary holds none. slopgb-core uses only
+the crate's `state` module (`crates/slopgb-core/src/lib.rs:36-49`). The
+SPC700 and the S-DSP run only inside `slopgb-spc700-plugin`.
+
+**ROM sources: none.** No test ROM in the evidence drives the SNES side.
+`test-roms/` and `~/.cache/slopgb-test-rom-src/` hold Game Boy suites only.
+Their one SGB directory, SameSuite `sgb/`, tests `MLT_REQ`
+(`command_mlt_req.asm`, `command_mlt_req_1_incrementing.asm`), and there is
+no `.sfc`, `.smc` or `.spc` file on disk. Step 2 therefore has nothing to
+read. Each entry below gives the closest hardware-level evidence instead:
+anomie's document (cited by line of
+`~/.cache/slopgb-evidence/anomie-apudsp-jwdonal.txt`, whose sha256 is given
+above) and, for the SPC700, the SingleStepTests vectors.
+Each vector lists one bus access or wait per cycle of the instruction. How
+the vectors were generated is not recorded in this tree.
+
+**How the port got there, in general.** The table "What is ported today"
+says the port took snes_spc's per-sample formulas verbatim: the BRR decode
+loop, the Gaussian table and interpolation, and the rate tables. Its key-on
+and loop/end handling were derived from snes_spc with fullsnes, and its echo
+from bsnes with fullsnes. The frozen save-state layout, written from the
+port's serializer, shows how it sequenced them:
+
+- the DSP is called once per sample. The plugin applies each `$F3` write
+  inside the instruction that makes it, and calls `SDsp::sample` after the
+  instruction that completes 32 cycles
+  (`crates/slopgb-snes-apu/src/spc700/ports.rs:72-83`,
+  `crates/slopgb-spc700-plugin/src/lib.rs:107-120`);
+- each voice holds one whole 16-sample decoded block;
+- KON has two slots;
+- there is no pending soft-reset flag.
+
+anomie credits blargg, snes_spc's author, with "most of the timing data"
+(lines 26-27). It describes a 32-cycle loop in which each register is
+loaded at its own cycle (lines 127-195, 565-567), and a 12-sample ring that
+is decoded 4 samples at a time (lines 380-384). Where the oracle's timing
+departs from that description, the departure therefore comes from the
+port's whole-sample, whole-block sequencing and not from that timing data.
+This is an inference from the inventory, the layout and anomie; the port's
+text was not read.
+
+**Why the code stays.** No ROM decides any item, so the rule for that case
+applies: record the item and leave the code. The items marked "artefact"
+have document evidence against the oracle. No row or capture could check a
+replacement, though, and the plan's bar for these crates is sample-exact
+equality with the oracle plus the frozen 828-byte block (Acceptance, Open).
+Replacing an artefact means deciding to take the documents over the oracle
+with nothing to check the result against; each entry records what the
+documents give for that decision. Every DSP item would be settled by the
+hardware test of the oracle-only table above: an SPC700 program that reads
+ENVX, OUTX and ENDX at known cycles, or a digital capture. The IPL items
+need a capture of the port bus.
+
+| # | Item | Rows | Closest evidence (no ROM source exists) | How the port got there | Verdict | Change |
+|---|---|---|---|---|---|---|
+| O1a | A write before sample n reaches sample n, for every voice and global register (VOL, PITCH, ADSR, GAIN, MVOL, EVOL, EFB, FIR, NON, EON, PMON), voice 0 and voice 7 alike | 0 | anomie loads each register once per loop, at a cycle of its own and per voice (VOLL: voice 0 at cycle 31, voice 7 at cycle 20; lines 601-604). On hardware a write therefore reaches the next output or the one after, depending on its cycle in the loop and on the voice | One sample call per 32 cycles, so every write of the window lands before all the loads. A `$F3` write in an instruction that straddles the boundary also lands before that sample | artefact of the whole-sample boundary: no single latency is the hardware's, and any whole-sample model has to pick one | none |
+| O1b | ESA takes effect with no delay | 0 | anomie `$6D`: ESA is loaded 32 cycles before it is used for a write, so writes "appear to be delayed by at least a full sample" (lines 993-997). fullsnes: 1-2 samples on the old page | The same whole-sample call | artefact (both documents) | none |
+| O1c | EDL is taken when the offset is 0; SRCN and DIR are used at key-on | 0 | anomie agrees: EDL lines 1008-1015, SRCN lines 633-635, DIR lines 972-974. The loop exception is O10c | n/a | hardware (documented) | none |
+| O2a | KON and KOFF act on every sample | 0 | anomie polls both every other sample (lines 187-195, 799-811, 841-843), and so does fullsnes (results.tsv). anomie adds that the poll's phase against the timers is chosen at power-on or reset (lines 192-195), so a 2-sample poll has no fixed phase on hardware either | Two KON slots (block bytes 136-137), stepped once per sample call | artefact (both documents) | none |
+| O2b | KON writes within one sample OR together | 0 | anomie: of two close writes, "usually but not always only the second value will have an effect" (lines 799-806) | Slot byte 136 ORs the writes (layout) | artefact (both documents) | none |
+| O2c | KON acts one sample late, and the envelope runs from k+1 | 0 | anomie "BRR DECODING" #0-#6 (lines 423-445): no envelope update until #5, and the first data sample at #6. The oracle keeps that count of 5 empty samples | The key-on is applied at the start of the next sample call | the latency is the boundary artefact of O1a; the envelope from k+1 is an artefact (anomie) | none |
+| O3 | A block's 9 bytes are read, and its 16 samples decoded, when its first sample becomes the newest tap. The header is taken at that read, and the filter history is 0 at key-on | 0 | anomie: a 12-sample ring whose 4-sample groups are decoded at S4 only when needed (lines 101-104, 380-384); the header is loaded every sample at S3b (lines 88-89); the first block's history comes from the ring's physical end (lines 401-404) | A whole 16-sample decoded block per voice (layout, voice record offsets 4-36) | artefact (anomie). It shows only when RAM under a playing block is rewritten, or when the first filter is non-direct after an earlier sound | none |
+| O4a | Interpolation: >> 10 per term, the first three summed with a 16-bit wrap, the fourth added with a 16-bit clamp, bit 0 cleared | 0 | fullsnes matches the oracle on 126/126 chain probes. anomie's form (>> 11, wrap and clamp at 15 bits; lines 549-559) misses 14 of them | snes_spc's interpolation, ported verbatim (inventory) | hardware per fullsnes; undecided against anomie | none |
+| O4b | FIR: one 8-term sum of 16-bit words, >> 7, one clamp, no mask | 0 | anomie: 15-bit words (the 16-bit word >> 1), >> 6 per term, the first seven terms wrap at 16 bits, the newest clamps, then `& ~1` (lines 1029-1048). fullsnes gives the same (results.tsv) | The echo came from bsnes with fullsnes and is marked "derived" (inventory); the port's text was not read | artefact (both documents) | none |
+| O5 | Rate periods and offsets; the counter starts at 0 and steps before use | 0 | anomie "COUNTERS" (lines 198-245) matches the oracle for all 31 rates | snes_spc's rate tables (inventory) | hardware (documented); not oracle-only | none |
+| O6a | GAIN modes never move the phase | 0 | anomie: the attack → decay → sustain moves "happen even when ADSR mode is not selected" (line 697). fullsnes says the same (results.tsv) | Not determinable without the port's text | artefact (both documents) | none |
+| O6b | Decay moves to sustain when level >> 8 ≤ SL | 0 | anomie uses = SL (lines 694-695). Its = and the oracle's ≤ agree while the level decays from above: a step of at most 8 cannot skip a 256-wide band. They differ only when SL is raised above the level mid-decay (`sl-raised-at-200`). fullsnes's "level ≤ (SL+1)·`$100`" also stops on a level of exactly (SL+1)·`$100` | n/a | undecided (the documents disagree with each other) | none |
+| O6c | The bent increase is decided on the level | 0 | anomie decides on the pre-clamp value (lines 708-709), which is equivalent. fullsnes uses the clipped value (results.tsv) | n/a | hardware per anomie; undecided against fullsnes | none |
+| O7a | PMON: step + ((out(x−1) >> 5)·step >> 10), using voice x−1's output from the same sample | 0 | anomie lines 455-461 and 921, with the S3c output at line 92; fullsnes's product is the same | n/a | hardware (documented) | none |
+| O7b | The modulated step is capped at `$3FFF` | 0 | anomie caps the position at `$7FFF` instead (lines 459-461). fullsnes: "cropped" somewhere | n/a | undecided | none |
+| O8a | The main voice sum is not clamped | 0 | anomie clamps to 16 bits after each addition (line 55), and fullsnes does the same | Not among the inventory's rows; the port's text was not read | artefact (both documents) | none |
+| O8b | The echo input clamps the EON sum once, adds the feedback, then clamps | 0 | anomie clamps after each addition (lines 63-67) | As O4b | artefact (both documents) | none |
+| O8c | The echo store keeps bit 0 | 0 | anomie writes a 15-bit sample left-aligned and drops the low bit (lines 68-71). fullsnes: `& $FFFE` | As O4b | artefact (both documents) | none |
+| O9a | At power-on the register file is 0, except FLG `$E0` | 0 | anomie: most registers are uninitialized, the values differ between chips, and they are kept over reset (lines 574-576) | n/a | undecided: no value is the hardware's, and the oracle's zeros are a choice | none |
+| O9b | FLG acts as `$E0`; ENDX 0; noise `$4000`; counter 0 | 0 | anomie lines 578-583, 938-939 and 203-204. fullsnes gives ENDX `$FF` | n/a | hardware per anomie | none |
+| O9c | A voice never keyed on reads no BRR and never sets ENDX | 0 | anomie: voices run even when keyed off, so after power-on ENDX bits "may have been set by BRR decoding" (lines 406, 581-583) | The "stopped" byte is 1 at power-on (layout, voice offset 71) | artefact (anomie) | none |
+| O10a | An end block without the loop bit stops the voice's decoding | 0 | anomie: decoding never stops. A block with the end bit always continues at the loop address, and a clear loop bit only releases the envelope (lines 406-420). fullsnes says the same | The "stopped" byte (voice offset 71) is set by an end-without-loop block | artefact (both documents) | none |
+| O10b | The crossing sample re-decodes the ended block | 0 | This follows from O10a's stop inside a whole-block buffer. In anomie the next block is the loop block | The layout's "this same address" rule (voice offset 0) | artefact | none |
+| O10c | The loop word is read from the directory at key-on only | 0 | anomie: SRCN and DIR are used when the voice "afterwards loops or is keyed on" (lines 633-635, 972-974), and S2 loads the pointer on a loop (lines 81-83) | Each voice keeps its loop address (voice offset 2) | artefact (both documents) | none |
+| O10d | ENDX is set after the output of the sample that plays past the end block | 0 | anomie sets ENDX when the end block is decoded, "at the START of decoding" (line 892), readable at S7 (line 898). Decoding runs ahead of playback through the ring (lines 417-420) | With a whole-block buffer, the end is known only at the crossing | artefact (anomie) | none |
+| O10e | An ENDX write before a sample loses to that sample's crossing | 0 | anomie: a write up to 2 cycles before S7 wins (lines 900-901) | The whole-sample call (O1a) | the boundary artefact of O1a | none |
+| O11a | FLG bit 7 acts once per write | 0 | anomie treats it as a level that acts every sample at each voice's S3c until it is rewritten (lines 814-826, 879-880). fullsnes's change-flag note fits the oracle (results.tsv) | Applied in `SDsp::write`; the layout has no pending flag | undecided (the documents disagree) | none |
+| O11b | FLG bit 7 mutes the output | 0 | anomie: under a soft reset, "echo processing still continues, and any remaining echo data will continue to echo and generate samples" (lines 848-851), and the mute is bit 6 (lines 857-858). fullsnes also mutes on bit 6 only | n/a | artefact (both documents) | none |
+| O11c | The soft reset zeroes every level at the write, so ENVX reads 0 before the next sample. Only `SDsp::read` sees this | 0 | anomie checks FLG bit 7 at each voice's S3c (lines 879-880) and updates ENVX at S9 (lines 728-729) | The port applied it at the write ("Not in the block" above) | artefact, kept because the frozen block has no pending-reset field | none |
+| S1 | At SPC700 reset, A = X = Y = SP = 0 and N V H Z C = 0 | 0 | fullsnes gives only P = B = I = 0. V and H reach uploaded code through the IPL handoff ("as found"). No vector starts from reset | n/a | undecided | none |
+| I1 | IPL protocol: the kick bounds; the second sample; the acknowledgement as port 0 resampled; the zero-fill order, with `$0001` cleared then overwritten and `$0000` kept; C = 1 at the handoff; SP kept through `$FFC9`; the registers at a store | 0 | The program equals the original firmware byte for byte ([IPL clean-room record](#ipl-clean-room-record)), and the core's instruction results match all 256 000 SingleStepTests vectors. Each behaviour follows from the listing in `ipl_rom`'s comment: the bounds from `bpl` on y − p, the resample from `movw ya,$F4` | The oracle ran the original bytes on that core | hardware (the firmware's own behaviour) | none |
+| I2 | The IPL cycle figures: every "at or before" bound and every latency | 0 | Sampling instant: the oracle applies a CPU-side write before the first step that starts at or after it, so a port is sampled at the start of the reading instruction. The vectors' bus logs (1000/1000 per opcode) put the read on the instruction's 3rd cycle for `mov y,dp` (EB), `cmp y,dp` (7E) and `mov a,dp` (E4), on the 4th for `cmp dp,#imm` (78), and on the 3rd and 5th for `movw ya,dp` (BA): two instants where the specification has one. Writes land on the last cycle (8F, CB, C4, D7), as the oracle prints them, except `movw dp,ya` (DA), which writes the low byte one cycle before the high. Absolute figures: the SPC700 clock comes from the S-DSP's input clock, observed between 24 592 800 and 24 645 600 Hz (anomie lines 8-13), so the SPC700 cycle on which a CPU-side write lands is not a hardware constant. Distances inside the SPC700 (C+12, C+19, the 7-, 9- and 11-cycle loops) are fixed by the firmware and the cycle table | `Spc700::step` executes one whole instruction, and the trace driver applies writes before it | artefact for the sampling instants (each bound moves later by the read's offset) and for `movw`'s split; the loop distances are hardware-derived | none: a bus-cycle core would change `Spc700::step`'s contract and every step table, with no row to check it |
+
+Not listed: what the SingleStepTests vectors pin (the SPC700 corners), and
+what the documents and the oracle agree on (the Constants table marked
+"documented; oracle-confirmed"). Neither is oracle-only.
+
+Commands this section relies on (`D` is the scratch copy's
+`target/debug/deps`):
+
+```sh
+cargo tree --offline -i slopgb-snes-apu                     # slopgb-core is a dependent
+grep -n slopgb_snes_apu crates/slopgb-core/src/lib.rs        # 36, 44, 49: state, StateError, Reader/Writer only
+SLOPGB_REQUIRE_ROMS=1 SLOPGB_GBTR_CENSUS=base.tsv \
+  cargo test --offline -p slopgb-core --test gbtr            # 232 passed, 2 ignored
+# scratch copy: panic!() first in SDsp::{read,write,sample}, Spc700::step, ipl_rom
+SLOPGB_REQUIRE_ROMS=1 SLOPGB_GBTR_CENSUS=mut.tsv \
+  cargo test --offline -p slopgb-core --test gbtr            # 232 passed, 2 ignored
+diff <(sort base.tsv) <(sort mut.tsv)                        # empty
+SLOPGB_REQUIRE_ROMS=1 cargo test --offline -p slopgb-core \
+  --test mooneye --test sgb_bootrom --test savestate_migration   # 94, 1, 8 passed
+for f in $D/gbtr-<hash> $D/libslopgb_snes_apu-*.rlib; do   # 0, then 5
+  python3 -I -c "import sys; print(open(sys.argv[1], 'rb').read().count(b'census mutation'))" $f; done
+find test-roms ~/.cache/slopgb-test-rom-src -iname '*.sfc' -o -iname '*.smc' -o -iname '*.spc'   # nothing
+ls ~/.cache/slopgb-test-rom-src/SameSuite/sgb                # command_mlt_req*.asm only
+python3 -I -c "
+import json, collections
+for op in ['78', 'eb', '7e', 'e4', 'ba', '8f', 'cb', 'c4', 'd7', 'da']:
+    d = json.load(open(f'$HOME/.cache/slopgb-evidence/spc700-singlestep/v1/{op}.json'))
+    print(op, collections.Counter(tuple(c[2] for c in t['cycles']) for t in d))
+"                                                            # one bus pattern per opcode, 1000 each
+```
 
 ## IPL clean room
 

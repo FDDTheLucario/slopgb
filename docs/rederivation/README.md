@@ -278,7 +278,7 @@ hardware evidence today. They are the honest remainder of "derived".
 | RP bit 4 on CPU CGB E | no row | one read on hardware |
 | AGB WRAM and OBJ palette RAM statistics | one capture each, published only inside gambatte source | independent captures |
 | The DMG logo tile-map rows left out of post-boot VRAM | the rows that need it are judged against emulator-rendered reference PNGs | hardware photos of those ROMs |
-| S-DSP per-sample ordering | no hardware vector set in this tree | a register-log / sample vector set |
+| S-DSP per-sample ordering; the S-DSP items where anomie's document (and fullsnes) contradict the oracle: KON/KOFF poll, FIR and mix arithmetic, end-without-loop, FLG bit 7's mute ([snes-audio](snes-audio.md#de-bias-rom-source-analysis)); the IPL's port-sampling instants | no hardware vector set and no test ROM in this tree | a register-log / sample vector set; a capture of the APU port bus |
 
 ## Execution order
 
