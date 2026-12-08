@@ -676,6 +676,43 @@ fn sgb_waiting_starts_on_both_lines_low_from_any_level() {
     assert_eq!(j.take_sgb_packet(), None, "no start, no packet");
 }
 
+/// After a stop slot, good or bad, no start is taken until the lines have
+/// been back at Space: `$00` straight after the stop slot, or after another
+/// low level, starts nothing; once at Space, a start from a data level is
+/// taken as usual (R32).
+#[test]
+fn sgb_no_start_after_a_stop_slot_until_space() {
+    let p = sgb_cmd(0xD1, &[7]);
+    let after_stop = |stop: u8, mid: &[u8]| {
+        let mut j = sgb_joypad();
+        sgb_head(&mut j, &p, 128);
+        j.write(stop);
+        while j.take_sgb_packet().is_some() {}
+        for &v in mid {
+            j.write(v);
+        }
+        j.write(0x30);
+        sgb_bits(&mut j, &p, 0);
+        j.write(0x20);
+        j.write(0x30);
+        j.take_sgb_packet()
+    };
+    let held: [&[u8]; 4] = [&[0x00], &[0x10, 0x00], &[0x20, 0x00], &[0x00, 0x20, 0x00]];
+    let freed: [&[u8]; 3] = [&[0x30, 0x00], &[0x30, 0x20, 0x00], &[0x00, 0x30, 0x00]];
+    for stop in [0x20, 0x10] {
+        for mid in held {
+            assert_eq!(after_stop(stop, mid), None, "${stop:02X} then {mid:02X?}");
+        }
+        for mid in freed {
+            assert_eq!(
+                after_stop(stop, mid),
+                Some(p),
+                "${stop:02X} then {mid:02X?}"
+            );
+        }
+    }
+}
+
 /// 127 bits and a 0 are 128 bits with no stop slot yet: nothing delivered
 /// (R31); a start in the stop slot restarts (R21).
 #[test]
@@ -836,10 +873,31 @@ fn sgb_port_state_round_trips_mid_command_and_mid_packet() {
     assert_eq!((&cmd[..16], &cmd[16..]), (&first[..], &second[..]));
 }
 
+/// The third byte after the bit index is the receiver's latch: 0 (held)
+/// straight after a stop slot with the lines still low, as the oracle saves
+/// it (R33), so a loaded state still ignores a start there.
+#[test]
+fn sgb_port_state_keeps_the_receivers_hold() {
+    let p = sgb_cmd(0xD1, &[7]);
+    let mut j = sgb_joypad();
+    sgb_head(&mut j, &p, 128);
+    j.write(0x20);
+    let mut w = crate::state::Writer::new();
+    j.write_state(&mut w);
+    assert_eq!(w.into_vec()[5 + 112 + 2..][..3], [0, 0, 0]);
+    let mut t = round_trip(&j, u16::MAX);
+    while t.take_sgb_packet().is_some() {}
+    t.write(0x00);
+    t.write(0x30);
+    sgb_bits(&mut t, &p, 0);
+    t.write(0x20);
+    assert_eq!(t.take_sgb_packet(), None, "no start before Space");
+}
+
 /// The stream layout, written by hand: a 112-byte command buffer holding
 /// the assembled packets and then the packet being received, its bit index
-/// (u16), three bytes the receiver does not need, receiving, waiting for the
-/// stop slot, the player count (1-4), the player, then (from v8) the
+/// (u16), two unused bytes, the receiver's latch (1 free), receiving, waiting for
+/// the stop slot, the player count (1-4), the player, then (from v8) the
 /// mailbox count and packets.
 #[test]
 fn sgb_port_reads_the_stream_layout() {

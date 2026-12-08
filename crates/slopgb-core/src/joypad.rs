@@ -77,16 +77,19 @@ const START: u8 = 0x00;
 const DATA0: u8 = 0x20;
 const P15: u8 = 0x20;
 
-/// The ICD2's packet receiver, clocked by changes of the P14/P15 lines. A
-/// level is sampled when the lines leave Space (either line falling from
-/// both high): Data0 or Data1 is the next bit, Start restarts, and after 128
-/// bits the sample is the stop slot. Sampling on every change would take
-/// bits on Data1 -> Data0 and on Start -> Data, which the oracle rows R14,
-/// R15, R17 and R18 show it does not; sampling on the return to Space would
-/// miss a stop slot held low, which R16 accepts. While waiting for a start
-/// the start is a level instead: both lines low, from any other level
-/// (R23-R28). The ICD2's internals are undocumented, so this is the
-/// structure those rows force (docs/rederivation/sgb-hle.md, Receiver).
+/// The ICD2's packet receiver, clocked by changes of the P14/P15 lines. It
+/// takes at most one level per pulse: the first write that leaves Space
+/// (both lines high) is taken, Data0 or Data1 as the next bit, Start as a
+/// restart, the 129th as the stop slot, and nothing more until the lines are
+/// back at Space. Taking every change would take bits on Data1 -> Data0 and
+/// on Start -> Data, which the oracle rows R14, R15, R17 and R18 show it does
+/// not; taking the return to Space would miss a stop slot held low, which
+/// R16 accepts. While waiting for a start only Start is a level: a data
+/// level is not taken and leaves the receiver free, so Data -> Start starts
+/// (R23-R28), but the stop slot was taken, so a start straight after it,
+/// with no Space between, is not (R32). The ICD2's internals are
+/// undocumented, so this is the structure those rows force
+/// (docs/rederivation/sgb-hle.md, Receiver).
 #[derive(Clone, Default)]
 struct Receiver {
     /// Data bits taken into `shift` this packet (0-128), `None` while
@@ -94,6 +97,9 @@ struct Receiver {
     taken: Option<u8>,
     /// The packet's 128 bits, LSB of byte 0 first.
     shift: [u8; SGB_PACKET_BYTES],
+    /// A level was taken and the lines have not been at Space since (the
+    /// receiver is held, not free): no other is taken until they are.
+    in_pulse: bool,
 }
 
 /// What one P1 write did to the receiver.
@@ -115,19 +121,17 @@ impl Receiver {
         self.shift = [0; SGB_PACKET_BYTES];
     }
 
-    /// Sample the write that takes the lines from `old` to `new` (both
-    /// masked to bits 4-5).
-    fn sample(&mut self, old: u8, new: u8) -> Option<Received> {
-        let Some(n) = self.taken else {
-            if new == START && old != START {
-                self.restart();
-                return Some(Received::Start { cut: false });
-            }
-            return None;
-        };
-        if old != SPACE || new == SPACE {
+    /// Sample a write that leaves the lines at `new` (masked to bits 4-5).
+    fn sample(&mut self, new: u8) -> Option<Received> {
+        if new == SPACE {
+            self.in_pulse = false;
             return None;
         }
+        if self.in_pulse || (self.taken.is_none() && new != START) {
+            return None;
+        }
+        self.in_pulse = true;
+        let n = self.taken.unwrap_or(0);
         if new == START {
             self.restart();
             return Some(Received::Start { cut: n > 0 });
@@ -191,7 +195,7 @@ impl SgbPort {
         if old & P15 == 0 && new & P15 != 0 {
             self.player = (self.player + 1) & self.mode;
         }
-        match self.receiver.sample(old, new) {
+        match self.receiver.sample(new) {
             Some(Received::Start { cut }) => {
                 // Oracle only (A09-A17): a packet cut after a bit, or lost
                 // to a bad stop, drops the command being assembled.
@@ -326,10 +330,10 @@ impl Sgb {
         }
         w.bytes(&buf);
         w.u16(index as u16);
-        // Three bytes this port keeps no state for: 0 and 0 in every state
-        // the oracle wrote, then a flag the receiver takes from the select
-        // lines instead. Written as a fresh port's, skipped on read.
-        w.bytes(&[0, 0, 1]);
+        // Two bytes this port keeps no state for (0 in every state the oracle
+        // wrote; skipped on read), then whether the receiver is free to take
+        // a level: 0 inside a pulse (probe R33, the oracle's saved states).
+        w.bytes(&[0, 0, u8::from(!p.receiver.in_pulse)]);
         w.bool(p.receiver.taken.is_some());
         w.bool(p.receiver.taken == Some(PACKET_BITS));
         w.u8(p.mode + 1); // the player count, 1-4
@@ -350,7 +354,8 @@ impl Sgb {
         let mut buf = [0u8; COMMAND_PACKETS * SGB_PACKET_BYTES];
         r.bytes_into(&mut buf)?;
         let index = usize::from(r.u16()?);
-        r.skip(3)?;
+        r.skip(2)?;
+        let in_pulse = !r.bool()?;
         let receiving = r.bool()?;
         let at_stop = r.bool()?;
         let mode = r.u8()?.checked_sub(1).filter(|&m| m < 4).ok_or(Truncated)?;
@@ -379,6 +384,7 @@ impl Sgb {
         p.receiver = Receiver {
             taken,
             shift: chunks.next().unwrap_or_default(),
+            in_pulse,
         };
         (p.mode, p.player) = (mode, player);
         p.mailbox.clear();

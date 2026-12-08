@@ -184,37 +184,49 @@ two bits of a write matter (R30). The four levels are Space `(1,1)`, Start
 `(0,0)`, Data0 `(0,1)` (P14 low) and Data1 `(1,0)` (P15 low), as Pan Docs
 `SGB_Command_Packet.md` assigns them. The receiver is either Waiting (at
 power-on and after every stop slot) or Receiving with n bits taken
-(0 ≤ n ≤ 128).
+(0 ≤ n ≤ 128), and either free or held: taking a level holds it, and only
+the lines at Space free it (free at power-on).
 
 | State | Write | Effect |
 |---|---|---|
-| Waiting | the lines become `(0,0)` from any other level | Receiving, n = 0 |
-| Waiting | any other write | none |
-| Receiving | Space → Start | if n ≥ 1, the pending multi-packet command is dropped; n = 0 |
-| Receiving, n < 128 | Space → Data | bit n of the buffer = 1 for Data1, 0 for Data0 (byte n / 8, bit n mod 8: LSB first); n + 1 |
-| Receiving, n = 128 | Space → Data0 | the 16 bytes go to the command processor; Waiting |
-| Receiving, n = 128 | Space → Data1 | the bytes are discarded and the pending multi-packet command is dropped; Waiting |
-| Receiving | any write that does not leave Space | none |
+| any | the lines become Space | free |
+| held | any other write | none |
+| Waiting, free | the lines become `(0,0)`, from any level | Receiving, n = 0; held |
+| Waiting, free | a data level | none (the receiver stays free) |
+| Receiving, free | Start | if n ≥ 1, the pending multi-packet command is dropped; n = 0; held |
+| Receiving, free, n < 128 | Data | bit n of the buffer = 1 for Data1, 0 for Data0 (byte n / 8, bit n mod 8: LSB first); n + 1; held |
+| Receiving, free, n = 128 | Data0 | the 16 bytes go to the command processor; Waiting; held |
+| Receiving, free, n = 128 | Data1 | the bytes are discarded and the pending multi-packet command is dropped; Waiting; held |
 
-The mechanism in hardware terms: a level is sampled at the instant the line
-pair leaves Space, that is on the edge of "either line low" (a NAND of the
-two lines), into a two-bit latch decoded as start, 0 or 1; a 7-bit counter
-and a 128-bit shift register take the data, and the 129th sample is compared
-with 0. Why this structure: sampling on every change would take bits on
-Data1 → Data0 and Data0 → Data1 and on leaving Start, and R14, R15, R17 and
-R18 show it does not; sampling on the return to Space would not accept a
-stop slot held low, and R16 does. An edge-triggered sample of "not Space" is
-the smallest structure that gives exactly those rows, and it agrees with Pan
-Docs' note that pulses and spaces of two M-cycles are received. The ICD2's
-internals are not documented (no die image is in the evidence set), so this
-is the structure the rows force, not one read from silicon.
+While Receiving every level taken holds the receiver, so "free" there is
+"the previous write was Space": a level is taken on the write that leaves
+Space and on no other.
 
-While Waiting the start condition is a level ("both lines low", from Data
-as well as from Space, R23-R28), while Receiving it is the edge (R19, R20,
-R29). The rows force both. Pan Docs documents only the start from Space
-("setting JOYP bits 4 and 5 both to 0; this will reset and start the ICD2
-packet receiving circuit"); which other transitions start a packet is
-oracle only.
+The mechanism in hardware terms: a set-reset latch, set by taking a level
+and reset by both lines high, lets the receiver take one level per pulse.
+While Receiving a level is taken at the instant the line pair leaves Space,
+that is on the edge of "either line low" (a NAND of the two lines), into a
+two-bit latch decoded as start, 0 or 1; a 7-bit counter and a 128-bit shift
+register take the data, and the 129th level is compared with 0. Why this
+structure: taking
+every change would take bits on Data1 → Data0 and Data0 → Data1 and on
+leaving Start, and R14, R15, R17 and R18 show it does not; taking the return
+to Space would not accept a stop slot held low, and R16 does. While Waiting
+the receiver takes only Start, as a level: a data level is not taken, the
+latch stays free, and Data → Start starts (R23-R28); the stop slot is taken,
+so a start written straight after it with no Space between is not, however
+long the lines stay low (R32). The oracle saves the latch (R33), so the hold
+is state, not a by-product of comparing old and new levels. It agrees with
+Pan Docs' note that pulses and spaces of two M-cycles are received. The
+ICD2's internals are not documented (no die image is in the evidence set),
+so this is the structure the rows force, not one read from silicon.
+
+So a start is "both lines low" taken while free: while Waiting from Data as
+well as from Space (R23-R28) but not from the stop slot's own level (R32);
+while Receiving only on leaving Space (R19, R20, R29). Pan Docs documents
+only the start from Space ("setting JOYP bits 4 and 5 both to 0; this will
+reset and start the ICD2 packet receiving circuit"); which other
+transitions start a packet is oracle only.
 
 The drop of the pending command on a start after one or more bits (A10-A13,
 A17; not after zero bits, A14, A16) and on a 1 in the stop slot (A09) is
@@ -376,7 +388,7 @@ the rows after it the other.
 |---|---|---|
 | Levels, start, LSB-first bits, stop 0 | Pan Docs `SGB_Command_Packet.md`; R01 | documented |
 | Sampling on leaving Space only | R13-R20 | oracle only (two-sided over the rows) |
-| Level start while Waiting | R23-R29 | oracle only |
+| Level start while Waiting; no start after a stop slot until Space | R23-R29, R32, R33 | oracle only |
 | Stop 1 discards; no stop, no delivery | R02-R04, R21, R22 | oracle only |
 | Packet count from the header, no timeout | Pan Docs packet format; A01-A03, A08 | documented, pinned by the oracle |
 | Length 0 = 1 | A04 | oracle only |
@@ -408,7 +420,7 @@ the rows after it the other.
 
 | Behaviour | What would settle it |
 |---|---|
-| Sampling only on leaving Space; level start while Waiting | an SGB run of a ROM sending R14-R20 and R23-R29 style sequences, then a visible PAL01 |
+| Sampling only on leaving Space; level start while Waiting; the hold after a stop slot | an SGB run of a ROM sending R14-R20, R23-R29 and R32 style sequences, then a visible PAL01 |
 | Stop 1 discards; length 0 = 1; the `$F1` mask | an SGB run: P1(PAL01) then nothing; a length-0 PAL01; `$FD`/`$F2` headers before a PAL01 |
 | Drop of the pending command on a malformed packet | an SGB run: a 2-packet ATTR_BLK's first packet, a malformed packet, then a PAL01 (both outcomes are visible) |
 | Mode-2 entry from 2 players and exit | MLT_REQ reads on an SGB, extending `command_mlt_req` with M02-M06, M15, M16 |
@@ -462,13 +474,14 @@ picture or settled by oracle state files:
 | Character rows kept with no reader | `CHAR_ROW_BUFFERS` = 4, the ICD2's row buffers | fullsnes; unobservable |
 | Border | over the picture (Pan Docs "will cover the Game Boy window"); backdrop = shared colour 0 ("Color 0 Restriction"); tiles past $FF draw nothing; palette number AND 3 (4-7 are the uploaded four; `enhanced_game_border_loads_and_renders_end_to_end` draws with 0) | unobservable here |
 | The game's border shows and snapshots | once both CHR_TRN and PCT_TRN have landed | unobservable here |
+| A border installed from a user BIOS (`install_border`) | starts a cross-fade, as a border transfer does (`docs/hardware-state/sgb.md`, Boot intro & cross-fade) | unobservable: `obs_trace` takes no BIOS, the BIOS border locator finds nothing, and the fade draws only on the border surface (a CHR_TRN + PCT_TRN run and the same run with no-op headers give the same 40 frames of picture and line hashes, oracle and this tree, `sgb` and `sgb2`) |
 
-Save state: the stream keeps its v36 layout, recovered from oracle
+Save state: the SGB portions keep their layout, recovered from oracle
 `--save-at` files (probe ROMs diffed field by field). Joypad port: a
 112-byte command buffer (assembled packets, then the packet being
-received), its `u16` bit index, three bytes this port does not need (0, 0,
-and a flag taken here from the select lines), receiving, waiting for the
-stop slot, the player count 1-4, the player, then from v8 a `u8` mailbox
+received), its `u16` bit index, two bytes this port does not need (0 and 0), the
+receiver's latch (1 free, 0 held: R33), receiving, waiting for the stop
+slot (the oracle leaves it 1 after a bad stop, which the reader ignores), the player count 1-4, the player, then from v8 a `u8` mailbox
 count and its packets. View: 16 `u32` palette colours, the 360-byte
 attribute map, the mask, 23 040 shades, the pending capture as an optional
 `u8` (`Transfer`'s tags 0-7), the `u32` capture window (v9 on), system
@@ -484,7 +497,14 @@ packets, multi-packet commands, `_TRN` transfers with BGP flips, raw P1
 writes and reads, each on `sgb` and `sgb2`, trace-identical to the oracle
 and state-identical apart from port bytes the reader ignores; 122 oracle
 states saved at random instants of 61 of them load and trace on
-identically for 20 frames.
+identically for 20 frames. After the R32 fix: the R32 probe ROMs (29, both
+models), 250 further fuzz ROMs whose packets are followed half the time by
+0-3 raw writes with no Space first, trace-identical on `sgb` and `sgb2`;
+in the oracle's states saved after each of R33's 1050 writes the port's
+portion (buffer, index, the three bytes, flags, players, mailbox count)
+equals this tree's but for that stop-slot byte after the bad stop; oracle states saved at
+the stop slots of R32 and R33 and at 240 random instants of the fuzz ROMs
+load and trace on identically.
 
 ## Tasks
 

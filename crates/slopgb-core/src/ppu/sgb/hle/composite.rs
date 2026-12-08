@@ -104,8 +104,9 @@ impl SgbView {
     /// Install a border taken from a user-supplied BIOS: two 4096-byte tile
     /// banks (the second may be empty) and a 2176-byte map-and-palette
     /// payload, in the formats of [`BorderSnapshot`]. Returns whether it was
-    /// accepted (a mis-sized payload is not). Called by
-    /// `Ppu::sgb_install_border`.
+    /// accepted (a mis-sized payload is not); an accepted one replaces the
+    /// shown border, so it starts a cross-fade as a border transfer does.
+    /// Called by `Ppu::sgb_install_border`.
     pub(in crate::ppu) fn install_border(&mut self, chr0: &[u8], chr1: &[u8], pct: &[u8]) -> bool {
         if chr0.len() != TRN_BYTES
             || !(chr1.is_empty() || chr1.len() == TRN_BYTES)
@@ -119,6 +120,7 @@ impl SgbView {
         h.border_tiles[TRN_BYTES..][..chr1.len()].copy_from_slice(chr1);
         h.border_map.copy_from_slice(pct);
         (h.tiles_landed, h.map_landed) = (true, true);
+        self.fade_pending = true;
         true
     }
 }

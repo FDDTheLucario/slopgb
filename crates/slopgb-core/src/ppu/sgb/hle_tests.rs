@@ -542,6 +542,18 @@ fn the_games_border_needs_tiles_and_map() {
     assert!(t.install_border(&[0; 4096], &[], &[0; 2176]));
 }
 
+/// A border installed from a user BIOS replaces the shown one, so it
+/// cross-fades as a border transfer does; a rejected payload changes
+/// nothing (docs/hardware-state/sgb.md, Boot intro & cross-fade).
+#[test]
+fn a_bios_border_install_cross_fades() {
+    let mut s = SgbView::new();
+    assert!(!s.install_border(&[0; 4096], &[], &[0; 2175]));
+    assert!(!s.fade_pending, "rejected");
+    assert!(s.install_border(&[0; 4096], &[], &[0; 2176]));
+    assert!(s.fade_pending, "installed");
+}
+
 /// A BIOS title table entry, picked by the title's byte sum, colours every
 /// palette; an empty table changes nothing.
 #[test]

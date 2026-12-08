@@ -30,6 +30,8 @@ R28	receiver	P1(PAL01), w:20,00,30, then 128 bits + stop	fb	applied	after a bad 
 R29	receiver	PRE, then w:00,30,10,00,30, then 128 bits + stop without start	fb	not applied	reception running: Data to Start is no restart
 R30	receiver	PRE with every write OR $CF	fb	= PRE	only bits 4-5 drive the lines
 R31	receiver	P(PAL01) with bits 7-8 (0,1) written w:20,10,30, so 127 bits, then w:20,30	fb	not applied	the 0 is the 128th bit: no stop slot, no delivery
+R32	receiver	PRE, P(PAL01') or P1(PAL01') with no w:30 after the stop slot, then one of w:00 / 10,00 / 20,00 / CF,00 / 00,10,00 / 00,20,00 / 10,20,00 / W2 then 00, then w:30, a second PAL01's 128 bits + stop (no start of its own); the same with w:30 first (30,00 / 30,10,00 / 30,20,00 / FF,00 / 00,30,00); sgb and sgb2	fb	second PAL01 not applied without a Space first, applied with one (all, both models)	after a stop slot, good or bad, no start until the lines are back at Space
+R33	receiver	saved state after each of 1050 P1 writes: starts, bits, a good and a bad stop slot, R32 sequences, data levels while waiting (oracle --save-at)	state: the third byte after the port's bit index	0 from a taken level (start, bit, stop slot) until the lines are at Space, then 1; a data level while waiting leaves it 1	the receiver's hold latch is saved state
 A01	assembly	PRE P(ATTR_BLK len 2) P(PAL01')	fb	= ATTR_BLK alone	header length counts packets
 A02	assembly	PRE P(ATTR_BLK len 2) P(PAL01') P(PAL01')	fb	= ATTR_BLK then PAL01'	the 2nd packet completes the command
 A03	assembly	PRE P(ATTR_BLK len 2) W8 or W30 P(PAL01')	fb	PAL01' swallowed	no timeout
