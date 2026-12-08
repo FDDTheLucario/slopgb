@@ -846,8 +846,16 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
 /// 16-bit inc/dec unit puts a value on the address bus that the DMG OAM
 /// corruption bug (Pan Docs "OAM Corruption Bug") reacts to, through
 /// [`Bus::tick_addr`] with that value.
-fn push_internal_cycle(_cpu: &Cpu, _bus: &mut impl Bus, _op: u8) {
-    todo!("rederive: small-items")
+///
+/// In every case the inc/dec unit drives SP's value: CALL and RST
+/// pre-decrement SP for the push (gbctr: M-cycle 4 of CALL, 2 of RST,
+/// `SP ← SP - 1`), which Pan Docs counts as one of a push's two glitched
+/// writes; LD SP,HL moves HL into SP through the unit (gbctr: M-cycle 2).
+/// No row pins it: blargg `oam_bug` passes with any one of the three as a
+/// plain internal cycle. Oracle only, settled by a DMG ROM dumping OAM
+/// after each of them with SP or HL in OAM during mode 2.
+fn push_internal_cycle(cpu: &Cpu, bus: &mut impl Bus, _op: u8) {
+    bus.tick_addr(cpu.regs.sp);
 }
 
 /// CB-prefixed rotate/shift table: 0=RLC 1=RRC 2=RL 3=RR 4=SLA 5=SRA 6=SWAP

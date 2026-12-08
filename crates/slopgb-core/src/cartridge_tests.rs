@@ -1012,3 +1012,83 @@ fn mbc2_read_drives_the_merged_byte() {
     c.write_ram(0xA000, 0x05);
     assert_eq!(c.read_ram(0xA000, 0x30), (0x35, true));
 }
+
+// --- Mapper detection tables (docs/rederivation/small-items/*.tsv) ---
+
+/// MBC30 = the MBC3-type chip with a ROM or RAM the 7-bit ROM bank / 32 KiB
+/// RAM MBC3 cannot address (Pan Docs "MBC30": 4 MiB ROM, 64 KiB RAM).
+/// Rows of mbc3-bank-width.tsv: (padded ROM KiB, RAM KiB) -> 8-bit ROMB.
+#[test]
+fn mbc30_detection_table() {
+    for (rom_kib, ram_kib, mbc30) in [
+        (1024, 0, false),
+        (1024, 8, false),
+        (1024, 32, false),
+        (1024, 64, true),
+        (2048, 32, false),
+        (2048, 64, true),
+        (2048, 128, true),
+        (4096, 0, true),
+        (4096, 8, true),
+        (4096, 32, true),
+    ] {
+        assert_eq!(
+            detect_mbc30(rom_kib * 1024, ram_kib * 1024),
+            mbc30,
+            "{rom_kib} KiB ROM, {ram_kib} KiB RAM"
+        );
+    }
+}
+
+/// MBC1M = an 8 Mbit dump in which two or more of the four 256 KiB game
+/// slots (banks $00/$10/$20/$30, what mode 1's BANK2 selects; Pan Docs
+/// "MBC1M") start with a game header: the full logo at $0104. Rows of
+/// mbc1-multicart-detection.tsv.
+#[test]
+fn mbc1_multicart_detection_table() {
+    let logo_at = |rom: &mut Vec<u8>, bank: usize| {
+        let at = bank * ROM_BANK_SIZE + 0x104;
+        rom[at..at + NINTENDO_LOGO.len()].copy_from_slice(&NINTENDO_LOGO);
+    };
+    for (banks, logos, multicart) in [
+        (64, &[][..], false),
+        (64, &[0x00][..], false),
+        (64, &[0x10][..], false),
+        (64, &[0x30][..], false),
+        (64, &[0x00, 0x10][..], true),
+        (64, &[0x00, 0x20][..], true),
+        (64, &[0x20, 0x30][..], true),
+        (64, &[0x00, 0x10, 0x20, 0x30][..], true),
+        // Logos off the slot boundaries do not count.
+        (64, &[0x00, 0x08, 0x18][..], false),
+        // Not 8 Mbit: 4 Mbit and 16 Mbit images stay regular.
+        (32, &[0x00, 0x08, 0x10, 0x18][..], false),
+        (128, &[0x00, 0x10, 0x20, 0x30][..], false),
+    ] {
+        let mut rom = vec![0u8; banks * ROM_BANK_SIZE];
+        for &b in logos {
+            logo_at(&mut rom, b);
+        }
+        let len = rom.len();
+        assert_eq!(
+            detect_mbc1_multicart(&rom, len),
+            multicart,
+            "{banks} banks, logos {logos:02X?}"
+        );
+    }
+    // One logo byte off in the other slots: one game header, regular.
+    let mut rom = vec![0u8; 64 * ROM_BANK_SIZE];
+    for b in [0x00, 0x10, 0x20, 0x30] {
+        logo_at(&mut rom, b);
+        if b != 0 {
+            rom[b * ROM_BANK_SIZE + 0x133] ^= 1;
+        }
+    }
+    assert!(!detect_mbc1_multicart(&rom, rom.len()));
+    // A 768 KiB dump padded to 1 MiB is not an 8 Mbit image.
+    let mut rom = vec![0u8; 64 * ROM_BANK_SIZE];
+    for b in [0x00, 0x10, 0x20] {
+        logo_at(&mut rom, b);
+    }
+    assert!(!detect_mbc1_multicart(&rom, 48 * ROM_BANK_SIZE));
+}

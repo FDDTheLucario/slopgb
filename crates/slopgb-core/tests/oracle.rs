@@ -18,6 +18,9 @@ mod common;
 #[path = "oracle/trace.rs"]
 mod trace;
 
+#[path = "oracle/small_items.rs"]
+mod small_items;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -215,11 +218,20 @@ fn corpus_root() -> Option<PathBuf> {
 /// Run `check` on every ROM × model and fail listing every case that failed.
 fn check_all<'a>(
     roms: impl Iterator<Item = &'a PathBuf>,
+    check: impl FnMut(&Path, &str) -> Result<(), String>,
+) {
+    check_models(roms, &trace::MODELS.map(|(m, _)| m), check);
+}
+
+/// [`check_all`] on the named models only.
+fn check_models<'a>(
+    roms: impl Iterator<Item = &'a PathBuf>,
+    models: &[&str],
     mut check: impl FnMut(&Path, &str) -> Result<(), String>,
 ) {
     let mut failed = Vec::new();
     for rom in roms {
-        for (model, _) in trace::MODELS {
+        for &model in models {
             if let Err(e) = check(rom, model) {
                 failed.push(format!("{} [{model}]: {e}", rom.display()));
             }

@@ -2,11 +2,18 @@
 
 ## Serial
 
-Being re-derived ([rederivation/small-items.md](../rederivation/small-items.md)):
-the shift clock and the SC write semantics are removed. What stays:
+Re-derived from the DMG-CPU-B die trace ([rederivation/small-items.md](../rederivation/small-items.md),
+row tables in `docs/rederivation/small-items/serial-*.tsv`), `src/serial.rs`:
 
+- A free-running toggle halves a DIV-counter tap (bit 7; bit 2 in CGB mode with
+  SC bit 1); a bit shifts on its high-to-low transition while SC selects the
+  internal clock and bit 7 is set, so a transfer ends on the 16th tap fall after
+  its start. Every FF02 write resets the toggle and the bit counter; a toggle
+  that was high gives one shift to a running internal transfer (oracle only).
 - FF04 writes reach the serial within the cycle via `Serial::div_write` — the sampled tick would miss the fast clock's reset edge.
 - The pinning rows are mooneye `serial/boot_sclk_align-dmgABCmgb` and gambatte `serial/`.
+- The clock's save-state bytes (bit count, toggle, last DIV sample, bits sent)
+  are the layout every version has written.
 
 ## SGB joypad
 
@@ -22,7 +29,8 @@ the shift clock and the SC write semantics are removed. What stays:
 
 ## MBC30
 
-- MBC30 = an MBC3 cart with an 8-bit ROM-bank register and 8 RAM banks; its detection (`detect_mbc30`) is being re-derived ([rederivation/small-items.md](../rederivation/small-items.md)).
+- MBC30 = an MBC3 cart with an 8-bit ROM-bank register and 8 RAM banks. `detect_mbc30`: a ROM over 2 MiB or RAM over 32 KiB, which the MBC3 cannot address.
+- MBC1M (`detect_mbc1_multicart`): an 8 Mbit dump with the logo at $0104 in two or more of banks $00/$10/$20/$30.
 - mbc3-tester [Dmg] green.
 - Its [Cgb] reference PNG green contradicts the suite's own howto (asset defect, see `tests/gbtr/smallsuites.rs`).
 

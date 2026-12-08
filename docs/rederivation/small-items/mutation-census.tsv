@@ -1,0 +1,8 @@
+mutation	gbtr rows that fail	golden	mooneye	oracle fuzzer	reading
+serial: SC-write shift on a high toggle removed	0	same	pass	oracle_serial_fuzz: 5 of 64 cases differ	unobserved by the corpus; oracle only
+serial: DIV-write tap edge removed	5 (gambatte serial start_late_div_write_wait_read_if_2b dmg+cgb, _4 dmg+cgb, start83_late_div_write_wait_read_if_2b cgb)	not run	not run	not run	pinned
+OAM: line-start write glitch removed	1 (age oam-write-dmgC [Dmg])	not run	not run	not run	pinned one-sided; operands oracle only
+OAM: CALL internal cycle as a plain cycle	0 (blargg_oam_bug only)	not run	not run	not run	no blargg row; oracle only
+OAM: RST internal cycle as a plain cycle	0 (blargg_oam_bug only)	not run	not run	not run	no blargg row; oracle only
+OAM: LD SP,HL internal cycle as a plain cycle	0 (blargg_oam_bug only)	not run	not run	not run	no blargg row; oracle only
+OAM: read-increase row guard widened to rows 2-19	not run (README Probes: guard removed moves no row)	same (README)	pass (README)	oracle_oam_bug_fuzz: 35 of 64 cases differ	oracle only; the fuzzer pins it

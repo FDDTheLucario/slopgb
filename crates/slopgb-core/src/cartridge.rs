@@ -338,16 +338,35 @@ enum RamTarget {
 /// types 0x01-0x03 with the padded ROM image; `orig_len` is the dump size
 /// *before* power-of-two padding. The header cannot tell a multicart from a
 /// plain MBC1, so this decides from the image layout.
-fn detect_mbc1_multicart(_rom: &[u8], _orig_len: usize) -> bool {
-    todo!("rederive: small-items")
+///
+/// An MBC1M compilation is a 1 MiB board whose mode-1 BANK2 picks one of
+/// four 256 KiB games (Pan Docs "MBC1M"), and each game starts with its
+/// own header. So: an 8 Mbit dump in which two or more of those four slots
+/// (banks $00, $10, $20, $30) hold the logo at $0104. A single header is
+/// an ordinary game, whatever its size. mooneye `emulator-only/mbc1/
+/// multicart_rom_8Mb` (logos in every bank) needs the MBC1M wiring and
+/// `rom_8Mb` (one) the regular one.
+fn detect_mbc1_multicart(rom: &[u8], orig_len: usize) -> bool {
+    const SLOT: usize = 0x40000;
+    if orig_len != 4 * SLOT {
+        return false;
+    }
+    let headers = (0..4)
+        .filter(|&n| rom[n * SLOT + 0x104..n * SLOT + 0x134] == NINTENDO_LOGO)
+        .count();
+    headers >= 2
 }
 
 /// Whether an MBC3-type cartridge is the MBC30 chip (8-bit ROM bank
 /// register, up to 4 MiB ROM / 64 KiB RAM; Pan Docs "MBC3"). Called once
 /// from the header decode for cartridge types 0x0F-0x13 with the padded
 /// ROM length and the RAM length from the header.
-fn detect_mbc30(_rom_len: usize, _ram_len: usize) -> bool {
-    todo!("rederive: small-items")
+///
+/// The MBC3 addresses 2 MiB of ROM (7-bit bank) and 32 KiB of RAM (four
+/// banks); a board with more than either can only carry the MBC30. The
+/// mbc3-tester ROM (4 MiB) reads all 256 banks.
+fn detect_mbc30(rom_len: usize, ram_len: usize) -> bool {
+    rom_len > 128 * ROM_BANK_SIZE || ram_len > 4 * RAM_BANK_SIZE
 }
 
 /// The ROM from the header the boot ROM sees on: an MMM01 multicart's in

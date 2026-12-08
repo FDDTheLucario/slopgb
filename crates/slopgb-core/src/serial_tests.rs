@@ -765,3 +765,103 @@ fn sc_write_aborts_transfer() {
     assert_eq!(run_until_irq(&mut s, &mut div, 20_000), None);
     assert_eq!(s.read(0xFF01), 0x03); // partial data kept
 }
+
+// ---- the shift clock against the rows and probes ----
+
+/// The toggle runs while the port is idle, but an FF02 write gates its
+/// reset edge through the old SC: from an idle or external-clock SC the
+/// write shifts nothing even with the toggle high
+/// (docs/rederivation/small-items/serial-probes.tsv E5).
+#[test]
+fn sc_write_from_external_clock_does_not_shift() {
+    let mut s = Serial::new(false);
+    let mut div = 0u16;
+    s.write(0xFF01, 0x00);
+    s.write(0xFF02, 0x80); // external clock, enabled
+    while div < 300 {
+        step(&mut s, &mut div); // the fall at 256 raises the toggle
+    }
+    s.write(0xFF02, 0x81);
+    assert_eq!(s.read(0xFF01), 0x00, "no shift from the external state");
+    // A fresh start: the 16th tap fall after the write, 512 + 15 * 256.
+    assert_eq!(run_until_irq(&mut s, &mut div, 2000), Some(4352));
+}
+
+/// Switching a running internal-clock transfer to the external clock with
+/// the toggle high shifts once (the toggle's reset edge), then the
+/// transfer waits for a clock that never comes (serial-probes.tsv E4;
+/// gambatte `serial/start_wait_sc80_read_if_1` reads IF clear after it).
+#[test]
+fn sc_switch_to_external_shifts_once_then_freezes() {
+    let mut s = Serial::new(false);
+    let mut div = 0u16;
+    s.write(0xFF01, 0x00);
+    s.write(0xFF02, 0x81);
+    while div < 800 {
+        step(&mut s, &mut div); // shift at 512, toggle high from 768
+    }
+    s.write(0xFF02, 0x80);
+    assert_eq!(s.read(0xFF01), 0x03);
+    assert_eq!(run_until_irq(&mut s, &mut div, 20_000), None);
+    assert_eq!(s.read(0xFF01), 0x03);
+    assert_eq!(s.read(0xFF02), 0xFE);
+}
+
+/// A DIV write with the tap high on the last bit ends the transfer inside
+/// the write's M-cycle (gambatte `serial/start_late_div_write_wait_read_if_4`:
+/// SC at counter 44, the write at $F80).
+#[test]
+fn div_write_can_complete_a_transfer() {
+    let mut s = Serial::new(false);
+    let mut div = 0u16;
+    while div < 44 {
+        step(&mut s, &mut div);
+    }
+    s.write(0xFF01, 0x00);
+    s.write(0xFF02, 0x81);
+    while div < 0xF80 {
+        assert_eq!(step(&mut s, &mut div), 0);
+    }
+    assert_eq!(s.div_write(div), 0x08);
+    assert_eq!(s.read(0xFF01), 0xFF);
+    assert_eq!(s.read(0xFF02), 0x7F);
+}
+
+/// A CGB in DMG mode neither stores nor obeys SC bit 1.
+#[test]
+fn cgb_in_dmg_mode_ignores_fast_bit() {
+    let mut s = Serial::new(true);
+    s.set_cgb(false);
+    s.write(0xFF02, 0x02);
+    assert_eq!(s.read(0xFF02), 0x7E);
+    let mut div = 0u16;
+    s.write(0xFF02, 0x83);
+    assert_eq!(run_until_irq(&mut s, &mut div, 2000), Some(8 * 512));
+}
+
+/// The clock's stream portion is the layout every version has written: bit
+/// count, toggle, last DIV sample (LE), bits sent. These five bytes are an
+/// oracle save mid-transfer (blargg cpu_instrs 01-special on dmg at
+/// T-cycle 400000: six bits of 'i' out, SB $7F, SC $81).
+#[test]
+fn clock_state_layout_matches_older_streams() {
+    let bytes = [0x00, 0x7F, 0x81, 0x06, 0x01, 0x50, 0xC6, 0xDA, 0, 0, 0, 0];
+    let mut r = crate::state::Reader::new(&bytes);
+    let mut s = Serial::new(false);
+    s.read_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    assert_eq!(s.clock.shifts, 6);
+    assert!(s.clock.toggle);
+    assert_eq!(s.clock.last_div, 0xC650);
+    assert_eq!(s.clock.sent, 0xDA);
+    let mut w = crate::state::Writer::new();
+    s.write_state(&mut w);
+    assert_eq!(w.into_vec(), bytes);
+}
+
+#[test]
+fn clock_state_rejects_a_bit_count_past_seven() {
+    let bytes = [0x00, 0x00, 0x81, 0x08, 0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0];
+    let mut r = crate::state::Reader::new(&bytes);
+    assert!(Serial::new(false).read_state(&mut r).is_err());
+}
