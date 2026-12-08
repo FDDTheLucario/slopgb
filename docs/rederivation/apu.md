@@ -158,9 +158,8 @@ ROMs embed, the game-boy-test-roms howto, the two "Derived instants" sections
 of `docs/hardware-state/apu.md`, and the oracle run as a black box. Not read:
 any emulator source, anything under `crates/`, this repository's history.
 
-Tasks 3 and 7 are marked fable recommended and are not attempted here; the
-[clock tree](#clock-tree) and [sweep](#sweep-channel-1) subsections say what
-each needs. Everything else the task list specifies (4, 5, 6, 9, 10) is below,
+Tasks 3 and 7 were left to a later session of this role; they are
+[Analysis: task 3](#analysis-task-3) and [Analysis: task 7](#analysis-task-7). Everything else the task list specifies (4, 5, 6, 9, 10) is below,
 with the parts that depend on task 3's placement marked.
 
 Row tables beside this file, in `apu/`:
@@ -172,6 +171,8 @@ Row tables beside this file, in `apu/`:
 | `gambatte_rows.tsv` | every gambatte sound row by family: kernel parameter, the edge each pair brackets, and its status under this specification |
 | `same_suite_rows.tsv` | every SameSuite channel 1, 2, 4 and DIV-APU ROM: kernel, the hardware table it compares against, what the table shows, the subsection that covers it |
 | `same_suite_oracle_verdicts.tsv` | the oracle's verdict on every SameSuite APU ROM on `cgbe`, `cgb`, `agb`, `dmg`, beside what the suite's README says hardware does |
+| `clock_tree_rungs.tsv` | task 3: every `pos6_to_pos7`, `align`, `duty_delay`, `delay`, `late_reset_nr52` and `speedchange*_ch2_nr52` rung with its instants on the T count, its placement by the clock-tree model and the prediction |
+| `model/` | tasks 3 and 7: `apu_model.py`, the clock tree, sequencer, pulse counters and sweep unit as a program that reads an oracle trace and predicts PCM12 and NR52 per machine cycle; `oracle_trace.py` (runs the oracle), `probe_rom.py` (probe ROM builder), `random_sweep.py` (random programs around a sweep clock) |
 | `blargg_rows.tsv` | the twelve `dmg_sound` and twelve `cgb_sound` singles, the cases each names, and the subsection that covers them |
 
 ### Conventions
@@ -234,16 +235,13 @@ Consequences:
    inside both brackets (Derived instants, "The APU keeps real time through a
    speed switch", from the 44 cgb04c `*ch1_duty0_pos6_to_pos7_timing*` rows).
 
-**A DIV write moves the CGB pulse grid.** On CPU CGB E every SameSuite kernel
-that writes DIV 4 to 6 machine cycles after a trigger sees the first tick at
-Δ = P + 3 instead of P + 2 (P1 below), and the whole grid after it one cycle
-later (`channel_{1,2}_stop_div`, `channel_{1,2}_volume_div`, `channel_1_sweep`
-rounds 1 and 3, `channel_1_sweep_restart`); a DIV write before the trigger
-changes nothing (`channel_2_volume.gb`). The DMG die has no path from the
-divider to the APU clocks, so on the CGB either the APU clocks are taken from
-the divider (at a bit that moves with the speed, as the sequencer's does,
-since double speed leaves the APU's rate alone) or the divider's clear
-reaches them. This is evidence, not oracle; the mechanism is task 3's.
+**A DIV write does not move the pulse grid.** An earlier reading here had
+the first tick at Δ = P + 3 in every SameSuite kernel that writes DIV after a
+trigger. It came from timing `ld [rDIV], a` as a 4-cycle instruction; the
+ROMs carry the 3-cycle `ldh` (`E0 04`, no `EA 04 FF` in any of them), the
+write is 3 cycles after the trigger, and the tick is at P + 2 as everywhere
+else. The oracle agrees: a DIV write 3 to 32 cycles after a trigger leaves
+every tick where it was ([Analysis: task 3](#analysis-task-3)).
 
 CGB revisions (no die): CPU CGB E's 1 MHz phase restarts at the power-on
 write (`channel_1_align_cpu` moves the power-off and reads the same); CPU CGB
@@ -252,18 +250,188 @@ and runs while the APU is off, one 2 MHz cycle ahead of CPU CGB E. Both are
 from Derived instants, "The step grid"; the CPU CGB C anchor is one-sided (no
 CPU CGB C capture moves the power-off inside one kernel).
 
-**Open: task 3 (fable recommended, not attempted).** Place every
-`channel_{1,2}_align*`, `channel_{1,2}_duty_delay`, `*pos6_to_pos7*` and
-`late_reset_nr52*` rung on the dot count, state the grid at each speed and
-across a switch, and say whether the 1 MHz phases of channels 1, 2 and 4 are
-one grid on the CGB as on the DMG die. Inputs ready for it:
-`gambatte_instants.tsv` (each rung's accesses, the STOP instants as
-`SWITCH(...)/T`), the `align`, `channel_{1,2}_align_cpu`, `channel_{1,2}_duty_delay`, `delay` and
-`channel_1_freq_change_timing-*` tables in `same_suite_rows.tsv`, and the brackets above.
-The 28 `speedchange*_ch2_nr52*` rows are part of it: the sequencer rules
-below predict every row without a switch while the APU is on, but these need
-where in the pause the divider restarts and which bit the sampler watches
-when, which is the switch timing task 3 derives.
+**Task 3** is [below](#analysis-task-3): the grid at each speed and across
+a switch, the pause lengths, the sequencer through a pause, and every rung
+placed in `apu/clock_tree_rungs.tsv`.
+
+### Analysis: task 3
+
+Specification role (Fable), 2026-12-07. Read: the evidence the plan lists and
+the oracle as a black box, on the stock ROMs and on small probe ROMs written
+for this analysis (a few `ldh` writes, `stop`, `nop` sleds; the oracle's
+behaviour on them is not hardware evidence and is marked "oracle" below).
+Every rung is placed in [`apu/clock_tree_rungs.tsv`](apu/clock_tree_rungs.tsv)
+(100 rows, each with its prediction).
+
+**Instants.** T is the oracle's T-cycle count; an access "at T" is one whose
+machine cycle ends at T (`obs_trace --dump`: each S record carries the count
+after its instruction and is followed by that instruction's M records). The
+`/T` values in `gambatte_instants.tsv` are the *next* S record's, one
+instruction late; this section's table was re-timed. **R** is real time in
+dots (master-clock periods), defined below; all APU statements are in R.
+
+#### The mechanism
+
+One master-clock count. Everything the plan calls the granule grid, the lag,
+the re-anchor and the 2 MHz phase bit is the value of one number: the dots
+elapsed since the NR52 write that released the APU's dividers.
+
+1. **The APU keeps real time; the CPU does not.** Channels, sequencer
+   sampler and noise run on dividers of the master clock (die sheets 1, 9,
+   15, 20). A speed switch pauses the CPU for a real interval during which
+   the APU runs on: **65548 dots entering double speed, 131077 leaving**,
+   from the machine-cycle end before the `stop` opcode's fetch to the end of
+   the `stop` step. 65548 is a multiple of 4 and 131077 one more than one:
+   each leave moves the CPU's machine-cycle ends one dot earlier against
+   every APU clock, an enter does not move them. The same slip is
+   derived for the PPU from other rows (`line-start-timeline.md`, "Grid
+   phases after a speed switch": a round trip moves the single-speed grid by
+   −1 dot), so the APU and PPU share the real clock. The oracle's T count is
+   not R: with the LCD on a pause adds 65548 / 131078 to T, with it off
+   65546 / 131081, and the APU advances 65548 / 131077 either way (oracle).
+2. **Power-on starts the dividers.** The NR52 write that sets bit 7 releases
+   the reset; the 2 MHz clock's edges are then every 2 dots and the 1 MHz
+   clock's every 4, the first 1 MHz edge **3 dots after the end of a
+   single-speed write's machine cycle and 4 dots after a double-speed
+   one's** (CPU CGB E, AGB). All three pulse/noise clock chains share this
+   grid (the die's separate dividers are released by the same net on the same
+   edge). Nothing later moves it: not a DIV write, not a trigger, not a speed
+   switch.
+3. **CPU CGB C.** The 1 MHz phase is taken from the power-*off* write, and
+   the pulse counters run on its other half: their edges are 1 dot after a
+   single-speed power-off's machine cycle and 2 after a double-speed one's,
+   every 4 (the grid of item 2 anchored at power-off, 2 dots early; the
+   sweep unit keeps the un-shifted grid). The 2 MHz sampler of the sequencer
+   (item 6) restarts at power-on as on E. A clock that never restarts is
+   excluded by rows (below); power-off against power-on anchoring is not.
+4. **Trigger.** An NRx4 write with bit 7 is captured by the first 1 MHz edge
+   at least 3 dots after its machine cycle's end (1 dot on CPU CGB C). From
+   off, tick k is `capture + 4 + 4kP`; a retrigger of a running channel
+   keeps the position, takes the ticks at or before the write's end, drops
+   the old count and ticks at `capture + 4P`.
+5. **Accesses against ticks.** A read at R sees every tick at or before R; a
+   write at R is seen by ticks after R. On CPU CGB C PCM12 shows a *rising*
+   pulse output 4 dots late (falls are not delayed). An NRx3 write is the
+   period a tick reloads when it lands up to 1 dot after the tick (3 on CPU
+   CGB C).
+6. **Sequencer.** The divider bit (D bit 12, or 13 in double speed) is
+   sampled on the 2 MHz grid of item 2: a fall that FF04 shows at the
+   machine-cycle end F is an event at the first 2 MHz edge at or after
+   F − 3 in single speed, at or after F in double speed. The sequencer rows
+   and probes only need the single-speed lead to be 1 to 4 dots (the event
+   is seen at F on every grid offset); 3 is what the sweep unit's ordering
+   needs ([Analysis: task 7](#analysis-task-7), W1). **The sequencer runs
+   through a pause**: the
+   divider counts on at the old speed (65544 counts entering, 262152
+   leaving, 8 and 16 falls of the old bit), is cleared when the pause ends,
+   and that clear is an event when the bit is set, as a DIV write is (Q2).
+   FF04 restarts from 0 at the end of the `stop` step.
+7. **Noise.** With r = 0 the noise clock is on the 1 MHz edges of item 2;
+   with r ≥ 1 on a 512 kHz phase of the same grid (CPU CGB E, AGB).
+
+#### The step grid
+
+`o` = (first 1 MHz edge after a machine-cycle end) − (that end), 1 to 4 dots.
+
+| CPU state | Machine-cycle ends | o | Consequence |
+|---|---|---|---|
+| Single speed, powered on in single speed | every 4 dots | 3 on every cycle | one 1 MHz edge per machine cycle, 1 dot before its end: every APU delay is a whole number of cycles (tick k seen by the read at `trig + 4(kP + 2)`, the edge itself 1 dot earlier) |
+| Double speed, powered on in double speed | every 2 dots | 4, 2 alternating | a trigger an even number of cycles after power-on is captured 4 dots on, an odd number 6 dots on: `channel_{1,2}_align` |
+| Double speed after an enter (grid from single speed) | every 2 dots | 3, 1 alternating | 2 MHz edges fall mid-cycle: a sequencer event shows one cycle after the divider's fall |
+| After each leave | the old ends, 1 dot earlier against the grid | o grows by 1 (mod 4) per leave | four round trips bring the CPU back; after an odd number of leaves the 2 MHz edges are on cycle ends in single speed |
+
+The plan's four ported pieces in these terms: the *granule lag* is `o mod 2`
+(whether a machine cycle ends on a 2 MHz edge); the *2 MHz phase bit* is
+`(o − 1) div 2` (which 2 MHz edge is the 1 MHz edge); the *power-on
+re-anchor a dot short in single speed* is the 3-against-4 of item 2; the
+*DIV-APU edge deferred to a step boundary in double speed* is item 6's
+sampling. None needs state of its own.
+
+#### Constants and their brackets
+
+Hardware brackets are from the 44 cgb04c `*pos6_to_pos7*` rows (each pair a
+retrigger one machine cycle apart, silent then audible), fitted with every
+access placed at its machine-cycle end and the other constants at the
+oracle's values; half-dot steps.
+
+| # | Constant | Oracle | Hardware bracket | Fails just below | Fails just above | Status |
+|---|---|---|---|---|---|---|
+| K1 | Enter pause, real dots | 65548 | (65547.5, 65548.5) | `speedchange{2,3}_ch1_…_timing{,_nop}_2` | `speedchange{4,5}_ch1_…_timing{,_nop}_1` | two-sided |
+| K2 | Leave pause, real dots | 131077 | (131076.5, 131077.5) | the same `_2` rows | the same `_1` rows | two-sided; only K1 + K2 is free of the access-placement convention (196625 ± 0.5) |
+| K3 | First 1 MHz edge after a single-speed anchor write (C: power-off) | Woff + 1 | (0.5, 1.5) | `ch1_duty0_pos6_to_pos7_timing_2` | `speedchange2_ch1_…_nop_2`, `speedchange3_ch1_…_2` | two-sided on C |
+| K4 | The same, double-speed anchor write | Woff + 2 | (1, 2.5) | `speedchange2_ch1_…_ds_1`, `speedchange2_nop_…_ds_1` | `ch1_duty0_pos6_to_pos7_timing_ds_{2,4,6}` | two-sided on C; K4 − K3 is in [0.5, 1.5] for every fit, so the 1-dot speed difference is evidence |
+| K5 | Capture threshold (C), dots after the write | 1 | single speed: (−3, 1]; double speed: (0, 1.5) | `ch1_…_timing_ds_{1,3}` | `speedchange_ch1_nr4init_…_2`; single speed `ch1_…_timing_2` | two-sided in double speed |
+| K6 | K3, K4 on CPU CGB E / AGB | W0 + 3, W0 + 4 | K4: (2, 4] from `channel_{1,2}_align` (first `$08` at trig + 28 for even, trig + 30 for odd distances); K3 only as (0, 4] (`channel_{1,2}_delay`) | | | K3 = 3 and K4 = 4 exactly: oracle only (slip probes: a grid from a single-speed power-on stops being seen in its cycle after the second leave, one from double speed after the first). Settled by the `speedchange*_ch1_*` kernels read through PCM12 on a CPU CGB E |
+| K7 | Capture threshold (E, AGB) | 3 | (2, 4] in double speed (`channel_{1,2}_align`: an edge 2 dots after the write is not taken, one 4 dots after is) | | | 3 against 4: oracle only (probe: triggers after 0 to 3 leaves) |
+| K8 | First tick after capture | 4(P + 1) from off, 4P running | `channel_{1,2}_delay`, `channel_{1,2}_restart` (CPU CGB E); `ch1_duty0_pos6_to_pos7_timing_{1,2}` (dmg08, cgb04c: tick 7 in (trig + 1796, trig + 1800]) | | | two-sided per table |
+| K9 | Sequencer sample | first 2 MHz edge ≥ F − 3 (single; any lead of 1 to 4 fits the sequencer rows), ≥ F (double) | after an enter with the APU on, `speedchange_ch2_nr52_1{a,b}`: read at T 94240 `$F2`, 94242 `$F0`, the divider's fall at 94240; powered on in double speed, `ch2_late_div_write_nr52_ds_1{a,b}`: `$F2` one cycle before the fall, `$F0` at it | | | two-sided given FF04's restart at the pause's end (the timer's behaviour, not derived here) |
+| K10 | Divider counts through a pause | 65544 entering; 262152 leaving | [65544, 65548); [262152, 262156) | `speedchange_ch2_nr52_1{a,b}` (`stop` with D = `$0FF4`: 8 events, expiry at the 3rd fall after) | `_2{a,b}` (`$0FF8`: a 9th event, expiry at the 2nd); `_ds_1` / `_ds_2` (`$1FF4` / `$1FF8`) for the leave | two-sided; all 28 `speedchange*_ch2_nr52*` rows predicted |
+| K11 | NRx3 write against a tick | caught up to 1 dot after (E, AGB), 3 (C) | single speed: a write in the tick's cycle is caught, the next is not (P3) | | | the dot value: oracle only (probe: writes on grids slipped by 0 to 3 leaves) |
+
+P4 (the NRx4 write race) under this placement: on the double-speed-anchored
+grid the tick is on a cycle end; the reload takes an NRx4 write up to 2 dots
+after it on CPU CGB E, 3 on C, 1 on the AGB, and with those three numbers the
+model reproduces the oracle on every machine cycle of the three
+`channel_1_freq_change_timing-*` ROMs on all three models. Whether NRx4's
+window differs from NRx3's off those kernels was not run: task 6.
+
+#### What the rows decide
+
+- **Pause lengths (K1, K2)** and with them the previous "+1.5..2.5 entering,
+  −0.5..1.5 leaving": the same brackets, now against stated instants.
+- **The sequencer through a pause (K10).** Previously open ("where in the
+  pause the divider restarts and which bit the sampler watches when"): the
+  old bit until the end, the clear an event, the new bit after. NR21 in the
+  five kernel generations (`$3A`, `$36`/`$32`, `$2E`, `$26`, `$22`) drops by
+  4 per enter and 8 per leave: 4 and 8 length clocks per pause.
+- **CPU CGB C's clock is anchored by an NR52 write.** A 1 MHz clock that
+  never restarts (one phase from boot, any thresholds) fits none of the
+  half-dot grid over the 44 rows. Power-off against power-on anchoring is
+  *not* separated: the rows keep power-off → power-on at 20 dots in single
+  speed and 10 in double, so "power-on, with the double-speed grid 1 dot
+  *earlier*" fits them equally (176 fits each). The two then differ on
+  `channel_1_freq_change_timing-cgb0BC`'s second row (power-off → power-on
+  8 dots): power-off anchoring gives CPU CGB C the reload window of E plus
+  one dot and a read delay of 4 dots at both speeds; power-on anchoring
+  needs a window and a read delay each one double-speed cycle longer than in
+  single speed. The specification keeps power-off (the oracle's, and the
+  simpler); `channel_1_align_cpu` run on a CPU CGB C settles it.
+- **Noise alignment is power-on relative (N7).** `channel_4_align`'s 64
+  subtests differ in length by one double-speed cycle each, so their
+  absolute phase alternates while its rows depend only on the power-on →
+  trigger parity.
+- **A DIV write does not move the pulse grid** (correction below).
+
+#### Checked against the oracle
+
+The model above, written out as a program and run over oracle traces,
+predicts PCM12 (pulse output high or low) or NR52 (channel 2's length) on
+every machine cycle of the runs below. The program kept beside this file,
+[`apu/model/apu_model.py`](apu/model/apu_model.py) (`<rom> <model> <frames>`;
+it drives `~/.cache/slopgb-oracle/obs_trace`), is the final form and
+repeats the SameSuite and gambatte lines of the table:
+
+| Runs | Models | Result |
+|---|---|---|
+| `channel_{1,2}_align`, `channel_{1,2}_align_cpu`, `channel_{1,2}_duty_delay`, `channel_1_delay`, `channel_1_duty`, `channel_1_freq_change`, `channel_1_restart` | cgbe | identical |
+| `channel_1_freq_change_timing-{cgbDE,cgb0BC,A}` | cgbe, cgb, agb (nine runs) | identical |
+| all 54 gambatte `sound/ch2_*` ROMs (NR52 bit 1) | cgb, dmg | identical |
+| the 28 `speedchange*_ch2_nr52*` ROMs (NR52 bit 1) | cgb | identical |
+| probes: a channel running through up to 4 round trips, LCD on and off, power-on in either speed; triggers and retriggers after 0 to 3 round trips | cgbe, agb, cgb | identical |
+| random programs: 25 of power cycles, triggers from off and switches on each of cgbe, agb, cgb; 34 with retriggers, NRx3 writes and LCD off on cgbe; 9 on agb | as listed | identical |
+| random programs with retriggers on cgb | cgb | 10 of 12 differ, in PCM12 reads only around duty and period writes: CPU CGB C's read glitch (task 10), not the grid |
+
+#### Still open
+
+| Item | State | What settles it |
+|---|---|---|
+| K6, K7, K11 dot values on E / AGB | oracle only; the captures bracket them to a machine cycle | the `speedchange*_ch1_*` and `channel_1_freq_change_timing` kernels behind 0 to 3 leaves on a CPU CGB E, read through PCM12 |
+| CPU CGB C anchor: power-off or power-on | parsimony, above | `channel_1_align_cpu` on a CPU CGB C |
+| CPU CGB C with an odd number of dots between power-off and power-on (a leave between them) | not probed: the 1 MHz edges then lie off the 2 MHz grid of item 6 | the differential fuzzer (task 2) decides what the oracle does; no capture |
+| CPU CGB C noise with r ≥ 1 | differs from E in one of eight probe phases | task 9, oracle only |
+| DMG | no double speed: K3 and K7 are unobservable below a machine cycle; the model with E's values predicts every dmg08 row | nothing needed |
+| The T count with the LCD off (65546 / 131081) | the CPU and PPU's bookkeeping, [interrupts-halt-stop](interrupts-halt-stop.md) | the APU must be driven by R, not by T |
+| A half-dot reading (edges 2.5 dots after a single-speed write, 4 after a double-speed one) | fits everything the integer reading fits | not separable through machine-cycle-aligned accesses |
 
 ### Frame sequencer
 
@@ -400,10 +568,10 @@ period-1 increase leaves the volume. Everything else is oracle only (below).
 | P1 | First tick after a trigger from off, single speed (CPU CGB E) | visible at Δ = P + 2 | `channel_{1,2}_delay` (P = 1: first change at Δ 3; P = 2: 4), `channel_{1,2}_duty_delay` (P = 8: 10), `channel_{1,2}_freq_change` (P = 4: 6), `channel_2_volume.gb` | two-sided per table |
 | P1′ | Retrigger of a running channel | the position is kept; next tick at Δ = P + 1; a retrigger in a tick's own cycle counts that tick as taken | `channel_{1,2}_restart`, `channel_{1,2}_restart_nrx2_glitch`, `channel_1_sweep_restart.gb` round 2 | two-sided |
 | P1″ | DAC off (NRx2 = 0) then trigger | position frozen at the stop; next tick at Δ = P + 2 | `channel_{1,2}_stop_restart` | two-sided |
-| P1‴ | First tick, double speed (CPU CGB E) | 2(P + 2) DS cycles when the trigger is an even number of DS cycles after power-on, one more when odd: the 1 MHz grid is anchored at power-on | `channel_{1,2}_align` (power-on → trigger 19: 7; 20, 22: 6), `channel_{1,2}_align_cpu` (power-on and trigger moved together: unchanged), `_duty`, `channel_1_freq_change_timing-*` | two-sided; CPU CGB C one 2 MHz cycle sooner and the AGB as CPU CGB E (Derived instants, "The step grid"); placement on the dot count: task 3 |
+| P1‴ | First tick, double speed (CPU CGB E) | 2(P + 2) DS cycles when the trigger is an even number of DS cycles after power-on, one more when odd: the 1 MHz grid is anchored at power-on | `channel_{1,2}_align` (power-on → trigger 19: 7; 20, 22: 6), `channel_{1,2}_align_cpu` (power-on and trigger moved together: unchanged), `_duty`, `channel_1_freq_change_timing-*` | two-sided; CPU CGB C one 2 MHz cycle sooner and the AGB as CPU CGB E (Derived instants, "The step grid"); placed on the dot count in [Analysis: task 3](#analysis-task-3) (K6, K7; C: K3 to K5) |
 | P2 | Duty write | used from the first tick strictly after the write; a write in a tick's own cycle is too late for it | `channel_{1,2}_duty_delay`; gambatte `ch1_duty0_to_duty3_pos3_*` | two-sided |
 | P3 | Period write | the start delay is fixed at the trigger (writes at Δ 2-5 do not move the first tick); later, the tick's reload takes the period written up to and including the tick's own cycle (single speed, all revisions) | `channel_{1,2}_freq_change`, `freq_change_timing-*` single-speed rows | two-sided |
-| P4 | Period write against a tick, double speed | per revision; the three tables fit two readings: one tick instant for all revisions with the reload open through the tick's DS cycle (AGB, CPU CGB C) or one cycle longer (CPU CGB E); or CPU CGB C's tick one 2 MHz cycle earlier with a two-cycle window on C and E and one on the AGB (Derived instants, "The frequency-high write race"). The gambatte cgb04c double-speed rows choose the second | `freq_change_timing-cgbDE` (`00 00 00 0F 0F 0F 0F FF`), `-cgb0BC` (`00 00 0F 0F 0F 0F 0F 0F`), `-A` (`00 00 0F 0F 0F 0F 0F FF`) | two-sided per capture; the choice is task 3's |
+| P4 | Period write against a tick, double speed | per revision; the three tables fit two readings: one tick instant for all revisions with the reload open through the tick's DS cycle (AGB, CPU CGB C) or one cycle longer (CPU CGB E); or CPU CGB C's tick one 2 MHz cycle earlier with a two-cycle window on C and E and one on the AGB (Derived instants, "The frequency-high write race"). The gambatte cgb04c double-speed rows choose the second | `freq_change_timing-cgbDE` (`00 00 00 0F 0F 0F 0F FF`), `-cgb0BC` (`00 00 0F 0F 0F 0F 0F 0F`), `-A` (`00 00 0F 0F 0F 0F 0F FF`) | two-sided per capture; the second, under power-off anchoring, with the windows in dots in [Analysis: task 3](#analysis-task-3) |
 | P5 | CPU CGB C PCM12 read of a rising tick | returns 0 (in single speed: in the tick's cycle; in double speed: for two 2 MHz cycles under the second reading of P4) | `-cgb0BC` | one capture |
 
 The die's form of P3 and P4: the tick reloads the counter while the tick
@@ -411,16 +579,17 @@ flip-flop is set, so a register write that lands inside that pulse is what
 gets loaded; how long the pulse lasts against a double-speed machine cycle is
 the per-revision quantity.
 
-Rows that need task 3 before they are predicted: the 44 cgb04c
-`*pos6_to_pos7*` rows, the double-speed SameSuite tables (`align*`, `duty`,
-the second row of each `channel_1_freq_change_timing-*`), and through P4 and P5 the
-CPU CGB C and AGB variants. Rows that need the boot hand-off state of channel
+The 44 cgb04c `*pos6_to_pos7*` rows, the double-speed SameSuite tables
+(`align*`, `duty`, the second row of each `channel_1_freq_change_timing-*`)
+and the CPU CGB C and AGB variants are placed in
+[Analysis: task 3](#analysis-task-3). Rows that need the boot hand-off state of channel
 1 (it is still running from the boot beep): `ch1_init_pos_*`. `ch2_init_pos_*`
 are predicted: channel 2 was never triggered and outputs its cleared latch.
 
 ### Sweep (channel 1)
 
-**Open: task 7 (fable recommended, not attempted).** What it starts from:
+Task 7 is [Analysis: task 7](#analysis-task-7), after this list of what the
+earlier session collected:
 
 - *Structure (die sheet 13).* A 3-bit sweep timer loaded from NR10's pace by
   the restart and at its own end, clocked when stage 1 falls; its end is
@@ -449,6 +618,129 @@ are predicted: channel 2 was never triggered and outputs its cleared latch.
   glitch forms, the sweep lead on a DIV write (but see the DIV-write grid
   delay under [Clock tree](#clock-tree)), CPU CGB C's forced negate and
   reload of 3.
+
+### Analysis: task 7
+
+Specification role (Fable), 2026-12-07. Read: die sheets 12 and 13 (the sweep
+adder, timer, shift counter and their control gates, cited by net name), Pan
+Docs, the three SameSuite sweep sources and tables, the gambatte
+`ch1_init_reset_sweep_counter_timing*` sources, blargg's case texts, and the
+oracle as a black box on those ROMs and on probe ROMs. Instants are in the
+real dots and grid of [Analysis: task 3](#analysis-task-3). The mechanism is
+written out as a program in [`apu/model/apu_model.py`](apu/model/apu_model.py)
+(run against the oracle, below).
+
+#### Mechanism (die sheets 12, 13)
+
+There is no busy timer and no shadow register as separate things. The unit is
+four pieces, and every timing below is one of their clocks.
+
+1. **The frequency register is the adder's accumulator.** NR13 / NR14 hold
+   it; a CPU write sets it, and the *write-back* clocks the adder's sum into
+   it (`CH1_FREQ_UPD`).
+2. **Sweep timer.** A 3-bit counter loaded with NR10's pace by the restart
+   and by each sweep tick, clocked when sequencer stage 1 falls (E = 0, 4).
+   Its end, sampled on the 2 MHz clock, is the **sweep tick** (`BEXA`), a
+   one-edge pulse; the sample is held off while NR10's pace reads 0, live. A
+   pace of 0 loads the counter *at* its end, and an unloaded counter wraps
+   after 8 clocks: this is "the timer treats 0 as 8", and it is why a timer
+   loaded with pace 0 ticks as soon as a non-zero pace is written.
+3. **Shift register and shift counter.** The restart and the sweep tick copy
+   the frequency register into an 11-bit shift register (the "private copy")
+   and load a 3-bit counter with NR10's step. The counter then shifts the
+   copy once per 1 MHz cycle, `step` times; the shift clock is gated off
+   while NR10's step reads 0, live (`NO_SWEEP`).
+4. **Latches and adder.** When the counter ends, a flip-flop on the 2 MHz
+   clock raises the latch strobe (`ADAD`): the **calculation instant**. It
+   captures A = the frequency register and B = the shifted copy, inverted if
+   NR10's direction bit is set. The adder is combinational from there:
+   `sum = A + B + direction`, the carry-in being NR10's *live* direction bit;
+   **overflow** = direction bit clear (live) and carry out. The restart
+   clears both latches.
+
+What follows from the structure, before any row:
+
+- A sweep tick does two things at once: the write-back (when the step is not
+  0, the channel is on and there is no overflow) and the start of the next
+  calculation from the value just written. The "second overflow check" is
+  that calculation's instant, `step` 1 MHz cycles later.
+- Overflow acts whenever it becomes true: at a calculation instant, or when
+  NR10's direction bit is cleared after a subtracting calculation (the
+  latched B is then an inverted value and the sum carries). Pan Docs'
+  "clearing the negate bit disables the channel" is this gate (`ATYS`).
+- A calculation started with step 0 has no shifts and latches one sample
+  later; a restart with step 0 starts none (the counter is already at its
+  end and nothing raises the strobe again).
+- Writing step 0 while a calculation is shifting stops the shift clock: the
+  strobe never comes and nothing is checked.
+- The step is the counter's as loaded at the tick: rewriting NR10's step
+  mid-calculation changes neither the instant nor the shift count.
+
+#### Timing
+
+F is the machine-cycle end at which FF04 shows the sweep clock's fall. "Seen
+at" is the first NR52 or PCM12 read that shows the effect.
+
+| # | Quantity | Value | Rows | Status |
+|---|---|---|---|---|
+| W1 | Sweep tick | the sequencer event: the first 2 MHz edge at or after F − 3 in single speed, at or after F in double speed; a DIV write that clears a set bit ticks the same way from its own cycle end | sequencer rows of task 3 | the 3 (against task 3's bracket of 1 to 4): oracle only, fixed by a tick and a calculation instant 2 dots apart (probe) |
+| W2 | Calculation instant after a tick | the first opposite-phase 1 MHz edge (2 dots off the tick grid) after the tick, plus 4·step dots: seen at F + 4(step + 1) in single speed, all models | step 7: `channel_1_sweep_restart.gb` rounds 8, 9 (`$F1` through tick + 7, `$F0` from tick + 8), `channel_1_sweep.gb` round 3 (CPU CGB E). Step 0: `channel_1_sweep_restart_2.gb` row 0 (`$F1` at the tick's cycle, `$F0` one later, CPU CGB E); `ch1_init_reset_sweep_counter_timing_nr52_{1,2}` (dmg08), `_{3,4}` (cgb04c): `$F1` then `$F0` one cycle apart | two-sided at steps 0 and 7; steps 1 to 6 from the die's counter, confirmed by the oracle on dmg, cgb, cgbe, agb |
+| W3 | The same in double speed | 4·step + 2 dots after a tick on a 1 MHz edge, 4·step + 4 after one between (CPU CGB E, AGB) | none | oracle only |
+| W4 | Calculation instant after a trigger (step ≠ 0) | the pulse start of task 3 (capture edge, + 4 from off) + 2 + 4·step: seen 12 + 4·step dots after a trigger from off, 8 + 4·step after a retrigger | retrigger, step 7: `channel_1_sweep_restart.gb` round 6 (`$F0` from 9 cycles after the retrigger). From off: blargg 04 and 06 only as "disables" | two-sided for the retrigger at step 7; else oracle |
+| W5 | Restart hold on the timer | a sweep clock is lost when its tick falls between the end of the trigger write's machine cycle and 2 dots (DMG) or 6 dots (CGB) after the trigger's capture edge: the trigger write ending 4 dots before F on the DMG, 4 or 8 on the CGB | dmg08 and cgb04c: `ch1_init_reset_sweep_counter_timing_{1..12}` (4 not 8; 8 not 12). CPU CGB E: `channel_1_sweep_restart_2.gb` (a retrigger 3 cycles before the tick is ticked and dies, 2 or 1 before is held) | two-sided on dmg08, cgb04c, CPU CGB E; AGB oracle only. The envelope's hold (V1) is 4 dots shorter on the CGB: same gate on the die, so the difference is a CGB datum |
+| W6 | Write-back against the pulse counter | a register write at the tick: a pulse tick inside its reload window (K11) reloads the new period | `channel_1_sweep.gb` round 2 (the first long step starts at the tick) | pinned on E |
+
+#### NR10 writes: what decides each case
+
+| Case | Behaviour | Decided by |
+|---|---|---|
+| NR10 = 0 one cycle after a tick, step-7 calculation in flight | no check, channel stays on | rows: `channel_1_sweep_restart.gb` rounds 3, 7; the die's `NO_SWEEP` gate |
+| Step 7 → 1 one cycle after a tick | check at the original instant with 7 shifts | rows: rounds 4, 8; the die's counter load |
+| NR10 rewritten with the same value | nothing | rows: rounds 5, 9 |
+| Direction bit cleared after a subtracting calculation, step ≠ 0 | channel off at once | rows: blargg 05 ("Exiting negate mode after calculation disables channel"); the die's overflow gate |
+| Pace 0: no ticks; timer period 8 | | rows: blargg 05 ("Timer treats period 0 as 8"); the die's wrap |
+| Pace 0 → non-zero with the timer at its end (loaded with pace 0, no sweep clock since) | a tick at the next 2 MHz edge: write-back, then a calculation | die (item 2) and Pan Docs ("reloaded as soon as it's set to something else"); oracle agrees; no row |
+| Direction bit set between a calculation and the write-back | the sum written is one higher (the live carry-in) | die (item 4); oracle agrees; no row |
+| Step 0 at the trigger, then a step and a tick | the write-back writes 0 (latches cleared by the restart, no calculation since) | die; oracle agrees; no row |
+| A tick while the trigger's own calculation is still shifting | frequency ← copy >> step (as if A were 0 and the shifts done) | **oracle only**; the die gives 0 (both latches clear) |
+| A stalled calculation (step written 0) when a non-zero step is written again | completes at the next 2 MHz edge with the original shift count | **oracle only** |
+| Direction bit cleared after a subtracting calculation with step 0 | channel off | **oracle only**; the die's adder gives no carry (A + NOT A) |
+| Several NR10 writes of a new pace or direction between a trigger and the next sweep clock; two retriggers 15 and 6 cycles before a sweep clock | 4 of 110 random single-speed programs differ from the model (`apu/model/random_sweep.py cgbe trig,nr10,nr13 0 110`: seeds 40, 47, 67, 71) | **oracle only, not characterised** |
+| CPU CGB C: forced direction, reload of 3 (the plan's evidence map) | not found as separate rules: the model with W5's CGB hold reproduces the oracle on the gambatte cgb04c rows and on 10 random programs but for PCM12 reads | the CPU CGB C sweep in double speed differs from E by 4 dots in one of two phases (probe); **oracle only** |
+
+The plan's "sweep lead on a DIV write" is W1: a DIV write's event is placed
+like a natural fall, and the calculation follows at W2's distance. No row; in
+the oracle the check is seen 4(step + 1) dots after the write's cycle end.
+
+#### Checked against the oracle
+
+`apu/model/apu_model.py <rom> <model> <frames>` compares the pulse output
+(high or low) and NR52 bits 0-1 on every machine cycle after the first
+power-off.
+
+| Runs | Models | Result |
+|---|---|---|
+| `channel_1_sweep`, `channel_1_sweep_restart`, `channel_1_sweep_restart_2`, 150 frames each (2.6 million cycles) | cgbe | identical |
+| the 16 `ch1_init_reset_sweep_counter_timing*` ROMs | dmg (NR52), cgb | identical |
+| blargg `dmg_sound` 04, 05, 06, first 160 frames (NR52) | dmg | identical |
+| `div_write_trigger`, `div_write_trigger_10`, `channel_1_stop_div` | cgbe | identical |
+| probes: overflow after a tick for steps 0 to 7 (also in double speed on cgbe, agb); a sweep clock made by a DIV write, steps 0, 3, 7 | dmg, cgb, cgbe, agb | identical |
+| random programs around a sweep clock (retriggers, NR10 and NR13 writes), single speed | cgbe: 106 of 110; agb, dmg, cgb: 29 of 30 (the one a CPU CGB C PCM12 read) | the four cgbe cases are the row above |
+| the same in double speed | cgbe, agb: 24 of 24 | identical |
+
+#### Open
+
+- Steps 1 to 6 of W2, W3, W4 from off, and every "oracle only" row above:
+  a `channel_1_sweep_restart`-style kernel per case on a CPU CGB E, reading
+  NR52 at tick + 0..15.
+- The two die-against-oracle differences (a tick during the trigger's
+  calculation; direction cleared at step 0) are where a capture would show
+  whether the oracle is an artefact of its port.
+- CPU CGB D fails `channel_1_sweep_restart_2` on hardware (SameSuite
+  README): its hold differs from E's; no table.
+- The first trigger after power-on with step 0: on the die the latch strobe
+  has not fired since the reset, so one calculation could follow; the oracle
+  does none. Not probed further.
 
 ### Noise channel (4)
 
@@ -492,7 +784,7 @@ against a trigger and the DMG's start delay are oracle only).
 | N4 | NR43 write changing r | rows 1, 3-7 of `channel_4_freq_change.gb` give the first new clock at 129, 127, 132, 121, 133, 119 | same | rows pinned, no mechanism derived (the ROM's author calls the logic unclear); other instants oracle only |
 | N5 | Width change | LFSR contents kept; a clock visible in the write's own cycle uses the old width, clocks from 2 cycles after it the new | `channel_4_lfsr_15_7` (`lfsr_7_15` fits W to W + 3) | two-sided for 15 → 7 |
 | N6 | Retrigger of a running channel | clears the LFSR; the clock grid runs on and the LFSR stays clear through 2 to 3 cycles after the write | `channel_4_lfsr_restart.gb` (R = 131), `_fast` (R = 3) | two-sided |
-| N7 | Double speed | the noise timing has 1 MHz resolution against power-on | `channel_4_align.gb` (first `$F0` at 30 / 31 DS cycles for even / odd power-on → trigger) | one ROM; power-on relative or absolute not separable (task 3) |
+| N7 | Double speed | the noise timing has 1 MHz resolution against power-on | `channel_4_align.gb` (first `$F0` at 30 / 31 DS cycles for even / odd power-on → trigger) | one ROM; power-on relative: its subtests alternate in absolute phase and its rows do not ([Analysis: task 3](#analysis-task-3)) |
 
 A PCM34 read in the machine cycle of a clock already sees it (N1's
 convention). Envelope on channel 4: `channel_4_volume_div` (CPU CGB E) gives
@@ -593,16 +885,18 @@ HRAM hash differs from the v35 fixture's).
 | Q4 envelope count on stage 2, step on the next event | `ch2_init_reset_env_counter_timing_{1..8}`; `channel_{1,4}_volume_div` (8th event after power-on) | two-sided |
 | Q5 boot hand-off E = 2 (DMG), 1 (CPU CGB C) | `ch2_init_env_counter_timing_{1..4}` | two-sided; boot-state datum |
 | V1 restart hold (envelope), 4 not 8 dots | `ch2_init_reset_env_counter_timing_{9..16}` | two-sided, DMG and CPU CGB C, channel 2 |
-| Restart hold (sweep), DMG 4 not 8, CPU CGB C 8 not 12 dots | `ch1_init_reset_sweep_counter_timing_{1..12}` | two-sided (task 7) |
+| Restart hold (sweep), DMG 4 not 8, CPU CGB C and E 8 not 12 dots | `ch1_init_reset_sweep_counter_timing_{1..12}`; `channel_1_sweep_restart_2.gb` (E) | two-sided (W5) |
+| Sweep calculation instant: `step` 1 MHz cycles after the tick or trigger, then one latch sample | die sheets 12, 13; `channel_1_sweep_restart.gb` rounds 6, 8, 9, `channel_1_sweep.gb` round 3, `channel_1_sweep_restart_2.gb` (E); `ch1_init_reset_sweep_counter_timing_nr52_{1..4}` (dmg08, cgb04c) | two-sided at steps 0 and 7 (W2, W4); between them die and oracle |
+| NR10 written during a calculation: step 0 stops it, a new step does not change it | `channel_1_sweep_restart.gb` rounds 3 to 5, 7 to 9; die (`NO_SWEEP`, the counter's load) | pinned on E |
 | V2 envelope pace 0 → non-zero: an extra step at the next even event | `channel_{1,2}_nrx2_speed_change` (CPU CGB E) | pinned on E |
 | NRx2 write to a live channel | `channel_1_volume` 16-case table, `nrx2_glitch`, `channel_{1,2}_restart_nrx2_glitch` (CPU CGB E); gambatte lock writes (DMG, CPU CGB C, the `$08`-over-period-1 case only) | pinned on E; one case on DMG / C |
 | Duty table, cleared output latch | `ch1_duty{0..3}_pattern_pos{0..8}`, `ch2_init_pos_*`; `channel_1_duty.gb`; die sheet 15 (a decode of the position) | pinned |
 | P1 family: first tick P + 2 after a trigger from off (single speed, CPU CGB E); P + 1 after a retrigger of a running channel; P + 2 after a DAC-off stop, position frozen | `channel_{1,2}_delay`, `channel_{1,2}_duty_delay`, `channel_{1,2}_freq_change`, `restart`, `channel_{1,2}_stop_restart`, `channel_{1,2}_restart_nrx2_glitch`, `channel_2_volume.gb` | two-sided per table |
 | Double-speed tick grid on 1 MHz anchored at power-on (CPU CGB E): 2(P + 2) DS cycles, +1 from an odd power-on distance | `channel_{1,2}_align`, `channel_{1,2}_align_cpu`, `_duty`, `channel_1_freq_change_timing-*` | pinned on E; CPU CGB C via Derived instants |
 | P2 duty write affects ticks strictly after it | `channel_{1,2}_duty_delay`; gambatte `ch1_duty0_to_duty3_pos3_*` | pinned |
-| P3, P4 period write: start delay fixed at the trigger; later ticks take the period written up to the tick's cycle | `channel_{1,2}_freq_change`, `freq_change_timing-*` | pinned; double-speed window per revision with task 3 |
+| P3, P4 period write: start delay fixed at the trigger; later ticks take the period written up to the tick's cycle | `channel_{1,2}_freq_change`, `freq_change_timing-*` | pinned; windows in dots per revision in [Analysis: task 3](#analysis-task-3) |
 | P5 CPU CGB C PCM read of a changing channel 1, 2, 4 | `freq_change_timing-cgb0BC`; SameSuite README | one capture (the pulse rise); other forms oracle only |
-| DIV write after a trigger delays the pulse grid one cycle | `channel_{1,2}_stop_div`, `channel_{1,2}_volume_div`, `channel_1_sweep` rounds 1 and 3, `channel_1_sweep_restart.gb` (CPU CGB E) | pinned on E for DIV writes 4 to 6 cycles after the trigger; mechanism open (task 3) |
+| A DIV write does not move the pulse grid | the ROMs' `E0 04` encoding puts the write 3 cycles after the trigger, so `channel_{1,2}_stop_div`, `channel_{1,2}_volume_div`, `channel_1_sweep`, `channel_1_sweep_restart.gb` tick at P + 2 | pinned (the earlier P + 3 reading was a mis-timed kernel) |
 | Noise LFSR polarity, taps, clear on trigger | Pan Docs; `channel_4_lfsr`, `lfsr15` | pinned |
 | Noise N1-N7 | `channel_4_*` (CPU CGB E) | as in the noise table |
 | Noise counter free across triggers on the DMG | die sheet 20 | die only; no DMG row can see it |
@@ -617,10 +911,9 @@ add to the README's open-evidence table when this plan lands.
 | Channels 1, 2, 4 on CPU CGB C: 43 SameSuite ROMs (11 pass, 32 fail on `cgb`) | the split is SameBoy 1.0.2's verdict, not a capture | the 43 ROMs on a CPU CGB C: each prints its own table |
 | NRx2 writes on CPU CGB C ("twice"), DMG, MGB, SGB, AGB | only CPU CGB E's table exists; Pan Docs calls the DMG's "crazy" | `channel_1_volume` and `nrx2_glitch` on those units (DMG and MGB through an audio capture: they have no PCM12) |
 | CPU CGB C PCM34 mask and the double-speed envelope PCM12 mask | no row, no unit test (plan's map) | a `channel_1_freq_change_timing-*`-style kernel on channel 4 and on an envelope step, read on a CPU CGB C |
-| CPU CGB C sweep: forced negate, reload of 3; both NR10 in-flight glitch forms; the sweep lead on a DIV write | no row (task 7) | per-step tables around a sweep tick on CPU CGB C and E |
+| Sweep: a tick during the trigger's calculation, a stalled calculation resumed, the direction bit cleared at step 0, the double-speed instants, CPU CGB C in double speed, four uncharacterised random cases | no row; the first and third differ from the die ([Analysis: task 7](#analysis-task-7)) | a `channel_1_sweep_restart`-style kernel per case on CPU CGB E and C |
 | Noise on DMG, CPU CGB C, AGB: the counter's phase against a trigger, the NR43 r-change cases, the DMG start delay | die structure only (DMG); tables only on CPU CGB E | the SameSuite channel 4 ROMs on CPU CGB C and AGB; for the DMG, an NR52 read after a trigger at each 512 kHz phase |
 | Channel 4's restart hold (512 kHz synchroniser) and channel 1's | not measured | a channel 4 / channel 1 copy of `ch2_init_reset_env_counter_timing_*` |
-| Why a DIV write moves the CGB pulse grid | the DMG die has no path from the divider to the APU clocks | DIV writes at every offset after a trigger on CPU CGB E (the rows only cover 4 to 6 cycles) |
 | V2 and the NRx2 table on revisions other than E | `channel_{1,2}_nrx2_speed_change`, `channel_1_volume` are CPU CGB E | the ROMs on the other units |
 | Power-on one increment before a fall | no row (Derived instants) | a `ch2_late_reset_nr52_*` rung one cycle earlier |
 | The r = 1 case of N2 | one table, no mechanism | finer `channel_4_frequency_alignment.gb` rungs for r = 1 |
@@ -630,6 +923,7 @@ add to the README's open-evidence table when this plan lands.
 | The DMG noise counter runs from power-up, not from the boot ROM's NR52 write | oracle only (die sheet 20 has the reset alone stopping it) | a noise trigger before any NR52 write on a DMG, read through the output |
 | An NRx2 write leaves the rail latch set; over a railed volume an old period of 0 clocks as a non-zero one (CPU CGB E, AGB, DMG) | oracle only: register fuzz with all I/O writes | a `channel_1_volume`-style table started from a volume stopped at 0 or 15 |
 | Channel 4's restart takes the next envelope clock (no hold) | oracle only: the `ch2_init_reset_env_counter_timing` rows rewritten to channel 4 agree with the oracle on DMG, CPU CGB E and AGB only without it | as the "restart hold" row above |
+| The dot values of the grid's anchor, the capture threshold and the reload window on CPU CGB E / AGB; CPU CGB C's anchor write | bracketed to a machine cycle by captures, exact only in the oracle ([Analysis: task 3](#analysis-task-3), "Still open") | the `speedchange*_ch1_*` kernels read through PCM12 on a CPU CGB E; `channel_1_align_cpu` on a CPU CGB C |
 
 ### Test-ROM families
 
@@ -638,19 +932,20 @@ add to the README's open-evidence table when this plan lands.
 | gambatte sequencer rows (`late_div_write*`, `div_write_reset*`, `late_reset_nr52*`, `init_reset_length*`, `reset_length*`, `init_env*`, `init_reset_env*`) | 130 (ROM × model) | all: 126 from the rules, 4 with Q5 (`sequencer_rows.tsv`) | none |
 | gambatte `ch1_duty*_pattern*`, `ch2_init_pos_*` | 76 | all: duty table and latch | none |
 | gambatte `ch1_init_pos_*` | 16 | | need channel 1's boot hand-off state (period, position, countdown left by the boot beep) |
-| gambatte `ch1_duty0_pos6_to_pos7*`, `ch1_duty0_to_duty3*`, `speedchange*_ch1_*` | 54 | | need task 3's tick placement at each speed and across a switch |
-| gambatte `speedchange*_ch2_nr52*` | 28 | | need task 3's switch timing (the sequencer rules hold up to the switch) |
-| gambatte `ch1_init_reset_sweep_counter_timing*` | 32 | the restart hold (V1's mechanism, with the longer cgb04c hold) | the overflow instant: task 7 |
+| gambatte `ch1_duty0_pos6_to_pos7*`, `speedchange*_ch1_*` | 44 | all (`clock_tree_rungs.tsv`) | none |
+| gambatte `ch1_duty0_to_duty3*` | 10 | | not run by task 3 (P2 with the placement above) |
+| gambatte `speedchange*_ch2_nr52*` | 28 | all: the sequencer runs through the pause (K10) | none |
+| gambatte `ch1_init_reset_sweep_counter_timing*` | 32 | all (W2, W5; the model equals the oracle on every machine cycle, NR52 only on dmg08) | none |
 | gambatte `ch3_reset_*` (wave reads and writes) | 34 | out of this plan (`wave.rs` unchanged) | |
 | SameSuite `div_*` | 5 ROMs | all (sequencer) | none |
-| SameSuite `channel_{1,2}` pulse timing (`align*`, `delay`, `duty*`, `freq_change*`, `restart`, `channel_{1,2}_stop_restart`) | 19 ROMs | single-speed tables (P1, P1′, P1″, P2, P3) | double-speed placement and the CPU CGB C / AGB variants: task 3 |
-| SameSuite `channel_{1,2}` envelope (`volume*`, `nrx2_*`, `channel_{1,2}_restart_nrx2_glitch`) | 10 ROMs | CPU CGB E from the case table, V2 and the sequencer | the post-trigger DIV-write delay inside `channel_{1,2}_volume_div` (open) |
-| SameSuite `channel_{1,2}_stop_div` | 2 ROMs | the length half | the DIV-write grid delay (open) |
-| SameSuite `channel_1_sweep*` | 3 ROMs | | task 7 |
-| SameSuite `channel_4_*` | 12 ROMs | `delay`, `lfsr`, `lfsr15`, `lfsr_restart*`, `lfsr_15_7`, `lfsr_7_15`, `channel_4_volume_div.gb`, `channel_4_frequency_alignment.gb` and `channel_4_equivalent_frequencies.gb` through N1 and N2, `channel_4_freq_change.gb` rows 0 and 2 | `channel_4_freq_change.gb` rows 1, 3-7 (N4: rows, no mechanism), the r = 1 parity of N2 (rows, no mechanism), `align` (task 3) |
+| SameSuite `channel_{1,2}` pulse timing (`align*`, `delay`, `duty*`, `freq_change*`, `restart`, `channel_{1,2}_stop_restart`) | 19 ROMs | single-speed tables (P1, P1′, P1″, P2, P3) | none for `align*`, `delay`, `duty*`, `freq_change*`, `restart` (the model equals the oracle on every machine cycle, [Analysis: task 3](#analysis-task-3)); `stop_restart` not run |
+| SameSuite `channel_{1,2}` envelope (`volume*`, `nrx2_*`, `channel_{1,2}_restart_nrx2_glitch`) | 10 ROMs | CPU CGB E from the case table, V2 and the sequencer | none |
+| SameSuite `channel_{1,2}_stop_div` | 2 ROMs | all (there is no DIV-write grid delay) | none |
+| SameSuite `channel_1_sweep*` | 3 ROMs | all on CPU CGB E ([Analysis: task 7](#analysis-task-7)) | CPU CGB D's `channel_1_sweep_restart_2` failure: no table |
+| SameSuite `channel_4_*` | 12 ROMs | `delay`, `lfsr`, `lfsr15`, `lfsr_restart*`, `lfsr_15_7`, `lfsr_7_15`, `channel_4_volume_div.gb`, `channel_4_frequency_alignment.gb` and `channel_4_equivalent_frequencies.gb` through N1 and N2, `channel_4_freq_change.gb` rows 0 and 2 | `channel_4_freq_change.gb` rows 1, 3-7 (N4: rows, no mechanism), the r = 1 parity of N2 (rows, no mechanism) |
 | SameSuite `channel_{1,2,4}_extra_length_clocking-cgb0B` | 3 ROMs | fail on every modelled revision, as the oracle does: their tables are CPU CGB 0 / B | |
 | SameSuite on CPU CGB C, AGB | the oracle's split | | oracle only (above) |
-| blargg `dmg_sound`, `cgb_sound` | 24 singles | 01-03, 07, 08, 11 (the unchanged length and register code with Q1-Q3) | 04-06 (task 7); 09, 10, 12 out of plan (`wave.rs`) |
+| blargg `dmg_sound`, `cgb_sound` | 24 singles | 01-03, 07, 08, 11 (the unchanged length and register code with Q1-Q3); `dmg_sound` 04-06 (the sweep model equals the oracle's NR52 over their first 160 frames on dmg) | `cgb_sound` 04-06 not run; 09, 10, 12 out of plan (`wave.rs`) |
 
 ### Corrections to the plan above
 
@@ -664,6 +959,30 @@ add to the README's open-evidence table when this plan lands.
   die; on CPU CGB E the low stages restart at the trigger.
 - Design, "Sweep as a timed adder": the die's form is a shift counter
   running `step` 1 MHz cycles. Task 7 decides.
+- Specification, "A DIV write moves the CGB pulse grid": withdrawn. The
+  kernels' DIV write is the 3-cycle `ldh`; the tick is at P + 2.
+- Specification, Q1 "after the divider's next increment": in dots the first
+  sample is the first 2 MHz edge of the restarted grid, and in single speed
+  the divider bit moves before the cycle end at which FF04 shows it (K9);
+  the rows are the same.
+- `gambatte_instants.tsv`: its `/T` values are one instruction late, and its
+  D values after a `stop` ignore that the divider restarts at the pause's
+  end; `clock_tree_rungs.tsv` carries the re-timed instants.
+- Design, "A speed switch moves the CPU's M-cycle grid against the count; it
+  does not move the APU": confirmed, with the lengths (65548, 131077 dots)
+  and one addition: the sequencer too runs through the pause.
+- Design, "Sweep as a timed adder … a busy timer started by the sequencer
+  step or the trigger, and the result latch": the die has no busy timer. The
+  delay is the shift counter (`step` 1 MHz cycles) and one latch sample; the
+  "shadow" is the shift register's copy; the result is not stored but
+  recomputed by a combinational adder whose carry-in is NR10's live
+  direction bit ([Analysis: task 7](#analysis-task-7)).
+- Evidence map, "Sweep lead on a DIV write … gap": not a separate rule. A DIV
+  write's event is placed like a natural fall (W1).
+- Evidence map, "NR10 forced negate on C; sweep reload timer 3 on C and
+  older": neither was needed to reproduce the oracle on the cgb04c sweep
+  rows; what was is a CGB-wide restart hold 4 dots longer than the DMG's
+  (W5), two-sided on dmg08, cgb04c and CPU CGB E.
 - Evidence map, "NR52 power-on grid re-anchor … pinned": the
   `late_reset_nr52_ds` rows are predicted by Q1 alone; no separate
   re-anchor is needed for them.
