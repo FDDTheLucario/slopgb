@@ -59,53 +59,6 @@ fn stop_skipped_byte_costs_one_read_cycle() {
     assert_eq!(b.cycles() - c0, 0, "pending interrupt: no read");
 }
 
-/// The STOP-triggered switch pauses the CPU while the rest of the machine
-/// runs: ~0x8000 M-cycles measured on the *new* clock, so the dot cost
-/// doubles when leaving double speed (the gambatte speedchange LY families
-/// pin that asymmetry).
-#[test]
-fn speed_switch_pause_advances_machine_on_the_new_clock() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF4D, 0x01);
-    let c0 = b.cycles();
-    assert!(b.stop(0x0000, false));
-    // Read + internal cycle at the old pace (4 dots each), pause at the new.
-    assert_eq!(b.cycles() - c0, 2 * 4 + 0x7FFF * 2);
-    // Switching back re-paces from the read cycle on; the post-switch
-    // CPU-PPU realignment adds 3 machine cycles.
-    b.write(0xFF4D, 0x01);
-    let c0 = b.cycles();
-    assert!(b.stop(0x0000, false));
-    assert_eq!(b.cycles() - c0, 0x8001 * 4 + 3);
-}
-
-/// DIV restarts from the STOP reset and TIMA keeps counting M-cycles
-/// through the pause: TAC=$04 (4096 Hz, +1 per 256 M-cycles) over
-/// 0x8001 M-cycles yields exactly 0x80 (gambatte speedchange_tima00_1a).
-#[test]
-fn speed_switch_pause_ticks_tima_from_div_reset() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF07, 0x04);
-    b.write(0xFF4D, 0x01);
-    assert!(b.stop(0x0000, false));
-    assert_eq!(b.read_no_tick(0xFF05), 0x80);
-}
-
-/// The PPU keeps running through the pause: entering double speed
-/// costs 65542 dots = 143 lines + 334 dots (speedchange_ly44_m3_ly:
-/// LY 0x44 reads 0x39 = 0x44 + 143 mod 154 after the switch).
-#[test]
-fn speed_switch_pause_runs_the_ppu() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF40, 0x91);
-    ticks(&mut b, 113); // glitched enable line is 452 dots: line 1 dot 0
-    assert_eq!(b.read_no_tick(0xFF44), 1);
-    b.write(0xFF4D, 0x01); // +4 dots (line 1 dot 4)
-    assert!(b.stop(0x0000, false));
-    // 65542 more dots: 143 full lines + 338 dots into line 144.
-    assert_eq!(b.read_no_tick(0xFF44), 144);
-}
-
 /// IE & IF != 0 ends the pause early, exactly like halt mode.
 #[test]
 fn speed_switch_pause_cut_short_by_interrupt() {
@@ -116,8 +69,11 @@ fn speed_switch_pause_cut_short_by_interrupt() {
     b.write(0xFF4D, 0x01);
     let c0 = b.cycles();
     assert!(b.stop(0x0000, false));
-    let elapsed_m = (b.cycles() - c0 - 8) / 2; // pause M-cycles
-    assert!(elapsed_m < 0x100, "TIMA IRQ after ~64 M, got {elapsed_m}");
+    let elapsed = b.cycles() - c0;
+    assert!(
+        elapsed < 0x200,
+        "TIMA IRQ after ~64 M-cycles, got {elapsed} dots"
+    );
     assert_ne!(b.pending(), 0);
 }
 

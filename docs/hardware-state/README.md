@@ -7,7 +7,7 @@ Per-subsystem state and hardware behavior: the timing rules, quirks, the test RO
 | [test-status.md](test-status.md) | mooneye/gbtr scoreboard, harness, ROM-bundle requirement |
 | [floor-census.tsv](floor-census.tsv) | every baselined case with its SameBoy verdict and class, empty (header only) while no case is baselined |
 | [floor-history.md](floor-history.md) | archive: the former floor classes, lift conditions and refuted approaches, measured on line clocks since deleted |
-| [cpu-interrupts.md](cpu-interrupts.md) | dispatch-ack sync-ahead, interrupt sampling, halt wake, HALT/STOP gate, CGB speed switch |
+| [cpu-interrupts.md](cpu-interrupts.md) | dispatch acknowledge, interrupt sampling, halt wake, HALT/STOP gate, CGB speed switch |
 | [dma.md](dma.md) | OAM DMA bus conflicts, OAM×VRAM DMA composition, CGB VRAM (HBlank) DMA |
 | [ppu-timing.md](ppu-timing.md) | mode-3 write strobe, SCX fine scroll, STAT IRQ events, post-boot LCD phase, CGB-C LY/STAT timeline, mode-0 end-of-line grid |
 | [line-start-timeline.md](line-start-timeline.md) | The hardware-derived line-start / IRQ event timeline (per model, speed and post-STOP grid), CPU read / dispatch / HALT-wake / write sample instants, render-register writes, the FF41 read (`derived_stat`, CPU and debugger alike), the earlier-model paths still reached |

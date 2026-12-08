@@ -353,8 +353,8 @@ Written 2026-12-07 in the implementation role (`interconnect/oam_dma.rs`,
   (`read_oam_dma_state_v36`). The PPU byte kept its meaning. Every fixture
   v1-v35 loads and runs on; the v36 fixture needs `regen.sh` at the last
   v36 commit (history, not available to this role).
-- **Finding, outside this plan.** `Interconnect::eager_wr_borrow` (the
-  one-dot borrow after an FF0F / FF41 write) is not in the save state, so a
+- **Finding, outside this plan.** The commit of an FF0F / FF41 write that
+  is still in flight after the write's step is not in the save state, so a
   state saved right after such a write (on either build) loads one dot off:
   `oamdma_late_halt_stat_2` saved at the step after its `ldh (0f),a`
   diverges after loading. `oracle_oam_dma_save_state` skips those instants.

@@ -107,9 +107,9 @@ fn oracle_oam_dma() {
 /// of their first two transfers load and trace on like the oracle.
 /// `SLOPGB_ORACLE_FILTER` narrows them as for [`oracle_oam_dma`].
 ///
-/// An instant right after a step that wrote FF0F or FF41 is skipped: the
-/// one-dot write-commit borrow (`Interconnect::eager_wr_borrow`) is not part
-/// of the save state, so neither side's state can carry it.
+/// An instant right after a step that wrote FF0F or FF41 is skipped: such a
+/// write's commit can still be in flight there, and the save state does not
+/// carry it on either side.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_oam_dma_save_state() {
@@ -137,7 +137,7 @@ fn oracle_oam_dma_save_state() {
                 let Some(saved) = steps.iter().find(|s| s.end >= at) else {
                     continue;
                 };
-                if !saved.borrow {
+                if !saved.if_stat_write {
                     compare_after_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
                 }
             }
@@ -154,7 +154,7 @@ const OAM_DMA_FRAMES_AFTER_LOAD: u32 = 4;
 struct Step {
     end: u64,
     ff46: bool,
-    borrow: bool,
+    if_stat_write: bool,
 }
 
 /// Every step of the first [`OAM_DMA_FRAMES`] frames of `rom` on `model`.
@@ -175,7 +175,7 @@ fn steps(rom: &Path, model: &str) -> Result<Vec<Step>, String> {
         steps.push(Step {
             end: gb.cycles(),
             ff46: writes.contains(&0xFF46),
-            borrow: writes.iter().any(|a| matches!(a, 0xFF0F | 0xFF41)),
+            if_stat_write: writes.iter().any(|a| matches!(a, 0xFF0F | 0xFF41)),
         });
     }
     Ok(steps)

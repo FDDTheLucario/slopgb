@@ -195,12 +195,10 @@ both revisions, the timer's former `TAC 00` exclusion included (it is B/C's
 handler starts one M-cycle later against the same reset. Rows and the open
 ends: [`cpu-interrupts.md`](cpu-interrupts.md), "The switch's DIV reset".
 
-A lead for A3 and a deletion from the same derivation: the pause is 2^17
-new-speed T-cycles from that reset, so entering double speed it holds one
-double-speed M-cycle more than the STOP pause's 0x7FFF after its internal
-cycle. The STOP pause is being rederived from that reset in
-docs/rederivation/interrupts-halt-stop.md; leaving, the same count is one dot
-off the line clock's (the held dot).
+A lead for A3 from the same derivation: the pause is 2^17 new-speed T-cycles
+from that reset (the STOP pause is being rederived in
+docs/rederivation/interrupts-halt-stop.md); leaving double speed, the same
+count is one dot off the line clock's (the held dot).
 
 ### F. DMG STAT / LYC writes (4 rows)
 

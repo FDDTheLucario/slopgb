@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The STAT IRQ engine (SameBoy `GB_STAT_update` port) — the
-//! `stat_update_tick` rising-edge dispatch + vblank/OAM direct pokes and the decoupled `mode_for_interrupt` derivation. The
+//! The STAT IRQ engine — the
+//! `stat_update_tick` rising-edge dispatch + vblank/OAM direct pokes and the
+//! decoupled `mode_for_interrupt` derivation. The
 //! sole, production STAT IRQ path; a
 //! second `impl Ppu` block split out of `stat_irq.rs` for the <1000-line cap.
 
@@ -118,7 +119,7 @@ impl Ppu {
     /// the 144:0 slot `mode_for_interrupt` skips is added here. The DMG 145-153
     /// dot-12 pulses are deferred (see below).
     fn stat_update_vblank_oam_pulses(&mut self) {
-        // 144-entry OAM pulse (`display.c:2160`), one M-cycle before the vblank
+        // 144-entry OAM pulse, one M-cycle before the vblank
         // IF, on both families (`vblank_stat_intr-GS`/`-C`, gbmicrotest
         // `line_144_oam_int_b/d`). A glitched LCD-enable line runs no OAM
         // scan, no pulse.

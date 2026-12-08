@@ -10,7 +10,7 @@ use super::*;
 
 impl Ppu {
     /// The render's projected mode-3→0 flip dot: the flip projection applied
-    /// to the current dot. Shared by the halt-wake peeks below and the FF0F
+    /// to the current dot. Shared by the halt-wake peek below and the FF0F
     /// peeks (`stat_irq/ff0f.rs`).
     pub(in crate::ppu) fn projected_flip_dot(&self) -> u16 {
         let (proj, lead) = self.flip_projection();

@@ -121,7 +121,7 @@ fn dmg_lyc_rise_is_never_halt_masked() {
 /// everywhere. The TMA reload itself always happens (gambatte
 /// tima/tc00_irq_late_retrigger_{2,3}).
 #[test]
-fn dispatch_ack_timer_window_is_zero_dmg_one_cgb() {
+fn dispatch_ack_consumes_next_tick_timer_set_on_cgb_only() {
     for (model, gap, expect) in [
         (Model::Dmg, 1, 0x04),
         (Model::Sgb, 1, 0x04),
@@ -211,9 +211,8 @@ fn dispatch_ack_does_not_reach_single_speed_line_anchored_rises() {
             ticks(&mut b, rise - gap);
             b.ack(0);
             ticks(&mut b, gap);
-            // A gap-1 acknowledge reaches the rise on both models (DMG through
-            // the base 2-dot window, CGB through the line-144 widening); gap 2
-            // is a whole cycle further out and the IF is kept.
+            // A gap-1 acknowledge reaches the rise on both models; gap 2 is a
+            // whole cycle further out and the IF is kept.
             let expect = if gap == 1 { 0 } else { 0x01 };
             assert_eq!(b.read_no_tick(0xFF0F) & 0x01, expect, "{model:?} gap {gap}");
         }

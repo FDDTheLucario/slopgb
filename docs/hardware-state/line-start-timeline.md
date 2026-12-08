@@ -502,7 +502,7 @@ in earlier notes resolves as follows.
 |---|---|---|
 | "The shifted frame's mode-0 edge — brackets contradict at whole-dot resolution" (`offset1_…_scx3_1`, `offset2_…_scx2_1`, `offset3_…_scx0_2`; ppu-timing.md) | The three reads sample at `p` = 257, 258 and 255 and the flips are at `(257,258]`, `(256,257]`, `(254,255]`: mode 3, 3, 0 as captured. They only collide in a model that puts `offset3` on `offset1`'s grid | evidence-reading error (ours) |
 | "Line 153's LY hold in a shifted frame" — `offset{1,2}_lyc98int_ly_count_1` want `$99` where the aligned rows (`age ly-*`, wilbertpol `ly_lyc_0-GS`) want 0 one M-cycle after the line start | LY reads 153 for `p` in `[0, 6)`. The aligned grid samples at 2 and 6 (`99`, `00`); `offset1` at 5 (`99`), `offset2` at 4 (`99`). One hold length fits all | evidence-reading error |
-| "CGB `getLyReg` +1 window": `halt/m1int_ly_2` [Cgb] reads the next LY four dots before the boundary, while `enable_display/frame*_ly_count_1` and the `dma/*_ly_*` ladders read the old LY at the same dot | Not an LY-read law. The CGB wakes from HALT one M-cycle later than the DMG (D2), so the row's read is one M-cycle later than the same row's on `dmg08`; LY changes at the same `p` on both | evidence-reading error |
+| "CGB LY-read +1 window": `halt/m1int_ly_2` [Cgb] reads the next LY four dots before the boundary, while `enable_display/frame*_ly_count_1` and the `dma/*_ly_*` ladders read the old LY at the same dot | Not an LY-read law. The CGB wakes from HALT one M-cycle later than the DMG (D2), so the row's read is one M-cycle later than the same row's on `dmg08`; LY changes at the same `p` on both | evidence-reading error |
 | `enable_display/frame{0,1}_m2stat_count_ds_2` (want mode 2) and `ly0/lycint152_ly0stat_ds_2` (want mode 1) "read the identical state" | They sample at `p = 3` and `p = 1`. In the earlier model the LYC-synced double-speed stream ran one double-speed M-cycle late, which maps both onto the same dot | evidence-reading error |
 | `halt/m0int_m0stat_scx{3,4}_2`, `halt/lycirq_m2stat_2`, `halt/m1int_ly_2`: `dmg08` and `cgb04c` differ | Real model difference: the HALT wake check is 2 dots before the dispatch sample on DMG and 4 on CGB | model difference |
 | `m0enable/disable_{,scx3_,scx4_,scx7_}2`, `m2enable/disable_1`, `m0enable/late_enable_2`, `lycEnable/late_ff4{1,5}_enable_2`, `m1/m1irq_late_enable_2`: `dmg08` and `cgb04c` differ | Real model difference: CGB writes take effect `(1,2]` dots later than DMG writes (D3); the DMG `disable_1` cases additionally fire through the STAT-write glitch | model difference |
@@ -793,8 +793,8 @@ pokemon-speedrunning/gambatte-core, which keeps the SVN log:
   the 2007 binary (in `dmgpalette_during_m3_4` the set-up's `ld a, 00` /
   `dec a` is `ld a, ff` / `inc a`, and the handler's `inc a` at `$100E` and
   `dec a` at `$1032` change places). One picture for the DMG and the GBA.
-- gambatte moves a DMG palette at one instant (`LCD::dmgBgPaletteChange`:
-  `update(cc)`, then the new value), so its frame cannot hold the blend.
+- gambatte moves a DMG palette at one instant (it renders up to the write,
+  then applies the new value), so its frame cannot hold the blend.
 
 What the eye checks on such a picture is whether a black strip stands at
 the screen edge, and there every rung agrees with the rule: a strip
@@ -1315,7 +1315,7 @@ where the pipe itself was the wrong length:
 | DMG, WX 166 | `window/m2int_wxA6_scx{2,3}_m3stat_{1,2}` [dmg08] (mode 3 at 254, mode 0 at 258 with the bare exit at 257 and 258); `m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08] (258 / 262: the object's six dots, no alignment); `m2int_wxA6_m0irq{,2}_{1,2}` | a bare line: the match holds nothing up (`window_trigger_step`); the earlier clock's two-dot freeze and FF0F look-ahead on that line are deleted |
 | an SCX write on an object line | `sprites/space/10spritesPrLine_late_scx4_ds_{1,2}` (SCX 4 sampled at `p` = 87: the SCX 4 line; at 89: the SCX 0 line, 36 dots longer) | objects align to the fine scroll the line's start latched, not the live SCX (`Ppu::penalty_pos`) |
 | CGB, LCDC.5 cleared ahead of the WX match | `window/late_disable_early_scx03_wx{0f,10,11,12}_{1,2}`, `late_disable_early_scx00_wx*_ds_{1,2}` | bare, fine scroll included, if the clear is in time; else one to three dots longer (see [Render-register writes](#render-register-writes)). The earlier "short exit" that dropped the fine scroll was the earlier read frame |
-| DMG, LCDC.5 cleared under a WX 7 window | `window/late_disable_scx{2,3,5}_{0,1,2}` [dmg08] (clear sampled at `p` = 98 / 102 / 106, read at 260: mode 0, mode 3, mode 3); `late_disable_{0,1,2}` (SCX 0: 94 / 98 / 102, read at 256) | the window starts once the `SCX & 7` fine-scroll pixels are dropped; a clear before that leaves a bare line, one after it the window line's length, the window's first tile shipping (`window_abort_render`, `unstarted`). SameBoy agrees as a cross-check: `position_in_line` reaches the WX 7 compare at cfl `97 + SCX&7` and the clear only stops the next tile-number read |
+| DMG, LCDC.5 cleared under a WX 7 window | `window/late_disable_scx{2,3,5}_{0,1,2}` [dmg08] (clear sampled at `p` = 98 / 102 / 106, read at 260: mode 0, mode 3, mode 3); `late_disable_{0,1,2}` (SCX 0: 94 / 98 / 102, read at 256) | the window starts once the `SCX & 7` fine-scroll pixels are dropped; a clear before that leaves a bare line, one after it the window line's length, the window's first tile shipping (`window_abort_render`, `unstarted`). SameBoy agrees as a cross-check: its pixel position reaches the WX 7 compare at cfl `97 + SCX&7` and the clear only stops the next tile-number read |
 
 **Two review points on the derived code, checked.**
 
@@ -1468,7 +1468,7 @@ the earlier model's code:
 
 | code | reached from | what retires it |
 |---|---|---|
-| the LCD-off leave advance (2 half-dots, 6 where its alignment shadow reads 4) in `Interconnect::stop_impl` | a switching `stop` with the LCD off | mechanism: what a switch with the LCD off moves (the PPU's pending stages and the machine cycle count) |
+| the LCD-off leave advance in `Interconnect::stop_impl` | a switching `stop` with the LCD off | mechanism: what a switch with the LCD off moves (the PPU's pending stages and the machine cycle count) |
 | the LCD-off arms of the write staging: `Ppu::stage_write_dots` (a double-speed SCX write defers nothing), the `stage_write` debts keyed on the LCD (CGB FF40, double-speed FF4B, CPU CGB E palettes), `Ppu::dmg_lcdc_write_conflict`'s early view, the single-speed-clear-only `tile_sel_glitch` | a render-register write with the LCD off | mechanism: whether a stage armed with the LCD off can reach a render at all |
 | the DMG halt-wake masks | a DMG rise inside a halted M-cycle | mechanism: D2's DMG rule (wake iff the flag stood two dots before the dispatch sample) written the way the CGB one is; the gbmicrotest `int_*_halt` and `halt/` ladders already bracket it |
 | `ff0f_stat_peek` | an FF0F read on a single-speed window line in the two dots before the mode-0 flip (`window/m2int_wxA5_m0irq_2`) | mechanism: the window line's mode-0 STAT rise on its own dot, two dots before the flip |

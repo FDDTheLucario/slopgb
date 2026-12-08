@@ -136,13 +136,12 @@ are in [`rederivation/README.md`](rederivation/README.md).
   counter (sprite stalls freeze it, so a WX 0-7 match shifts later by
   the stall instead of being skipped), and a match sharing a dot with a
   sprite trigger starts the window first; the window line counter
-  follows gambatte's winYPos (reset 0xFF per frame, incremented per
-  activation); LCDC.5 mid-line disables abort the window at the
-  pipeline-view commit with the BG resuming on a live-computed tile
-  column (mattcurrie comprehensive-ppu-doc §WIN_EN; gambatte ppu.cpp
-  setLcdc/Tile::f0); the WY condition is sampled at discrete dots
-  (gambatte weMaster) with a live comparison against a delayed WY copy
-  (wy2). WX writes commit to the pipeline one dot later than the
+  resets to 0xFF per frame and increments per activation; LCDC.5
+  mid-line disables abort the window at the pipeline-view commit with
+  the BG resuming on a live-computed tile column (mattcurrie
+  comprehensive-ppu-doc §WIN_EN); the WY condition is sampled at
+  discrete dots with a live comparison against a delayed WY copy. WX
+  writes commit to the pipeline one dot later than the
   palette class. DMG WX=166 matches carry a window-start request into
   the next line.
 - **BG/window fetch grid** (mealybug fetch cluster): the register
@@ -163,8 +162,8 @@ are in [`rederivation/README.md`](rederivation/README.md).
   0 carries the VBlank source up to its OAM rise, so the STAT line is
   already high (`Ppu::stat_update_tick`; `m1/m2m1irq_ifw_2`).
 - **The STAT IRQ side is a single level line with rising-edge detection**
-  (`Ppu::stat_update_tick`, a port of SameBoy `GB_STAT_update`,
-  `display.c:523`; the rising-edge core itself is the unit-tested
+  (`Ppu::stat_update_tick`, a SameBoy port; the rising-edge core itself
+  is the unit-tested
   `crate::stat_update::StatUpdate`). The line is the OR of the **one**
   mode source selected by `Ppu::mode_for_interrupt` and the LYC source,
   and `IF |= STAT` fires only on its 0→1 rise — the classic STAT-blocking
@@ -262,8 +261,8 @@ it writes FF50 and is inert on every other path (`interconnect/boot_rom.rs`).
 
 `Model::Cgb` models **CPU CGB C** (the CGB-CPU-04 SoC); `Model::CgbE` models
 **CPU CGB E** (CGB-CPU-06). They share the boot hand-off and everything else
-except the per-revision deltas at the sites SameBoy splits on
-`CGB_C`/`CGB_D`/`CGB_E` (listed under *CgbE deltas* below). ROMs whose
+except the per-revision deltas at the sites SameBoy splits between
+revisions C, D and E (listed under *CgbE deltas* below). ROMs whose
 references name a revision neither model covers are model-skips, exactly like
 `-dmg0` ROMs on `Model::Dmg`.
 
@@ -330,10 +329,9 @@ speculative per-revision behavior tables for unbaselined behaviors.
 
 Ported (SameBoy 1.0.2 branch named): every APU split (table in
 docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
-writes, no extra OAM RAM (`memory.c` `GB_read_oam`/`write_oam`, `CGB_E` case);
-FF56 RP bit 4 reads 0 (`memory.c` GB_IO_RP, `model != CGB_E`); CGB palette
-writes take the `>= CGB_D` conflict class (`sm83_cpu.c:206`; `Bus::write`
-does not consume the class yet).
+writes, no extra OAM RAM; FF56 RP bit 4 reads 0; CGB palette writes take
+the write-conflict class of CGB D and later (`Bus::write` does not consume
+the class yet).
 
 Derived from CPU CGB E captures, not ported (the default line clock;
 [`docs/hardware-state/line-start-timeline.md`](hardware-state/line-start-timeline.md)
@@ -350,22 +348,21 @@ reset"; being re-derived).
 **Not ported** — `Model::CgbE` behaves as CGB C at these SameBoy splits, so
 its PPU/DMA timing is CGB C's:
 
-- `display.c:971/1000/1049` — the BG fetcher caches `fetcher_y` on `> C`
-  (no mid-line SCY tile mixing);
-- `display.c:648` — a halted OAM DMA blocks the mode-2 scan on `< E`;
-- `memory.c:318-327` — CPU VRAM reads in the fetcher's state 22 (C: 0 or the
-  last tile address; E: the VRAM bus latch);
-- `memory.c:1910-1913` — a CPU write that conflicts with OAM DMA also
-  performs the write on E (our DMA conflict engine is gambatte's);
-- `memory.c:2008` — the single-speed HDMA address-conflict corruption,
-  E-only ("unit specific" upstream);
-- `gb.c` `reset_ram` — per-revision power-on RAM patterns. slopgb's
+- the BG fetcher caches its tile row after revision C (no mid-line SCY
+  tile mixing);
+- a halted OAM DMA blocks the mode-2 scan before revision E;
+- CPU VRAM reads at one fetcher step (C: 0 or the last tile address; E:
+  the VRAM bus latch);
+- a CPU write that conflicts with OAM DMA also performs the write on E;
+- the single-speed HDMA address-conflict corruption, E-only ("unit
+  specific" upstream);
+- per-revision power-on RAM patterns. slopgb's
   power-on RAM is its own hardware-derived model (`ram_init.rs`,
   [`power-on-ram.md`](hardware-state/power-on-ram.md)), and it gives CPU
   CGB E the CGB C cells.
 
-The remaining `display.c`/`memory.c`/`timing.c`/`gb.c` splits (`<= E` /
-`> E`, `!= D`) separate the AGB or CGB-D from C and E alike.
+SameBoy's remaining revision splits separate the AGB or CGB-D from C and E
+alike.
 
 ## Mooneye test protocol (harness)
 
@@ -452,7 +449,7 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | | `ppu/stat_irq.rs` | leading-edge mode view, mode-0 flip projection and the halt-wake peek |
 | | `ppu/stat_write.rs` | FF41, FF45 and LCD on/off writes |
 | | `ppu/access_lock.rs` | the derived VRAM / OAM / palette access locks |
-| | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, the `GB_STAT_update` port) |
+| | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, a SameBoy port) |
 | | `ppu/stat_irq/ff0f.rs` | the FF0F read-view / squash family |
 | | `ppu/blocking.rs` | mode/DMA access-block predicates |
 | | `ppu/access.rs` | accessibility queries |

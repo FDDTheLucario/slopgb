@@ -34,7 +34,7 @@
 
 Being re-derived ([`interrupts-halt-stop.md`](../rederivation/interrupts-halt-stop.md)); the description of the ported mechanism is removed from this base.
 
-## Dispatch-ack source sync-ahead
+## Dispatch acknowledge
 
 Being re-derived ([`interrupts-halt-stop.md`](../rederivation/interrupts-halt-stop.md)); the description of the ported mechanism is removed from this base.
 
