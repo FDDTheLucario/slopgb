@@ -535,6 +535,7 @@ two) after the cartridge drove `$00`, and reads that held `$00` where the
 oracle reads `$FF`. `oracle_oam_dma` on the `oamdma_srcE*`/`oamdma_srcF*`
 ROMs, `oracle_corpus`, `oracle_fuzz`, `oracle_save_state` and
 `oracle_oam_dma_save_state` are identical.
+Exempt: `oracle_oam_dma_fuzz` skips these 3 cases by exact signature (`oam_dma_exempt` in `tests/oracle.rs`: seed 11 on the CGB family, only the frame-0 `F` line's `oam=` differs) and fails if one starts to match.
 
 **8. Redirect edges.** Mutations *redir_late_start*, *redir_early_end*,
 *redir_early_start*, *redir_late_end* each break no row, golden same. The

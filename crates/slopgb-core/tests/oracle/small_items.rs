@@ -62,8 +62,64 @@ fn oracle_serial_fuzz() {
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_oam_bug_fuzz() {
     let roms = write_roms("oam-bug", |seed| oam_bug_rom(seed, 300));
-    check_all(roms.iter(), compare);
+    check_all(roms.iter(), |rom, model| {
+        if oam_bug_exempt(rom, model) {
+            exempt_case(rom, model, FRAMES, oam_bug_signature)
+        } else {
+            compare(rom, model)
+        }
+    });
     let _ = std::fs::remove_dir_all(roms[0].parent().expect("the fuzz dir"));
+}
+
+/// The `oracle_oam_bug_fuzz` cases exempted by docs/rederivation/small-items.md
+/// D9: seeds 0-7 on CPU CGB E and AGB, where a locked `$FEA0-$FEFF` read
+/// gives `$FF` (Pan Docs "FEA0-FEFF range") and the oracle the nibble pattern.
+fn oam_bug_exempt(rom: &Path, model: &str) -> bool {
+    let seed = rom
+        .file_stem()
+        .and_then(|n| n.to_str())
+        .and_then(|n| n.strip_prefix("oam-bug_seed"))
+        .and_then(|n| n.parse::<u32>().ok());
+    seed.is_some_and(|s| s < 8) && ["cgbe", "agb"].contains(&model)
+}
+
+/// Whether `diffs` is the D9 signature. An `S` line differs only in register
+/// bytes that are ours `$FF` against the oracle's `$nn` (equal nibbles); an
+/// `M` line only in its data byte, likewise; an `F` line only in the `steps=`,
+/// `mc=` and `oam=` hashes, which fold in the two kinds above and the OAM the
+/// loaded register later feeds. Anything else, or no difference, fails.
+fn oam_bug_signature(diffs: &[(String, String)]) -> bool {
+    let ff_for_nibbles = |a: &str, b: &str| a == "FF" && b[..1] == b[1..];
+    let bytes_ok = |a: &str, b: &str| {
+        a.len() == b.len()
+            && a.is_ascii()
+            && b.is_ascii()
+            && (0..a.len() / 2).all(|i| {
+                let (x, y) = (&a[2 * i..2 * i + 2], &b[2 * i..2 * i + 2]);
+                x == y || ff_for_nibbles(x, y)
+            })
+    };
+    let line_ok = |(a, b): &(String, String)| match (a.get(..2), b.get(..2)) {
+        (Some("S "), Some("S ")) => bytes_ok(&a[2..], &b[2..]),
+        (Some("M "), Some("M ")) => {
+            let (ha, da) = a.rsplit_once(' ').unwrap_or_default();
+            let (hb, db) = b.rsplit_once(' ').unwrap_or_default();
+            ha == hb && bytes_ok(da, db)
+        }
+        (Some("F "), Some("F ")) => {
+            let (fa, fb) = (a.split(' '), b.split(' '));
+            fa.clone().count() == fb.clone().count()
+                && fa.zip(fb).all(|(x, y)| {
+                    x == y
+                        || ["steps=", "mc=", "oam="]
+                            .iter()
+                            .any(|k| x.starts_with(k) && y.starts_with(k))
+                })
+        }
+        _ => false,
+    };
+    diffs.iter().any(|(a, _)| a.starts_with("S ")) && diffs.iter().all(line_ok)
 }
 
 fn write_roms(name: &str, rom: impl Fn(u64) -> Vec<u8>) -> Vec<PathBuf> {

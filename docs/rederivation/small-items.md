@@ -274,6 +274,7 @@ and CPU CGB E read $FF while the PPU has OAM locked (test
 `oracle_oam_bug_fuzz` differs in 16 of its 64 cases, every seed on cgbe
 and agb, each first at a register loaded from $FEA0-$FEFF while OAM is
 locked ($FF against the nibble); every other oracle test is identical.
+Exempt: `oracle_oam_bug_fuzz` skips these cases by exact signature (`oam_bug_exempt` in `tests/oracle/small_items.rs`: seeds 0-7 on cgbe and agb, every differing register byte ours $FF against an oracle $nn) and fails if one starts to match.
 
 **D10. RP bit 4 on CPU CGB E (item 12).** Rows: none (CGB E reading $3E
 like the others). No ROM in the corpus reads FF56 in CGB mode on CGB E.
