@@ -125,10 +125,6 @@ pub(super) struct Render {
     /// line still draws the window).
     pos_dot: u16,
     /// The fine-scroll discard state (see `render/pipeline.rs`).
-    #[expect(
-        dead_code,
-        reason = "rederive: ppu-pipeline, read once the entry points are implemented"
-    )]
     scroll: FineScroll,
     /// Pipeline frozen for this many dots (sprite fetches).
     stall: u16,
@@ -166,10 +162,6 @@ pub(super) struct Render {
     t_lo: u8,
     t_hi: u8,
     /// When each fetch step takes LCDC, SCX and SCY.
-    #[expect(
-        dead_code,
-        reason = "rederive: ppu-pipeline, read once the entry points are implemented"
-    )]
     sampling: FetchSampling,
     /// The last tile-data byte read in the $8000 addressing mode: an object
     /// plane, or a BG/window plane read while LCDC.4 was set. It is what a
@@ -183,10 +175,6 @@ pub(super) struct Render {
     pub(super) n_sprites: u8,
     fetched: u16,
     /// The object fetch's dots, plane reads and abort window.
-    #[expect(
-        dead_code,
-        reason = "rederive: ppu-pipeline, read once the entry points are implemented"
-    )]
     objects: ObjectFetch,
     /// BG tiles that already paid the first-sprite alignment penalty,
     /// keyed by (x + SCX) / 8.

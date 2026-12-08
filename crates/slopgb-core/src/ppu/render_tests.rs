@@ -151,5 +151,8 @@ mod sprite;
 #[path = "render_tests/obj_enable.rs"]
 mod obj_enable;
 
+#[path = "render_tests/pipeline.rs"]
+mod pipeline;
+
 #[path = "render_tests/window.rs"]
 mod window;

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The PPU field v29 re-meant, and the v36 layout (retired slots no longer
-//! written).
+//! The PPU field v29 re-meant, and the current layout.
 
 use super::*;
 use crate::stat_update::StatUpdate;
@@ -25,7 +24,7 @@ fn an_lcd_off_match_lands_on_the_latch_and_the_stat_line() {
     }
 }
 
-/// A v36 block round-trips at v36 and reads whole.
+/// A v38 block round-trips at v38 and reads whole.
 #[test]
 fn the_current_block_round_trips() {
     for model in [Model::Dmg, Model::Cgb] {
@@ -34,7 +33,7 @@ fn the_current_block_round_trips() {
         let bytes = w.into_vec();
         let mut p = Ppu::new(model);
         let mut r = Reader::new(&bytes);
-        r.set_version(36);
+        r.set_version(38);
         p.read_state(&mut r).unwrap();
         assert_eq!(r.remaining(), 0, "{model:?}: the whole block is read");
     }

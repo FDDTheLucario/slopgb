@@ -225,10 +225,6 @@ impl Ppu {
 
     /// First-per-tile sprite alignment penalty (Pan Docs OBJ penalty
     /// algorithm; verified against intr_2_mode0_timing_sprites).
-    #[expect(
-        dead_code,
-        reason = "rederive: ppu-pipeline, called once the object fetch is implemented"
-    )]
     pub(super) fn sprite_penalty(&mut self, x: u8) -> u16 {
         let v = self.penalty_pos(x);
         let key = v >> 3;
@@ -241,11 +237,7 @@ impl Ppu {
     }
 
     /// Merge sprite `i`'s row (`lo`/`hi` planes) into the sprite FIFO.
-    #[expect(
-        dead_code,
-        reason = "rederive: ppu-pipeline, read once the object fetch is implemented"
-    )]
-    fn merge_sprite_row(&mut self, i: usize, mut lo: u8, mut hi: u8) {
+    pub(super) fn merge_sprite_row(&mut self, i: usize, mut lo: u8, mut hi: u8) {
         let s = self.render.sprites[i];
         if s.flags & 0x20 != 0 {
             lo = lo.reverse_bits();

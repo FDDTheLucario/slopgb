@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
+use pipeline::InterleavedPart;
 
 impl Sprite {
     fn write_state(&self, w: &mut Writer) {
@@ -126,11 +127,18 @@ impl Render {
     ) -> Result<(), StateError> {
         let v = r.version();
         let remeant = v <= 30;
+        // Up to v37 the pipeline's fields sat at three places inside the
+        // block (`Render::read_interleaved_pipeline_state`); from v38 they
+        // follow it as one portion.
+        let interleaved = v <= 37;
         self.active = r.bool()?;
         self.lx = r.u8()?;
         self.discard = r.u8()?;
         self.mode3_dot = r.u16()?;
         self.pos_dot = r.u16()?;
+        if interleaved {
+            self.read_interleaved_pipeline_state(r, InterleavedPart::FineScroll, cgb)?;
+        }
         self.stall = r.u16()?;
         self.fetch_run = r.u16()?;
         self.bg_lo = r.u8()?;
@@ -148,6 +156,9 @@ impl Render {
         self.t_attr = r.u8()?;
         self.t_lo = r.u8()?;
         self.t_hi = r.u8()?;
+        if interleaved {
+            self.read_interleaved_pipeline_state(r, InterleavedPart::Sampling, cgb)?;
+        }
         if v >= 24 {
             let latch = r.u8()?;
             if !remeant {
@@ -159,6 +170,9 @@ impl Render {
         }
         self.n_sprites = r.u8()?;
         self.fetched = r.u16()?;
+        if interleaved {
+            self.read_interleaved_pipeline_state(r, InterleavedPart::Objects, cgb)?;
+        }
         self.penalty_tiles = r.u64()?;
         for p in &mut self.sp_fifo {
             p.read_state(r)?;
@@ -184,6 +198,9 @@ impl Render {
             self.scx_write_dot = r.u16()?;
         }
         self.win_match_prev = r.bool()?;
+        if interleaved {
+            self.read_interleaved_pipeline_state(r, InterleavedPart::Window, cgb)?;
+        }
         if v >= 2 {
             self.wx_match_dot = r.u16()?;
             if v < 36 {
@@ -193,7 +210,9 @@ impl Render {
         if v >= 14 {
             self.win_pending_until = r.u16()?;
         }
-        self.read_pipeline_state(r, cgb)?;
+        if !interleaved {
+            self.read_pipeline_state(r, cgb)?;
+        }
         Ok(())
     }
 }

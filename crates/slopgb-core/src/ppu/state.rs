@@ -323,6 +323,9 @@ impl Ppu {
             self.scan_obj_size = r.bool()?;
         }
         self.render.read_state(r, self.model.is_cgb())?;
+        if r.version() <= 37 {
+            self.pipeline_state_from_interleaved();
+        }
 
         r.u32_slice_into(&mut self.front[..])?;
         r.u32_slice_into(&mut self.back[..])?;

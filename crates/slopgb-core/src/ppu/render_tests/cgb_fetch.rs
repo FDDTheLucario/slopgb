@@ -11,8 +11,7 @@ use super::*;
 /// Every object fetch costs 6 dots on CGB-C too, the line's first included: a
 /// sprite at OAM X 8 waits 5 dots for the BG fetcher to reach its high-plane
 /// read and 6 more for its own fetch, so pixel 0 pops on dot 108 (traced on
-/// gambatte `bgtiledata_spx08_1` [Cgb] line 0,
-/// object fetch at cfl 97-107, pixel 0 at 108). The mode-0 flip stays at 264.
+/// gambatte `bgtiledata_spx08_1` [Cgb] line 0, object fetch at cfl 97-107, pixel 0 at 108). The mode-0 flip stays at 264.
 #[test]
 fn cgb_first_object_fetch_costs_six_dots() {
     let mut p = cgb_on(0x93);
@@ -36,8 +35,8 @@ fn tile_1_after(start: u8, lcdc: u8, dot: u16, vram: impl Fn(&mut Ppu)) -> [u32;
     std::array::from_fn(|i| px(&p, 3, 8 + i))
 }
 
-/// The tile-number step forms its map address on its first dot, so a map-select change landing between the
-/// step's two dots misses that tile.
+/// The tile-number step forms its map address on its first dot, so a map-select
+/// change landing between the step's two dots misses that tile.
 #[test]
 fn cgb_tile_number_address_is_formed_on_the_first_dot() {
     // Map 9800 holds tile 0 (white), map 9C00 tile 1 (solid colour 3).
