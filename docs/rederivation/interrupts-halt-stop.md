@@ -951,6 +951,10 @@ used, and it was needed only for M-cycle counts.
   file name's want (159 of 159), so the M-cycle counts come from runs that
   produce the hardware result.
 
+### Clean-room record
+
+Specification (8c289ec4, with the task-2 analysis ec04e13e by a second specification session) and implementation (4851c9e7) ran as separate sandboxed sessions with no access to the ported code, its history or any emulator source tree. Their transcripts show reads only of the clone, the evidence and test-ROM caches and oracle runs; the implementer also read the frontend's user config file. The implementer worked from cfeaa06a, before the task-2 analysis landed. Its base no longer carried the upstream comments the preparation had re-added (2b34ef89), but it still described the port in three places: the plan's "What is ported today" table, the boundary contract of the write-commit lead, and kept tests at tick granularity (`interconnect_tests/irq.rs`, `interconnect_tests/speed.rs`). The implementer also decoded the oracle's save states to fit the LCD-off half-dot count to the port's serialized byte and to check the HBlank-DMA gate and deferred divider clear against it. The audit (2026-12-08) found no upstream name or copied expression against the replaced code, gambatte `memory.cpp` or SameBoy `sm83_cpu.c`. The acknowledge is per-family set points in M-cycle halves, not the port's dot and tick countdowns, and the pause counts 2^15 M-cycles from the divider clear. Where behaviour matches the port (the write lead's scope, the pause decomposition, the mode-0-only HALT-entry peek, the AGB on the CGB E path, the LCD-off realignment), rows, kept tests or the oracle force it; the last three are oracle only. The acknowledge, write commit and halt wake agree with the task-2 instants. Verdict PASS-WITH-CHANGES, the changes being the old-version save-state readers (the v1 and v2-v35 PPU spans, the variable-length v2-v35 interconnect span, the latches v26-v37 carried), the stale task-2 and v01-fixture statements in this plan, and the row citations for the first gated wake check. The old-save readers were then corrected from the frozen layout ([Frozen save-state layouts (old versions)](#frozen-save-state-layouts-old-versions)) and its 36 discriminating fixtures (`tests/savestate_fixtures/irq/`) for the PPU spans, the v1 block's length and the v36-v37 HALT-entry snapshot; the v2-v35 option tags and the v26-v35 snapshot and divider clear are still read at a fixed length and dropped, and the fixtures' loader test does not yet run ([Save states](#save-states)).
+
 ## Tasks
 
 ```xml
@@ -1029,7 +1033,7 @@ Implementation role, 2026-12-07. Code: `interconnect/speed.rs` (state
 `interconnect/speed/stop.rs` (STOP and the speed switch); the PPU's
 `lcd_half_dots` (`ppu/mod.rs`, counted in `Ppu::tick_half`, reset by the LCD
 enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
-(`ppu/stat_irq.rs`, on `Ppu::irq_projection`). Save states: v38
+(`ppu/stat_irq.rs`, on `Ppu::irq_projection`). Save states: v40
 (`docs/ui-state/save-states-and-link.md`). Tests:
 `interconnect_tests/halt_entry.rs`, new cases in `interconnect_tests/speed.rs`;
 `tests/oracle.rs` gains `oracle_irq_halt_stop` (the §Acceptance corpus) and
@@ -1095,6 +1099,10 @@ second, which rows pin.
   kept; leaving, only `F+1`'s first half counts (old speed's clock) and the
   block waits for the release as a held block. The M-cycle after any pause
   takes no HBlank trigger. These match the case table above to the row.
+  Since the rebase onto the VRAM DMA rederivation these cases are that
+  engine's: STOP calls its STOP hooks (`vram_dma_stop_begin`,
+  `vram_dma_stop_operand`, `vram_dma_stop_pause`, `vram_dma_pause_copying`,
+  `vram_dma_unhalt`) and HALT's entry decision its unheld-HALT countdown.
 - LCD off: leaving double speed moves the CPU by 6 half-dots when the PPU's
   half-dot count since the last LCD enable reads 4, else by 2. The count runs
   on PPU half-dots with the LCD on (HALT and the pause included) and steps by
@@ -1104,33 +1112,40 @@ second, which rows pin.
 
 ### Save states
 
-v38 writes 5 bytes (run-ahead steps and their IF rises, first-gated flag,
-HBlank-DMA gate, deferred clear) and the PPU's 1-byte count.
+v40 writes 4 bytes (run-ahead steps and their IF rises, first-gated flag,
+deferred clear) and the PPU's 1-byte count. The HBlank-DMA gate after a HALT
+that did not hold is the VRAM DMA engine's unheld-HALT countdown, in that
+engine's portion from v39. v38 (the pipeline's layout) and v39 (the VRAM DMA
+engine's) hold this plan's fields as v36-v37 do, v39's block without the
+gate.
 
-- **Interconnect block, v36-v37** (7 bytes; meanings read off oracle v36
+- **Interconnect block, v36-v38** (7 bytes; meanings read off oracle v36
   states at a HALT that holds, one that does not and an immediate switch):
   byte 1 is IF as HALT entered, non-zero only at the boundary after `P` (on
   DMG with bit 7 set, so always non-zero there): the first-gated flag; byte 2
-  the HBlank-DMA gate; byte 3 the deferred divider clear. All three convert
-  exactly on DMG; on the CGB family a HALT entered with IF = 0 leaves byte 1
-  zero, and the flag it would set is not read there. Bytes 0 and 4-6 are
-  dropped: byte 0 was seen holding a bit that rose in the M-cycle just ended
-  (here the next M-cycle's check sees such a bit with nothing carried),
-  byte 4 a small count (0, 1, 2 or 4) with no counterpart here, bytes 5-6
-  zero in every probe. No v36 state holds a write commit's run-ahead dot
+  the HBlank-DMA gate, handed to the VRAM DMA engine
+  (`read_vram_dma_halt_byte_v38`); byte 3 the deferred divider clear. All
+  three convert exactly on DMG; on the CGB family a HALT entered with IF = 0
+  leaves byte 1 zero, and the flag it would set is not read there. Bytes 0
+  and 4-6 are dropped: byte 0 was seen holding a bit that rose in the M-cycle
+  just ended (here the next M-cycle's check sees such a bit with nothing
+  carried), byte 4 a small count (0, 1, 2 or 4) with no counterpart here,
+  bytes 5-6 zero in every probe. No v36 state holds a write commit's run-ahead dot
   (none was found after FF0F writes), so a state saved right after one
   resumes without it.
+- **Interconnect block, v39** (6 bytes): v38's without byte 2.
 - **Interconnect block, v1-v35.** Skipped at its length with its three
   optional fields absent (v1 8 bytes, v19-v27 39, the others 40: every
-  `savestate_fixtures` stream). Open: where the three optional fields sit and
-  how long their payloads are, and where v26-v35 keep the HALT-entry
-  snapshot, the HALT-exit gate countdown and (v28 on) the pending
-  divider-clear countdown, which should convert as v36's do. No stream in
-  this tree has a field present or a non-zero value there, and the oracle
-  writes v36 only; the frozen layout ("Frozen save-state layouts (old
-  versions)") and the fixtures under `tests/savestate_fixtures/irq/` settle
-  it, and `irq_block_fixtures_restore_and_agree_per_save_point` consumes them.
-- **PPU, every version below 38.** One byte after `dhalf`'s retired
+  `savestate_fixtures` stream); from v26 its byte 31, the HBlank-DMA gate,
+  goes to the VRAM DMA engine as v36-v38's byte 2 does. Open: where the three
+  optional fields sit and how long their payloads are, and where v26-v35 keep
+  the HALT-entry snapshot and (v28 on) the pending divider-clear countdown,
+  which should convert as v36's do. The oracle writes v36 only; the frozen
+  layout ("Frozen save-state layouts (old versions)") and the fixtures under
+  `tests/savestate_fixtures/irq/`, streams with those fields present or
+  non-zero, settle it, and `irq_block_fixtures_restore_and_agree_per_save_point`
+  is to consume them.
+- **PPU, every version below 40.** One byte after `dhalf`'s retired
   neighbour (v2 on): the count the LCD-off realignment reads, kept. Two
   retired flags further on, v1 included: the late-halt tag of a line-start
   STAT rise (after `pending_if`) and the mode-0 rise flag (after
@@ -1139,11 +1154,110 @@ HBlank-DMA gate, deferred clear) and the PPU's 1-byte count.
 `oracle_save_state` (96 instants) loads the oracle's v36 states and tracks it
 for 30 frames.
 
+### Frozen save-state layouts (old versions)
+
+Parent-side record (2026-12-08), read off the writers of the last commit of
+each version (`docs/ui-state/save-states-and-link.md` § Format versions; v2's
+BGB-UI-line variant has v1's layout). It covers the stream bytes of this
+plan's state in every older version: the interconnect's span between IE and
+the OAM DMA portion, and three places in the PPU block. Encodings: `u8`;
+`bool` one byte, 0 or 1; `u16` / `u32` / `u64` little-endian; `opt<u8>` a
+tag byte, 0 (absent, nothing follows) or 1 followed by the `u8`. The v40 state
+named in the last column: the run-ahead steps and their IF rises, the
+first-gated-M-cycle flag, the deferred divider clear (the interconnect's four
+bytes), the HBlank-DMA gate (the VRAM DMA engine's unheld-HALT countdown, in
+that engine's portion from v39) and the LCD half-dot count (the PPU's). Any
+v40 state an older stream does not set keeps the fresh machine's value; no
+older stream holds a run-ahead step or its rises, so those two stay 0.
+
+**Interconnect span** (right after IE; from v30 IE follows the cart bus byte
+and its `u64` stamp):
+
+| Versions | Bytes | Layout (byte: width, meaning) |
+|---|---|---|
+| v1 | 8 + 0-3 | 0: `u8` second-half IF bits; 1: `u8` second-half STAT bit (line-0 OAM rise); 2, 3, 4: `opt<u8>` OAM/VRAM unblock, palette unblock, FF41 mode-bit flip instants; then `u8` acknowledged bit, `u8` M-cycle window, `u8` dot window |
+| v2-v18 | 40 + 0-3 | 0: `u8` second-half IF bits; 1: `u8` HALT byte A; 2-9: `u64`, 10-13: `u32`, 14-21: `u64`, 22: `bool`, 23-30: `u64` (clock stamps); 31: `u8` HALT byte B; 32: `u8` second-half STAT bit; 33-: the three `opt<u8>` instants; then `u8` acknowledged bit, `u8` M-cycle window, `u8` dot window, `u8` latched squash |
+| v19-v27 | 39 + 0-3 | v2-v18 without byte 32: the instants start at byte 32 |
+| v28-v35 | 40 + 0-3 | v19-v27 with byte 32 the pending divider clear (`u8`); the instants start at byte 33. The last v35 writer leaves the first and third instants absent; the palette unblock instant stays live through v35 |
+| v36-v38 | 7 | 0: second-half IF bits; 1: HALT byte A; 2: HALT byte B; 3: pending divider clear; 4: acknowledged bit; 5: M-cycle window; 6: dot window |
+| v39 | 6 | v36-v38 without byte 2 (HALT byte B is the VRAM DMA portion's from v39): 2: pending divider clear; 3-5: the acknowledged bit and windows |
+
+The option fields make the span's length depend on its content: a reader
+walks the three tags, it never skips a fixed count. Meanings, and what a v40
+reader sets:
+
+| Field | Meaning | v40 |
+|---|---|---|
+| second-half IF bits | the IF bits the last M-cycle raised in its second half (the timer's reload, and on the DMG the line-start OAM pulse and a second-half mode-0 rise; on CGB every STAT and VBlank rise of the M-cycle), which that M-cycle's halted check did not see. Rewritten at the start of every M-cycle's tick, before any check reads it, so dead at an instruction boundary | nothing |
+| second-half STAT bit (v1-v18) | the STAT bit a line-0 OAM rise set in the last M-cycle's second half, hidden from that M-cycle's interrupt sample | nothing |
+| HALT byte A | v2-v5: a mode-0 halt-wake hold count of the alternative clock mode (0 in the default one). v6-v24 and early v25: 0 (nothing sets it). Late v25-v37 (DMG only; 0 on CGB): the HALT-entry IF snapshot, `0x80` OR the IF bits standing when the core clock gated at the end of `P`; the next halted check (`P+1`) wakes only on those bits | v25-v39: the first-gated flag = byte ≠ 0. On CGB the flag is redundant with `L` (a bit that rose in `P+1` waits a cycle anyway), so 0 there is exact. v2-v24: nothing |
+| HALT byte B | v2-v5: a one-shot LY back-date (dots) after a mode-0 halt wake, alternative clock mode only. v6-v24 and early v25: 0. Late v25-v37 (CGB): the HBlank-DMA gate, in M-cycle ends: set to 2 by a HALT that did not hold with IME = 0 (an interrupt pending), and from v27 to 1 at the end of a switch's pause; stepped down at each M-cycle's end; the M-cycle that starts with it at 1 takes no HBlank trigger | v26-v38: the VRAM DMA engine's unheld-HALT countdown = byte (`read_vram_dma_halt_byte_v38`). v2-v25: nothing |
+| clock stamps (v2-v35) | the earlier engine's deferred-commit clock: an acknowledge deadline, a wake skew, the machine T-cycle, a VRAM-DMA request flag at a deferred write, a mode-0 wake-visibility deadline | nothing |
+| pending divider clear (v28-v39) | M-cycles until the divider clear of a switch taken with an interrupt pending (no pause); stepped at each M-cycle's end, the clear on reaching 0 | the deferred clear = byte |
+| the three instants (v1-v35) | the eighth of the last M-cycle at which the OAM/VRAM block, the palette block and the FF41 mode bits flipped at mode 3's end; absent when none flipped in it. Reset at every M-cycle's start | nothing (walk the tags) |
+| acknowledged bit, windows | the bit the last acknowledge cleared and the M-cycles / dots left in which a re-set of it is consumed | nothing (the windows close inside the dispatch's step) |
+| latched squash (v2-v35) | the timer/serial squash of the earlier engine's deferred M-cycle; 0 in the default clock | nothing |
+
+"Dead at an instruction boundary" is measured as well as read off the code:
+over 20 001 step boundaries of the `halt_gate` fixture ROM on the v18 and the
+v37 build, no acknowledge window and no IF-group halt flag was open, and the
+second-half IF bits were set at 115 of them, none of 100 tested changing what
+the build does in the next 2000 steps when zeroed in the stream.
+
+In v2-v5 the two clock-mode flags (interconnect, before the double-speed flag,
+and PPU) say whether the alternative clock wrote the stamps and HALT bytes; the
+v40 reader drops them either way. A HALT byte that only a v2-v5 stream in
+the alternative clock made non-zero is carried unchanged by later builds that
+loaded it (nothing rewrote HALT byte B before v25), which is why v2-v24 are
+dropped, not converted.
+
+**PPU block.** Three places, after the LCD-enabled byte, the line (`u8`)
+and the line dot:
+
+| Versions | After the line dot (`u16`) | After the pending-IF byte | After the LYC line (`bool`) |
+|---|---|---|---|
+| v1 | nothing | `bool` late STAT flag, `bool` IF-group halt flag, then the line-rendered flag, the mode-0 source flag, a retired mode-0 dot flag, `bool` mode-0 halt flag, then the three access flags | (no LYC line; the mode-0 halt flag sits as listed) |
+| v2-v4 | `u8` half-dot phase, `u16` retired, `u8` count, `u16` retired | `bool` late STAT flag, `bool` IF-group halt flag | `bool` ×2 clock-mode flags, `bool` mode-0 halt flag |
+| v5 | as v2-v4 | as v2-v4 | `bool` ×2 (a clock-mode flag, the eager-value flag), `bool` mode-0 halt flag |
+| v6-v18 | as v2-v4 | as v2-v4 | `bool` mode-0 halt flag |
+| v19-v35 | as v2-v4 | `bool` IF-group halt flag | `bool` mode-0 halt flag |
+| v36-v39 | `u8` half-dot phase, `u8` count | `bool` IF-group halt flag | `bool` mode-0 halt flag |
+
+- **Count:** the LCD alignment count, mod 8: +2 per dot with the LCD on, 0 at
+  the LCD enable, +4 after every switching pause; leaving double speed with
+  the LCD off moves the CPU 6 half-dots when it reads 4, else 2. v40: the LCD
+  half-dot count = byte AND 7, v2-v39 (v1 has none: fresh value). The
+  half-dot phase before it is 0 at every instruction boundary.
+- **IF-group halt flag:** the STAT bit the PPU's last dot raised was a
+  second-half rise (DMG halt-late mask). **Mode-0 halt flag:** that bit came
+  from the mode-0 rise. The interconnect drains both on every completed dot,
+  so both are 0 at an instruction boundary. v40: skip; mind that in v2-v5 the
+  mode-0 flag follows the two clock-mode flags.
+- **Late STAT flag (v1-v18):** not this plan's (already skipped).
+
+**The first reader against these layouts** (the implementation commit before
+its fix, when this plan's layout was v38):
+
+- Interconnect: v1 reads none of its 8-11 bytes; v2-v35 skip a fixed 40
+  (v19-v27: 39) bytes where the span holds 40-43 (39-42), so a state with an
+  instant present reads the OAM DMA portion and everything after it 1-3 bytes
+  early; v25-v35 drop the snapshot, the gate and the divider clear; v36-v37
+  drop the snapshot.
+- PPU, v2-v35: 3 bytes skipped where the count is 1, so the bytes up to the
+  pending-IF byte read 2 late; the IF-group flag, not skipped, leaves the
+  rest 1 late up to the LYC line, where the unskipped mode-0 flag realigns
+  it; the count is dropped. v1: neither flag is read, the block ends 2 bytes
+  short.
+
+Fixtures: `crates/slopgb-core/tests/savestate_fixtures/irq/` (its README
+lists them and what a loader test checks). Each `sensitive=yes` field there
+changes, when zeroed in the stream, what the build that wrote it does in the
+next 2000 steps.
+
 ### Open
 
 - Task 8 (the LCD-off test ROM), task 9's 500-instant cross-version measure,
   task 10 (default flip is moot: no port remains; `docs/hardware-state/
   cpu-interrupts.md` still describes the port).
-- The `v37` save-state fixtures are a stand-in (see the save-state doc).
 - The v1-v35 interconnect block's optional fields and its v26-v35
   conversions ([Save states](#save-states)).

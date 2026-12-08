@@ -2,7 +2,7 @@
 
 States saved by old builds at moments where the interrupt, HALT and STOP
 fields of their streams are not zero, with what the same old build does after
-loading each one. The layouts these fields sit in, and what a v38 reader sets
+loading each one. The layouts these fields sit in, and what a v40 reader sets
 from each, are in `docs/rederivation/interrupts-halt-stop.md` § Frozen
 save-state layouts (old versions). The fixtures one directory up are all
 taken where these fields are zero, so they do not test them.
@@ -100,7 +100,7 @@ The scenarios (ROMs in `fixture.rs`):
   armed (layout only).
 - `ff0f_write`, `ff0f_write_cgb`: saved right after an IF write (on CGB
   also FF41 writes in the loop). The old builds repay the write's run-ahead
-  dot inside the step (`live=same`), so no older stream holds one: a v38
+  dot inside the step (`live=same`), so no older stream holds one: a v40
   reader leaves its run-ahead steps at 0 (layout only).
 
 | Fixture | Model | Version | Field it pins (value, stream offset) | `live` |
