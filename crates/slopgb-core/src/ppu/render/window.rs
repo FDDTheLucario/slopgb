@@ -29,7 +29,7 @@ impl Ppu {
     /// dot-completing half) and from `tick_half` (the other half). The window
     /// machine uses it to land a window-Y input (a WY write, an LCDC.5 enable)
     /// that has not reached the compare yet.
-    pub(in crate::ppu) fn wy_check_scheduled_tick(&mut self) {
+    pub(in crate::ppu) fn window_half_dot(&mut self) {
         todo!("rederive: ppu-window")
     }
 

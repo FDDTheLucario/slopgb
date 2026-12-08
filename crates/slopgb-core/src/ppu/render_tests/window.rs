@@ -11,7 +11,6 @@ fn window_costs_6_dots() {
     p.write(0xFF4A, 0); // WY=0
     p.write(0xFF4B, 87); // WX: window from pixel 80
     let v0 = render_line(&mut p, 2);
-    // Window-stalled lines flip 1 dot before the pipe end (262).
     assert_eq!(v0, 261);
 }
 
@@ -81,7 +80,7 @@ fn wx_prefill_trigger_survives_midline_wx_rewrites() {
             set_map(&mut p, 0x1C00, row, col, 2);
         }
     }
-    // Line 10: WX=5 early (dot 58), WX=10 at dot 100, WX=80 at dot 196.
+    // Line 10: WX=5 before mode 3, then WX=10 and WX=80 mid-line.
     run_to(&mut p, 10, 56);
     mcycle_write(&mut p, 0xFF4B, 5);
     run_to(&mut p, 10, 98);
@@ -93,10 +92,8 @@ fn wx_prefill_trigger_survives_midline_wx_rewrites() {
     assert_eq!(px(&p, 10, 80), BLACK, "window continues");
 }
 
-/// Window at WX=15 (pixel 8); WIN_EN staged off so the render view takes
-/// the clear while the window tile covering pixels 24-31 pops and the fetch
-/// for 32-39 is past its first dot. That fetch still draws the window; the
-/// next fetch's first dot ends it and forms the BG column from the output
+/// Window at WX=15 (pixel 8), WIN_EN cleared mid-window: the tile in flight
+/// still draws the window, then the BG resumes at the column of the output
 /// position, without re-showing the columns the window covered.
 #[test]
 fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
@@ -113,9 +110,6 @@ fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
         set_map(&mut p, 0x1C00, 0, col, 2); // window: BLACK everywhere
     }
     set_map(&mut p, 0x1800, 0, 5, 3); // ...except BG col 5: DARK
-    // Window triggers at dot 105 (lx==8); window pixel x pops at dot
-    // 103+x. Stage the disable at state(124): eff commits at dot 127,
-    // while the window tile covering 24-31 pops.
     run_to(&mut p, 2, 124);
     mcycle_write(&mut p, 0xFF40, 0xD1);
     let v0 = finish_line(&mut p);
@@ -126,7 +120,6 @@ fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
     assert_eq!(px(&p, 2, 39), BLACK);
     assert_eq!(px(&p, 2, 40), DARK, "BG col 5 follows: columns 0-4 skipped");
     assert_eq!(px(&p, 2, 48), LIGHT, "then col 6");
-    // DMG line whose window is cleared mid-fetch: the flip lead is 0 (end 262).
     assert_eq!(v0, 262, "the 6-dot window penalty is not refunded");
 }
 
@@ -160,8 +153,7 @@ fn win_en_reenable_same_line_draws_next_window_row() {
         "second segment retriggers at the new WX with the next row (3)"
     );
     assert_eq!(px(&p, 2, 108), DARK, "window column advances normally");
-    // Window cleared and re-enabled on the same line, DMG lead 0 (end 268).
-    assert_eq!(v0, 268, "two window starts: 256 + 6 + 6");
+    assert_eq!(v0, 268, "two window starts");
 }
 
 /// A CGB WX=166 start stalls the line end 6 dots, even though at most the
@@ -235,11 +227,11 @@ fn mid_line_wy_write_arms_the_frame_latch_at_the_next_compare() {
 /// line bare, and the window only draws from the next line on.
 #[test]
 fn wy_write_past_the_wx_match_misses_its_own_line() {
-    // Window at pixel 80 → WX match at dot 177 on CGB.
+    // Window at pixel 80.
     let mut p = cgb_on(0xB1);
     p.write(0xFF4B, 87);
     p.write(0xFF4A, 200);
-    // Commit WY=2 at dot 177: the next compare is past the match.
+    // WY=2 written too late for any compare before the match.
     run_to(&mut p, 2, 177);
     p.write(0xFF4A, 2);
     let v0 = finish_line(&mut p);
@@ -255,25 +247,21 @@ fn wy_write_past_the_wx_match_misses_its_own_line() {
 }
 
 /// WX reaches the pipeline one dot later than the palette strobe
-/// (see `stage_write`): a WX=LY rewrite committing at the WX=6
-/// prefill comparator dot beats the wx=6 match but not the wx=5 one
-/// (mealybug m3_wx_4/5/6_change).
+/// (see `stage_write`): a WX rewrite in time for the WX=6 match is too
+/// late for the WX=5 one (mealybug m3_wx_4/5/6_change).
 #[test]
 fn wx_commit_is_one_dot_later_than_palettes() {
     for (early_wx, hits) in [(5u8, true), (6, false)] {
         let mut p = dmg_on(0xB1);
         p.write(0xFF4A, 0);
         p.write(0xFF4B, early_wx);
-        // Stage WX=200 at state(92): the +1 commit lands at dot 96 =
-        // prefill position dot for WX=6 (mode-3 dot 12), one past
-        // the WX=5 dot (11).
         run_to(&mut p, 2, 92);
         mcycle_write(&mut p, 0xFF4B, 200);
         let v0 = finish_line(&mut p);
         if hits {
-            assert_eq!(v0, 261, "wx=5 matched at dot 95, before the commit");
+            assert_eq!(v0, 261, "wx=5 matched before the rewrite");
         } else {
-            assert_eq!(v0, 261, "wx=6's match dot 96 already saw the rewrite");
+            assert_eq!(v0, 261, "wx=6's match already saw the rewrite");
         }
     }
 }
@@ -294,23 +282,20 @@ fn window_reactivation_zero_pixel_on_tile_boundary() {
     for col in 0..32 {
         set_map(&mut p, 0x1C00, 0, col, 2);
     }
-    // Window tile boundaries at pixels 8, 16, 24...; pixel 16 pops
-    // at dot 119 with bg_count == 8. Stage WX=23 so the comparator
-    // matches lx==16 exactly there.
+    // Window tile boundaries at pixels 8, 16, 24...; WX=23 matches on
+    // pixel 16.
     run_to(&mut p, 2, 112);
     mcycle_write(&mut p, 0xFF4B, 23);
     let v0 = finish_line(&mut p);
     assert_eq!(px(&p, 2, 15), BLACK, "window before the reactivation");
     assert_eq!(px(&p, 2, 16), BLACK, "the inserted zero pixel");
     assert_eq!(px(&p, 2, 17), BLACK, "window resumes, shifted one dot");
-    // The injected pixel replaces a FIFO pixel at the line's tail:
-    // mode-3 length is unchanged.
     assert_eq!(v0, 261, "zero pixel does not extend mode 3");
 }
 
 /// LCDC.0 does not gate the window *machine* on DMG: with BG/window
 /// display disabled the pixels blank, but the fetch stall still happens
-/// (the bgen bit masks pixels at output).
+/// (the BG-enable bit masks pixels at output).
 #[test]
 fn dmg_lcdc0_off_window_still_stalls() {
     let mut p = dmg_on(0xB0); // window on, BG/window display off
@@ -346,11 +331,9 @@ fn cgb_dmg_compat_lcdc0_gates_window() {
 #[test]
 fn window_start_preempts_same_dot_sprite_trigger() {
     // m3_lcdc_win_map_change band 8 (sprite X=8, WX=7): the WX match
-    // and the sprite trigger land on the same dot (97), and the
-    // reference shows the window's first tile fetched *before* the
-    // sprite stall — its NO read sits at dot 99, ahead of a write
-    // whose eff commit lands at 107 — so the window start preempts
-    // the sprite fetch on the shared dot.
+    // and the sprite land on the same pixel, and the reference shows the
+    // window's first tile fetched from the old map, ahead of the sprite
+    // stall: the window start preempts the sprite fetch.
     let mut p = dmg_on(0xF3); // LCD + WIN ($9C00) + $8000 tiles + OBJ + BG
     set_tile_row(&mut p, 0, 0, 2, 0x00, 0x00); // tile 0: white
     set_tile_row(&mut p, 0, 1, 2, 0xFF, 0xFF); // tile 1: black
@@ -362,8 +345,8 @@ fn window_start_preempts_same_dot_sprite_trigger() {
     }
     p.write(0xFF4A, 0);
     p.write(0xFF4B, 7);
-    sprite(&mut p, 0, 18, 8, 2, 0); // X=8: triggers at lx 0 (dot 97)
-    run_to(&mut p, 0, 2); // latch WY
+    sprite(&mut p, 0, 18, 8, 2, 0); // X=8: on pixel 0
+    run_to(&mut p, 0, 2); // WY matches line 0
     run_to(&mut p, 2, 104);
     mcycle_write(&mut p, 0xFF40, 0xB3); // win map -> $9800 (black)
     for _ in 0..4 {
@@ -374,7 +357,7 @@ fn window_start_preempts_same_dot_sprite_trigger() {
     assert_eq!(
         px(&p, 2, 0),
         WHITE,
-        "window col 0 NO read at dot 99 precedes the toggle: old map"
+        "window col 0 tile number read before the toggle: old map"
     );
 }
 
@@ -392,12 +375,12 @@ fn wx7_window_trigger_survives_prefill_sprite_stall() {
     p.write(0xFF4A, 0); // WY = 0
     p.write(0xFF4B, 7); // WX = 7: window from lx 0
     sprite(&mut p, 0, 18, 1, 2, 0); // X=1 prefill sprite, transparent
-    run_to(&mut p, 0, 2); // latch WY at line 0 dot 2
+    run_to(&mut p, 0, 2); // WY matches line 0
     render_line(&mut p, 2);
     assert_eq!(
         px(&p, 2, 0),
         BLACK,
-        "window starts: the WX=7 match shifted by the 10-dot stall"
+        "window starts: the WX=7 match survives the object stall"
     );
     assert_eq!(px(&p, 2, 100), BLACK, "window holds to the right edge");
 }
@@ -428,10 +411,9 @@ fn lcdc5_clear_without_an_armed_window_changes_nothing() {
 }
 
 /// The flip projection a mode-3 read takes before a late window has started
-/// must land on the line's real flip: the window start lands the dot AFTER
-/// the pixel at `WX - 7` pops, so a pending start costs that dot on top of the
-/// 6-dot fetch restart (age stat-mode-window WX 162-166: the read before the
-/// start projected one dot short of the flip the render then took).
+/// must land on the line's real flip (age stat-mode-window WX 162-166: the
+/// read before the start projected one dot short of the flip the render then
+/// took).
 #[test]
 fn pending_window_projection_lands_on_the_flip() {
     for wx in [150u8, 162, 166] {
@@ -458,8 +440,7 @@ fn pending_window_projection_lands_on_the_flip() {
 /// The DMG takes LCDC.5 on a window tile-number read's own dot, as it takes
 /// the map selects: a clear landing by then ends the window before that
 /// tile, one landing a dot later after it. Window from pixel 8, its fourth
-/// tile (pixels 32-39) read on dot 128; a write from dot `s` lands on
-/// `s + 7`.
+/// tile pixels 32-39.
 ///
 /// Mealybug `m3_lcdc_win_en_change_multiple_wx_dmg_blob.png`, WX = LY and
 /// LCDC.5 cleared at `p` = 98 and 126, each line's window one dot later than
@@ -484,9 +465,9 @@ fn dmg_window_clear_on_a_tile_number_read_dot_ends_the_window_there() {
             .find(|&x| px(&p, 2, x) != BLACK)
             .expect("the window ends")
     }
-    assert_eq!(window_end(120), 32, "lands on the step's first dot");
-    assert_eq!(window_end(121), 32, "lands on the read dot");
-    assert_eq!(window_end(122), 40, "lands after the read: that tile shows");
+    assert_eq!(window_end(120), 32, "write from dot 120");
+    assert_eq!(window_end(121), 32, "write from dot 121");
+    assert_eq!(window_end(122), 40, "write from dot 122: that tile shows");
 }
 
 /// Mealybug `m3_lcdc_win_en_change_multiple_wx` on a bare `Ppu`: WY 0, each

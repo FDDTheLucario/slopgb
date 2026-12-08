@@ -139,7 +139,7 @@ impl Ppu {
         self.dot += 1;
         // A CGB WY write or LCDC.5 enable on its way lands before the line
         // wrap.
-        self.wy_check_scheduled_tick();
+        self.window_half_dot();
         let len = self.line_len();
         if self.dot == len {
             self.dot = 0;
@@ -182,7 +182,7 @@ impl Ppu {
         if self.dhalf == 0 {
             self.dhalf = 1;
             // The odd half-dot's position; the even one is taken by `tick`.
-            self.wy_check_scheduled_tick();
+            self.window_half_dot();
             // Advance the write STROBE on the non-completing half too, so a
             // staged mid-mode-3 register commit lands at its true half-dot, not
             // only at whole-dot boundaries (`stage_write` doubles `dots_left`
