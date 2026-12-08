@@ -69,9 +69,6 @@ crates/slopgb-core/src/ppu/render_tests/obj_enable.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/sprite.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/window.rs SameBoy,gambatte ppu-window
 crates/slopgb-core/src/ppu/sgb.rs SameBoy sgb-hle
-crates/slopgb-core/src/ppu/sgb/bios.rs SameBoy sgb-hle
-crates/slopgb-core/src/ppu/sgb/border.rs SameBoy sgb-hle
-crates/slopgb-core/src/ppu/sgb/commands.rs SameBoy sgb-hle
 crates/slopgb-core/src/ppu/sgb/transfer.rs SameBoy sgb-hle
 crates/slopgb-core/src/ppu/sgb_tests.rs SameBoy sgb-hle
 crates/slopgb-core/src/ppu/stat_irq/ff0f.rs SameBoy stat-irq

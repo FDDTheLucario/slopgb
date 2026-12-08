@@ -8,10 +8,26 @@
 # on purpose (cross-check citations; no code or comment of the tree repeats them)
 bus_for_addr
 CGB_D
-GB_CONFLICT_PALETTE_DMG
-GB_CONFLICT_STAT_CGB
-GB_display_run
-GB_random
+pixel_to_bits
+reset_ram
+write_high_memory
+CGB_C
+CGB_E
+double_speed_alignment
+EventTimes
+GB_apu_div_event
+GB_apu_div_secondary_event
+GB_apu_init
+GB_apu_run
+GB_CONFLICT_DMG_LCDC
+GB_CONFLICT_SGB_LCDC
+GB_CONFLICT_WRITE_CPU
+GB_FETCHER_GET_TILE_T1
+GB_hdma_run
+GB_IO_RP
+GB_IO_SC
+GB_read_oam
+GB_serial_master_edge
 GB_sgb_load_default_data
 GB_sgb_render
 GB_sgb_write
@@ -19,15 +35,12 @@ generateSamples
 HdmaState
 memevent_hdma
 nontrivial_ff_write
-PAL_SET
-command_ready
-dma_sync
-load_attribute_file
 pal_command
-pixel_to_bits
-reset_ram
+pending_cycles
 screen_buffer
+set_envelope_clock
 transfer_dest
+write_oam
 
 # gambatte source symbols
 dmgBgPaletteChange
@@ -103,12 +116,6 @@ Scrolling.md
 Serial_Data_Transfer_(Link_Cable).md
 halt.md
 
-# Files the sgb-hle preparation commit removed (the plan's inventory table
-# keeps citing their old locations)
-ppu/sgb/bios.rs
-ppu/sgb/border.rs
-ppu/sgb/commands.rs
-
 # Save-state fields of retired format versions (the version table in
 # docs/ui-state/save-states-and-link.md records what each version held)
 halt_ly_phase
@@ -140,3 +147,9 @@ ld_sp_hl
 # Names the snes-audio plan's docs cite
 IPL_ROM
 dsp/echo.rs
+# Names this plan's docs cite (sgb-hle)
+command_ready
+load_attribute_file
+ppu/sgb/bios.rs
+ppu/sgb/border.rs
+ppu/sgb/commands.rs
