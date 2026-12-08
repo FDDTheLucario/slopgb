@@ -197,6 +197,18 @@ impl Pulse {
         i8::from(revision == Revision::CgbE && cleared)
     }
 
+    /// A write of the period at a tick's reload: the counter runs on from
+    /// the tick toward the new period.
+    pub(super) fn retarget(&mut self) {
+        if self.on && self.since_tick != u8::MAX {
+            self.countdown = self
+                .tick_cycles()
+                .saturating_sub(u16::from(self.since_tick))
+                .max(1);
+            self.loaded = self.period;
+        }
+    }
+
     /// The APU reset.
     pub(super) fn power_off(&mut self, clear_length: bool) {
         self.duty = 0;
@@ -211,86 +223,5 @@ impl Pulse {
         self.high = false;
         self.since_tick = u8::MAX;
         self.loaded = 0;
-    }
-}
-
-/// Channel 1's frequency sweep (Pan Docs NR10).
-#[derive(Clone, Default)]
-pub(super) struct Sweep {
-    /// NR10 as written.
-    pub(super) reg: u8,
-    /// The shadow period the calculations work on.
-    pub(super) shadow: u16,
-    /// The sweep timer: stage-1 falls left to the next sweep step.
-    pub(super) timer: u8,
-    /// Set by the trigger when the pace or the step is not 0.
-    pub(super) enabled: bool,
-    /// A subtraction has been calculated since the trigger.
-    pub(super) negated: bool,
-}
-
-impl Sweep {
-    pub(super) fn pace(&self) -> u8 {
-        (self.reg >> 4) & 7
-    }
-
-    pub(super) fn step(&self) -> u8 {
-        self.reg & 7
-    }
-
-    /// The adder's result for the shadow period.
-    pub(super) fn calculate(&mut self) -> u16 {
-        let delta = self.shadow >> self.step();
-        if self.reg & 8 != 0 {
-            self.negated = true;
-            self.shadow.wrapping_sub(delta)
-        } else {
-            self.shadow + delta
-        }
-    }
-
-    fn reload_timer(&mut self) {
-        self.timer = match self.pace() {
-            0 => 8,
-            p => p,
-        };
-    }
-
-    /// The trigger. Returns whether the channel survives the overflow
-    /// check made when the step is not 0.
-    pub(super) fn trigger(&mut self, period: u16) -> bool {
-        self.shadow = period;
-        self.reload_timer();
-        self.negated = false;
-        self.enabled = self.pace() != 0 || self.step() != 0;
-        if self.step() != 0 {
-            return self.calculate() <= 2047;
-        }
-        true
-    }
-
-    /// A stage-1 fall. Returns the new period to install, or `Err` when the
-    /// calculation overflows and disables the channel.
-    pub(super) fn clock(&mut self) -> Result<Option<u16>, ()> {
-        self.timer = self.timer.saturating_sub(1);
-        if self.timer != 0 {
-            return Ok(None);
-        }
-        self.reload_timer();
-        if !self.enabled || self.pace() == 0 {
-            return Ok(None);
-        }
-        let new = self.calculate();
-        if new > 2047 {
-            return Err(());
-        }
-        if self.step() == 0 {
-            return Ok(None);
-        }
-        self.shadow = new;
-        if self.calculate() > 2047 {
-            return Err(());
-        }
-        Ok(Some(new))
     }
 }

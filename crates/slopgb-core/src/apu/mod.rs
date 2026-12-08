@@ -22,11 +22,13 @@ mod noise;
 mod output;
 mod pulse;
 mod sequencer;
+mod sweep;
 mod wave;
 
 use noise::Noise;
-use pulse::{Pulse, Sweep};
+use pulse::Pulse;
 use sequencer::{Edge, Event, Sequencer};
+use sweep::Sweep;
 use wave::Wave;
 
 use crate::Model;
@@ -64,30 +66,71 @@ impl Revision {
     }
 }
 
+/// A speed-switching STOP lasts 65548 real dots entering double speed and
+/// 131077 leaving it, from the end of the machine cycle before the `stop`
+/// fetch to the end of the `stop` step (docs/rederivation/apu.md K1, K2:
+/// gambatte `speedchange{2,3}_ch1_*_timing{,_nop}_2` below,
+/// `speedchange{4,5}_ch1_*_timing{,_nop}_1` above, half-dot brackets
+/// (65547.5, 65548.5) and (131076.5, 131077.5)). Its machine cycles come to
+/// 65546 entering (three single-speed cycles and 0x7FFF double-speed ones)
+/// and 131078 leaving (a double-speed fetch, two single-speed cycles and
+/// 0x7FFF more): the APU runs the difference in the pause's first cycle
+/// entering and in the operand read's leaving (oracle only, the dot's
+/// place inside the pause: the in-pause PCM12 of a channel running through
+/// a switch).
+const ENTER_EXTRA_DOTS: i8 = 2;
+const LEAVE_EXTRA_DOTS: i8 = -1;
+
+/// The first instant at or after `t` on the grid of period `p` (2 or 4
+/// dots) through `anchor`.
+fn grid_at(t: u32, anchor: u32, p: u32) -> u32 {
+    t.wrapping_add(anchor.wrapping_sub(t) & (p - 1))
+}
+
+/// The dots of parity `p` between `a` and `b` (exclusive, inclusive).
+fn dots_between(a: u32, b: u32, p: u32) -> u32 {
+    let d = b.wrapping_sub(a);
+    (d >> 1) + (d & (a ^ p) & 1)
+}
+
 /// Channels 1, 2 and 4, the NR52 power flag, the frame sequencer and the
-/// clock phases the channels run on.
+/// clock the channels run on.
 #[derive(Clone)]
 pub(super) struct ChannelUnits {
     revision: Revision,
     /// NR52 bit 7.
     powered: bool,
     seq: Sequencer,
-    /// Dots of APU time the machine has run that the APU has not: the APU
-    /// advances in whole 2 MHz cycles, two dots and two output samples
-    /// each, and a speed switch can leave one dot over (or owed).
-    pending: i8,
+    /// Real time: the master clock's dots, wrapping. Every APU clock is a
+    /// divider of it (die sheets 1, 9, 15, 20), and a speed switch moves
+    /// the CPU against it, never it (docs/rederivation/apu.md §Analysis:
+    /// task 3). The channels and the mixer have run the dots up to the
+    /// last 2 MHz edge it has reached ([`Self::reached`]): a machine cycle
+    /// that ends between two edges leaves its last dot to the next (task
+    /// 3's granule lag, `o mod 2`).
+    clock: u32,
+    /// `clock` at the power-on write: the noise channel's 512 kHz phase
+    /// counts the 2 MHz edges since.
+    released: u32,
+    /// An instant on the 2 MHz grid the channels, the sequencer's sampler
+    /// and the sweep run on: the first edge 3 dots after the end of a
+    /// single-speed power-on write's machine cycle, 4 after a double-speed
+    /// one's (task 3 item 2). The channels' edge at an instant acts before
+    /// the mixer's sample of that dot. A power-on write that moves the grid
+    /// moves the dots run with it: the mixer's sample of the write's own
+    /// dot is taken again, or the dot is not sampled (oracle only: the raw
+    /// audio of a channel triggered after a power-on in single speed that
+    /// follows a switch out of double speed).
+    grid2: u32,
+    /// An instant on the pulse channels' 1 MHz grid, placed alike from the
+    /// power-on write (CPU CGB C: from the power-off write, task 3 item 3).
+    grid1: u32,
+    /// Dots the next machine cycle runs beyond its own: a switch's pause
+    /// lasts its real length (`ENTER_EXTRA_DOTS`, `LEAVE_EXTRA_DOTS`), not its
+    /// machine cycles'.
+    adjust: i8,
     /// The CPU runs in double speed (as of the last [`Apu::tick`]).
     double_speed: bool,
-    /// 2 MHz cycles since the power-on write, modulo 256: the 512 kHz
-    /// phase the noise channel's trigger aligns to.
-    phase: u8,
-    /// A switching STOP entering double speed is pausing and the APU has
-    /// yet to run the pause's two extra dots.
-    lag: bool,
-    /// The 1 MHz clock's phase: set when an odd number of 2 MHz cycles has
-    /// passed since its anchor, the power-on write (CPU CGB C: the
-    /// power-off write, the clock running on while the APU is off).
-    odd: bool,
     ch1: Pulse,
     sweep: Sweep,
     ch2: Pulse,
@@ -103,14 +146,17 @@ impl ChannelUnits {
             // the unit tests drive it; the post-boot install sets its own).
             seq: Sequencer {
                 seen_high: false,
+                input: false,
+                div: 0,
                 events: 1,
                 phase: sequencer::PowerOnPhase::Settled,
             },
-            pending: 0,
+            clock: 0,
+            released: 0,
+            grid2: 0,
+            grid1: 0,
+            adjust: 0,
             double_speed: false,
-            phase: 0,
-            lag: false,
-            odd: false,
             ch1: Pulse::new(),
             sweep: Sweep::default(),
             ch2: Pulse::new(),
@@ -120,6 +166,53 @@ impl ChannelUnits {
         // start too (die sheet 20: only the APU reset stops it).
         units.ch4.power_on(revision == Revision::Dmg);
         units
+    }
+
+    /// Dots from the end of an NR52 write's machine cycle to the first
+    /// 1 MHz edge of the clocks it releases: 3 in single speed, 4 in double
+    /// (K6: `channel_{1,2}_align` bracket the double-speed value to (2, 4]
+    /// and `channel_{1,2}_delay` the single-speed one to (0, 4]; 3 and 4
+    /// exactly are oracle only).
+    fn first_edge(&self) -> u32 {
+        if self.double_speed { 4 } else { 3 }
+    }
+
+    /// The last 2 MHz edge at or before `t`.
+    fn reached(&self, t: u32) -> u32 {
+        t.wrapping_sub((t ^ self.grid2) & 1)
+    }
+
+    /// The last 2 MHz edge the channels have run.
+    fn last_edge(&self) -> u32 {
+        self.reached(self.clock)
+    }
+
+    /// The pulse channels' 1 MHz phase: the last 2 MHz edge was on the 1 MHz
+    /// grid's other half.
+    fn odd(&self) -> bool {
+        self.last_edge().wrapping_sub(self.grid1) & 3 == 2
+    }
+
+    /// 2 MHz edges since the power-on write, modulo 256: the 512 kHz phase
+    /// the noise channel's trigger aligns to.
+    fn phase(&self) -> u8 {
+        dots_between(self.released, self.last_edge(), self.grid2) as u8
+    }
+
+    /// The first instant on the 1 MHz grid at or after `t`.
+    fn edge1(&self, t: u32) -> u32 {
+        grid_at(t, self.grid1, 4)
+    }
+
+    /// The first instant at or after `t` on the 1 MHz grid's other half,
+    /// the sweep's shift clock.
+    fn opposite(&self, t: u32) -> u32 {
+        grid_at(t, self.grid1.wrapping_add(2), 4)
+    }
+
+    /// The first 2 MHz edge at or after `t`.
+    fn edge2(&self, t: u32) -> u32 {
+        grid_at(t, self.grid2, 2)
     }
 
     /// 2 MHz cycles from an NRx4 trigger to the first 1 MHz grid point the
@@ -157,9 +250,8 @@ impl ChannelUnits {
         }
     }
 
-    /// One 2 MHz cycle of the channel clocks.
+    /// One 2 MHz edge of the channel clocks.
     fn cycle(&mut self) {
-        self.phase = self.phase.wrapping_add(1);
         self.ch1.env.cycle();
         self.ch2.env.cycle();
         self.ch4.env.cycle();
@@ -245,142 +337,6 @@ impl Apu {
         apu
     }
 
-    /// The divider bit the sequencer samples (Pan Docs §DIV-APU).
-    fn sequencer_bit(div: u16, double_speed: bool) -> bool {
-        div & if double_speed { 0x2000 } else { 0x1000 } != 0
-    }
-
-    /// A write to DIV (FF04) in single or double speed (`double_speed`).
-    /// Called from the I/O write dispatch inside the write's own M-cycle,
-    /// before the timer applies the reset; the APU sees the reset in this
-    /// cycle rather than at the next [`Self::tick`]. Also called by
-    /// the speed-switch STOP's DIV reset (`stop_div_reset`,
-    /// `stop_div_reset_step`) when the reset is applied in the direction
-    /// that keeps the speed, and with `false` when the machine has just
-    /// left double speed through the interrupt-pending path.
-    ///
-    /// The cleared bit is an event when the sampler last saw it set
-    /// (gambatte `ch{1..4}_late_div_write_nr52_{1,2}{a,b}`).
-    pub fn div_write(&mut self, _double_speed: bool) {
-        if self.units.powered
-            && let Edge::Fall(ev) = self.units.seq.sample(false)
-        {
-            self.event(ev);
-        }
-    }
-
-    /// The DIV reset of a speed-switching STOP, called from
-    /// `stop_div_reset` when the switch leaves double speed and from
-    /// `stop_div_reset_step` when the interrupt-pending switch enters it.
-    pub fn div_write_switching(&mut self) {
-        self.div_write(true);
-    }
-
-    /// Advance one machine M-cycle (4 dots in single speed, 2 in double).
-    /// Called by `tick_machine` after the timer step with the timer's
-    /// internal DIV counter and the current speed, and by the post-boot
-    /// install (`Interconnect::apply_post_boot_state`) to run the APU
-    /// through synthetic DIV time. The APU emits one raw and one resampler
-    /// input per dot through `output_cycle`.
-    pub fn tick(&mut self, div: u16, double_speed: bool) {
-        self.units.double_speed = double_speed;
-        if self.units.powered {
-            match self
-                .units
-                .seq
-                .sample(Self::sequencer_bit(div, double_speed))
-            {
-                Edge::Fall(ev) => self.event(ev),
-                Edge::Rise => {
-                    let u = &mut self.units;
-                    u.ch1.env.arm();
-                    u.ch2.env.arm();
-                    u.ch4.env.arm();
-                }
-                Edge::None => {}
-            }
-        }
-        let dots: i8 = if double_speed { 2 } else { 4 };
-        if self.units.lag {
-            // The pause's first cycle: the two dots the PPU's realignment
-            // advances without the APU.
-            self.units.lag = false;
-            self.units.pending += 2;
-        }
-        self.units.pending += dots;
-        while self.units.pending >= 2 {
-            self.units.pending -= 2;
-            self.cycle_and_output();
-        }
-    }
-
-    /// One 2 MHz cycle of APU time, two dots: the wave channel's counter
-    /// runs per dot, the other channels on the cycle's second dot, and the
-    /// mixer takes one sample per dot.
-    fn cycle_and_output(&mut self) {
-        if self.units.powered {
-            self.ch3.step();
-        }
-        self.output_cycle();
-        let u = &mut self.units;
-        if u.powered || u.revision == Revision::CgbC {
-            u.odd = !u.odd;
-            if u.powered {
-                u.cycle();
-            }
-        }
-        if self.units.powered {
-            self.ch3.step();
-        }
-        self.output_cycle();
-    }
-
-    /// A sequencer event: length counters on stage 0's fall, the sweep
-    /// timer on stage 1's, the envelopes' period counters on stage 2's and
-    /// their step flip-flops on every event.
-    fn event(&mut self, ev: Event) {
-        let u = &mut self.units;
-        if ev.length {
-            if u.ch1.length.clock() {
-                u.ch1.on = false;
-            }
-            if u.ch2.length.clock() {
-                u.ch2.on = false;
-            }
-            if self.ch3.length.clock() {
-                self.ch3.enabled = false;
-            }
-            if u.ch4.length.clock() {
-                u.ch4.on = false;
-            }
-        }
-        if ev.sweep && u.ch1.on {
-            match u.sweep.clock() {
-                Ok(Some(p)) => u.ch1.period = p,
-                Ok(None) => {}
-                Err(()) => u.ch1.on = false,
-            }
-        }
-        u.ch1.env.event(ev.envelope);
-        u.ch2.env.event(ev.envelope);
-        u.ch4.env.event(ev.envelope);
-    }
-
-    /// The APU side of a switching STOP that leaves double speed. Called
-    /// by `stop_impl` right after it switches the PPU to single speed,
-    /// before the STOP's skipped-byte read cycle.
-    pub fn leave_double_speed(&mut self) {
-        self.units.pending -= 1;
-    }
-
-    /// The pause of a switching STOP that enters double speed is two dots
-    /// longer for the APU than its machine cycles. Called by `stop_impl`
-    /// with `true` when the machine enters double speed and with `false`
-    /// when the pause ends.
-    pub fn set_double_speed_lag(&mut self, lag: bool) {
-        self.units.lag = lag;
-    }
-
     /// Mute or un-mute one APU channel (1-4) in the mixer. A frontend/
     /// debugger control, not hardware: see [`Self::mute_mask`]. Channels
     /// outside 1..=4 are ignored.
@@ -458,7 +414,13 @@ impl Apu {
     /// CGB PCM34 (FF77): channel 3 low nibble, channel 4 high nibble.
     /// Called like [`Self::pcm12`].
     pub fn pcm34(&self) -> u8 {
-        self.ch3.digital() | self.units.ch4.digital() << 4
+        let ch4 = &self.units.ch4;
+        let noise = if self.units.revision == Revision::CgbC {
+            ch4.pcm_hiding_rise(self.units.double_speed)
+        } else {
+            ch4.digital()
+        };
+        self.ch3.digital() | noise << 4
     }
 
     /// Whether channel `ch` (0-3, channels 1-4) has its DAC on, and its
@@ -476,6 +438,9 @@ impl Apu {
         }
     }
 }
+
+#[path = "clock.rs"]
+mod clock;
 
 #[path = "state.rs"]
 mod state;

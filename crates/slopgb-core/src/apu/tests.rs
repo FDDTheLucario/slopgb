@@ -132,3 +132,6 @@ mod noise;
 
 #[path = "tests/envelope.rs"]
 mod envelope;
+
+#[path = "tests/clock.rs"]
+mod clock;

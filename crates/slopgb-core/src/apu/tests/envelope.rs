@@ -27,3 +27,26 @@ fn an_nrx2_write_keeps_the_rail_and_a_railed_zero_period_steps_like_a_running_on
     free.write(0xA8, false);
     assert_eq!(free.volume, 15);
 }
+
+#[test]
+fn the_rail_latch_is_set_by_an_arming_that_finds_the_volume_at_its_rail() {
+    // Oracle only (CPU CGB E): an increasing period-1 envelope steps to 15;
+    // NRx2 = $08 twice before the next arming takes one step from 15 in the
+    // old direction (an unlatched period 0), to 0. Written after that
+    // arming, the same two writes leave 15: the arming latched the rail.
+    let mut e = stopped_at(14, 0x09, false);
+    e.arm();
+    e.event(false);
+    assert_eq!(e.volume, 15);
+    assert!(!e.railed, "reaching the rail does not latch it");
+    e.write(0x08, false);
+    e.write(0x08, false);
+    assert_eq!(e.volume, 0);
+
+    let mut e = stopped_at(15, 0x09, false);
+    e.arm();
+    assert!(e.railed, "an arming at the rail latches it");
+    e.write(0x08, false);
+    e.write(0x08, false);
+    assert_eq!(e.volume, 15);
+}

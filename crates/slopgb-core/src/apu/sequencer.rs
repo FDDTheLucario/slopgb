@@ -17,6 +17,11 @@
 pub(super) struct Sequencer {
     /// The sampler's last view of the sequencer bit.
     pub(super) seen_high: bool,
+    /// The sampler's input, the sequencer bit, as the divider showed it at
+    /// the end of the last machine cycle.
+    pub(super) input: bool,
+    /// The divider as of the last machine cycle.
+    pub(super) div: u16,
     /// Events counted since power-on, three bits.
     pub(super) events: u8,
     /// Where the sequencer is in its first two falls after a power-on that

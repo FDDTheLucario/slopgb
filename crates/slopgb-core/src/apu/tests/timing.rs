@@ -133,14 +133,14 @@ fn double_speed_ticks_advance_two_dots() {
 }
 
 #[test]
-#[ignore = "the sweep's timing is task 7 of docs/rederivation/apu.md, open"]
 fn sweep_overflow_on_trigger_clears_status_bit_after_the_delay() {
     let mut h = H::dmg();
     h.w(0xFF10, 0x11);
     h.w(0xFF12, 0xF0);
     h.w(0xFF13, 0x80);
     h.w(0xFF14, 0x87); // freq 0x780 = 1920: overflow check armed
-    // The kill is a delayed calculation, not an instant one.
+    // The kill is the restart's calculation: 12 + 4 x step dots after a
+    // trigger from off (docs/rederivation/apu.md W4).
     assert!(h.ch_on(1), "no instant kill at trigger");
     h.ticks(3);
     assert!(h.ch_on(1));

@@ -4,10 +4,14 @@
 //! Volume envelope of channels 1, 2 and 4 (docs/rederivation/apu.md
 //! §Envelope; die sheets 13, 15, 20). A 3-bit period counter, loaded with
 //! NRx2's period by the restart, counts down on the sequencer's stage-2
-//! falls. A step flip-flop samples it on the sequencer bit's rise: run out
+//! falls. A step flip-flop samples it on the sequencer bit's rise (oracle
+//! only: the specification's die reading, Q4, has the count and the step on
+//! two falls of the synchronised bit; the gambatte
+//! `ch2_init_reset_env_counter_timing_*` rows fit either): run out
 //! under a non-zero period, the flip-flop sets and the counter reloads, and
 //! the next event steps the 4-bit volume counter in place of counting. A
-//! latch stops the volume at 15 going up or 0 going down.
+//! latch, set by an arming that finds the volume at 15 going up or 0 going
+//! down, stops it there.
 
 #[derive(Clone, Default)]
 pub(super) struct Envelope {
@@ -17,7 +21,8 @@ pub(super) struct Envelope {
     pub(super) volume: u8,
     /// The period counter: stage-2 falls left to the period's end.
     pub(super) timer: u8,
-    /// The rail latch: set when the volume stops at 0 or 15.
+    /// The rail latch: set by an arming that finds the volume at its
+    /// direction's rail (0 or 15); the volume steps no further.
     pub(super) railed: bool,
     /// The step flip-flop: set by the sequencer bit's rise when the period
     /// counter has run out under a non-zero period; the next event steps.
@@ -65,11 +70,20 @@ impl Envelope {
     }
 
     /// The sequencer bit's rise: a period counter run out under a
-    /// non-zero period reloads and sets the step flip-flop.
+    /// non-zero period reloads and sets the step flip-flop, and a volume
+    /// that has already reached its direction's rail sets the rail latch
+    /// (oracle only: a volume stepped to 15 takes two NRx2 = `$08` writes
+    /// as an unlatched period 0 until this arming, and as a latched one
+    /// after it; a `channel_1_volume`-style table started from a volume
+    /// stopped at 0 or 15 would settle it).
     pub(super) fn arm(&mut self) {
         if self.timer == 0 && self.period() != 0 {
             self.timer = self.period();
             self.armed = true;
+            let rail = if self.increasing() { 15 } else { 0 };
+            if self.volume == rail {
+                self.railed = true;
+            }
         }
     }
 
@@ -91,19 +105,9 @@ impl Envelope {
             return;
         }
         if self.increasing() {
-            if self.volume < 15 {
-                self.volume += 1;
-            }
-            if self.volume == 15 {
-                self.railed = true;
-            }
+            self.volume = (self.volume + 1).min(15);
         } else {
-            if self.volume > 0 {
-                self.volume -= 1;
-            }
-            if self.volume == 0 {
-                self.railed = true;
-            }
+            self.volume = self.volume.saturating_sub(1);
         }
     }
 

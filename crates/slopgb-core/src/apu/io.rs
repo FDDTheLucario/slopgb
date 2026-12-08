@@ -97,15 +97,7 @@ impl Apu {
     fn write_ch1(&mut self, addr: u16, value: u8) {
         let u = &mut self.units;
         match addr {
-            0xFF10 => {
-                // Clearing the subtract mode after a subtraction has been
-                // calculated disables the channel (Pan Docs §Obscure
-                // Behavior; blargg `dmg_sound` 05).
-                if u.sweep.negated && value & 8 == 0 && u.sweep.reg & 8 != 0 {
-                    u.ch1.on = false;
-                }
-                u.sweep.reg = value;
-            }
+            0xFF10 => u.write_nr10(value),
             0xFF11 => {
                 u.ch1.duty = value >> 6;
                 u.ch1.length.load(value & 0x3F);
@@ -138,11 +130,11 @@ impl Apu {
                     u.ch1.on = false;
                 }
                 if value & 0x80 != 0 {
+                    let was_on = u.ch1.on;
                     let delay = u.start_delay(&u.ch1);
-                    u.ch1.trigger(delay, u.odd, u.revision);
-                    if !u.sweep.trigger(u.ch1.period) {
-                        u.ch1.on = false;
-                    }
+                    let odd = u.odd();
+                    u.ch1.trigger(delay, odd, u.revision);
+                    u.restart_sweep(was_on);
                 }
             }
         }
@@ -184,7 +176,8 @@ impl Apu {
                 }
                 if value & 0x80 != 0 {
                     let delay = u.start_delay(&u.ch2);
-                    u.ch2.trigger(delay, u.odd, u.revision);
+                    let odd = u.odd();
+                    u.ch2.trigger(delay, odd, u.revision);
                 }
             }
         }
@@ -230,7 +223,7 @@ impl Apu {
                 }
             }
             0xFF22 => {
-                let (rev, phase) = (u.revision, u.phase);
+                let (rev, phase) = (u.revision, u.phase());
                 u.ch4.write_nr43(value, rev, phase);
             }
             _ => {
@@ -242,7 +235,7 @@ impl Apu {
                     u.ch4.on = false;
                 }
                 if value & 0x80 != 0 {
-                    let (rev, phase, odd, ds) = (u.revision, u.phase, u.odd, u.double_speed);
+                    let (rev, phase, odd, ds) = (u.revision, u.phase(), u.odd(), u.double_speed);
                     u.ch4.trigger(rev, phase, odd, ds);
                 }
             }
@@ -267,16 +260,17 @@ impl Apu {
             self.ch3.sample_byte = 0;
             let u = &mut self.units;
             u.seq.reset();
-            u.phase = 0;
+            u.released = u.clock;
+            u.grid2 = u.clock.wrapping_add(u.first_edge());
             let dmg = u.revision == Revision::Dmg;
             u.ch4.power_on(dmg);
             if u.revision != Revision::CgbC {
-                u.odd = false;
+                u.grid1 = u.grid2;
             }
             return;
         }
         if u.revision == Revision::CgbC {
-            u.odd = false;
+            u.grid1 = u.clock.wrapping_add(u.first_edge());
         }
         let clear_length = self.cgb;
         u.ch1.power_off(clear_length);

@@ -24,13 +24,16 @@ impl Apu {
         let u = &self.units;
         w.bool(u.powered);
         w.bool(u.seq.seen_high);
+        w.bool(u.seq.input);
+        w.u16(u.seq.div);
         w.u8(u.seq.events);
         w.u8(u.seq.phase as u8);
-        w.u8(u.pending.to_le_bytes()[0]);
+        w.u32(u.clock);
+        w.u32(u.released);
+        w.u32(u.grid2);
+        w.u32(u.grid1);
+        w.u8(u.adjust.to_le_bytes()[0]);
         w.bool(u.double_speed);
-        w.u8(u.phase);
-        w.bool(u.lag);
-        w.bool(u.odd);
         u.ch1.write_state(w);
         u.sweep.write_state(w);
         u.ch2.write_state(w);
@@ -45,18 +48,19 @@ impl Apu {
     /// version the loader accepts; fields a version lacks keep a fresh
     /// machine's values.
     fn read_channel_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
-        match r.version() {
-            31..CHANNELS_V => return self.read_v31_channels(r),
-            // The earlier layouts are dropped (the fresh machine's channels
-            // stay): no stream of theirs is left to check a conversion on.
-            22..=30 => return r.skip(162),
-            18..=21 => return r.skip(161),
-            ..=17 => return r.skip(159),
-            _ => {}
+        #[cfg(test)]
+        let start = r.remaining();
+        if r.version() < CHANNELS_V {
+            self.read_old_channels(r)?;
+            #[cfg(test)]
+            tests::CHANNEL_BLOCK.set((start, r.remaining()));
+            return Ok(());
         }
         let u = &mut self.units;
         u.powered = r.bool()?;
         u.seq.seen_high = r.bool()?;
+        u.seq.input = r.bool()?;
+        u.seq.div = r.u16()?;
         u.seq.events = r.u8()? & 7;
         u.seq.phase = match r.u8()? {
             1 => PowerOnPhase::Released,
@@ -64,11 +68,12 @@ impl Apu {
             3 => PowerOnPhase::Misread,
             _ => PowerOnPhase::Settled,
         };
-        u.pending = i8::from_le_bytes([r.u8()?]);
+        u.clock = r.u32()?;
+        u.released = r.u32()?;
+        u.grid2 = r.u32()?;
+        u.grid1 = r.u32()?;
+        u.adjust = i8::from_le_bytes([r.u8()?]);
         u.double_speed = r.bool()?;
-        u.phase = r.u8()?;
-        u.lag = r.bool()?;
-        u.odd = r.bool()?;
         u.ch1.read_state(r)?;
         u.sweep.read_state(r)?;
         u.ch2.read_state(r)?;
@@ -117,46 +122,143 @@ impl Apu {
     }
 }
 
-/// The v31-v36 channel block (165 bytes, `docs/rederivation/apu.md`
-/// §Save states): its counters are this tree's units seen from another
-/// clocking, so most map one to one; the rest are converted where the old
-/// fields say exactly what the new ones hold.
+/// The v1-v36 channel block (`docs/rederivation/apu.md` §Frozen save-state
+/// layout and §Save states): power, the two pulse channels, the wave
+/// channel, the noise channel and a trailer, 159 bytes to v17, 161 to v21,
+/// 162 to v30 and 165 to v36, one more from v18 when the trailer's
+/// sequencer edge tag is not 0. Each is first rewritten into the v31-v36
+/// form, then converted: its counters are this tree's units seen from
+/// another clocking, so most map one to one.
 impl Apu {
-    fn read_v31_channels(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
-        let mut head = [0u8; 87];
+    fn read_old_channels(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let v = r.version();
+        let pulse = match v {
+            ..=21 => 40,
+            22..=30 => 42,
+            _ => 43,
+        };
+        let mut head = vec![0u8; 1 + 2 * pulse];
         r.bytes_into(&mut head)?;
         self.ch3.read_state(r)?;
-        let mut tail = [0u8; 41];
+        let noise = if v <= 21 { 32 } else { 29 };
+        let trailer = match v {
+            ..=17 => 9,
+            18..=30 => 11,
+            _ => 12,
+        };
+        let mut tail = vec![0u8; noise + trailer];
         r.bytes_into(&mut tail)?;
-        let (noise, rest) = tail.split_at(28);
+        let (noise, trailer) = tail.split_at(noise);
+        // From v18 a non-zero edge tag is followed by its offset.
+        let tag = if v >= 18 {
+            trailer[trailer.len() - 1]
+        } else {
+            0
+        };
+        if tag != 0 {
+            r.u8()?;
+        }
+        let p1 = v31_pulse(&head[1..=pulse], v);
+        let p2 = v31_pulse(&head[1 + pulse..], v);
+        let noise = v31_noise(noise, v);
+        let trailer = v31_trailer(trailer, v);
+        self.read_v31_channels(head[0] != 0, &p1, &p2, &noise, &trailer);
+        Ok(())
+    }
+
+    /// The v31-v36 block's fields: power, the pulse channels (43 bytes
+    /// each), the noise channel (29) and the trailer (12).
+    fn read_v31_channels(
+        &mut self,
+        powered: bool,
+        p1: &[u8],
+        p2: &[u8],
+        noise: &[u8],
+        rest: &[u8],
+    ) {
         let u = &mut self.units;
-        u.powered = head[0] != 0;
-        u.ch1 = old_pulse(&head[1..44], u.powered);
-        u.ch2 = old_pulse(&head[44..87], u.powered);
-        u.sweep = old_sweep(&head[1..44]);
+        u.powered = powered;
+        u.ch1 = old_pulse(p1, u.powered);
+        u.ch2 = old_pulse(p2, u.powered);
+        u.sweep = old_sweep(p1);
         u.ch4 = old_noise(noise);
-        self.nr50 = rest[1];
-        self.nr51 = rest[2];
-        self.mute_mask = rest[3];
+        self.nr50 = rest[0];
+        self.nr51 = rest[1];
+        self.mute_mask = rest[2];
         // The event counter as the step it last took; the power-on window's
         // two states hold their own counts.
-        (u.seq.phase, u.seq.events) = match rest[5] {
+        (u.seq.phase, u.seq.events) = match rest[4] {
             1 => (PowerOnPhase::SawHigh, 0),
             2 => (PowerOnPhase::Misread, 1),
-            _ => (PowerOnPhase::Settled, rest[4].wrapping_add(1) & 7),
+            _ => (PowerOnPhase::Settled, rest[3].wrapping_add(1) & 7),
         };
-        u.double_speed = rest[9] != 0;
+        u.double_speed = rest[8] != 0;
         // The DIV value the sequencer last sampled.
-        let div = u16::from_le_bytes([rest[7], rest[8]]);
+        let div = u16::from_le_bytes([rest[6], rest[7]]);
         u.seq.seen_high = Self::sequencer_bit(div, u.double_speed);
-        // The 1 MHz phase as a dot offset (2: even) and the 2 MHz count. The
-        // dot a speed switch leaves owed is not in the block (`rest[10]` is
-        // set by the NR52 power-on write): dropped.
-        u.odd = rest[6] == 0;
-        u.pending = 0;
-        u.lag = false;
-        u.phase = noise[24];
-        Ok(())
+        u.seq.input = u.seq.seen_high;
+        u.seq.div = div;
+        // The clock stands at a machine-cycle end. The carried dot (byte 9)
+        // is whether that end lies between two 2 MHz edges; the 1 MHz phase
+        // (byte 5, a dot offset: 0 odd) and the 2 MHz count since power-on
+        // (noise byte 24) are counted back from the last edge run.
+        u.clock = 0;
+        u.adjust = 0;
+        u.grid2 = u32::from(rest[9] & 1);
+        let last = u.last_edge();
+        u.grid1 = last.wrapping_sub(if rest[5] == 0 { 2 } else { 0 });
+        u.released = last.wrapping_sub(2 * u32::from(noise[24]));
+        // A pending sequencer edge acts at once, before the next 2 MHz
+        // edge's channel clocks.
+        match rest[11] {
+            1 if u.powered => {
+                u.seq.seen_high = true;
+                if let Edge::Fall(ev) = u.seq.sample(false) {
+                    self.event(ev, last);
+                }
+            }
+            2 if u.powered => {
+                u.seq.seen_high = false;
+                u.seq.input = true;
+                if u.seq.sample(true) == Edge::Rise {
+                    u.ch1.env.arm();
+                    u.ch2.env.arm();
+                    u.ch4.env.arm();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// An old pulse channel in the v31 form: v1-v21 lack the start delay (u16
+/// at byte 25) and the restart hold (byte 27), v22-v30 the hold.
+fn v31_pulse(b: &[u8], version: u16) -> Vec<u8> {
+    match version {
+        ..=21 => [&b[..25], &[0, 0, 0], &b[25..]].concat(),
+        22..=30 => [&b[..27], &[0], &b[27..]].concat(),
+        _ => b.to_vec(),
+    }
+}
+
+/// An old noise channel in the v31 form: v1-v21 hold four flags at bytes
+/// 22-25 where v22 on holds the one-shot realignment.
+fn v31_noise(b: &[u8], version: u16) -> Vec<u8> {
+    if version <= 21 {
+        [&b[..22], &[0], &b[26..]].concat()
+    } else {
+        b.to_vec()
+    }
+}
+
+/// An old trailer in the v31 form: v1-v17 lack the carried dot (a fresh
+/// machine's, 0) and the edge tag (none), v18-v30 the PCM12 rise history
+/// before the tag.
+fn v31_trailer(b: &[u8], version: u16) -> Vec<u8> {
+    match version {
+        ..=17 => [b, &[0, 0, 0]].concat(),
+        18..=30 => [&b[..10], &[0], &b[10..]].concat(),
+        _ => b.to_vec(),
     }
 }
 
@@ -165,15 +267,16 @@ fn old_u16(b: &[u8], i: usize) -> u16 {
 }
 
 /// An old envelope: NRx2 as its three fields, the volume and period
-/// counters, the step flip-flop, a flag the step flip-flop's reload clears
-/// (dropped) and the rail latch.
+/// counters, the step flip-flop, a rail raised at an arming that found the
+/// volume at its rail (this tree latches it there, `Envelope::arm`) and the
+/// rail latch.
 fn old_envelope(b: &[u8]) -> Envelope {
     Envelope {
         reg: b[0] << 4 | b[1] << 3 | b[2],
         volume: b[3] & 15,
         timer: b[4] & 7,
         armed: b[5] != 0,
-        railed: b[7] != 0,
+        railed: b[6] != 0 || b[7] != 0,
         hold: 0,
     }
 }
@@ -220,19 +323,18 @@ fn old_pulse(b: &[u8], powered: bool) -> Pulse {
     p
 }
 
-/// The old sweep keeps NR10 and the shadow period; its timer is not this
-/// tree's, so the step count restarts from the pace.
+/// The old sweep keeps NR10 and the shadow period as the shift register's
+/// copy; its timer and calculation bytes are not converted: the timer
+/// restarts from the pace and a calculation in flight is dropped (a state
+/// saved inside one may overflow at another instant).
 fn old_sweep(b: &[u8]) -> Sweep {
     let mut s = Sweep {
         reg: b[28] << 4 | b[29] << 3 | b[30],
-        shadow: old_u16(b, 34) & 0x7FF,
+        copy: old_u16(b, 34) & 0x7FF,
         ..Sweep::default()
     };
-    s.timer = match s.pace() {
-        0 => 8,
-        p => p,
-    };
-    s.enabled = b[0] != 0 && (s.pace() != 0 || s.step() != 0);
+    s.timer = s.pace();
+    s.shifts = s.step();
     s
 }
 
@@ -313,18 +415,36 @@ impl Pulse {
 impl Sweep {
     fn write_state(&self, w: &mut Writer) {
         w.u8(self.reg);
-        w.u16(self.shadow);
         w.u8(self.timer);
-        w.bool(self.enabled);
-        w.bool(self.negated);
+        w.u16(self.copy);
+        w.u8(self.shifts);
+        w.u16(self.a);
+        w.u16(self.b);
+        w.bool(self.subtracted);
+        w.bool(self.calc_at.is_some());
+        w.u32(self.calc_at.unwrap_or(0));
+        w.bool(self.from_restart);
+        w.bool(self.stalled);
+        w.bool(self.hold_until.is_some());
+        w.u32(self.hold_until.unwrap_or(0));
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         self.reg = r.u8()?;
-        self.shadow = r.u16()?;
-        self.timer = r.u8()?;
-        self.enabled = r.bool()?;
-        self.negated = r.bool()?;
+        self.timer = r.u8()? & 7;
+        self.copy = r.u16()? & 0x7FF;
+        self.shifts = r.u8()? & 7;
+        self.a = r.u16()? & 0x7FF;
+        self.b = r.u16()? & 0x7FF;
+        self.subtracted = r.bool()?;
+        let calc = r.bool()?;
+        let calc_at = r.u32()?;
+        self.calc_at = calc.then_some(calc_at);
+        self.from_restart = r.bool()?;
+        self.stalled = r.bool()?;
+        let held = r.bool()?;
+        let hold_until = r.u32()?;
+        self.hold_until = held.then_some(hold_until);
         Ok(())
     }
 }
@@ -341,6 +461,7 @@ impl Noise {
         w.u8(self.realign);
         w.bool(self.counted);
         w.u8(self.start_wait);
+        w.u8(self.since_rise);
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -354,6 +475,7 @@ impl Noise {
         self.realign = r.u8()?;
         self.counted = r.bool()?;
         self.start_wait = r.u8()?;
+        self.since_rise = r.u8()?;
         Ok(())
     }
 }
@@ -367,6 +489,10 @@ fn read_length(l: &mut LengthCounter, r: &mut Reader<'_>) -> Result<(), StateErr
     l.counter = l.counter.min(max);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
 
 /// v1 and v2 ended the APU with its two output queues: each a `u32` count,
 /// then that many stereo `f32` pairs.

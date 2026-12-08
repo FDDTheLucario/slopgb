@@ -815,58 +815,129 @@ divider is not touched (Pan Docs NR52). Register clearing and the DMG length
 counters that survive power-off are `length.rs` and the register code, both
 unchanged.
 
+### Implementation of tasks 3 and 7
+
+Implementation role, 2026-12-08 (`apu/clock.rs`, `apu/sweep.rs`). Built from
+[Analysis: task 3](#analysis-task-3) and [Analysis: task 7](#analysis-task-7)
+and checked against the oracle on probe ROMs (channels running through 0 to
+4 switches from a power-on in either speed, envelopes and lengths through
+switches, a leave at every divider phase of a `$4000` period, the
+random-sweep programs of `apu/model/random_sweep.py`). Where the oracle
+departs from the analysis, the oracle is reproduced and the row says so.
+
+- **One count.** `ChannelUnits::clock` is real time in dots; a machine cycle
+  adds its dots, a switch's pause its real length (`ENTER_EXTRA_DOTS` +2 in
+  the pause's first cycle, `LEAVE_EXTRA_DOTS` -1 in the leave's operand
+  read: K1, K2). `grid2` (the 2 MHz grid, anchored at power-on: first edge 3
+  dots after a single-speed write's cycle end, 4 after a double-speed one's)
+  and `grid1` (the pulse 1 MHz grid; CPU CGB C: anchored at power-off) are
+  instants on it. The channels and the mixer have run the dots up to the
+  last 2 MHz edge the clock has reached; the edge acts before the mixer's
+  sample of its dot. That one rule is the granule lag (`o mod 2`), the
+  re-anchor "a dot short" and the 2 MHz phase bit. A power-on that moves the
+  grid moves the run point with it: one dot is sampled twice, or skipped
+  (oracle only, from the raw audio; no row).
+- **Sequencer sampler** (K9): on the grid's edges in the machine cycle, the
+  divider bit seen from 3 dots before the cycle end in single speed and at
+  it in double speed; an event acts from the start of the machine cycle its
+  edge falls in (the oracle's raw audio places an envelope step there). A
+  DIV write is a fall at its cycle end (Q2).
+- **K10 is not the oracle's.** Inside a pause the oracle's sequencer follows
+  the CPU's divider (reset by the STOP, then counting at the new speed), not
+  a divider running on at the old speed: the in-pause envelope steps of a
+  channel running through a switch fall where the reset divider puts them.
+  The counts agree with K10 on the 28 `speedchange*_ch2_nr52` rows. At a
+  leave the oracle adds no event for the reset, and the move of the sampled
+  bit from 13 to 12 at the operand read is no edge (the sampler re-reads the
+  previous divider value with the new bit); bit 12 falling in the operand
+  read is an event (`speedchange_ch2_nr52_ds_2{a,b}`). Oracle only.
+- **Sweep**: the four die pieces of task 7 (`Sweep`), instants as in W1-W6,
+  hold 2 dots (DMG) / 6 (CGB) after the capture edge (W5). CPU CGB C: an NR10
+  write while a calculation runs latches the adder at once (oracle only:
+  same-suite `channel_1_sweep_restart.gb` round 3 on `cgb` dies at the
+  write). The model and this code agree on every random-sweep program that
+  was run; the four uncharacterised cases of task 7 (`rs006`-style: a pace
+  written over a timer at its end inside the restart's calculation) still
+  differ from the oracle.
+- **CPU CGB C noise**: PCM34 hides a rising noise output for the read's
+  machine cycle (two 2 MHz cycles in single speed, one in double), as PCM12
+  hides a pulse's rise; with it the first-count tables match the oracle in
+  single speed. An NR43 write clocks the LFSR once when r is 0 or the
+  selected counter bit is high (`channel_4_lfsr_15_7` on `cgb`). Both oracle
+  only. Still differing on `cgb`: some r = 0 NR43 writes (the LFSR ends in a
+  state no whole number of clocks gives: `channel_4_lfsr_7_15`), NR43 r
+  changes (`channel_4_freq_change`) and the double-speed first count for
+  r = 0 and s = 1 (`channel_4_align`, `_extra_length_clocking-cgb0B`): the
+  three golden lines this leaves are those ROMs on `Model::Cgb`.
+- **Open after this session.** The three `Model::Cgb` golden lines above
+  (CPU CGB C noise). An APU-only register fuzz (300 random writes to
+  FF10-FF26 and FF04, 24 seeds, `cgb`, `cgbe`, `dmg`, `agb`) still differs
+  from the oracle in 10 seeds: an NR43 write changing r on a running noise
+  channel (all revisions; N4 has no mechanism), the uncharacterised sweep
+  cases above, and DMG-only audio differences not isolated. The given
+  `tests/oracle.rs` cases all agree.
+- **NRx2 rail latch** (task item): set by an arming that finds the volume at
+  its direction's rail, not by the step that reaches it (oracle only;
+  probe: an increasing period-1 envelope at 15, NRx2 = `$08` twice before
+  the next arming ends at volume 0, after it at 15, on `cgbe`, `cgb` and
+  through the raw audio on `dmg`).
+
 ### Save states
 
-Implementation role, 2026-12-07. The channel block is `STATE_VERSION` 37's
-(`apu/state.rs`). The v31-v36 block (165 bytes after the APU's `cgb` flag)
-was decoded from the oracle's `--save-at` files alone: register writes of
-known values, then about 8000 states saved at random instants of the sound
-ROMs and of register fuzz programs, each set beside this tree's state at the
-same instant. Its fields map onto the units as follows (`old_pulse`,
-`old_noise`, `old_sweep`, `read_v31_channels`):
+Implementation role, 2026-12-07; revised 2026-12-08. The channel block is
+`STATE_VERSION` 37's (`apu/state.rs`): the units' fields, the clock
+(`clock`, `released`, `grid2`, `grid1`, `adjust`), the sampler's input and
+last divider, and the sweep's die pieces. Every older block (v1-v36) is
+converted (`read_old_channels`): first rewritten into the v31-v36 form as
+§Frozen save-state layout says (v<31: a restart hold of 0 after each pulse's
+start delay and a rise-history byte before the tag; v<22: a start delay of 0
+and the noise realignment in place of four flags; v<18: a carried dot and
+an edge tag of 0, the post-boot values of an oracle state saved at T = 0 on
+every model), the edge tag's i8 offset read when the tag is not 0 (v18 on),
+then mapped as below (`old_pulse`, `old_noise`, `old_sweep`,
+`old_envelope`, `read_v31_channels`). The v31-v36 mapping was decoded from
+the oracle's `--save-at` files alone: register writes of known values, then
+about 8000 states saved at random instants of the sound ROMs and of register
+fuzz programs, each set beside this tree's state at the same instant.
 
 | v36 field | this tree |
 |---|---|
 | NRx2 as initial volume, direction, period; volume, period counter | `Envelope::reg`, `volume`, `timer` |
-| the envelope's step flag; a flag its reload clears (dropped); the rail latch | `armed`; `railed` |
+| the envelope's step flag; a rail raised at an arming that found the volume at its rail; the rail latch | `armed`; `railed` = either rail byte |
 | a pulse channel's restart flag | `hold` = 2 (pulse only: the v36 noise channel has none, and neither has this tree's) |
 | the pulse period counter `c` and its start delay `d` (`d - 1` cycles left, 0 when none) | `wait = d - 1`, `countdown = c + 1 - wait`; `c = $FFFF` is a counter the APU reset cleared (`triggered = false`) |
 | duty position, output latch, the "silent until the first tick" flag | `position`, `high` = latch and not the flag |
 | ticked since the trigger | `since_tick` = the cycles since the tick when the counter is within one cycle of its reload, else saturated; `loaded` = the period; `rose` from the duty table at the previous position |
 | noise NR43 as shift, width, divisor; counter, divider, trigger realignment, counted flag, DMG start wait, LFSR | the same fields of `Noise` |
-| the 2 MHz count (stored with the noise channel) | `phase` |
+| the 2 MHz count (stored with the noise channel) | `released` counted back from the last 2 MHz edge |
 | the step the sequencer last took, its power-on window state (0, 1: saw the bit high, 2: between the two falls) | `events = step + 1`; `SawHigh` with 0 events, `Misread` with 1 |
-| the DIV value the sequencer last sampled | `seen_high` (bit 12, 13 in double speed) |
-| the 1 MHz phase as a dot offset (0 or 2), the speed, a flag the NR52 power-on write sets (dropped) | `odd` = offset 0, `double_speed` |
+| the DIV value the sequencer last sampled | `seen_high`, `input` (bit 12, 13 in double speed), `div` |
+| the 1 MHz phase as a dot offset (0 or 2), the speed | `grid1` placed so that the 1 MHz phase is odd for offset 0, `double_speed` |
+| trailer byte 9, the carried dot (power-on sets 1 in single speed, 0 in double; each leave subtracts 1) | `grid2`'s parity against a clock standing at a machine-cycle end: whether that end lies between two 2 MHz edges |
+| the edge tag (0 none, 1 fall, 2 rise) and its offset | a fall is an event taken at load, a rise arms the envelopes; the offset is read and not used |
 
 Not exact, and dropped or approximated:
 
-- **The sweep.** NR10 and the shadow period carry over; the unit's timer
-  restarts from the pace and its negate history is cleared, since this
-  tree's sweep is not the oracle's (task 7 open). A state saved while a sweep
-  is running may step or overflow at another instant.
-- **The speed-switch dot.** The dot a switch out of double speed leaves the
-  APU owing (`pending`) has no field of its own in the v36 block: it loads
-  as 0, so a state saved after such a switch runs the APU one dot early.
+- **The sweep.** NR10 and the shadow period carry over (as the shift
+  register's copy); the timer restarts from the pace and a calculation in
+  flight is dropped. A state saved inside a calculation may overflow at
+  another instant.
 - **The PCM12 rise hide** after a duty change between two ticks takes the
   new duty's previous bit (CPU CGB C only, one cycle after a tick).
-- **v1-v30.** Dropped: those blocks (159 bytes to v17, 161 to v21, 162 to
-  v30) are skipped and the fresh machine's channels, NR50, NR51 and wave
-  RAM stay.
-
 - **The power-on window.** A state saved in the machine cycle right after
   the NR52 power-on write, before the sequencer's first sample, loads as
   settled: that sample's event is lost.
 
-Checked by `tests/oracle.rs` `oracle_save_state` (the corpus: all agree) and
-`oracle_apu_state_runs_on` (200 instants in sound ROMs: 197 agree; the three
-others are `cgb_sound` states whose run reaches the sweep's overflow-on-trigger
-instant, where the plain run differs from the oracle too, task 7), by
-loading a converted state beside this tree's own run to the same instant
-(the same state but for the idle sweep timer), and by the v36
-fixtures `tests/savestate_fixtures/v36-dmg.slz` and `v36-cgb.slz`, saved by the oracle's `obs_trace`
-at the fixture point (its power-on RAM is the suites' pinned seed, so its
-HRAM hash differs from the v35 fixture's).
+Checked by `tests/oracle.rs` `oracle_save_state` (the corpus) and
+`oracle_apu_state_runs_on` (200 instants in sound ROMs, all agree), by the
+v1-v36 fixtures (`tests/savestate_migration.rs`; the v36 ones saved by the
+oracle's `obs_trace` at the fixture point), by
+`apu/state_tests.rs` `every_v1_to_v30_fixture_reads_back_its_channel_block`
+(each v1-v30 block consumed to its layout's length, the registers and wave
+RAM reading what it holds) and
+`a_pending_sequencer_edge_is_read_with_its_offset_and_taken_at_load` (a
+fixture's tag patched to a pending fall, its offset inserted: the stream
+after it still lines up and the fall acts).
 
 ### Evidence table
 
@@ -923,6 +994,12 @@ add to the README's open-evidence table when this plan lands.
 | The DMG noise counter runs from power-up, not from the boot ROM's NR52 write | oracle only (die sheet 20 has the reset alone stopping it) | a noise trigger before any NR52 write on a DMG, read through the output |
 | An NRx2 write leaves the rail latch set; over a railed volume an old period of 0 clocks as a non-zero one (CPU CGB E, AGB, DMG) | oracle only: register fuzz with all I/O writes | a `channel_1_volume`-style table started from a volume stopped at 0 or 15 |
 | Channel 4's restart takes the next envelope clock (no hold) | oracle only: the `ch2_init_reset_env_counter_timing` rows rewritten to channel 4 agree with the oracle on DMG, CPU CGB E and AGB only without it | as the "restart hold" row above |
+| The envelope armed on the sequencer bit's rise and stepped at the next event | oracle only: the die reading (Q4) has the count and the step on two falls of the synchronised bit; the rows fit either | a `ch2_init_reset_env_counter_timing`-style rung half a sequencer period off |
+| The noise channel's state: a 2 MHz countdown with a one-shot realignment, the counted flag, the DMG start wait and free-running divider, the per-revision first-count tables | oracle only: the die has a 3-bit divider on a 512 kHz stage; only CPU CGB E's tables pin instants | the same-suite channel 4 ROMs on the other revisions |
+| The rail latch set by an arming that finds the volume at its rail | oracle only (probe, three revisions) | a `channel_1_volume`-style table from a volume stepped to 15 |
+| Inside a switch's pause the sequencer follows the CPU's reset divider; a leave adds no event for the reset, and the bit select's move is no edge | oracle only: K10's counts hold either way; the in-pause envelope steps and the leave at each divider phase decide | a channel running through a switch, captured |
+| A power-on that moves the 2 MHz grid samples one dot twice or skips one | oracle only, from the raw audio | none: the raw stream is this emulator's |
+| CPU CGB C: an NR10 write while a calculation runs latches the adder; PCM34 hides a rising noise output; an NR43 write clocks the LFSR when r = 0 or the selected bit is high | oracle only (`channel_1_sweep_restart.gb` round 3, the channel 4 tables, on `cgb`) | the same-suite ROMs on a CPU CGB C |
 | The dot values of the grid's anchor, the capture threshold and the reload window on CPU CGB E / AGB; CPU CGB C's anchor write | bracketed to a machine cycle by captures, exact only in the oracle ([Analysis: task 3](#analysis-task-3), "Still open") | the `speedchange*_ch1_*` kernels read through PCM12 on a CPU CGB E; `channel_1_align_cpu` on a CPU CGB C |
 
 ### Test-ROM families

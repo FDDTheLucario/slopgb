@@ -8,6 +8,13 @@
 //! bits 4-7) rises; s = 14 or 15 selects nothing. Each shift writes
 //! XNOR(bit 0, bit 1) into bit 14, and into bit 6 too in 7-bit mode; the
 //! output is the volume while bit 0 is 1.
+//!
+//! The divider's representation (a countdown of 2 MHz cycles with a one-shot
+//! realignment, the counted flag, the DMG's start wait and free-running
+//! divider) and its per-revision first-count tables are oracle only: the
+//! die (sheet 20) has a 3-bit divider on a 512 kHz stage, and only CPU CGB
+//! E's same-suite `channel_4_*` tables pin instants (docs/rederivation/apu.md
+//! §Noise channel, N1-N7).
 
 use super::Revision;
 use super::envelope::Envelope;
@@ -34,6 +41,8 @@ pub(super) struct Noise {
     /// DMG: 2 MHz cycles until a trigger written off the 512 kHz grid
     /// restarts the channel; 0 when none is pending.
     pub(super) start_wait: u8,
+    /// 2 MHz cycles since the LFSR's output bit last rose, saturating.
+    pub(super) since_rise: u8,
 }
 
 /// 2 MHz cycles a DMG trigger written half a 512 kHz cycle off the grid
@@ -55,6 +64,7 @@ impl Noise {
             realign: 0,
             counted: false,
             start_wait: 0,
+            since_rise: u8::MAX,
         }
     }
 
@@ -75,6 +85,7 @@ impl Noise {
     /// APU reset clears it).
     pub(super) fn cycle(&mut self, free_running: bool) {
         self.counted = false;
+        self.since_rise = self.since_rise.saturating_add(1);
         if (self.on || free_running) && self.divider != 0 {
             self.divider -= 1;
             if self.divider == 0 {
@@ -108,10 +119,27 @@ impl Noise {
     }
 
     pub(super) fn shift(&mut self) {
+        let was = self.lfsr & 1;
         let bit = !(self.lfsr ^ (self.lfsr >> 1)) & 1;
         self.lfsr = (self.lfsr >> 1) | (bit << 14);
         if self.reg & 8 != 0 {
             self.lfsr = (self.lfsr & !0x40) | (bit << 6);
+        }
+        if was == 0 && self.lfsr & 1 != 0 {
+            self.since_rise = 0;
+        }
+    }
+
+    /// The value CPU CGB C's PCM34 reads: an output that rose reads 0 for
+    /// two 2 MHz cycles in single speed, one in double speed: the read's
+    /// machine cycle (oracle only: same-suite `channel_4_delay`, `_lfsr`,
+    /// `_lfsr15` and the other channel 4 tables read on a CPU CGB C; those
+    /// ROMs run on one would settle it).
+    pub(super) fn pcm_hiding_rise(&self, double_speed: bool) -> u8 {
+        if self.since_rise < 2 - u8::from(double_speed) {
+            0
+        } else {
+            self.digital()
         }
     }
 
@@ -155,7 +183,12 @@ impl Noise {
         self.reg = value;
         // The LFSR is clocked by the multiplexer's output, so a select change
         // that raises it is a clock (oracle; Specification N3 leaves it open).
-        if !before && self.selected_bit() {
+        // On CPU CGB C every write clocks it once, when r is 0 or the selected
+        // bit is high (oracle only: same-suite `channel_4_lfsr_15_7` and
+        // `_lfsr_7_15` on `cgb`; some r = 0 writes leave the LFSR in a state
+        // no whole number of clocks gives, not reproduced).
+        let after = self.selected_bit();
+        if !before && after || revision == Revision::CgbC && (self.r() == 0 || before && after) {
             self.shift();
         }
         if !self.counted {
@@ -214,6 +247,7 @@ impl Noise {
         self.realign = 0;
         self.counted = false;
         self.start_wait = 0;
+        self.since_rise = u8::MAX;
     }
 }
 
