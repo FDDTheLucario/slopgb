@@ -434,74 +434,34 @@ The specification and implementation roles run under the settings in
 
 ## Relicense
 
-The last step, one commit, after every row marked "yes" above has landed.
+**Target: MIT** (decided 2026-12-08; the second contributor approved). One
+commit, last on `rederive`, made by `tools/relicense-mit.sh` (SPDX headers and
+`license` fields) plus the text changes the same branch carries
+(`rederive-tools/relicense`: `LICENSE`, `README.md` and
+`THIRD_PARTY_LICENSES.md` licence sections, the dependency rule in the
+`CLAUDE.md` files, the `LICENSE` constant of `tests/provenance.rs`). The
+Sony/Nintendo IPL bytes and N-SPC tables stay outside the grant, stated in
+both licence sections.
 
-**The gate** (all must hold at the relicensing commit):
+**Before applying:**
 
-1. The inventory's `gambatte` column: every **yes** row is replaced, with
-   the commit that deleted the port recorded beside it; the "decision" row
-   is decided in writing.
-2. The provenance test of step 0b passes with an **empty** gambatte
-   allowlist, and this search prints nothing:
+1. The APU clean-room version (`rederive-int/apu`) merges with its gate
+   green, so no SameBoy-ported code remains (until then the SameBoy notice
+   stays).
+2. The final integrated acceptance gate is green on the merged `rederive`.
+3. Re-run the script on that `rederive` and the checks below; rebuild the
+   branch rather than rebasing it.
 
-   ```sh
-   git grep -nIE 'ioamhram_|oamDma|OamDma(Src|ConflictMap|Update)|dmaSource_|dmaDestination_|gdmaReqFlagged|memevent_|intevent_|intreq_|lcd_\.|psg_\.|flag[HG]dmaReq|hdmaIsEnabled|(enable|disable)Hdma|lcdcChange|haltHdmaState_|hdma_requested|ackDmaReq|rdisabledRam|OamReader|agbFlag_|Memory::(stop|halt|event|ackIrq)|nontrivial_|updateTimaIrq|updateSerial|predictedNextM0Time|m0Time|cgbpAccessible|isHdmaPeriod|plotPixel|M3Start|M2_Ly0|winYPos|lcdcWinEn|handleWinDrawStartReq|win_draw_start|LoadSprites|mstat_irq|LycIrq|PSG::|cgbObjpDump|setInitial(AgbWram|Vram)|gbcToRgb32|tileFromChar|testrunner|memptrs|initstate|mem_dumps|next_m0_time|sprite_mapper|(^|[^.[:alnum:]_])(memory|video|ppu|sound)\.(cpp|h)\b' \
-     -- crates xtask boot roms docs ':!docs/rederivation' ':!THIRD_PARTY_LICENSES.md' \
-     ':!crates/slopgb-core/tests/provenance.rs'
-   ```
-
-   Test-ROM names (`gambatte/window/late_wx_1`) and the suite's name are
-   not markers and stay. The "gambatte source symbols" group of
-   `crates/slopgb-core/tests/doc_symbols.allow` is empty.
-3. The [acceptance gate](#acceptance-gate) is green at that commit.
-4. Each replaced gambatte-derived module has its audit report (role 3).
-5. Every contributor whose GPL-2.0-only contributions remain has agreed in
-   writing. `git shortlog -sne` shows two authors; the second
-   (55 commits, 2026-07-13 to 2026-10-06) contributed under MIT before
-   `b8f509a4` (2026-08-05) and under GPL-2.0-only after it (the headless
-   mode and `slopscript` among others).
-6. The upstream licences in [snes-audio](snes-audio.md) are confirmed, so
-   that nothing GPL-3.0-incompatible is known to remain.
-
-**The change** (a checklist, from the audit of 2026-12-07):
-
-- `Cargo.toml:28`: `license = "GPL-2.0-only"` → the chosen GPL-3.0
-  identifier. Eighteen crates inherit it through `license.workspace`.
-- Four manifests hard-code `license = "MIT"` while their sources carry a
-  GPL-2.0-only header (three plugin fixtures under
-  `crates/slopgb-plugin-host/tests/fixtures/`, and
-  `crates/slopgb/reference-tools`): make header and manifest agree.
-- `crates/slopgb-core/tests/savestate_fixtures/regen.sh` writes a manifest
-  with the licence string: update it.
-- `LICENSE`: the preamble (version 2, "as published", the FSF postal
-  address) and the GPLv2 text → GPLv3.
-- SPDX headers: every Rust file and shell script carries
-  `SPDX-License-Identifier: GPL-2.0-only`; change the value everywhere and
-  the `LICENSE` constant of `tests/provenance.rs` (`spdx_headers_are_uniform`)
-  with it. Files with no header today (assembly, Python, C, TOML, the
-  headless example script) get one or are listed as exceptions.
-- Dependency rules: `CLAUDE.md` (the GPL-2.0 compatibility rule and its
-  Apache-2.0 exception note), `crates/slopgb/CLAUDE.md`,
-  `crates/slopcam/CLAUDE.md`, the comments in `crates/slopgb/Cargo.toml` and
-  `crates/slopcam/Cargo.toml`, and `docs/ui-state/camera.md`'s licence
-  audit: Apache-2.0 becomes compatible, so the rule becomes "GPL-3.0
-  compatible" and the pending exception for the seven Apache-2.0-only crates listed in
-  `THIRD_PARTY_LICENSES.md` (winit, cpal and five in winit's subtree)
-  closes. No dependency in `Cargo.lock` is GPL-3.0-incompatible.
-- `THIRD_PARTY_LICENSES.md`: the opening statement and the gambatte section
-  (it becomes a reference credit; "derived" no longer applies); the SameBoy
-  Expat notice stays for as long as any SameBoy-ported code remains and
-  becomes a credit after phase 2; the "pending a decision" table is
-  resolved; add what is missing today (the DejaVu-derived UI font, the IPL
-  ROM while it is in the tree, any notice [snes-audio](snes-audio.md) task 1
-  finds due).
-- `README.md`: the licence section and the gambatte credit; the
-  "clean-room" wording for the SNES cores once it is true.
-- `docs/ARCHITECTURE.md`'s Provenance section: the ported table shrinks to
-  what phase 2 has not yet replaced.
+**Checks after applying:** the script exits 0 (it fails if a GPL-2.0 header
+or `license` field is left); `cargo test -p slopgb-core --test provenance
+--test doc_symbols --test source_size`, `cargo test -p slopgb --bins`,
+clippy and fmt pass.
 
 History is not rewritten: every commit before the relicensing commit stays
 under the licence it was published with.
+
+The earlier GPL-3.0 gate and checklist (this section before 2026-12-08) are
+superseded; the plans and records elsewhere keep that history.
 
 ## Decisions for the user
 

@@ -109,8 +109,8 @@ frontend stays `forbid(unsafe_code)`.
 
 ### Dependency licence audit
 
-The project is GPL-2.0-only, so every crate the feature pulls in must be
-GPL-2.0-compatible
+The project is MIT, so every crate the feature pulls in must be permissive
+(no copyleft)
 (`cargo tree -p <crate> --target <triple> -e normal,build -f "{p} {l}"`):
 
 | Crate | Version | Licence | Platform | Only there for the camera |

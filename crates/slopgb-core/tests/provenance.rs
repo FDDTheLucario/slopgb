@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The workspace licence, as every SPDX header names it.
-const LICENSE: &str = "GPL-2.0-only";
+const LICENSE: &str = "MIT";
 
 /// Tracked sources of a header-carrying type without the header, and why.
 const SPDX_EXCEPTIONS: &[(&str, &str)] = &[(

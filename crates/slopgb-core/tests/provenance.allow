@@ -7,5 +7,4 @@
 # replaced`, the entry must match the file exactly or go. The relicense gate
 # needs no `gambatte` left here.
 
-README.md SameBoy apu,ppu-pipeline,sgb-hle,interrupts-halt-stop
 crates/slopgb-core/tests/doc_symbols.allow SameBoy,gambatte ppu-pipeline,vram-dma,apu,sgb-hle

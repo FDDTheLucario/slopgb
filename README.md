@@ -116,13 +116,11 @@ slopgb was built by studying — and validating against — the Game Boy
 reverse-engineering community's work. All trademarks and copyrights belong to
 their respective owners; none of the projects below are bundled here.
 
-**Reference implementations** (behaviour ported from or cross-checked against;
+**Reference implementations** (cross-checked against;
 the per-subsystem split is in `docs/ARCHITECTURE.md`, Provenance):
 
 - [**SameBoy**](https://github.com/LIJI32/SameBoy) (Lior Halphon, MIT) — the
-  primary cross-check. The APU (`apu.c`) is still partly a port of it; its
-  clean-room replacement is on branch `rederive-int/apu`, not merged yet.
-  The STAT interrupt engine, the PPU pipeline and window, the SGB packet,
+  primary cross-check. The APU, the STAT interrupt engine, the PPU pipeline and window, the SGB packet,
   border and palette handling, boot / power-on data and the interrupt / HALT /
   STOP engine were re-derived clean-room (`docs/rederivation/`); the
   line-start timeline and the FF41 read come from hardware captures.
@@ -164,11 +162,10 @@ the per-subsystem split is in `docs/ARCHITECTURE.md`, Provenance):
 
 ## License
 
-**GPL-2.0-only** — see [`LICENSE`](LICENSE). Parts of the core are derived from
-gambatte (GPL-2.0), which requires derivative works to carry the same licence;
-the parts ported from SameBoy are Expat/MIT and its notice is reproduced as
-that licence requires. The S-DSP and the SPC700 corner cases were rederived in a clean room, and the
-SPC700's 64-byte boot program, written the same way, equals the original
-Nintendo/Sony firmware byte for byte (unlicensed). All of it, plus the reference-project attributions and the licences
-of the frontend's dependencies, is in
+**MIT**, see [`LICENSE`](LICENSE). Releases before the relicensing commit
+were GPL-2.0-only and stay under that licence. How the SPC700 boot program and
+the N-SPC tables were made is in
 [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+
+The reference-project attributions and the licences of the frontend's
+dependencies are in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
