@@ -13,7 +13,6 @@ crates/slopgb-core/src/apu/mod.rs SameBoy,gambatte apu
 crates/slopgb-core/src/apu/noise.rs SameBoy apu
 crates/slopgb-core/src/apu/output.rs gambatte apu
 crates/slopgb-core/src/apu/pulse.rs SameBoy apu
-crates/slopgb-core/src/apu/pulse_tests.rs SameBoy apu
 crates/slopgb-core/src/apu/tests/output.rs gambatte apu
 crates/slopgb-core/src/apu/tests/timing.rs SameBoy apu
 crates/slopgb-core/src/cpu/execute.rs SameBoy,mooneye-gb interrupts-halt-stop,small-items
