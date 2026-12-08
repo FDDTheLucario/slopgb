@@ -295,13 +295,15 @@ impl Ppu {
             self.pal_open_dot = r.u16()?;
         }
 
-        let earlier_window = self.read_window_state(r)?;
-        self.skip_retired_stop_fields(r)?;
+        let mut earlier_window = self.read_window_state(r)?;
+        if let Some(latch) = self.skip_retired_stop_fields(r)? {
+            earlier_window.push(latch);
+        }
         if r.version() < 36 {
             r.skip(1)?; // retired: `staged_ds`
         }
         self.ds = r.bool()?;
-        self.read_earlier_window_tail(r, &earlier_window)?;
+        let earlier_tail = Self::read_earlier_window_tail(r)?;
 
         self.eff.read_state(r)?;
         self.staged = if r.bool()? {
@@ -321,9 +323,12 @@ impl Ppu {
         if r.version() >= 13 {
             self.scan_obj_size = r.bool()?;
         }
-        self.render.read_state(r, self.model.is_cgb())?;
+        let earlier_render = self.render.read_state(r, self.model.is_cgb())?;
         if r.version() <= 37 {
             self.pipeline_state_from_interleaved();
+        }
+        if r.version() < 41 {
+            self.window_from_earlier(r.version(), &earlier_window, &earlier_tail, &earlier_render);
         }
 
         r.u32_slice_into(&mut self.front[..])?;
@@ -376,20 +381,27 @@ impl Ppu {
 
     /// The retired STOP / VRAM-write fields that older streams carry after
     /// the window machine's portion.
-    fn skip_retired_stop_fields(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+    /// Skips the retired STOP and VRAM-write bytes; of a v2-v13 stream it
+    /// returns the earlier window's immediate-compare latch that sits among
+    /// them (`Ppu::window_from_earlier`).
+    fn skip_retired_stop_fields(&mut self, r: &mut Reader<'_>) -> Result<Option<u8>, StateError> {
         let v = r.version();
         if (2..36).contains(&v) {
             // retired: `stop_anchor_set`, `stop_anchor_midframe`,
             // `stop_leave_lcd_on`, `stop_leave_k`, `lcd_enable_in_ds`
             r.skip(5)?;
         }
+        let mut latch = None;
         if (2..=13).contains(&v) {
-            r.skip(2)?;
+            // The earlier window's immediate-compare latch, then its
+            // cross-line latch (dropped).
+            latch = Some(r.u8()?);
+            r.skip(1)?;
         }
         if (2..36).contains(&v) {
             r.skip(3)?; // retired: `vram_wr_line`, `vram_wr_dot`
         }
-        Ok(())
+        Ok(latch)
     }
 
     /// The SGB view (v4 on). Its presence is the model's (`Ppu::new`), which

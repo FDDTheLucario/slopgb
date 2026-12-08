@@ -5,7 +5,8 @@
 //! [`Render`] in declaration order, the pipeline's portion in one block
 //! ([`Render::write_pipeline_state`]). The window machine's fields are
 //! `Ppu::write_window_state`'s; up to v40 the block also held the earlier
-//! window machine's bytes (`window::render_bytes_*`). An older stream's
+//! window machine's bytes, returned for the window to convert
+//! (`window::render_bytes_*`, `window::EarlierRender`). An older stream's
 //! fields are read when its version has them (`lib/savestate.rs`).
 
 use super::*;
@@ -114,7 +115,7 @@ impl Render {
         &mut self,
         r: &mut Reader<'_>,
         cgb: bool,
-    ) -> Result<(), StateError> {
+    ) -> Result<window::EarlierRender, StateError> {
         let v = r.version();
         let remeant = v <= 30;
         // Up to v37 the pipeline's fields sat at three places inside the
@@ -137,7 +138,7 @@ impl Render {
         self.bg_count = r.u8()?;
         self.phase = FetchPhase::from_u8(r.u8()?)?;
         self.fetch_x = r.u8()?;
-        r.skip(window::render_bytes_after_fetch_x(v))?;
+        let after_fetch_x = r.bytes_vec(window::render_bytes_after_fetch_x(v))?;
         self.first_discard = r.bool()?;
         self.t_no = r.u8()?;
         self.t_attr = r.u8()?;
@@ -164,19 +165,39 @@ impl Render {
         for p in &mut self.sp_fifo {
             p.read_state(r)?;
         }
-        r.skip(window::render_bytes_before_prefill(v))?;
+        let before_prefill = r.bytes_vec(window::render_bytes_before_prefill(v))?;
         if interleaved {
             self.read_interleaved_pipeline_state(r, InterleavedPart::Window, cgb)?;
         }
-        r.skip(window::render_bytes_after_prefill(v))?;
+        let after_prefill = r.bytes_vec(window::render_bytes_after_prefill(v))?;
         if v >= 41 {
             self.scx_write_dot = r.u16()?;
+        } else if let Some(dot) = earlier_scx_write_dot(v, &before_prefill) {
+            self.scx_write_dot = dot;
         }
         if !interleaved {
             self.read_pipeline_state(r, cgb)?;
         }
-        Ok(())
+        Ok(window::EarlierRender {
+            after_fetch_x,
+            before_prefill,
+            after_prefill,
+        })
     }
+}
+
+/// `scx_write_dot` in a v2-v40 stream: among the earlier window machine's
+/// bytes after `sp_fifo` ([`window::render_bytes_before_prefill`]), behind
+/// four flags, the LCDC.5 re-enable dot and the WX write dot (`u16`s), up to
+/// v35 two retired `u16`s more and from v15 one `bool` more. v1 has none.
+fn earlier_scx_write_dot(version: u16, bytes: &[u8]) -> Option<u16> {
+    let at = match version {
+        1 => return None,
+        2..=14 => 12,
+        15..=35 => 13,
+        _ => 9,
+    };
+    Some(u16::from_le_bytes([*bytes.get(at)?, *bytes.get(at + 1)?]))
 }
 
 #[cfg(test)]

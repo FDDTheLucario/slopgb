@@ -1,0 +1,21 @@
+scenario=win_mode3_cgb model=cgb build=v30 version=30
+steps=501592
+regs=pc 0720 sp dfe8 a 05 f 20 b 00 c 00 d ff e 56 h 07 l 05 ime=false ds=false
+io_ff00=ff007cff860000f8ffffffffffffffe180bff3ffbfff3f00ffbf7fff9fffbfffff0000bf77f3f1ffffffffffffffffff00ff00ff00ff00ff00ff00ff00ff00fff18b1305820000e4d21b1030ff7efffeffffffffffff3effffffffffffffffffffffffffffffffffc8ffc8fffefffffff9ff0000008f0000ffffffffffffffff
+ie=02
+ic_at=234534 ic_bytes=00a46733000000000001020000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000
+ppu_at=16771 ppu_bytes=0000018290000000000000000000000000000001000000000000000000000003000000000000000000ffff000008000000080000000000010000000000000200
+pal_at=99
+field window fetch flag: ppu+106 = 01 sensitive=yes
+field line activation flag: ppu+262 = 01 sensitive=no
+field window-Y latch: ppu+55 = 01 sensitive=yes
+field row counter: ppu+69 = 72 sensitive=yes
+cont_steps=50000
+steps8=ea225c13a68ee945
+steps64=3b6e24fb851bb3b5
+steps512=998cdd395eee43e1
+frame1@953=60e73f5c62091325
+frame2@11394=60e73f5c62091325
+end50000: dots=+334960 regs=835fb18243bdb3dc wram=db4e24617a14a44c hram=8314e9413e2dc82d ie=02 log=c76b2341b83a8f6f
+end50000.frame=60e73f5c62091325
+live=same

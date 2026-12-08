@@ -592,3 +592,102 @@ fn dmg_window_start_against_lcdc5_and_wx_writes() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// After a mid-line LCDC.5 clear the first BG fetch reads the BG tile under
+/// the output position its first pixel takes (the pixels still queued in the
+/// pipe counted), SCX's fine scroll carried into the sum, plus the DMG
+/// pipeline's one-dot lag (`Ppu::window_bg_column_after`; oracle probes,
+/// `docs/rederivation/ppu-window/fix_probes.py perline`). Window from pixel
+/// 8, SCX 7, BG column 5 dark (BG x 40-47): the first dark pixel.
+/// `Some(33)` would be a bare line's column 5.
+#[test]
+fn bg_after_a_window_clear_reads_the_tile_under_its_first_pixel() {
+    fn first_dark(model: Model, clear_dot: u16) -> Option<usize> {
+        first_dark_at(model, 15, 7, clear_dot)
+    }
+    fn first_dark_at(model: Model, wx: u8, scx: u8, clear_dot: u16) -> Option<usize> {
+        let mut p = if model.is_cgb() {
+            cgb_on(0xF1)
+        } else {
+            dmg_on(0xF1)
+        };
+        p.write(0xFF4A, 0);
+        p.write(0xFF4B, wx);
+        p.write(0xFF43, scx);
+        for r in 0..8 {
+            set_tile_row(&mut p, 0, 1, r, 0xFF, 0x00); // tile 1: LIGHT
+            set_tile_row(&mut p, 0, 2, r, 0xFF, 0xFF); // tile 2: BLACK
+            set_tile_row(&mut p, 0, 3, r, 0x00, 0xFF); // tile 3: DARK
+        }
+        for col in 0..32 {
+            set_map(&mut p, 0x1800, 0, col, 1);
+            set_map(&mut p, 0x1C00, 0, col, 2);
+        }
+        set_map(&mut p, 0x1800, 0, 5, 3);
+        run_to(&mut p, 2, clear_dot);
+        mcycle_write(&mut p, 0xFF40, 0xD1);
+        finish_line(&mut p);
+        let (light, window) = (px(&p, 2, 0), px(&p, 2, 8));
+        (9..160).find(|&x| ![light, window].contains(&px(&p, 2, x)))
+    }
+    for (model, dot, want) in [
+        // In the window: six pixels queued at the read; the DMG's tile is
+        // the one under pixel 32 plus its lag (BG x 40), the CGB's BG x 39.
+        (Model::Dmg, 116, Some(32)),
+        (Model::Cgb, 116, Some(40)),
+        // A tile later the DMG has passed column 5.
+        (Model::Dmg, 129, None),
+        (Model::Cgb, 129, Some(40)),
+    ] {
+        assert_eq!(
+            first_dark(model, dot),
+            want,
+            "{model:?} clear from dot {dot}"
+        );
+    }
+    // WX 40, SCX 0: a clear on the start's own pixel lets the restart run
+    // and cuts its tile to the BG with nothing queued: column 4 is fetched
+    // for pixel 33 and column 5 follows at 41.
+    assert_eq!(first_dark_at(Model::Dmg, 40, 0, 124), Some(41));
+}
+
+/// An LCDC.5 change is the dot it lands on, on that line only: a set that
+/// comes too late for its own line's start leaves every later line's start
+/// alone. Gambatte `window/late_reenable_scx3_2` [cgb04c] (WX 7, SCX 3, the
+/// set landing on the start dot): that line is bare and the next starts the
+/// window; the oracle shows the window on every later line. LCDC.5 is
+/// cleared in line 2's mode 2 and set again from `dot`.
+#[test]
+fn a_late_lcdc5_set_does_not_reach_later_lines() {
+    for model in [Model::Dmg, Model::Cgb] {
+        for dot in 80..140 {
+            let mut p = if model.is_cgb() {
+                cgb_on(0xF1)
+            } else {
+                dmg_on(0xF1)
+            };
+            p.write(0xFF4A, 0);
+            p.write(0xFF4B, 7);
+            p.write(0xFF43, 3);
+            for r in 0..8 {
+                set_tile_row(&mut p, 0, 2, r, 0xFF, 0xFF); // window: BLACK
+            }
+            for col in 0..32 {
+                set_map(&mut p, 0x1C00, 0, col, 2);
+            }
+            run_to(&mut p, 2, 40);
+            mcycle_write(&mut p, 0xFF40, 0xD1);
+            run_to(&mut p, 2, dot);
+            mcycle_write(&mut p, 0xFF40, 0xF1);
+            finish_line(&mut p);
+            for line in 3..6 {
+                render_line(&mut p, line);
+                assert_eq!(
+                    px(&p, usize::from(line), 0),
+                    BLACK,
+                    "{model:?} set from dot {dot}: line {line} has the window"
+                );
+            }
+        }
+    }
+}

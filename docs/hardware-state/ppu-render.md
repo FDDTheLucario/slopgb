@@ -56,7 +56,7 @@ their entry points are in `ppu/render/pipeline.rs`. What stays as built:
   (m3_lcdc_obj_en_change).
 - **DMG with LCDC.1 clear: the line times bare.** The OAM scan still selects
   objects, but none is fetched, so every object-keyed rule asks whether
-  objects are *fetched*, not merely selected: `Ppu::line_fetches_objects`.
+  objects are *fetched*, not merely selected (`Ppu::obj_fetch_enabled`).
   CGB keeps the selection, since it
   fetches regardless of LCDC.1. Invisible while OAM powered up zeroed; real
   DMG OAM powers up as noise ([power-on-ram.md](power-on-ram.md)), and the

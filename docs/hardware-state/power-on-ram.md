@@ -221,7 +221,7 @@ one single-speed M-cycle), else $FF.
   read misses the stored byte.
 * Exposed core fix: a DMG with LCDC.1 clear selects but never fetches objects,
   so the object-keyed timing laws key on fetched objects
-  (`Ppu::line_fetches_objects`; [ppu-render.md](ppu-render.md));
+  (`Ppu::obj_fetch_enabled`; [ppu-render.md](ppu-render.md));
   gambatte `scx_during_m3` and `window/late_wx_scx{3_2,5_1}` [dmg08] pin it
   over the dmg08 unit's real OAM (`dmg_obj_off_frame_ignores_power_on_oam`).
 

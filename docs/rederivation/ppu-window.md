@@ -753,3 +753,87 @@ listed below.
 | mealybug `m3_lcdc_win_en_change_multiple_wx` (all), `m3_wx_4_change_sprites` (all), `m3_wx_6_change` [cgb] | per-line differences not yet located |
 
 The golden fingerprint drifts on the cases above that it covers.
+
+## Fix session (2026-12-08)
+
+Implementation role. Probe tool: [ppu-window/fix_probes.py](ppu-window/fix_probes.py)
+(`perline`: every line runs one STAT mode-2 handler from a NOP sled, SCX and WX
+from per-line tables, LCDC.5 cleared at a fixed `p`; the BG map holds a
+different tile in each column; the oracle's and this tree's per-line hashes are
+compared under a scanned candidate).
+
+| Item | Status | Rule and evidence |
+|---|---|---|
+| 0, BG column after a mid-line window end | done | the fetch reads the BG tile under the output position its first pixel takes: `(SCX & 7 + lx + queued + lag) >> 3` tiles past `SCX >> 3`, `queued` the pixels still in the pipe (0 when the clear cut the restart), `lag` 1 on the DMG family and 0 on the CGB (the one-dot offset `bg_map_col`'s position form carries, anchors 7 / 6). Structure: sheet 26, the BG map X address is H + SCX (adder ATAD..ACUL into MA0-4). Oracle only: `perline` at `p` 98-182 (DMG, CGB) and 150/166 (CGB double speed), SCX 0-15 x WX 8-40: every line the column decides matches the oracle at offset 0 and no other offset fits all lines. No gbtr row, mealybug or acid reference and no golden line moves under a whole-tile offset (checked at -8, -1, +1, +8). Unit test `bg_after_a_window_clear_reads_the_tile_under_its_first_pixel` |
+| A, CGB LCDC.5 change reaching later lines | done | the last LCDC.5 change's dot is cleared at each line start (`window_start_line`), so no later line's start compares against it. `late_reenable_scx3_2`, `late_reenable_ds_2`, `late_enable_ly0_ds_2` [cgb, cgbe, agb] now match the oracle (oracle_window 55 → 46 cases). Unit test `a_late_lcdc5_set_does_not_reach_later_lines` (failed on the CGB with the set from dot 92 before the fix) |
+| F, save states v1-v37 | done for the instants below | conversions per the parent's layout record (`ppu-window-old-save-formats.md`), listed in `docs/ui-state/save-states-and-link.md` (the earlier-window row). Checked: `tests/savestate_window.rs` (new) loads every fixture of `tests/savestate_fixtures/window/` and asserts the continuation from v16 wherever this engine run natively matches the old build: 37 of 59 pass, 0 fail, 22 unchecked (v1-v15, and four v24 scenarios this engine runs differently natively); and the oracle's own v36 states (`fix_probes.py` `save_compare`, swept every 13 or 37 dots over WX 0-166 windows, SCX 0-7, DMG WX = 166 carry lines, both models: 0 differing instants, before 23/50, 50/50, 19/50, 18/50), except one DMG instant inside SCX 6 mode 3 whose save line differs because `Render::hunt_fine` (a pipeline field) is in no stream. `oracle_save_state` passes. Unit tests `a_v36_mode3_window_state_keeps_the_window_drawing`, `a_v36_held_wx166_request_sets_window_mode_from_the_line_start` |
+| G, doc names | done | `ppu-render.md` and `power-on-ram.md` now cite `Ppu::obj_fetch_enabled`, `Ppu::render_step` and `Ppu::flip_projection` |
+| B, CGB clear calling off a WX 7 restart (12 cases) | open | oracle-only artifact, finding 3 below; the grids are in `fix_probes.py m0` (CGB, WX 1-14, SCX 0-7, clear `p` 90-118). Needs the oracle's call-off law, not found |
+| C, DMG clear before `T` (5 cases) | open | finding 4 |
+| D, DMG late SCX on a window line (10 cases) | open | finding 7: the oracle pays the late fine scroll at any window start, clear or not |
+| E, mealybug (19 cases, two CGB golden lines) | open | `m3_lcdc_win_en_change_multiple_wx` [CGB] lines 1-4: finding 3 at SCX 0; its DMG lines 1-15: WX 1-15 under the same family (not separated); `m3_wx_6_change` [CGB]: finding 2; `m3_wx_4_change_sprites`: finding 6. The "object fetched during the restart" choice is not involved (objects here are X >= 8) |
+
+Gate state at the end of the session (this tree, default profile): `cargo test -p
+slopgb-core --lib` 1101 pass; gbtr 231 of 232 functions pass, census 7202 pass + the
+harness's demo rows, `golden_fingerprint` drifting only on the two CGB lines of E (as
+before the session); mooneye 94/94; `savestate_window` passes; `savestate_migration` 6/7 (`fixtures_cover_every_older_version`:
+no v37 fixture, which needs a build of the v37 tree, outside this role); oracle:
+`oracle_window` 46 cases (27 gambatte: B, C, D; 19 mealybug: E), `oracle_corpus`,
+`oracle_fuzz`, `oracle_save_state`, `oracle_oam_dma_fuzz`, `oracle_oam_dma_save_state`
+pass, `oracle_oam_dma` not run (over ten minutes in one piece); `cargo test -p slopgb
+--bins` passes with an empty config home (with the user's `~/.config/slopgb/slopgb.conf`
+one recovery test reads WRAM 241 for 0); `provenance_allowlist_is_exact` fails only on
+the session's `.claude/settings.local.json` and the read-denied `floor-history.md`;
+clippy `-D warnings` and fmt clean.
+
+### Findings: oracle behaviour contrary to the netlist (2026-12-08)
+
+Probed with `fix_probes.py` (`m0`, `m0w`, `obj`, `perline`); none of these is pinned by a
+gbtr row (every row passes both ways). Each one contradicts the Specification's
+reading of the netlist or Pan Docs; reproducing them means adopting the port's
+structure. They are the root of items B, C and the two CGB golden lines of E.
+
+1. **WX 1-7 under a fine scroll, the window's pixels.** With no mid-line write, the oracle
+   shows window pixel `SCX & 7` at x 0 for WX 7 (an extra `SCX & 7` window pixels dropped:
+   `perline` at `p` 302, offset `k = SCX & 7` on every WX 7 line, DMG and CGB). Netlist
+   (sheet 24: CLKPIPE gated while ROXY runs) and Pan Docs Window.md ("the counter ...
+   also increments 7 times before the first pixel ... covers pixels discarded during the
+   initial fine scroll"; only WX = 0 is "shifted left by SCX % 8") give no shift. No
+   photographed ROM has WX 1-7 under SCX & 7 != 0 (mealybug: only `m3_window_timing_wx_0`
+   sets SCX).
+2. **WX 1-7, the start decision instant.** Writing WX from `w` (1-7) to $FF at `p`: the
+   oracle's window survives iff the write lands after `D = 89 + w + (SCX & 7 >= 3 ? 3 : 0)`
+   (DMG, `L = p + 1`) and `D = 90 + w + (SCX & 7 >= 5 ? 3 : 0)` (CGB single speed, `L = p + 2`):
+   a step in SCX, not the netlist's `89 + (SCX & 7) + w` (`m0w` `4B:FF:86..106`, WX 1-8, SCX 0-7;
+   the bands fit exactly under `D = A + w + g(SCX & 7)`). This is what `m3_wx_6_change` [CGB]
+   (golden drift) hits: WX 6 rewritten to 4 at `p` 94 on line 4.
+3. **CGB LCDC.5 clear inside a WX 1-7 restart.** The oracle's line can end up to 8 dots
+   *before* the bare line (`m0` grid, WX 1-7 x SCX 0-7 x clear `p` 90-118: e.g. SCX 1,
+   WX 1, clear landing at 96: mode 0 by record 248 against bare 254), and whether the
+   restart is called off depends on WX and SCX, not on `L - T` (SCX 3 at `L - T` = 4 called
+   off, SCX 7 at `L - T` = 4 drawn). Items B and E (`m3_lcdc_win_en_change_multiple_wx`
+   [CGB] lines 1-4, SCX 0: oracle mode 0 by 256 where `min(L - T, 6)` gives 260) are this.
+4. **DMG LCDC.5 clear before the start on an armed line.** The oracle ends the line as if
+   the fine scroll had not been paid, for any WX and any clear `p` in mode 3 before `T`
+   (WX 40, clear at `p` 90: mode 0 by 256 against bare 257-260 for SCX 4-7), and the picture
+   moves (`perline`: every SCX >= 1 line). The netlist's LCDC.5 only holds PYNU clear.
+   Item C is this.
+5. **CGB WX 8-9 with LCDC.5 cleared before the match** lengthens the line by about two dots in
+   the oracle (SCX 2, 3, 6, 7 show it on the 4-dot grid) with no window drawn.
+6. **Objects after a mid-window WX rewrite** (`m3_wx_4_change_sprites`, all models, 32 dots):
+   the oracle charges each later object the BG grid's alignment (5 dots at x = 8k) instead
+   of the window tile's (Pan Docs Rendering.md, OBJ penalty step 1: "the tile (background
+   or window) ... affected by ... the window"), but only once WX was rewritten inside the
+   drawing window (`obj` probe: no rewrite, or a rewrite before the start, matches the
+   oracle with the window grid; a rewrite at `p` 98 into a WX 4 window does not, even for
+   an object left of the new WX).
+
+A rule for 2, 3, 4 and 6 that reproduces the oracle was not found in this session; each
+needs the oracle's internal state machine, which the black-box probes show only through
+4-dot STAT records and line hashes.
+7. **A late SCX on a window line** (item D). With the fine scroll locked at 0 and SCX & 7
+   rewritten to `s'` at `p` 90, the oracle's WX 39 line ends about `s'` dots later than this
+   machine's, with or without an LCDC.5 clear (`m0w` `43:0s:90`: SCX 2, 4, 7 read mode 0 by
+   264, 264, 268 against 260); a clear landing at `p` 134 with `s'` = 7 gives a bare line
+   (256 against 260). The netlist's discard flag ROXY is set only outside mode 3, so a
+   window start after the discard pays no fine scroll.

@@ -335,9 +335,24 @@ impl Ppu {
         self.window.request_before = self.window.request;
         self.window_edge(false);
     }
-    /// The background tile column the fetch resumes at after the window ends
-    /// mid-line (re-derived: see the plan's window fix task).
+    /// The background tile column the first fetch after a mid-line window
+    /// end reads, as the tile counter `fetch_x` (added to `SCX >> 3`).
+    ///
+    /// The BG map's X address is the pixel counter summed with SCX, bits 3-7
+    /// of the sum (furrtek's DMG-CPU B schematics, sheet 26: the adder
+    /// ATAD..ACUL of H0-7 and FF43_D0-7 drives MA0-4). Here the fetched tile
+    /// is the BG tile under the output position its first pixel will take,
+    /// the pixels still queued in the pipe included (none after a restart the
+    /// clear cut off), plus the pipeline's one-dot DMG lag that `bg_map_col`'s
+    /// position form also carries (anchor 7 against the CGB's 6). Oracle only:
+    /// probes clearing LCDC.5 at `p` 130 and 146 under SCX 0-15 and WX 8-40
+    /// (`docs/rederivation/ppu-window/fix_probes.py`, `perline`) put every
+    /// line's column on this sum, `+ 1` on the DMG and `+ 0` on the CGB;
+    /// a photograph scanning the clear across one tile under SCX 1-7 would
+    /// settle it.
     pub(super) fn window_bg_column_after(&self) -> u8 {
-        todo!("rederive: ppu-window bg column")
+        let r = &self.render;
+        let lag = u8::from(!self.model.is_cgb());
+        ((r.lx + r.bg_count + (r.hunt_fine & 7) + lag) >> 3) & 31
     }
 }

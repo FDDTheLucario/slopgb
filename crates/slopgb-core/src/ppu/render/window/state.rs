@@ -157,6 +157,15 @@ pub(in crate::ppu) fn render_bytes_after_prefill(version: u16) -> usize {
     }
 }
 
+/// The earlier window machine's bytes of a v1-v37 render block, read where
+/// [`render_bytes_after_fetch_x`], [`render_bytes_before_prefill`] and
+/// [`render_bytes_after_prefill`] place them.
+pub(in crate::ppu) struct EarlierRender {
+    pub(in crate::ppu) after_fetch_x: Vec<u8>,
+    pub(in crate::ppu) before_prefill: Vec<u8>,
+    pub(in crate::ppu) after_prefill: Vec<u8>,
+}
+
 impl Ppu {
     /// The window machine's portion of the PPU save-state stream. Written
     /// after `pal_open_dot` and before `ds`; it carries every window-owned
@@ -169,7 +178,7 @@ impl Ppu {
     /// Reads what [`Self::write_window_state`] wrote, at the same position
     /// (after `pal_open_dot`, before the retired STOP fields and `ds`). Of a
     /// v1-v37 stream it reads the earlier head and returns it for
-    /// [`Self::read_earlier_window_tail`]; of a current one, nothing.
+    /// [`Self::window_from_earlier`]; of a current one, nothing.
     pub(in crate::ppu) fn read_window_state(
         &mut self,
         r: &mut Reader<'_>,
@@ -181,38 +190,181 @@ impl Ppu {
         r.bytes_vec(earlier_layout(r.version())[0])
     }
 
-    /// Of a v1-v37 stream, reads the earlier tail after `ds` and builds the
-    /// window from it and `head` ([`Self::read_window_state`]'s bytes).
+    /// Of a v1-v37 stream, the earlier tail after `ds`; of a current one,
+    /// nothing.
     pub(in crate::ppu) fn read_earlier_window_tail(
-        &mut self,
         r: &mut Reader<'_>,
-        head: &[u8],
-    ) -> Result<(), StateError> {
+    ) -> Result<Vec<u8>, StateError> {
         if r.version() < 38 {
-            let tail = r.bytes_vec(EARLIER_TAIL)?;
-            self.window_from_earlier(r.version(), head, &tail);
+            r.bytes_vec(EARLIER_TAIL)
+        } else {
+            Ok(Vec::new())
         }
-        Ok(())
     }
 
-    /// A v1-v37 window: v36 and v37 hold the window-Y latch and the dot that
-    /// set it (head bytes 0 and 1-2 of four) and the row counter (tail byte
-    /// 0), which carry over; the rest starts as an LCD-on machine's.
-    fn window_from_earlier(&mut self, version: u16, head: &[u8], tail: &[u8]) {
-        let mut w = Window {
+    /// A v1-v37 window, built once the render block is read, from the bytes
+    /// `docs/rederivation/ppu-window-old-save-formats.md` places: the
+    /// window-Y latch (v14 on: head byte 0; v1-v13: the line's sampled latch,
+    /// head byte 0, or the immediate-compare latch `head[7]` that
+    /// `skip_retired_stop_fields` appends), the dot that set it (head bytes
+    /// 1-2 from v16), the CGB WY / LCDC.5 lag (head byte 3 from v25), the row
+    /// counter and the DMG's held WX = 166 request (tail bytes 0 and 1), and
+    /// in mode 3 the render block's window flags. The rest starts as an
+    /// LCD-on machine's, with the pixel counter and its last sample rebuilt
+    /// from the output position.
+    pub(in crate::ppu) fn window_from_earlier(
+        &mut self,
+        version: u16,
+        head: &[u8],
+        tail: &[u8],
+        render: &EarlierRender,
+    ) {
+        self.window = Window {
             compare_enable: self.lcdc & WIN_EN != 0,
             enable_unread: true,
             ..Window::default()
         };
-        if version >= 36
-            && let (&[latch, dot_lo, dot_hi, _], &[row, _]) = (head, tail)
+        let latch = if version >= 14 {
+            head.first().is_some_and(|&b| b != 0)
+        } else {
+            head.first().is_some_and(|&b| b != 0) || head.get(7).is_some_and(|&b| b != 0)
+        };
+        let w = &mut self.window;
+        w.y_latch = latch;
+        w.y_latch_line = self.line;
+        if version >= 16
+            && let &[_, lo, hi, lag] = head
         {
-            w.y_latch = latch != 0;
-            w.y_latch_line = self.line;
-            w.y_latch_dot = u16::from_le_bytes([dot_lo, dot_hi]);
-            w.row = row;
+            let dot = u16::from_le_bytes([lo, hi]);
+            // v16-v25 keep the dot of whatever line set the latch; past the
+            // current dot it was an earlier line's.
+            w.y_latch_dot = if version >= 26 || dot <= self.dot {
+                dot
+            } else {
+                0
+            };
+            if version >= 25 && self.model.is_cgb() {
+                // Half-dots left; a count of 0 lands on the next half-dot.
+                let left = (lag & 0x3F).max(1);
+                if lag & 0x80 != 0 {
+                    // A WY write on its way to the compare: the written value
+                    // is the pipeline copy's.
+                    w.wy_due = Some((self.eff.wy, left));
+                } else if lag & 0x40 != 0 {
+                    w.enable_due = Some((true, left));
+                    w.compare_enable = false;
+                }
+            }
         }
-        self.window = w;
+        if let &[row, carry] = tail {
+            w.row = row;
+            w.request = carry != 0;
+            w.request_before = w.request;
+        }
+        self.window_counter_from_output();
+        if version >= 2 {
+            self.window_episode_from_earlier(version, render);
+        }
+        self.window_carry_from_earlier();
+    }
+
+    /// The pixel counter on a loaded mode-3 instant: eight ahead of the
+    /// output position once a pixel has left (`H` counts the eight unseen
+    /// pixels); before that, the pipeline dots since the fine-scroll walk
+    /// locked (`FIRST_SAMPLE_DOT`, one edge a dot); and the sample the last
+    /// pixel-clock edge left for the request flip-flop.
+    fn window_counter_from_output(&mut self) {
+        let r = &self.render;
+        if !r.active || !r.hunt_done || r.pos_dot <= FIRST_SAMPLE_DOT {
+            return;
+        }
+        let h = if r.lx > 0 {
+            r.lx + 8
+        } else {
+            // `hunt_fine` is not in the stream: the fine scroll as it stands.
+            let locked = FIRST_SAMPLE_DOT - 1 + u16::from(self.eff.scx & 7);
+            r.pos_dot.saturating_sub(locked).min(8) as u8
+        };
+        if h == 0 {
+            return;
+        }
+        let edge = r.stall == 0;
+        let tile_end = r.bg_count.is_multiple_of(8);
+        let latch = self.window_latch_seen();
+        let wx = self.eff.wx;
+        let w = &mut self.window;
+        w.h = h;
+        if edge {
+            w.sample = Some(Sample {
+                h: h - 1,
+                latch,
+                wx,
+                tile_end,
+            });
+        }
+    }
+
+    /// v2-v37, mode 3: the window episode the render block records (the
+    /// window-fetch flag after `fetch_x`, from v25 the window-end flag after
+    /// it, the restart flag second before `prefill_pos`, the WX match's line
+    /// dot after it).
+    fn window_episode_from_earlier(&mut self, version: u16, render: &EarlierRender) {
+        if !self.render.active {
+            return;
+        }
+        let drawing = render.after_fetch_x.first().is_some_and(|&b| b != 0);
+        let ending = version >= 25 && render.after_fetch_x.get(1).is_some_and(|&b| b != 0);
+        let started = render.before_prefill.get(1).is_some_and(|&b| b != 0);
+        let enable = self.eff.render_lcdc & WIN_EN != 0;
+        let origin = self.dot.saturating_sub(self.render.mode3_dot);
+        let start_dot = match render.after_prefill.as_slice() {
+            &[lo, hi, ..] => u16::from_le_bytes([lo, hi]),
+            _ => 0,
+        };
+        let wx = self.eff.wx;
+        let w = &mut self.window;
+        w.fetching = drawing;
+        w.leaving = ending;
+        w.active = drawing && enable && !ending;
+        w.started = started;
+        if started {
+            w.start_m3 = start_dot.saturating_sub(origin);
+            w.start_lx = wx.saturating_sub(7).min(159);
+            w.grid = if wx == 0 { 7 } else { 7 - i16::from(wx) };
+            w.restarting = self.render.mode3_dot < w.start_m3 + RESTART_DOTS;
+            if w.restarting {
+                // The start's request is held through the restart (no
+                // pixel-clock edge resamples it), and no sample is pending.
+                w.request = true;
+                w.request_before = true;
+                w.sample = None;
+            }
+        }
+    }
+
+    /// The DMG's held WX = 166 request outside mode 3: LCDC.5 on, it has set
+    /// window mode, from the match in HBlank and again from the line start
+    /// (the earlier stream stepped the row where the line's pixel transfer
+    /// began, this machine at the line start).
+    fn window_carry_from_earlier(&mut self) {
+        if self.render.active {
+            // In mode 3 the byte is the start's request, held only through
+            // the restart (`Self::window_episode_from_earlier`).
+            if !self.window.restarting {
+                self.window.request = false;
+                self.window.request_before = false;
+            }
+            return;
+        }
+        if !self.window.request || self.eff.render_lcdc & WIN_EN == 0 {
+            return;
+        }
+        let new_line = !self.render_finished;
+        let w = &mut self.window;
+        w.active = true;
+        if new_line {
+            w.row = w.row.wrapping_add(1);
+        }
     }
 }
 

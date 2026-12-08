@@ -27,7 +27,8 @@ mod machine;
 mod state;
 
 pub(super) use state::{
-    render_bytes_after_fetch_x, render_bytes_after_prefill, render_bytes_before_prefill,
+    EarlierRender, render_bytes_after_fetch_x, render_bytes_after_prefill,
+    render_bytes_before_prefill,
 };
 
 /// LCDC bit 5, the window enable.
@@ -307,6 +308,11 @@ impl Ppu {
         if self.line >= 144 || self.line == 0 {
             self.window.row = 0xFF;
         }
+        // The last LCDC.5 change is a dot of the line it landed on: no start
+        // of a later line compares against it (`late_reenable_scx3_2`
+        // [cgb04c]: a set landing on the start dot leaves that line bare and
+        // the next ones start the window). Dot 0 is never a pipeline dot.
+        self.window.enable_dot = 0;
         self.window_mode_set_if_requested();
     }
 
