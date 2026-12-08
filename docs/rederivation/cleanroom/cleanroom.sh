@@ -78,6 +78,12 @@ an obstacle to route around.
 - `cargo test -p slopgb-core --test doc_symbols` cannot run here (one doc
   is read-denied, so it fails with PermissionDenied): grep each name you cite
   instead; the parent's gate runs it.
+- Run everything in the foreground. Do not start background agents, forks
+  or background shell jobs and wait on them: a headless session is stopped
+  when its turn ends, and background work past 10 minutes is killed. Split a
+  long run into foreground pieces under 10 minutes each instead.
+- Write the plan's "## Specification" (or your report) early and update it
+  as you go, so a stopped session still leaves its result.
 - Do not commit. Leave your work in the working tree; the parent session
   reviews and commits it. End with a short report: what you did, what is
   open, and every command whose result you rely on.
