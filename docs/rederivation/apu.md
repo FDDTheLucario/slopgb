@@ -1072,3 +1072,58 @@ add to the README's open-evidence table when this plan lands.
   specification records it as observed, with the reason it is suspect.
 - Size: **L**. About 1500 lines of ported code across four files, 1500 lines
   of tests to re-anchor.
+
+### Frozen save-state layout, v1–v30 (for conversion)
+
+Written by the parent's preparation role from the old writers, in this
+specification's vocabulary. Integers little-endian; a bool is one byte (0/1).
+The APU channel block sits right after the component's 1-byte CGB flag and
+before the output stage (f64 + 6×u32; in v1–v2 the two output queues follow).
+Order: bool power (NR52 bit 7), P (channel 1), P (channel 2), W, N, T. Sizes:
+v1–17 159 bytes, v18–21 161, v22–30 162, v31–36 165; each one byte longer when
+T's edge tag is not 0.
+
+- L, length (5): u16 maximum (64; 256 for the wave channel), u16 steps left,
+  bool enable (NRx4 bit 6).
+- E, envelope (8): u8 NRx2 bits 7-4, bool bit 3 (increase), u8 bits 2-0, u8
+  volume, u8 period counter, bool step flag (the next event steps the volume),
+  bool pending rail (raised with the step flag when the volume is already at
+  its direction's rail; the next step moves it into the latch instead of
+  stepping), bool rail latch.
+- P, pulse (40 bytes v1–21, 42 v22–30): +0 bool on (NR52 status), +1 bool DAC
+  on, +2 u8 duty, +3 u16 period, +5 L, +10 E, +18 u16 2 MHz cycles to the next
+  tick (including the start delay), +20 u8 duty position, +21 u8 output latch
+  (0/1), +22 bool silent until the first tick, +23 bool ticked since the
+  trigger, +24 bool the last 2 MHz cycle was a tick, +25 (v22–30 only) u16
+  start delay left (already inside +18). Then the sweep, 15 bytes (present
+  but unused for channel 2): +0 u8 pace, +1 bool direction, +2 u8 step,
+  +3..+5 timer bytes, +6 u16 shadow period, +8..+14 calculation state. v31
+  inserts one byte (envelope restart hold) between the start delay and the
+  sweep.
+- W, wave (37): the same layout in every version.
+- N, noise (32 bytes v1–21, 29 v22–30): +0 bool on, +1 bool DAC on, +2 L, +7 E,
+  +15 u8 NR43 bits 7-4, +16 bool NR43 bit 3, +17 u8 NR43 bits 2-0, +18 u16
+  14-bit counter, +20 u16 2 MHz cycles to the counter's next count. v1–21
+  continue: +22..+25 four bools (counter runs while off, DAC on at the last
+  trigger, last trigger with the DAC off, counted since the trigger), +26 bool
+  counted in the last 2 MHz cycle, +27 u8 2 MHz count since power-on, +28 u8
+  DMG start wait, +29 u16 LFSR, +31 u8 LFSR output bit. v22–30 continue: +22
+  u8 one-shot realignment, then +23..+28 hold what v1–21 hold at +26..+31.
+- T, trailer: +0 NR50, +1 NR51, +2 mute mask, +3 u8 sequencer step last taken
+  (0-7), +4 u8 power-on window (0 none; 1 powered on with the bit high, first
+  fall pending; 2 between the two falls), +5 u8 dot phase in the 1 MHz cycle,
+  +6 u16 DIV counter as last sampled, +8 bool double speed, +9 (v18+) u8
+  carried dot (power-on sets 1 in single speed, 0 in double; each leave from
+  double speed subtracts 1; the next machine cycle settles it mod 2; v18–30
+  count it in CPU cycles: carry it verbatim). Then u8 edge tag (0 none, 1
+  fall, 2 rise), followed by an i8 offset ONLY when the tag is not 0 (this
+  also holds for v31–v36). v31 inserts the PCM12 rise history before the tag.
+
+Conversion is exact relative to the oracle: rewrite an old block into the
+v31–v36 form (v<31: insert hold = 0 after each pulse's start delay and a
+rise-history byte before the tag; v<22: insert start delay = 0 at pulse +25
+and replace noise +22..+25 with realignment = 0; v<18: append the fresh
+carried dot and tag 0; confirm fill values against an oracle state saved at
+T = 0 on each model), then run the v31–v36 converter, and apply a pending
+edge at load before the next 2 MHz cycle's channel clocks. The v36 trailer
+byte +9 is the speed-switch carried dot.
