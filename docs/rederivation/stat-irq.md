@@ -1088,7 +1088,7 @@ to the case's last frame (`compare_stretch`). Every test that uses
   looks one frame ahead (where rises are dense the next one is there), one
   local run gives its frame line, its dump and each step's window flag
   (`trace::trace_with`), and the fuzz's cases run on
-  `SLOPGB_ORACLE_JOBS` threads (`check_all_parallel`). Seed 5 needs about
+  `SLOPGB_ORACLE_JOBS` threads (`check_all`). Seed 5 needs about
   1 810 resyncs on each DMG-family model and 4 350 on each CGB-family one,
   about 3.7 CPU-hours in all here (at a host load average of 30-200); the
   other seven seeds take about a minute together. `SLOPGB_ORACLE_MODEL=<name>` keeps one model and

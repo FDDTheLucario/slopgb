@@ -16,9 +16,6 @@
 
 use super::*;
 
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 /// Sequences per run (`SLOPGB_SGB_FUZZ=<n>` overrides).
 const SGB_FUZZ_SEQUENCES: u64 = 2000;
 
@@ -467,8 +464,6 @@ fn oracle_sgb_fuzz() {
     let cases: Vec<(usize, &str)> = (0..roms.len())
         .flat_map(|r| [(r, "sgb"), (r, "sgb2")])
         .collect();
-    let next = AtomicUsize::new(0);
-    let failed = Mutex::new(Vec::new());
     let check = |r: usize, model: &str| -> Result<(), String> {
         let run = trace::Run {
             frames: roms[r].frames,
@@ -484,25 +479,14 @@ fn oracle_sgb_fuzz() {
             )),
         }
     };
-    let threads = std::thread::available_parallelism().map_or(4, |t| t.get());
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                while let Some(&(r, model)) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if let Err(e) = check(r, model) {
-                        let case = format!("{} [{model}]: {e}", paths[r].display());
-                        failed
-                            .lock()
-                            .expect("no panics hold it")
-                            .push((r, model, case));
-                    }
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().expect("no panics hold it");
-    failed.sort_by_key(|&(r, model, _)| (r, model));
-    let all: Vec<&str> = failed.iter().map(|(.., case)| case.as_str()).collect();
+    let all: Vec<String> = par::par_map(jobs(), &cases, |&(r, model)| {
+        check(r, model)
+            .err()
+            .map(|e| format!("{} [{model}]: {e}", paths[r].display()))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     let list = dir.join("differences.txt");
     std::fs::write(&list, all.join("\n")).expect("write the difference list");
     eprintln!(
@@ -512,7 +496,7 @@ fn oracle_sgb_fuzz() {
         start.elapsed().as_secs_f64()
     );
     assert!(
-        failed.is_empty(),
+        all.is_empty(),
         "{} of {} cases differ from the oracle (all in {}); the first {}:\n{}",
         all.len(),
         cases.len(),

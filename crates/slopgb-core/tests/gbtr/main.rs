@@ -16,6 +16,8 @@
 #[allow(dead_code)]
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../common/par.rs"]
+mod par;
 
 mod acid;
 mod age;

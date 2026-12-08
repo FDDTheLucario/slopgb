@@ -12,9 +12,13 @@
 //!
 //! The comparisons are ignored by default:
 //! `SLOPGB_ORACLE=<binary> cargo test -p slopgb-core --test oracle -- --ignored`.
+//! A test's cases run in parallel ([`check_models`]) and report in case
+//! order.
 
 #[allow(dead_code)]
 mod common;
+#[path = "common/par.rs"]
+mod par;
 // dead_code: the save state a trace returns is the example's to write.
 #[allow(dead_code)]
 #[path = "oracle/trace.rs"]
@@ -26,8 +30,10 @@ mod small_items;
 #[path = "oracle/sgb_hle.rs"]
 mod sgb_hle;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use slopgb_core::{CYCLES_PER_FRAME, GameBoy};
 
@@ -336,51 +342,10 @@ fn oracle_stat_fuzz() {
             path
         })
         .collect();
-    check_all_parallel(&roms, |rom, model| {
+    check_all(roms.iter(), |rom, model| {
         compare_frames_from(rom, model, STAT_FUZZ_FRAMES, from)
     });
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// [`check_all`] with the cases spread over `SLOPGB_ORACLE_JOBS` threads
-/// (default: the host's parallelism), for checks that keep no state between
-/// cases: a STAT fuzz case resyncs hundreds of times, each an oracle run.
-/// `SLOPGB_ORACLE_MODEL=<name>` keeps one model.
-fn check_all_parallel(roms: &[PathBuf], check: impl Fn(&Path, &str) -> Result<(), String> + Sync) {
-    let only = std::env::var("SLOPGB_ORACLE_MODEL").ok();
-    let cases: Vec<(&Path, &str)> = roms
-        .iter()
-        .flat_map(|r| trace::MODELS.map(|(m, _)| (r.as_path(), m)))
-        .filter(|(_, m)| only.as_deref().is_none_or(|o| o == *m))
-        .collect();
-    let jobs = std::env::var("SLOPGB_ORACLE_JOBS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, usize::from));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0..jobs.clamp(1, cases.len().max(1)) {
-            s.spawn(|| {
-                while let Some(&(rom, model)) =
-                    cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                {
-                    if let Err(e) = check(rom, model) {
-                        let line = format!("{} [{model}]: {e}", rom.display());
-                        failed.lock().unwrap().push(line);
-                    }
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().unwrap();
-    failed.sort();
-    assert!(
-        failed.is_empty(),
-        "{} case(s) differ from the oracle:\n{}",
-        failed.len(),
-        failed.join("\n")
-    );
 }
 
 /// A program that puts random objects in OAM, switches a CGB to double speed
@@ -560,7 +525,7 @@ fn oracle_window() {
     roms.retain(|p| p.exists() && p.to_string_lossy().contains(&filter));
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
-    check_all_parallel(&roms, |rom, model| {
+    check_all(roms.iter(), |rom, model| {
         let result = compare_frames(rom, model, WINDOW_FRAMES);
         if !window_decision_exempt(rom, model) {
             return result;
@@ -631,9 +596,15 @@ fn oracle_save_state() {
     let Some(root) = corpus_root() else { return };
     let mut rng = Rng(0x5EED_0001);
     let roms = CORPUS.map(|rel| root.join(rel));
+    let mut draw = || 1 + rng_below(&mut rng, 20 * u64::from(CYCLES_PER_FRAME));
+    // One instant per case, drawn in case order (ROM-major, as `check_all`).
+    let at: HashMap<(&Path, &str), u64> = roms
+        .iter()
+        .flat_map(|rom| trace::MODELS.map(|(m, _)| (rom.as_path(), m)))
+        .map(|case| (case, draw()))
+        .collect();
     check_all(roms.iter(), |rom, model| {
-        let at = 1 + rng_below(&mut rng, 20 * u64::from(CYCLES_PER_FRAME));
-        compare_after_load(rom, model, at, FRAMES_AFTER_LOAD)
+        compare_after_load(rom, model, at[&(rom, model)], FRAMES_AFTER_LOAD)
     });
 }
 
@@ -648,31 +619,46 @@ fn corpus_root() -> Option<PathBuf> {
 /// Run `check` on every ROM × model and fail listing every case that failed.
 fn check_all<'a>(
     roms: impl Iterator<Item = &'a PathBuf>,
-    check: impl FnMut(&Path, &str) -> Result<(), String>,
+    check: impl Fn(&Path, &str) -> Result<(), String> + Sync,
 ) {
     check_models(roms, &trace::MODELS.map(|(m, _)| m), check);
 }
 
-/// [`check_all`] on the named models only.
+/// [`check_all`] on the named models only. The cases run on
+/// `SLOPGB_ORACLE_JOBS` threads (default: every hardware thread) under the
+/// gbtr's machine-wide lock (`common/par.rs`), and the failures are listed
+/// ROM-major. `SLOPGB_ORACLE_MODEL=<name>` keeps one model.
 fn check_models<'a>(
     roms: impl Iterator<Item = &'a PathBuf>,
     models: &[&str],
-    mut check: impl FnMut(&Path, &str) -> Result<(), String>,
+    check: impl Fn(&Path, &str) -> Result<(), String> + Sync,
 ) {
-    let mut failed = Vec::new();
-    for rom in roms {
-        for &model in models {
-            if let Err(e) = check(rom, model) {
-                failed.push(format!("{} [{model}]: {e}", rom.display()));
-            }
-        }
-    }
+    let only = std::env::var("SLOPGB_ORACLE_MODEL").ok();
+    let cases: Vec<(&PathBuf, &str)> = roms
+        .flat_map(|rom| models.iter().map(move |&model| (rom, model)))
+        .filter(|(_, m)| only.as_deref().is_none_or(|o| o == *m))
+        .collect();
+    let failed: Vec<String> = par::par_map(jobs(), &cases, |&(rom, model)| {
+        check(rom, model)
+            .err()
+            .map(|e| format!("{} [{model}]: {e}", rom.display()))
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     assert!(
         failed.is_empty(),
         "{} case(s) differ from the oracle:\n{}",
         failed.len(),
         failed.join("\n")
     );
+}
+
+/// `SLOPGB_ORACLE_JOBS=<n>`: the threads a test's cases run on.
+fn jobs() -> Option<usize> {
+    std::env::var("SLOPGB_ORACLE_JOBS")
+        .ok()
+        .and_then(|v| v.parse().ok())
 }
 
 /// Trace `rom` through the oracle binary.
@@ -1152,9 +1138,12 @@ struct Saved {
 /// The oracle saving its state at the first step boundary at or past T-cycle
 /// `at`, and tracing `frames` frames on.
 fn oracle_from(rom: &Path, model: &str, at: u64, frames: u32) -> Result<Saved, String> {
+    // Numbered: cases in parallel can share a ROM name, a model and an instant.
+    static STATES: AtomicUsize = AtomicUsize::new(0);
     let file = std::env::temp_dir().join(format!(
-        "slopgb-oracle-{}-{}-{model}-{at}.state",
+        "slopgb-oracle-{}-{}-{}-{model}-{at}.state",
         std::process::id(),
+        STATES.fetch_add(1, Ordering::Relaxed),
         rom.file_stem().unwrap_or_default().to_string_lossy()
     ));
     let file_arg = file.to_string_lossy().into_owned();

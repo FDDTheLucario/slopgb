@@ -192,6 +192,14 @@ SLOPGB_REQUIRE_ROMS=1 SLOPGB_ORACLE=<repo>/target/oracle/debug/examples/obs_trac
 The build is the default profile (slopgb-core is optimised there), so an
 overflow in the old code panics instead of wrapping.
 
+Each test runs its cases in parallel on every hardware thread
+(`SLOPGB_ORACLE_JOBS=<n>` sets the count; `SLOPGB_ORACLE_MODEL=<name>` keeps
+one model) and lists its failures in case order. It holds the machine-wide
+lock the gbtr matrices take (`/tmp/slopgb-gbtr.lock`,
+`crates/slopgb-core/tests/common/par.rs`), so gates run at once, from any
+session or worktree, take turns on the cores instead of slowing each other;
+`SLOPGB_GBTR_NO_LOCK=1` skips the wait.
+
 ## Clean-room procedure
 
 **Frontend compatibility (user rule, 2026-12-07).** The rederivation makes no
