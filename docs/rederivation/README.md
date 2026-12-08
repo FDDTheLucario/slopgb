@@ -273,7 +273,7 @@ hardware evidence today. They are the honest remainder of "derived".
 | FF0F write commit in double speed; line 0's OAM pulse and the halt | no row named | to be settled by the plan's mutation census, else a ROM |
 | VRAM DMA: invalid sources copy `$FF`; LCD back on resumes an arming | unit tests only | two small ROMs on a CGB |
 | OAM DMA: CGB `$E0-$FF` sources, the AGB extra-RAM skip | unit test only; no AGB capture | the `busyread` matrix extended; an AGB run |
-| PPU: SGB and MGB LCDC-write arms, the aborted-object rule, LCDC.0 against the window, CGB's unlagged LCDC.5 at activation, WX = 166 re-arm | source-only at the code | mealybug-style photos on those models |
+| PPU: SGB and MGB LCDC-write arms (now the DMG's, no capture), LCDC.0 against the window, CGB's unlagged LCDC.5 at activation, WX = 166 re-arm; the object-fetch OAM read and the HBlank-DMA lead on an `E_mode > E_irq` line ([ppu-pipeline](ppu-pipeline.md#de-bias-rom-source-analysis)) | source-only at the code | mealybug-style photos on those models |
 | SGB: stop-bit discard, the `$F1` single-packet rule, reserved border bits; the pending command across a malformed packet (kept, against the oracle: [sgb-hle](sgb-hle.md) De-bias) | no ROM, no capture | two small SGB ROMs, and [sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm) |
 | RP bit 4 on CPU CGB E | no row | one read on hardware |
 | AGB WRAM and OBJ palette RAM statistics | one capture each, published only inside gambatte source | independent captures |

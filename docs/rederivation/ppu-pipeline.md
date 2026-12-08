@@ -612,11 +612,11 @@ no DMG photograph backs. DMG-blob photographs of `m3_scx_high_5_bits` and
 
 | behaviour | state | what would settle it |
 |---|---|---|
-| DMG hunt cut-off, `87 + v` or `88 + v` | oracle only for the choice | the capture named under "The hunt" |
-| CGB double speed LCDC.0, LCDC.1 (pixel), LCDC.2 (planes); CGB-mode LCDC.0 at either speed | oracle only | a CGB-mode build of mealybug `m3_lcdc_obj_en_change`, `m3_lcdc_obj_size_change` and a priority variant of `m3_lcdc_bg_en_change`, at both speeds, photographed |
-| MGB and SGB arms | oracle only | mealybug `m3_lcdc_obj_en_change` and `m3_lcdc_obj_size_change` photographed on those models |
+| DMG hunt cut-off, `87 + v` or `88 + v` | settled: `87 + v`, by hex captures ([De-bias](#de-bias-rom-source-analysis), item 1) | — |
+| CGB double speed LCDC.0, LCDC.1 (pixel), LCDC.2 (planes) | oracle only; CGB-mode LCDC.0 at single speed is two-sided ([De-bias](#de-bias-rom-source-analysis), item 2) | a CGB-mode build of mealybug `m3_lcdc_obj_en_change`, `m3_lcdc_obj_size_change` and a priority variant of `m3_lcdc_bg_en_change`, at both speeds, photographed |
+| MGB and SGB arms | no capture; they now take the DMG's rules ([De-bias](#de-bias-rom-source-analysis), items 3-4) | mealybug `m3_lcdc_obj_en_change` and `m3_lcdc_obj_size_change` photographed on those models |
 | DMG object low-plane latch, `S + 3` or `S + 4`; CGB object high-plane address, `S + 4` or `S + 5`; CGB double speed SCY high plane, `R + 2` or `R + 3` | two-sided at two dots; the netlist (DMG) and the step pattern (CGB) choose | an object-size / SCY write one dot off the ones captured |
-| the OAM-read dot of an object fetch; the aborted-object rule | not examined here | as the Open table above |
+| the OAM-read dot of an object fetch; the aborted-object rule | OAM-read dot undecided; aborted object stays fetched pinned, any object of a group aborts ([De-bias](#de-bias-rom-source-analysis), items 6-7) | as the Open table above |
 | LCDC.2 → OAM-scan compare, `gambatte/dmgpalette_during_m3`, window rows | not re-bracketed with this model | the timeline's rows stand |
 | `m3_scy_change_cgb_d.png` | not reproduced by any schedule tried | whether the picture is of the same ROM build |
 
@@ -639,13 +639,12 @@ fixed against the gbtr references and the oracle, and is listed here.
 | WX 166 interrupt latch (M9) | rises once `lx` reaches 159 | `window/m2int_wxA6_m0irq*` (a DMG line carrying the previous line's WX 166 start keeps its own interrupt) |
 | CGB write totals | single speed palettes 12 half-dots from the stage (10 on CPU CGB E / AGB), SCY/SCX 14; double speed 8 | unit tests `cgb_render_registers_land_on_their_write_instants`, `later_cgb_revisions_show_a_palette_write_one_dot_earlier`, `ds_scx_lands_on_its_write_instant`; double speed at 6 moves 16 golden `_ds` runs |
 
-Oracle only (no capture separates them; each is marked at its code):
+Oracle only as first implemented (both removed by
+[De-bias: ROM-source analysis](#de-bias-rom-source-analysis), items 4 and 5):
 
 - DMG, MGB, DMG0: an LCDC.1 clear landing on the third dot of the fetch
   proper lets that dot run; the SGB resumes at once
-  (`sprites/late_disable_group_image_{8,9}`). Settled by a DMG ROM landing
-  the clear on each fetch dot, read back by line length, and the same on an
-  SGB.
+  (`sprites/late_disable_group_image_{8,9}`).
 - SGB: the object planes take LCDC.2 with the rest of the write, not a dot
   ahead (mealybug `m3_lcdc_obj_size_change{,_scx}` on an SGB).
 
@@ -662,11 +661,91 @@ docs/ui-state/save-states-and-link.md.
 LCDC.1 rule is a predicate chosen against the oracle, with no mechanism,
 until a capture settles it; only the first object at a position aborts, and
 the aborted object stays fetched; the MGB is excluded from the pixel-0
-LCDC.1 rule; the DMG hunt cut-off dot.
+LCDC.1 rule; the DMG hunt cut-off dot. Each is decided under
+[De-bias: ROM-source analysis](#de-bias-rom-source-analysis).
 
 ### Clean-room record
 
 Specification (37e2fb30, two Opus sessions; task-2 analysis 9dde3027, Fable) and implementation (7ef9eeae) ran as separate sandboxed sessions with no access to the ported pipeline, its history or any emulator source tree; their transcripts read nothing outside their clones but the evidence caches and the oracle binary. The implementer's base (987ef223, the preparation rebased onto the comment scrub) carried 23 lines the scrub had removed: allowlist attributions, two SameBoy conflict-class names in `doc_symbols.allow` (the session deleted them) and three comment fragments without upstream text. It also held the plan's inventory of the ported constants, kept tests holding the port's landing instants, the save-state table's description of the old fields, and a SameBoy window-match expression in kept window comments (ppu-window's to scrub). None reached the code. The audit (2026-12-08) found no copied expression or name against the replaced pipeline, SameBoy or gambatte: the hunt, the X counter, the register samples, the map-column adder and the object fetch queue differ in state and structure. The end anchors in `advance_lx`, the CGB write totals, the plane-read dots, the hunt's first dot and the miss discard equal the port's because the boundary contract or kept tests fix them, and each cites its rows. The v1-v37 reader takes the port's four positions and version gates byte for byte. Verdict PASS-WITH-CHANGES, the changes being this record, oracle-only tags on the first-object abort rule, the MGB first-pixel exception and the DMG hunt cut-off, and stating that the DMG third-dot abort rule is a predicate fitted to the oracle, with no mechanism, until a capture settles it.
+
+### De-bias: ROM-source analysis
+
+Written 2026-12-08 by an implementation session, from the test-ROM sources
+(`~/.cache/slopgb-test-rom-src/`), the ROM bundle's references, Pan Docs
+and the census; no emulator source was read. Method, per oracle-only item:
+switch the behaviour off or move it one dot in a scratch copy, run the gbtr
+census and the golden capture, read the source of every row that moves, and
+keep the code unless a mechanism with evidence behind it differs and still
+passes every row.
+
+Each mutation was an environment switch in the scratch copy, one per model
+group, so a run could carry mutations on disjoint models and its moved rows
+are attributed by the row's model (`[Dmg]`, `[Cgb]`, …). The hunt mutations
+were checked to move the cut-off by exactly one dot (a probe writing SCX
+3 → 0 through `stage_write` and `tick_half` on successive dots: the last
+write reaching the value-3 compare moved by one). Baseline: 7204 census
+lines (7199 rows pass, plus the five harness self-test rows); the golden
+has `[Dmg]` and `[Cgb]` runs only, so an MGB- or SGB-only change shows in
+the census alone (162 `[Mgb]`, 161 `[Sgb]`, 159 `[Sgb2]` rows).
+
+| # | item | rows that move | what the ROM source measures | how the port got there | verdict | change |
+|---|---|---|---|---|---|---|
+| 1 | DMG hunt cut-off `87 + v` (Analysis: task 2 read the structure as `88 + v`) | one dot later (`88 + v`): `scx_during_m3/scx_m3_extend_1_dmg08_cgb04c_out3`, `enable_display/ly0_late_scx7_m3stat_scx3_2_dmg08_cgb04c_out84`, `scx_during_m3/scx_0761c0/scx_during_m3_{2,3}` (`dmg08` pictures) [Dmg]. One dot earlier (`86 + v`): `enable_display/ly0_late_scx7_m3stat_scx0_2_dmg08_out87_cgb04c_out84` [Dmg]. Golden also moves `gbmicrotest/ppu_scx_vs_bgp` [Dmg] (both ways; no pass/fail row) | `scx_m3_extend_{1,2}`: the mode-2 handler sets SCX 7, writes SCX 5 eight NOPs later and reads FF41 at `@1034` / `@1035`; both consoles print 3 then 0, so the 5 misses the value-5 compare and reaches the value-7 one (the miss lengthens the line). `ly0_late_scx7_m3stat_scx{0,1,3}_{1,2,3}`: LCD on (`$11` → `$91`), SCX 7 written at `@170`/`@171`/`@172` (one M-cycle apart) over SCX 0, 1 or 3, FF41 read at `@19c`/`@19d`: `$87` when the write reached the compare of the starting value, `$84` when not. `scx0_2` is the one ROM whose two consoles differ (dmg08 `$87`, cgb04c `$84`) | the line's compare dot and the DMG write's landing as the port staged them | **hardware**: one dot wide on the LCD-on line (`scx0_2` below, `scx3_2` above), and from above on ordinary lines (`scx_m3_extend_1`); every one a hex capture. The structural `88 + v` of task 2 is refuted | none |
+| 2 | CGB double speed LCDC.0, LCDC.1 at the pixel, LCDC.2 at the object planes; CGB-mode LCDC.0 at either speed | those bits read a dot later, or a dot earlier, than the landing (`Model::Cgb`): `bgen/bgoff_bgon_sprite_below_window` [Cgb] both ways (23 and 16 pixels at x 146-148), nothing else; no `_ds` row moves | a CGB-mode ROM (header `$C0`), single speed: two objects with the OAM priority bit set (X `$96`, `$98`) over a window (WX `$0F`, WY `$18`); the mode-2 handler clears LCDC.0 (`$F7` → `$F6`) after twelve NOPs and sets it again at `@102E`, so the objects show over the window between the two landings; `_cgb04c.png` is a capture | one LCDC landing per speed, taken by every consumer | CGB-mode LCDC.0, single speed: **hardware**, two-sided (no longer oracle only). Double speed, bits 0-2: **undecided** by ROMs; the register has one write latch and its bits 3-4 are two-sided in double speed (`bgtilemap`/`bgtiledata` `_ds` rows), so bits 0-2 keep the same landing | none |
+| 3 | the MGB (and the SGB) without the pixel-0 LCDC.1 clear | the rule on `Mgb`, `Sgb`, `Sgb2`: none | mealybug `m3_lcdc_obj_en_change{,_variant}` (an LCDC.1 clear under an X 2 object, landing on pixel 0's dot): its README has expected screenshots for DMG, CPU CGB C and CPU CGB D only; no MGB or SGB capture of any pixel-0 rule exists | a model split in this one arm; the same oracle gives the MGB and the SGB the DMG's pixel-0 LCDC.0 and BGP rules | **artefact** | the rule on every DMG-family model (`dmg_lcdc_write_conflict`) |
+| 4 | the SGB's object planes take LCDC.2 with the rest of the write | the DMG's early plane dot on `Sgb`, `Sgb2`: none | mealybug `m3_lcdc_obj_size_change{,_scx}`: DMG-blob and CPU CGB C photographs; nothing on an SGB | a model split with no capture | **artefact**: Pan Docs ("Specifications") gives the SGB the Game Boy's PPU, and the timeline already has the MGB and the SGB take the DMG's rules | the SGB takes LCDC.2 as the DMG does |
+| 5 | DMG, MGB, DMG0: a clear landing on the third dot of the fetch proper lets that dot run; the SGB resumes at once | rule off on `Dmg`: no census row; golden `sprites/late_disable_group_image_{8,9}` [Dmg] only. Rule on `Sgb`: none | `late_disable_group_image_{1..9}`: OAM entries 38 and 39 at Y 16, X 8 and 12; the mode-2 handler writes LCDC `$95` (LCDC.1 clear) then `$97`, two M-cycles apart, after 15 NOPs, one NOP more per ROM, sliding the clear across the two fetches. No expected output: no tag in the name, no picture in the bundle or the source tree; the harness lists them as "Manual sprite-inspection ROMs: no tag, no reference image" (`tests/gbtr/gambatte.rs`) | the oracle's own frames of `_8` and `_9` | **artefact** | every model resumes on the landing dot: LCDC.1 gates the comparators that stop the shifter clock (M6). Golden: those two lines change |
+| 6 | only the first object matched at a position aborts; the aborted object stays fetched | any object of the group aborts (`Dmg`): none, golden none. The aborted group un-fetched (`Dmg`): `sprites/sprite_late_disable_spx1A_1_dmg08_out0`, `sprite_late_late_disable_spx1A_1_dmg08_out0` [Dmg], mealybug `m3_lcdc_obj_en_change_variant` [Dmg] | `sprite_late_disable_spx1A_1`: one object at X 26 (a 3-dot alignment wait), LCDC.1 cleared at `p` = 118, landing on its fetch's first dot; FF41 at 258 reads mode 0, so the line paid at most 3 dots. Un-fetched, the object matches again on the dot between the comparators' landing and the pipeline view's, and the line grows | first-only: the abort was written against the first entry of the fetch queue | stays fetched: **hardware** (the gate is low from the landing on, so nothing matches again; three rows). First-only: **artefact**: one gate holds every comparator | a clear cancels whichever object of the group is fetching and drops the rest of the group |
+| 7 | the OAM-read dot of an object fetch (tile number and attributes are taken at the scan) | tile and attributes read from OAM at the fetch, every model: none, golden none | no ROM changes OAM between the scan and the fetch with objects on screen: the CPU is locked out of OAM in modes 2-3, and the `oamdma` ROMs that run a DMA in mode 3 read values back | the scan copy was the implementation's choice | **undecided**. Pan Docs ("Object Fetch Canceling": "fetching an object from OAM") reads OAM in the fetch; what that read returns while a DMA owns OAM is [oam-dma](oam-dma.md)'s open question | none. Settle: an OAM DMA started in mode 3 over a line with objects, photographed |
+| 8 | palette unlock and HBlank-DMA lead against `E_mode` / `E_irq` (code: palette at `E_mode`, DMA at `E_irq`) | the DMA lead waits for a match at `H` 167 or a WX 166 start (`Cgb`): none. The palettes open at the decode (`Cgb`): none. Golden none | `dma/hdma_start_*` and `cgbpal_m3/cgbpal_m3end*`: every one on a line with `E_mode = E_irq` | the lead was anchored on pixel 159, the unlock on pixel 160 | **undecided**. The palette at `E_mode` agrees with Pan Docs ("CGB Palette Access": restored on entering mode 0). For the DMA, Pan Docs' "during each HBlank" and the object or window fetch holding VRAM until `E_mode - 1` both point at `E_mode`, but no row decides | none. Settle: `hdma_start` / `cgbpal_m3end` on an X 167 or WX 166 line |
+| 9 | CPU CGB D/E and AGB palettes land on `p + 0` | at CPU CGB C's instant (`CgbE`, `Agb`): age `m3-bg-bgp` [CgbE] (104 pixels of `m3-bg-bgp-ncmE.png`) | BGP pulses written at `p` = 86..118 under SCX 0..7, one reference per revision (`-ncmBC`, `-ncmE`) | the age references | **hardware** for CPU CGB E; the AGB has no row and follows CPU CGB E (`Ppu::later_revision`) | none |
+| 10 | OBP0/OBP1 kept the blend on pixel 0, and an LCDC.1 set did not reach pixel 0 (the pixel-0 latch was BGP's and LCDC.0's) | OBP and LCDC.1 (both ways) through the pixel-0 latch, DMG family: none, golden none | no capture has an object-palette bit or an LCDC.1 set falling on pixel 0 (timeline, "The first pixel is latched past the write") | per-register rules, each added where a row asked | **artefact**: the latch is the pixel's (it leaves the pipe after the write of its own dot), so it takes every input of the pixel | `Ppu::mixer_palette` and `Ppu::mixer_lcdc` latch all of them |
+
+Not items here: the two-dot choices of the plane latches and the CGB
+double-speed SCY high plane (Still open, above) are chosen by the netlist
+and the step pattern, not the oracle; `m3_scy_change_cgb_d.png` is a
+picture no schedule draws, not a behaviour.
+
+Pan Docs ("Object Fetch Canceling") describes another cancel structure:
+chances only after given fetch steps, the last one after the low-plane
+address. The `sprite_late_*` rows sit on a four-dot grid and do not separate
+it from M6 (a clear on the fetch's sixth dot pays five dots under M6 and
+six under Pan Docs); M6 is kept because it is the netlist's gate.
+
+After the changes: `SLOPGB_REQUIRE_ROMS=1 cargo test -p slopgb-core --test
+gbtr` with the census identical to the baseline (7204 lines, no diff); the
+golden moves on `sprites/late_disable_group_image_{8,9}.gb [Dmg]` only
+(no reference: item 5), and `fingerprint.txt` carries those two lines. The
+oracle differential is identical on `oracle_corpus`, `oracle_fuzz` and
+`oracle_save_state`, which do not reach the changed rules. It differs on
+the two ROMs above, and would wherever items 3-6 and 10 changed a rule:
+LCDC.1 or LCDC.2 writes during an object fetch or on pixel 0 on the MGB,
+the SGB and the DMG0, a clear on the third fetch dot or during a later
+object of a group, an OBP write or LCDC.1 set landing on pixel 0. Unit tests:
+`obj_clear_resumes_on_the_dot_it_lands_on_every_fetch_dot`,
+`obj_clear_cancels_whichever_object_of_the_group_is_fetching`,
+`dmg_first_pixel_sees_an_obj_enable_set_a_dot_ahead`,
+`dmg_first_pixel_takes_obp_past_its_dot_write` (it replaces the test that
+held OBP's blend on pixel 0), and the MGB and SGB rows of
+`dmg_obj_clear_gates_pixels_at_the_pop_and_reaches_pixel_0_a_dot_early` and
+`dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does`. Removed: the
+test holding the third-dot rule (item 5); the first of the new tests covers
+its dots.
+
+Commands (default profile, `--offline`, `SLOPGB_REQUIRE_ROMS=1`): the gbtr
+census per module (`cargo test -p slopgb-core --test gbtr <module>::` with
+`SLOPGB_GBTR_CENSUS`), the mutated runs with `SLOPGB_GOLDEN=capture` in the
+scratch copy and the fingerprint diffed against the tree's; the oracle
+cases `oracle_corpus`, `oracle_fuzz`, `oracle_save_state` with
+`SLOPGB_ORACLE=~/.cache/slopgb-oracle/obs_trace`; the rest of
+`cargo test -p slopgb-core`; `cargo clippy --workspace --all-targets -- -D
+warnings`; `cargo fmt --all -- --check`. Two failures are this clone's
+environment, not the change: `provenance_allowlist_is_exact` (the session's
+local Claude settings file names gambatte, and the read-denied
+`docs/hardware-state/floor-history.md` reads as missing), and the frontend's
+`recovery_save_state_restores_a_crashed_session_and_clears_on_clean_quit`
+(a fresh machine's `$C000` reads 241; it fails the same way on the tree
+before the change).
 
 ## Tasks
 

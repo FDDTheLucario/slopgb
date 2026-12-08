@@ -99,42 +99,64 @@ fn cgb_first_tile_takes_scx_two_dots_before_its_step() {
     assert_eq!(shade_x0(90), CGB_WHITE, "landing on 90: column 0");
 }
 
-/// One object at OAM X 13 on line 3 (no alignment wait: its fetch proper
-/// runs dots 102-107), LCDC.1 cleared through the pipeline view so that the
-/// object side takes it (`dmg_lcdc_write_conflict`, first landing dot) on
-/// `first` and the rest of the pipeline a dot later. Returns the dot the
-/// line's pixels end on.
-fn obj_clear_end(model: Model, first: u16) -> u16 {
+/// `objects` objects at OAM X 13 on line 3 (no alignment wait: the fetches
+/// proper run six dots each from dot 102), LCDC.1 cleared through the
+/// pipeline view so that the object side takes it
+/// (`dmg_lcdc_write_conflict`, first landing dot) on `first` and the rest of
+/// the pipeline a dot later. Returns the dot the line's pixels end on.
+fn obj_clear_end_n(model: Model, objects: u8, first: u16) -> u16 {
     let mut p = Ppu::new(model);
     p.write(0xFF47, 0xE4);
     p.write(0xFF40, 0x93);
-    sprite(&mut p, 0, 19, 13, 0, 0);
+    for i in 0..objects {
+        sprite(&mut p, i, 19, 13, 0, 0);
+    }
     run_to(&mut p, 3, first - 1);
     p.render_lcdc_pending = Some((0x91, 2));
     pipe_end(&mut p)
 }
 
-/// A clear reaching the object fetch on the third dot of the fetch proper
-/// lets that dot run on the DMG, the MGB and the DMG0; the SGB resumes at
-/// once, as every model does on the fetch's other dots. Oracle only (see
-/// `Ppu::abort_object_fetch`; gambatte `sprites/late_disable_group_image_9`
-/// draws the line apart on the two).
+fn obj_clear_end(model: Model, first: u16) -> u16 {
+    obj_clear_end_n(model, 1, first)
+}
+
+/// LCDC.1 gates the object comparators, which stop the shifter clock, so a
+/// clear reaching them during a fetch lets the shifter resume on that dot,
+/// whichever of the six it is, on every DMG-family model: the line pays the
+/// dots fetched so far (docs/rederivation/ppu-pipeline.md, M6; gambatte
+/// `sprite_late_disable_spx*`, `sprite_late_late_disable_spx*` [dmg08]
+/// bracket the cost to four dots).
 #[test]
-fn dmg_obj_clear_on_the_third_fetch_dot_lets_that_dot_run() {
-    for model in [Model::Dmg, Model::Mgb, Model::Dmg0] {
-        let third = obj_clear_end(model, 104);
-        assert_eq!(third, obj_clear_end(Model::Sgb, 104) + 1, "{model:?}");
-        assert_eq!(
-            obj_clear_end(model, 105),
-            obj_clear_end(Model::Sgb, 105),
-            "{model:?}: fourth dot"
-        );
-        assert_eq!(
-            third,
-            obj_clear_end(model, 105),
-            "{model:?}: the third dot's clear resumes with the fourth's"
-        );
+fn obj_clear_resumes_on_the_dot_it_lands_on_every_fetch_dot() {
+    for model in [Model::Dmg0, Model::Dmg, Model::Mgb, Model::Sgb, Model::Sgb2] {
+        let full = obj_clear_end(model, 200);
+        for first in 103..=108 {
+            assert_eq!(
+                obj_clear_end(model, first),
+                full - 6 + (first - 102),
+                "{model:?}: clear on dot {first}"
+            );
+        }
     }
+}
+
+/// The gate holds every object matched at the position, not only the first:
+/// a clear landing during the second object's fetch ends the stall there and
+/// the rest of the group is not fetched. Two objects at X 13: fetches on
+/// dots 102-107 and 108-113.
+#[test]
+fn obj_clear_cancels_whichever_object_of_the_group_is_fetching() {
+    let full = obj_clear_end_n(Model::Dmg, 2, 200);
+    assert_eq!(
+        obj_clear_end_n(Model::Dmg, 2, 110),
+        full - 12 + 8,
+        "8 dots paid"
+    );
+    assert_eq!(
+        obj_clear_end_n(Model::Dmg, 2, 104),
+        full - 12 + 2,
+        "2 dots paid"
+    );
 }
 
 /// A clear whose first landing is the trigger dot itself, ahead of the

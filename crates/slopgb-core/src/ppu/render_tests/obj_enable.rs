@@ -70,8 +70,10 @@ fn dmg_obj_fetch_reads_lcdc1_at_its_trigger_and_aborts_on_a_later_clear() {
 /// LCDC.1 gates object pixels as the pixel pops, so a
 /// clear blanks the sprite from the pixel popping on dot `s + 7` on. A clear
 /// landing while the next pixel out is pixel 0 reaches the mixer one dot
-/// sooner on the DMG, and not on the MGB. Pins mealybug `m3_lcdc_obj_en_change{,_variant}`
-/// [Dmg] (pixel-exact against the DMG-blob photos).
+/// sooner: the first pixel is latched past the write of its own dot. Pins
+/// mealybug `m3_lcdc_obj_en_change{,_variant}` [Dmg] (pixel-exact against
+/// the DMG-blob photos); the MGB and the SGB have no capture and are taken
+/// to latch pixel 0 as the DMG does, as they do for LCDC.0 and BGP.
 #[test]
 fn dmg_obj_clear_gates_pixels_at_the_pop_and_reaches_pixel_0_a_dot_early() {
     // X=16: pixels 8-15, fetched on dot 105, paying 6 + 5, so pixel 8 pops
@@ -99,14 +101,36 @@ fn dmg_obj_clear_gates_pixels_at_the_pop_and_reaches_pixel_0_a_dot_early() {
     );
     assert_eq!(
         sprite_row_after_write(mgb_on(0x93), 3, 99, 0x91),
-        "#...................",
-        "MGB: no early clear"
+        "....................",
+        "MGB: lands on 105"
     );
     assert_eq!(
         sprite_row_after_write(sgb_on(0x93), 3, 99, 0x91),
-        "#...................",
-        "SGB: no early clear"
+        "....................",
+        "SGB: lands on 105"
     );
+}
+
+/// The first-pixel latch takes LCDC.1 in both directions, as it does LCDC.0:
+/// an object already fetched shows on pixel 0 when a set lands on its dot.
+/// An X 3 object fetched in the prefill (pixel 0 pops on dot 105), the
+/// pipeline view's LCDC.1 cleared after its fetch and a set landing on dot
+/// 106 through the view (first landing dot 105).
+#[test]
+fn dmg_first_pixel_sees_an_obj_enable_set_a_dot_ahead() {
+    for model in [Model::Dmg, Model::Mgb, Model::Sgb] {
+        let mut p = Ppu::new(model);
+        p.write(0xFF47, 0xE4);
+        p.write(0xFF48, 0xE4);
+        p.write(0xFF40, 0x93);
+        set_tile_row(&mut p, 0, 1, 0, 0xFF, 0xFF);
+        sprite(&mut p, 0, 19, 3, 1, 0);
+        run_to(&mut p, 3, 104);
+        p.eff.render_lcdc = 0x91;
+        p.render_lcdc_pending = Some((0x93, 2));
+        finish_line(&mut p);
+        assert_eq!(row(&p, 3, 0, 20), "###.................", "{model:?}");
+    }
 }
 
 /// LCDC.0 reaches the mixer with the rest of the write, in both directions.

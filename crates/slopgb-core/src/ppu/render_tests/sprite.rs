@@ -680,10 +680,14 @@ fn prefill_sprite_stall_free_runs_fetcher_with_eff_sampling() {
 /// (dots 123, 125) is 8x8 whole. `m3_lcdc_obj_size_change_scx_dmg_blob.png`,
 /// 8x16 → 8x8 at `p` = 138: the X 32 object of lines 0-15 (dots 136, 138)
 /// reads low 8x16 / high 8x8, that of lines 16-31 (dots 135, 137) 8x16 whole.
+/// The MGB and the SGB are taken to share the DMG's object fetcher: no
+/// capture separates them.
 #[test]
 fn dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does() {
-    fn shade(s: u16) -> u32 {
-        let mut p = dmg_on(0x97);
+    fn shade(model: Model, s: u16) -> u32 {
+        let mut p = Ppu::new(model);
+        p.write(0xFF48, 0xE4);
+        p.write(0xFF40, 0x97);
         set_tile_row(&mut p, 0, 2, 0, 0xFF, 0x00); // 8x8: colour 1
         set_tile_row(&mut p, 0, 3, 0, 0x00, 0xFF); // 8x16: colour 2
         sprite(&mut p, 0, 11, 24, 2, 0); // line 3 = row 8 tall, row 0 short
@@ -692,14 +696,12 @@ fn dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does() {
         finish_line(&mut p);
         px(&p, 3, 16)
     }
-    assert_eq!(shade(115), LIGHT, "reaches dot 121: both planes read 8x8");
-    assert_eq!(
-        shade(116),
-        WHITE,
-        "dot 122: low plane 8x16 (00), high plane 8x8 (00)"
-    );
-    assert_eq!(shade(117), WHITE, "dot 123: the high plane still reads 8x8");
-    assert_eq!(shade(118), DARK, "dot 124: both planes read 8x16");
+    for m in [Model::Dmg, Model::Mgb, Model::Sgb] {
+        assert_eq!(shade(m, 115), LIGHT, "{m:?} dot 121: both planes 8x8");
+        assert_eq!(shade(m, 116), WHITE, "{m:?} dot 122: low 8x16, high 8x8");
+        assert_eq!(shade(m, 117), WHITE, "{m:?} dot 123: high still 8x8");
+        assert_eq!(shade(m, 118), DARK, "{m:?} dot 124: both planes 8x16");
+    }
 }
 
 /// Objects at X >= 168 still take OAM-scan slots but never match a pixel

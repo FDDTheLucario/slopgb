@@ -738,12 +738,13 @@ palette when the blend is the next dot's. That orders the events inside a
 dot — the other pixels' latch, the end of the write (the palette settled,
 LCDC changed), pixel 0's latch, the start of the next dot's write — and
 makes the stretch a palette reads `old | new` for shorter than a dot. The
-mixer reads LCDC.0 and all three palettes for pixel 0 as that dot's write
-leaves them (`Ppu::first_pixel_latch`). Only BGP and LCDC.0 have a capture
-there; OBP0 and OBP1 keep the blend (the latch is BGP's alone), since no capture has an
-object-palette bit falling on pixel 0. The LCDC.1 clear that reaches pixel
-0 a dot early on `Model::Dmg` (`Ppu::dmg_lcdc_write_conflict`, mealybug
-`m3_lcdc_obj_en_change`) is the same order.
+mixer reads LCDC.0, LCDC.1 and all three palettes for pixel 0 as that
+dot's write leaves them (`Ppu::first_pixel_latch`), on every DMG-family
+model: the latch is the pixel's, not one register's. Only BGP, LCDC.0 and
+an LCDC.1 clear have a capture there (the clear: mealybug
+`m3_lcdc_obj_en_change`, DMG-blob photograph, `Ppu::dmg_lcdc_write_conflict`);
+OBP0, OBP1 and an LCDC.1 set follow the same latch with no capture
+(docs/rederivation/ppu-pipeline.md, "De-bias: ROM-source analysis").
 
 **The `dmg08` palette references draw no blend.** On the `$FF` → `$00`
 edge the gambatte `_dmg08.png` is white from x = `p - 97 - SCX`, the pixel
@@ -1128,15 +1129,14 @@ line").
     window a pixel late from one in time.
   - the MGB and the SGB, which have no capture of any of it and take the
     DMG's rules.
-- The DMG's first pixel beyond BGP and LCDC.0. An object-palette bit
-  falling on pixel 0, and LCDC.1 set by a write landing the dot after
-  pixel 0 pops, have no capture: `Ppu::mixer_palette` keeps the latch to BGP
-  (OBP0 and OBP1 keep the blend), and LCDC.1 keeps its one early case, the clear on
-  `Model::Dmg` (`Ppu::dmg_lcdc_write_conflict`). Giving the first pixel
-  LCDC.1 from the landing write in both directions moves no pixel of
-  mealybug `m3_lcdc_obj_en_change{,_variant}`, `m3_lcdc_bg_en_change`,
-  `m3_obp0_change` or `m3_bgp_change_sprites` [Dmg]. The MGB and the SGB
-  have no palette capture at all and take the DMG's rule.
+- The DMG's first pixel beyond BGP, LCDC.0 and an LCDC.1 clear. An
+  object-palette bit falling on pixel 0, and LCDC.1 set by a write landing
+  the dot after pixel 0 pops, have no capture: `Ppu::mixer_palette` and
+  `Ppu::mixer_lcdc` give them the same latch as BGP and LCDC.0. That moves
+  no gbtr row and no golden line (mealybug `m3_lcdc_obj_en_change{,_variant}`,
+  `m3_lcdc_bg_en_change`, `m3_obp0_change`, `m3_bgp_change_sprites` [Dmg]
+  among them). The MGB and the SGB have no capture at all and take the
+  DMG's rule.
 - A DMG palette write on a CPU A or B console. Every capture of "Palette
   writes on the DMG" is a blob (age's a CPU C); a photograph of gambatte
   `dmgpalette_during_m3_4` on a CPU B would say whether its black strip is

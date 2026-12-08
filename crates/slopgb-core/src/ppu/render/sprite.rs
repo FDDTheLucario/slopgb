@@ -281,26 +281,29 @@ impl Ppu {
         }
     }
 
-    /// DMG family: the pixel popping now is the line's first, which is latched after the write of its own dot has gone
-    /// through. The mixer reads LCDC.0 and the palettes for it as that
-    /// write leaves them (docs/hardware-state/line-start-timeline.md, "The
-    /// first pixel is latched past the write").
+    /// DMG family: the pixel popping now is the line's first, which is
+    /// latched after the write of its own dot has gone through. The mixer
+    /// reads LCDC.0, LCDC.1 and the three palettes for it as that write
+    /// leaves them (docs/hardware-state/line-start-timeline.md, "The first
+    /// pixel is latched past the write"): the latch is the pixel's, so it
+    /// takes every input of the pixel, on every model of the family.
     fn first_pixel_latch(&self) -> bool {
         self.render.lx == 0 && !self.model.is_cgb()
     }
 
     /// LCDC as the mixer sees it for the pixel popping now: the pipeline
-    /// view, and for the first pixel LCDC.0 as the write landing on the
-    /// next dot sets it ([`Self::first_pixel_latch`]). Mealybug
+    /// view, and for the first pixel LCDC.0 and LCDC.1 as the write landing
+    /// on the next dot sets them ([`Self::first_pixel_latch`]). Mealybug
     /// `m3_lcdc_bg_en_change`, the DMG-blob photograph and
     /// `_dmg_blob.png`, BG off sampled at `p` = 106: with an X 2 object
     /// (lines 16-23) pixel 0 pops on dot 106, the dot before the write
     /// lands, and is blank; with an X 3 object (lines 24-31) pixel 1 pops
-    /// there and shows the tile.
+    /// there and shows the tile. LCDC.1: mealybug `m3_lcdc_obj_en_change`
+    /// (a clear; no capture has a set there).
     fn mixer_lcdc(&self) -> u8 {
         match self.render_lcdc_pending {
             Some((value, 1)) if self.first_pixel_latch() => {
-                let mix = LCDC_BG_ENABLE;
+                let mix = LCDC_BG_ENABLE | LCDC_OBJ_ENABLE;
                 (self.eff.render_lcdc & !mix) | (value & mix)
             }
             _ => self.eff.render_lcdc,
@@ -316,18 +319,11 @@ impl Ppu {
     /// the `$FF` pulse's closing blend pixel falls (it is black at x = 1 on
     /// lines 8 and 20, one SCX step back); gambatte
     /// `dmgpalette_during_m3_scx1_4` [dmg08] is white at x = 0 on lines
-    /// 1..143 likewise. BGP only: no capture has an object-palette bit
-    /// falling on pixel 0, so OBP0/OBP1 keep the blend there.
+    /// 1..143 likewise. No capture has an object-palette bit falling on
+    /// pixel 0; OBP0 and OBP1 go through the same latch.
     fn mixer_palette(&self, addr: u16) -> u8 {
         match &self.staged {
-            Some(s)
-                if addr == 0xFF47
-                    && s.addr == addr
-                    && s.dots_left == 0
-                    && self.first_pixel_latch() =>
-            {
-                s.value
-            }
+            Some(s) if s.addr == addr && s.dots_left == 0 && self.first_pixel_latch() => s.value,
             _ => match addr {
                 0xFF47 => self.eff.bgp,
                 0xFF48 => self.eff.obp0,

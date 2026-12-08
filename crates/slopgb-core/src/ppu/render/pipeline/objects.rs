@@ -103,17 +103,18 @@ impl Ppu {
     /// before_the_mixer_does`), an LCDC.1 clear stops the comparators and
     /// so the object being fetched (gambatte `sprite_late_disable_spx*`,
     /// `sprite_late_late_disable_spx*` [dmg08]: the line is as many dots
-    /// longer as the fetch ran), and on `Model::Dmg` it reaches the mixer
-    /// for the line's first pixel (mealybug `m3_lcdc_obj_en_change`,
-    /// DMG-blob photograph). A clear whose first dot came before the fetch
-    /// started stops it on the second (`sprite_late_disable_spx19_1`, `out0`
-    /// against `_2`'s `out3`). An LCDC.1 set reaches the comparators with the
-    /// rest of the write (`sprite_late_enable_spx*`).
+    /// longer as the fetch ran), and before the line's first pixel it also
+    /// holds off the prefill's comparators and reaches the mixer for pixel 0
+    /// (mealybug `m3_lcdc_obj_en_change`, DMG-blob photograph; the mixer's
+    /// side is `Ppu::mixer_lcdc`'s first-pixel latch). A clear whose first
+    /// dot came before the fetch started stops it on the second
+    /// (`sprite_late_disable_spx19_1`, `out0` against `_2`'s `out3`). An
+    /// LCDC.1 set reaches the comparators with the rest of the write
+    /// (`sprite_late_enable_spx*`).
     ///
-    /// Oracle only: the SGB's object planes take LCDC.2 with the rest of the
-    /// write (mealybug `m3_lcdc_obj_size_change{,_scx}` run on an SGB; the
-    /// photos are DMG and CGB ones). What would settle it: those ROMs
-    /// photographed on an SGB.
+    /// The MGB, the SGB and the DMG0 take the write as the DMG does: Pan Docs
+    /// ("Specifications") gives them one PPU, and no capture separates them
+    /// (the plane and pixel-0 rules move no gbtr row on those models).
     pub(in crate::ppu) fn dmg_lcdc_write_conflict(&mut self, value: u8, last: bool) {
         if last {
             if value & LCDC_OBJ_ENABLE == 0 {
@@ -122,45 +123,32 @@ impl Ppu {
             self.eff.render_lcdc = value;
             return;
         }
-        if !matches!(self.model, Model::Sgb | Model::Sgb2) {
-            let rl = &mut self.eff.render_lcdc;
-            *rl = (*rl & !LCDC_OBJ_SIZE) | (value & LCDC_OBJ_SIZE);
-        }
+        let rl = &mut self.eff.render_lcdc;
+        *rl = (*rl & !LCDC_OBJ_SIZE) | (value & LCDC_OBJ_SIZE);
         if value & LCDC_OBJ_ENABLE == 0 {
             self.abort_object_fetch();
-            if matches!(self.model, Model::Dmg | Model::Dmg0) && self.render.lx == 0 {
+            if self.render.lx == 0 {
                 self.eff.render_lcdc &= !LCDC_OBJ_ENABLE;
             }
         }
     }
 
-    /// LCDC.1 cleared while the first object matched at a position is being
-    /// fetched: the comparators no longer hold the shifter, so the pipeline
-    /// resumes on this dot. The object stays fetched.
-    ///
-    /// Oracle only: on the DMG, the MGB and the DMG0 a clear landing on the
-    /// third dot of the fetch proper (past the alignment wait) lets that dot
-    /// run first; the SGB resumes at once. No row lands a clear there with a
-    /// capture behind it: gambatte `sprites/late_disable_group_image_{8,9}`
-    /// (`dmg08` pictures, emulator-drawn) are where the two differ. What
-    /// would settle it: a DMG ROM landing the clear on each of the six fetch
-    /// dots, read back by line length, and the same on an SGB.
+    /// LCDC.1 cleared while an object matched at the current position is
+    /// being fetched: LCDC.1 gates the comparators that stop the shifter
+    /// clock, so the pipeline resumes on this dot whichever fetch dot it is
+    /// and whichever object of the group is fetching, and the objects not
+    /// yet fetched at this position are dropped (docs/rederivation/
+    /// ppu-pipeline.md, M6). They stay marked fetched: the gate is low from
+    /// this dot on, so none of them matches again (gambatte
+    /// `sprite_late_disable_spx1A_1`, `sprite_late_late_disable_spx1A_1`
+    /// [dmg08]; mealybug `m3_lcdc_obj_en_change_variant`, DMG-blob photo).
     fn abort_object_fetch(&mut self) {
         let o = &self.render.objects;
-        if self.render.stall == 0 || o.len == 0 || o.elapsed >= o.ends[0] {
+        if self.render.stall == 0 || o.len == 0 || o.elapsed >= o.ends[usize::from(o.len) - 1] {
             return;
         }
-        let into_fetch = (o.elapsed + OBJ_FETCH_DOTS).checked_sub(o.ends[0]);
-        let sgb = matches!(self.model, Model::Sgb | Model::Sgb2);
-        // Oracle only, and a predicate rather than a mechanism: the DMG family
-        // lets an LCDC.1 clear landing on the third fetch dot run that dot.
-        // Chosen against the oracle on `late_disable_group_image_{8,9}`
-        // (emulator-drawn dmg08 pictures); a hardware capture should replace it.
-        let finish = !sgb && into_fetch == Some(2);
-        self.render.stall = u16::from(finish);
-        self.render.fetch_run = self.render.fetch_run.min(self.render.stall);
-        if !finish {
-            self.render.objects.len = 0;
-        }
+        self.render.stall = 0;
+        self.render.fetch_run = 0;
+        self.render.objects.len = 0;
     }
 }
