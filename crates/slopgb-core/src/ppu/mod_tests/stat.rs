@@ -24,8 +24,8 @@ fn stat_mode_during_vblank() {
 
 #[test]
 fn mode0_irq_at_254_plus_scx_fine() {
-    // The IRQ source rises with the visible flip, 2 dots before the
-    // pipe end (see render.rs `m0_flip_events`).
+    // The gbmicrotest hblank_int / int_hblank grids: IF at 254 + SCX%8 on a
+    // bare line.
     for scx in [0u8, 1, 4, 5, 7, 8, 13] {
         let mut p = dmg();
         p.write(0xFF41, 0x08);

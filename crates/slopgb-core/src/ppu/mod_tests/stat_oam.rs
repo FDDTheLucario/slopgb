@@ -11,9 +11,7 @@ fn line_start_oam_irq_commits_in_its_own_m_cycle() {
         let mut p = Ppu::new(model);
         p.write(0xFF41, 0x20); // OAM source only
         p.write(0xFF40, 0x81);
-        // Normal line: the pulse commits at dot 0 (CGB: dot 1 — a
-        // line-start write still reaches it via the STAT line's dot tick;
-        // both land within the same M-cycle).
+        // Lines 1-143: the IF bit appears in the line-start M-cycle.
         run_to(&mut p, 0, 451);
         let pulse = p.tick() | if model.is_cgb() { p.tick() } else { 0 };
         assert_eq!(pulse & IF_STAT, IF_STAT, "{model:?} line 1");
@@ -50,13 +48,13 @@ fn oam_irq_pulses_at_line_start() {
     p.write(0xFF41, 0x20);
     p.write(0xFF40, 0x81);
     // No mode-2 source on the glitched line. On lines 1-143 the OAM
-    // IRQ is an *event* committing at state(line,0) — the LY-increment
-    // M-cycle, one M-cycle before the readable mode 2 (the gbmicrotest
-    // oam_int_*/int_oam_* grids pin the cycle).
+    // IRQ lands in the LY-increment M-cycle, one M-cycle before the
+    // readable mode 2 (the gbmicrotest oam_int_*/int_oam_* grids pin the
+    // cycle).
     let ifs = run_to(&mut p, 0, 451);
     assert_eq!(ifs & 2, 0, "no OAM source on the glitch line");
     assert_eq!(p.tick(), 0x02, "OAM IRQ pulse at state(1,0)");
-    // The blocking level holds through scan+render: no second edge.
+    // No second edge through scan and render.
     assert_eq!(run_to(&mut p, 1, 300) & 2, 0);
     run_to(&mut p, 1, 455);
     assert_eq!(p.tick(), 0x02, "next pulse at state(2,0)");
@@ -70,9 +68,8 @@ fn oam_level_blocks_lyc_edge_and_next_pulse() {
     p.write(0xFF40, 0x81);
     run_to(&mut p, 1, 455); // drains line 1's own (1,0) pulse
     assert_eq!(p.tick() & 2, 2, "OAM pulse at (2,0)");
-    // LYC=2 turns true at (2,4) under the OAM blocking level: no edge
-    // (gambatte lycm2int shape). The LYC level then holds to the end
-    // of line 2 and overlaps the (3,0) pulse, blocking it too.
+    // LYC=2 at (2,4) raises no edge (gambatte lycm2int), and its match
+    // blocks the (3,0) pulse too.
     let ifs = run_to(&mut p, 3, 100);
     assert_eq!(ifs & 2, 0, "LYC edge and the (3,0) pulse both blocked");
 }
@@ -105,13 +102,9 @@ fn vblank_line_oam_pulses_dot12_dmg_only() {
     p.write(0xFF41, 0x20);
     p.write(0xFF40, 0x81);
     run_to(&mut p, 145, 11);
-    assert_eq!(
-        p.tick() & 2,
-        0,
-        "eager: dot-12 vblank OAM pulse deferred (no pulse at 145:12)"
-    );
+    assert_eq!(p.tick() & 2, 0, "no OAM pulse at 145:12");
     run_to(&mut p, 146, 11);
-    assert_eq!(p.tick() & 2, 0, "eager: no pulse at 146:12 either");
+    assert_eq!(p.tick() & 2, 0, "no OAM pulse at 146:12");
 
     let mut c = cgb();
     c.write(0xFF41, 0x20);
@@ -132,9 +125,8 @@ fn vblank_oam_pulse_144_entry_cgb() {
     assert_eq!(tick_n(&mut c, 2) & 2, 2, "CGB OAM pulse in 144:0 cycle");
 }
 
-/// The DMG 145-153 dot-12 vblank OAM pulses are DEFERRED (only the 144:0 entry
-/// pulse ships); this pins that the
-/// engine stays silent at dot 12, guarding against re-adding the pulse.
+/// No OAM pulse on DMG lines 145-153, only line 144's (mooneye
+/// `vblank_stat_intr-GS`; gbmicrotest `line_144_oam_int_{b,d}`).
 #[test]
 fn vblank_line_oam_pulses_dot12_deferred_flag_on() {
     let mut p = dmg();
@@ -142,5 +134,5 @@ fn vblank_line_oam_pulses_dot12_deferred_flag_on() {
     p.write(0xFF40, 0x81);
     run_to(&mut p, 145, 0);
     let ifs = run_to(&mut p, 153, 450);
-    assert_eq!(ifs & 2, 0, "DMG: dot-12 vblank OAM pulses deferred");
+    assert_eq!(ifs & 2, 0, "DMG: no OAM pulse on lines 145-153");
 }

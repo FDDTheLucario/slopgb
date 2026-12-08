@@ -94,16 +94,15 @@ fn stat_write_bug_dmg_only() {
 
 #[test]
 fn stat_write_bug_never_fires_from_the_oam_source() {
-    // The glitch write enables every source for one cycle, but the m2
-    // source is an event, not a level: a write landing mid-scan or
-    // mid-render raises nothing (gbmicrotest stat_write_glitch_l0/l1
-    // comment tables show E2 only in the hblank/vblank/LYC-match
-    // positions and E0 in the mode-2 ones).
+    // The glitch write enables every source for one cycle, but a write
+    // landing mid-scan or mid-render raises nothing (gbmicrotest
+    // stat_write_glitch_l0/l1 comment tables show E2 only in the
+    // hblank/vblank/LYC-match positions and E0 in the mode-2 ones).
     let mut p = dmg();
     p.write(0xFF40, 0x81);
     run_to(&mut p, 1, 40); // mode 2 (OAM scan)
     assert_eq!(p.write(0xFF41, 0x00), 0, "no IRQ from the mode-2 position");
-    run_to(&mut p, 1, 150); // mode 3 (OAM blocking level still high)
+    run_to(&mut p, 1, 150); // mode 3
     assert_eq!(p.write(0xFF41, 0x00), 0, "no IRQ from the mode-3 position");
     // A vblank-position write still fires (E2 in the l154 table).
     run_to(&mut p, 145, 100);

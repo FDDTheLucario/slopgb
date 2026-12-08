@@ -32,10 +32,8 @@ fn stat_update_engine_fires_lyc_once_per_frame() {
 #[test]
 fn lyc_event_fires_despite_hblank_enable() {
     // gambatte lcdirq_precedence/lycirq_ly44_lcdstat48: with the
-    // mode-0 source enabled alongside LYC, the LYC event of its line
-    // still raises IF — the sources are independent events, not a
-    // wired-OR level (the m2 enable blocks it only on visible lines,
-    // never the m0 one).
+    // mode-0 source enabled alongside LYC, the LYC match of its line
+    // still raises IF.
     let mut p = dmg();
     p.write(0xFF45, 68);
     p.write(0xFF41, 0x48); // LYC + mode-0 sources
@@ -48,8 +46,8 @@ fn lyc_event_fires_despite_hblank_enable() {
 #[test]
 fn cgb_stat_disable_in_event_leadin_still_fires() {
     // gambatte lycEnable/ff41_disable_2 (dmg08_out0_cgb04c_out2): a
-    // STAT write committing in the last M-cycle before the LYC event
-    // does not reach the event's delayed enable copy on CGB; on DMG it does.
+    // STAT write disabling the LYC source in the last M-cycle before its
+    // rise.
     for (model, expect) in [(Model::Dmg, 0), (Model::Cgb, 0)] {
         let mut p = Ppu::new(model);
         p.write(0xFF45, 68);
@@ -66,10 +64,9 @@ fn cgb_stat_disable_in_event_leadin_still_fires() {
 #[test]
 fn dmg_ff45_write_in_event_leadin_misses_event() {
     // gambatte lycEnable/lyc153_late_ff45_enable_3 (dmg08_outE0): an
-    // FF45 write committing at the line-start M-cycle cannot reach
-    // that line's LYC event on DMG either, and the write trigger
-    // sees the old value still matching the held compare ("lyc flag
-    // never goes low -> no trigger").
+    // FF45 write at the line-start M-cycle misses that line's LYC rise on
+    // DMG, and the old value's match is still held, so the write raises
+    // nothing either.
     let mut p = dmg();
     p.write(0xFF45, 152);
     p.write(0xFF41, 0x40);

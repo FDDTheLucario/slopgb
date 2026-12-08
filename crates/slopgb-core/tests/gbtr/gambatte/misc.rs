@@ -5,16 +5,12 @@
 
 use super::*;
 
-/// The kernel pair: both ROMs reduce to the *same* `ldh a,(FF41)`, and the
-/// cycle-exact frame separates them with no CPU-call-stack discriminator
-/// (one read instant + the interrupt side's mode-2(−1)/mode-0(+1) anchor
-/// swing):
+/// The kernel pair: both ROMs reduce to the *same* `ldh a,(FF41)`, with no
+/// CPU-call-stack discriminator:
 ///   - `m2int_m3stat_1` → out3 (mode 3) — anchored off a *mode-2* STAT IRQ;
 ///   - `m0int_m3stat_2` → out0 (mode 0) — anchored off a *mode-0* STAT IRQ.
 ///
-/// The post-tick FF41 read (`Ppu::derived_stat`) + the STAT line +
-/// the halt wake sampling separate the pair (`m2int`→3 ∧ `m0int`→0) on both
-/// models while the mooneye `intr_2_mode0_timing` timing holds.
+/// Both models, with mooneye `intr_2_mode0_timing` passing alongside.
 #[test]
 fn kernel_pair_matches_sameboy_target() {
     let Some(root) = common::gbtr_root() else {
@@ -171,13 +167,9 @@ fn eager_ds_mode3_entry_passes() {
     }
 }
 
-/// The FF0F read-frame peek (`interconnect/bus.rs`, read-frame slice).
-///
-/// The CGB LYC/STAT rise lands just after the cc+0 FF0F read, so the raw
-/// `intf` misses the imminent bit; the read still reports it
-/// (`Ppu::ff0f_stat_peek`, re-derived in `docs/rederivation/stat-irq.md`).
-/// Covers the CGB LYC/STAT rows plus their DMG
-/// legs.
+/// FF0F reads that see a STAT rise of their own instant (`interconnect/bus.rs`,
+/// `Ppu::ff0f_stat_peek`, re-derived in `docs/rederivation/stat-irq.md`): the
+/// CGB LYC/STAT rows plus their DMG legs.
 #[test]
 fn eager_ff0f_read_peek_passes() {
     let Some(root) = common::gbtr_root() else {

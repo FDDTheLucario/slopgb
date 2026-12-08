@@ -254,13 +254,9 @@ fn eager_halt_wake_passes() {
     }
 }
 
-/// WINDOW mode-0 STAT-IF read. With a window active the mode-0 STAT source
-/// rises 2 dots (half an M-cycle) before the window-elevated mode-0 flip R; a
-/// single-speed FF0F read landing in the `[R-2, R)` gap sees the bit
-/// (`Ppu::ff0f_stat_peek`, re-derived in `docs/rederivation/stat-irq.md`), so
-/// `m2int_wxA5/A6_m0irq_2` (read R-1) deliver 2/E2. Non-window `m0irq` rows
-/// keep R at the rise, so their `_1` polls (`m2int_m0irq_1`,
-/// `m2int_wxA6_m0irq_1`, want 0) must NOT see it. Double speed is the same.
+/// WINDOW mode-0 STAT-IF reads (`Ppu::ff0f_stat_peek`, re-derived in
+/// `docs/rederivation/stat-irq.md`): `m2int_wxA5/A6_m0irq_2` deliver 2/E2,
+/// while the `_1` polls (`m2int_m0irq_1`, `m2int_wxA6_m0irq_1`) want 0.
 #[test]
 fn eager_window_m0irq_deliver_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -270,10 +266,10 @@ fn eager_window_m0irq_deliver_passes() {
         );
         return;
     };
-    // (rel, expect, is_cgb). The `_2` targets DELIVER; the `_1`/non-window
-    // guards must stay CLEAR (the window-flip + [R-2, R) scope).
+    // (rel, expect, is_cgb). The `_2` targets deliver; the `_1` and
+    // non-window guards stay clear.
     let rows = [
-        // Targets — the window `m0irq` reads land in the [R-2, R) deliver gap.
+        // Targets: the window `m0irq` `_2` reads.
         (
             "gambatte/window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc",
             "2",
@@ -294,8 +290,7 @@ fn eager_window_m0irq_deliver_passes() {
             "2",
             false,
         ),
-        // Scope guards (want 0): a window `_1` poll (below R-2) and a
-        // non-window poll must NOT deliver.
+        // Guards (want 0): a window `_1` poll and non-window polls.
         (
             "gambatte/window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc",
             "0",
@@ -434,7 +429,7 @@ fn eager_dmg_lyc153_cluster_passes() {
         return;
     };
     let rows = [
-        // Mechanism 1: the dot-4 IF-emission decouple.
+        // Mechanism 1: the LYC=153 IF rise.
         ("gambatte/miscmstatirq/m1statwirq_3_dmg08_out2.gb", "2"),
         // Mechanism 2: the mid-line late-WY `_2` extend / `_3` bare re-split.
         (
@@ -473,8 +468,8 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_late_retrigger_2_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // The DMG ly0 dot-4 OAM co-instant mask disable (FF0F read): `_2` reads
-        // the pulse (out2), `_1` stays clear.
+        // The DMG line-0 OAM pulse through an FF0F read: `_2` reads it
+        // (out2), `_1` stays clear.
         (
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_2_dmg08_cgb04c_out2.gbc",
             "2",
