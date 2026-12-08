@@ -629,42 +629,17 @@ fn apu_fuzz(name: &str, prefix: &[u8], frames: u32) {
         .filter(|r| ![0x15, 0x1F].contains(r))
         .chain([0x04])
         .collect();
-    for seed in 0..seeds {
-        let rom = fuzz_rom(0xA9_0000 + seed, prefix, &regs, 300);
-        std::fs::write(dir.join(format!("{name}_seed{seed}.gbc")), rom).expect("write a fuzz ROM");
-    }
-    let cases: Vec<(u64, &str)> = (0..seeds).flat_map(|s| MODELS.map(|m| (s, m))).collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    let workers = std::thread::available_parallelism().map_or(4, usize::from);
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&(seed, model)) = cases.get(i) else {
-                        break;
-                    };
-                    let path = dir.join(format!("{name}_seed{seed}.gbc"));
-                    if let Err(e) = compare_frames(&path, model, frames) {
-                        failed
-                            .lock()
-                            .unwrap()
-                            .push(format!("{} [{model}]: {e}", path.display()));
-                    }
-                }
-            });
-        }
+    let roms: Vec<PathBuf> = (0..seeds)
+        .map(|seed| {
+            let path = dir.join(format!("{name}_seed{seed}.gbc"));
+            let rom = fuzz_rom(0xA9_0000 + seed, prefix, &regs, 300);
+            std::fs::write(&path, rom).expect("write a fuzz ROM");
+            path
+        })
+        .collect();
+    check_models(roms.iter(), &MODELS, |rom, model| {
+        compare_frames(rom, model, frames)
     });
-    let mut failed = failed.into_inner().unwrap();
-    failed.sort();
-    assert!(
-        failed.is_empty(),
-        "{} of {} case(s) differ from the oracle:\n{}",
-        failed.len(),
-        cases.len(),
-        failed.join("\n")
-    );
 }
 
 #[test]
