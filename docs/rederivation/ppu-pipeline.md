@@ -133,10 +133,8 @@ Written 2026-12-07 by the specification role, from Pan Docs (`Rendering.md`,
 `pixel_fifo.md`, `OAM.md`, `Window.md`), furrtek's DMG-CPU-B die schematics,
 test-ROM sources and expected values, `docs/hardware-state/line-start-timeline.md`
 and oracle traces. No emulator source and none of the ported code was read.
-Task 2 (the full consumer × model × speed sampling schedule, fable
-recommended) is not attempted: the cells it owns are listed under
-[Open](#open-cells-and-oracle-only-behaviours) with the rows that would fill
-them. Row tables: [`ppu-pipeline/`](ppu-pipeline/).
+Task 2 (the full consumer × model × speed sampling schedule) was done by a
+later session: [Analysis: task 2](#analysis-task-2). Row tables: [`ppu-pipeline/`](ppu-pipeline/).
 
 ### Conventions
 
@@ -198,7 +196,9 @@ LCDC.4 at each plane read. `H` at a tile-number read lies inside the tile then
 shifting out; the column it gives is the next tile's because the line's first
 tile is a duplicate (M3). The port's "+6 or +7" is the distance from `H` at
 that read to the tile start, not a separate formula; SCX's low bits carry
-into the column.
+into the column. `H` there is one more than the fetched tile's first pixel
+position on the DMG and equal to it on the CGB
+([Analysis: task 2](#analysis-task-2), "The map column").
 
 **M3. Prefill.** Mode 3 starts by fetching at `H = 0` (column `SCX >> 3`),
 loads that tile, restarts the fetcher and starts the shifter clock. That
@@ -288,13 +288,15 @@ the dot a pixel pops on, `m` the match instant of M6):
 | LCDC.0 → pixel popping on `d` | by `d - 1`; pixel 0 by `d` | by `d - 2` | — | timeline (mealybug `m3_lcdc_bg_en_change*`) |
 | BGP/OBP → pixel popping on `d` | sampled on `d`: the OR of old and new; by `d - 1`: new; pixel 0 latched after the write of its own dot | new from the pixel popping on `p + 1`, no blend | — | timeline (mealybug, age `m3-bg-bgp`) |
 | SCX → hunt compare of value 0 | reaches if sampled by 86, not by 90 | same | by 87, not by 89 | `sprites/late_scx4*`, `render_write_rows.tsv` |
-| SCX → map column | — | — | — | open (task 2) |
+| SCX → map column of the fetch after load `R` | by `R` | by `R - 2` | same `p` | [Analysis: task 2](#analysis-task-2) (`scx_during_m3/*`, mealybug `m3_scx_high_5_bits`) |
 
-Read as landings: a DMG write reaches the fetch consumers a dot after its
-sample and the object side (match, plane address) and pixel 0 on it; a CGB
-write two dots after it in single speed and one in double speed, where the
-CGB's fetch also runs a dot earlier in `p`, so a cut-off is one `p` at both
-speeds. CPU CGB D/E and the AGB take palettes one pixel earlier than CPU
+Read as landings (corrected by [Analysis: task 2](#analysis-task-2), which
+has the full schedule): a DMG write lands on the dot after its sample and a
+CGB write two dots after it, at both speeds, so a cut-off is one `p` at both
+speeds. The DMG's object-match gate and first pixel act on the write's own
+dot; its object planes do not land early, their latches close a dot later
+in the step than the BG's. The CGB takes each fetch address on its step's
+first dot. CPU CGB D/E and the AGB take palettes one pixel earlier than CPU
 CGB C (timeline, "CGB E and the AGB").
 
 ### Why this structure
@@ -349,8 +351,8 @@ CGB C (timeline, "CGB E and the AGB").
 
 | behaviour | why open | what would settle it |
 |---|---|---|
-| SCX → map column cut-off, all models and speeds; the 8-dot miss; hunt compares of values 1-7 | rows exist (`scx_during_m3/*` images, the `spx0`/`spx1`/`spx2` sets, `scx_attrib_during_m3*`) but are task 2's | task 2 (fable recommended): bracket each from the ladders |
-| CGB double-speed cut-offs for LCDC.0, LCDC.2 planes, LCDC.3/4, palettes; DMG SCY | no row in the timeline's table; the probe "double-speed render-write delay 4 → 2 half-dots fails 15 `scx_during_m3_ds_*`" pins SCX only | task 2 from `scx_during_m3_ds`, `bgtiledata`/`bgtilemap` `_ds` rows; else a mealybug-style double-speed photo |
+| SCX → map column cut-off, all models and speeds; the 8-dot miss; hunt compares of values 1-7 | done: [Analysis: task 2](#analysis-task-2). Left: the DMG hunt cut-off between two dots | the capture named there |
+| CGB double-speed cut-offs for LCDC.0, LCDC.2 planes, LCDC.3/4, palettes; DMG SCY | done: LCDC.3/4, SCX, SCY and DMG SCY two-sided; palettes not reachable. Left: LCDC.0, LCDC.1 at the pixel and LCDC.2 planes in double speed, **oracle only** (the single-speed `p`) | a CGB-mode mealybug-style double-speed photo |
 | `X = 0` with SCX ≠ 0 at 1-dot resolution; `w = 5` against 4 | mooneye is SCX 0 and 4-dot; gambatte has no 2-dot `X = 0` ladder | a `_ds` m3stat pair with one object at X 0, SCX 0..7 |
 | Aborted object stays fetched (store entry cleared by an aborted fetch); only the first object at a position abortable | no row (port: SameBoy only) | **oracle only**: a DMG ROM clearing and re-setting LCDC.1 inside one object's fetch, mode-3 length read back |
 | The split of the six object-fetch dots (OAM read first) | only the plane cut-offs (`e - 3` / `e - 1` DMG, `e - 6` / `e - 4` CGB) are pinned | **oracle only** for the OAM-read dot; an OAM-entry write mid-fetch ROM |
@@ -363,8 +365,8 @@ CGB C (timeline, "CGB E and the AGB").
 | family | rows | predicted | not predicted, or not checked here |
 |---|---|---|---|
 | gambatte `sprites` (420 ROMs) | 381 + 64 + 25 (ROM, model) rows in the three tables | all | 6 rows read mode 2 (line clock, not this plan) |
-| gambatte `scx_during_m3` | images | — | not checked pixel by pixel: task 2 |
-| gambatte `scy`, `bgtiledata`, `bgtilemap` | images | cut-offs as the timeline states them | not re-checked pixel by pixel; their `_dmg08.png` pictures are emulator-drawn, not captures (timeline, "The `dmg08` palette references draw no blend") |
+| gambatte `scx_during_m3` | images | all 135 tagged pictures, pixel for pixel (Analysis: task 2); the 35 `old/**` ROMs equal the oracle | `scx_m3_extend_{1,2}` are under "The hunt"; the `_ds` pair not checked |
+| gambatte `scy`, `bgtiledata`, `bgtilemap` | images | all 141 pictures, pixel for pixel (Analysis: task 2) | their `_dmg08.png` pictures are emulator-drawn, not captures (timeline, "The `dmg08` palette references draw no blend") |
 | gambatte `dmgpalette_during_m3` | images | the timeline's blend rule (17 `_dmg08.png` match only without the blend; 8 rows judged out of the matrix there) | not re-checked here |
 | gambatte `m0enable` | 167 | 6 directly; 161 need the STAT write, acknowledge and held-line rules (timeline D3-D5), with `E` bare | the 161 not checked here: stat-irq's |
 | gambatte `m2int_m0irq` | 72 | 32 | 28 `_ifw`/`_ei`/`_reti` and IF-write rows (D3, interrupts-halt-stop), 12 mode-2 reads |
@@ -372,15 +374,251 @@ CGB C (timeline, "CGB E and the AGB").
 | gambatte `cgbpal_m3`, `vram_m3`, `vramw_m3end`, `oam_access` | 162 end-side | all | start-side rows (`preread`, `prewrite`, `midread`, `midwrite`, `*_m3start`, `lcdoffset`): the line clock's mode-3 start lock, not checked here |
 | gambatte `dma/hdma_start` | 14 | all | — |
 | gambatte `window/m2int_wxA6*` | 58 + 13 | all | — |
-| mealybug photos, cgb-acid2, dmg-acid2 | images | cut-offs as the timeline reads them | not re-checked here |
+| mealybug photos, cgb-acid2, dmg-acid2 | images | the 31 mealybug `_cgb_c` / `_dmg_blob` pictures without a window, pixel for pixel (Analysis: task 2) | the window ROMs (ppu-window), the acid tests |
 | age `m3-*`, `stat-mode-*` | images / hex | timeline ("CGB E and the AGB") | not re-checked here |
 | mooneye `intr_2_mode0_timing_sprites` | 105 cases | all | — |
 | wilbertpol `intr_2_mode0_timing_sprites{,_scx1..4}_nops` | hex | — | not checked here; the `X ≥ 168` and SCX cases should follow M5 and M7 |
 | gbmicrotest `hblank_int_scx0-7` | hex | timeline D1 | not re-checked here |
 
-No checked row contradicts the mechanism. The row tables are regenerated by
-the scripts kept untracked in the specification session's `scratchpad/`
-(`extract.py`, `model.py`, `make_tsv.py`).
+No checked row contradicts the mechanism. Those row tables were generated by
+scripts of the first specification session, which were not kept; the
+`sampling_*` tables of the analysis below have their tooling beside them.
+
+### Analysis: task 2
+
+Written 2026-12-07 by a specification session (Fable), from the evidence of
+the section above. No emulator source and none of the ported code was read.
+Row tables: [`sampling_rows.tsv`](ppu-pipeline/sampling_rows.tsv),
+[`sampling_brackets.tsv`](ppu-pipeline/sampling_brackets.tsv),
+[`sampling_oracle_probes.tsv`](ppu-pipeline/sampling_oracle_probes.tsv).
+Tooling: [`ppu-pipeline/schedule-model/`](ppu-pipeline/schedule-model/README.md).
+
+#### Method
+
+`schedule-model/model.py` is a per-dot model of one line built from the
+netlist blocks of "Structure in the netlist": the fetch counter restarted by
+every shifter load, the X counter `H` held by the fine-scroll gate, the map
+column taken from the adder `H + SCX`, objects stopping the shifter clock.
+It draws a ROM's frame from the ROM's own VRAM, OAM and register writes; the
+write instants `p` are read off oracle dumps (CPU side only) and the frame is
+compared with the ROM's reference picture, all 144 lines, pixel for pixel.
+
+Each register → consumer path has one free offset `D`: a write sampled at `p`
+is seen by a consumer acting on dot `d` iff `p + D ≤ d`. A cell is
+**two-sided** when the picture rows exclude both `D - 1` and `D + 1` with
+every other offset at its schedule value (`sampling_brackets.tsv` names the
+rows). Where no picture row reaches a cell, the model is compared with the
+oracle's own frame through `obs_trace`'s per-line hashes on hand-built probe
+ROMs (`sampling_oracle_probes.tsv`); such a cell is marked **oracle only**.
+
+Rows drawn exactly by one schedule per model: 307 pictures (gambatte
+`scx_during_m3` 135, `scy` 67, `bgtilemap` 40, `bgtiledata` 34; mealybug 31:
+18 `_cgb_c`, 13 `_dmg_blob`), 111 DMG, 116 CGB single speed, 80 CGB double
+speed. The 35 untagged `scx_during_m3/old/**` ROMs equal the oracle's frame
+(their pictures are not in the matrix).
+
+#### The mechanism
+
+One landing per model, and each consumer on its own dot of its own step.
+
+1. **A write lands once.** A register write sampled at `p` holds from dot
+   `p + 1` on the DMG and from dot `p + 2` on the CGB, at both speeds. The
+   CGB's BGP / OBP land a dot sooner (`p + 1`; CPU CGB D, E and the AGB
+   `p + 0`). Every cut-off is therefore one `p` at both speeds.
+2. **A fetch step is two dots.** With `R` the dot of a shifter load (which
+   restarts the BG fetch counter; `R` = 81 at mode-3 start, then 89, 97, …
+   on a bare line, each later by the stalls before it), the tile-number,
+   low-plane and high-plane steps are `[R, R+1]`, `[R+2, R+3]`, `[R+4, R+5]`.
+   With `S` an object fetch's first dot (its match dot plus the wait `w` of
+   M5), its steps are `[S, S+1]`, `[S+2, S+3]`, `[S+4, S+5]` and the pipe
+   pops again on `e = S + 6`.
+3. **The DMG reads through a live address.** What a step fetches is decided
+   on the dot its data latch closes: the second dot of a BG step (`R+1`,
+   `R+3`, `R+5`) and the dot after an object plane step (`S+4`, `S+6`).
+   Netlist: the BG strobe `MYSO` is `LAXU` (counter bit 0, clocked by
+   `LEBO`) and not its half-dot-late copy `LYZU`, so `LABU` (tile number,
+   again on the high plane) and `LOMA` (low plane) pulse as the counter
+   enters states 1, 5 and 3 (page 27, 32); the object strobes `TOPU` =
+   `TULY` · `SYCU` and `RACA` = `VONU` · `SYCU` are levels held through
+   states 2-3 and 4-5 that fall at the step's end (page 29). The addresses
+   (adders page 26, LCDC.3 `AMUV`, LCDC.4 and LCDC.2 in the address path)
+   are combinational.
+4. **The CGB takes the address on the step's first dot** (`R`, `R+2`, `R+4`;
+   `S+2`, `S+4`) and the byte a dot later. No netlist; it is what every row
+   gives, and it is why an LCDC.4 change landing on the second dot is
+   caught in the read there (timeline) and nowhere on the DMG.
+5. **Pixel-clock consumers act on the pixel's own dot `d`**: the LCDC.0 and
+   LCDC.1 gates and the palettes at the pop, the fine-scroll compare (its
+   result is clocked by the pixel clock, `PUXA` on `ROXO`), and on the DMG
+   the object-match gate (LCDC.1 into `AROR`, combinational on the clock
+   gate `VYBO`: it acts on the dot of its own sample).
+
+#### The schedule
+
+A write reaches the consumer iff sampled at `p ≤` the cut-off. `d`: the dot
+the pixel pops on (`97 + x + s` on a bare line). `m`: the dot the hunt
+matches on (`89 + s` bare). Status: **2** two-sided at one dot, **(2)**
+two-sided at two dots (both values draw every row), **1** one-sided, **O**
+oracle only; the rows are in `sampling_brackets.tsv`.
+
+| register → consumer | acts on (DMG) | DMG cut-off | acts on (CGB) | CGB cut-off, both speeds | DMG | CGB ss | CGB ds |
+|---|---|---|---|---|---|---|---|
+| SCX bits 0-2 → hunt compare of value `v` | `89 + v` | `87 + v` | `89 + v` | `87 + v` | (2): `88 + v` too; O for the choice | (2), 2 by the double-speed rows | 2 |
+| SCX → map column of the fetch after load `R` | `R + 1` | `R` | `R` | `R - 2` | 2 | 2 | 2 |
+| SCY → map row | `R + 1` | `R` | `R` | `R - 2` | 2 | 2 | 2 |
+| LCDC.3 → map select | `R + 1` | `R` | `R` | `R - 2` | 2 | 2 | 2 |
+| SCY → fine row, low / high plane | `R + 3` / `R + 5` | `R + 2` / `R + 4` | `R + 2` / `R + 4` | `R` / `R + 2` | 2 / 2 | 2 / 2 | 2 / (2): `R + 3` too |
+| LCDC.4 → low / high plane | `R + 3` / `R + 5` | `R + 2` / `R + 4` | `R + 2` / `R + 4`; a change landing on `R + 3` / `R + 5` is caught in the read | `R` / `R + 2` | 2 / 2 | 2 / 2 | 2 / 2 |
+| LCDC.2 → object low / high plane | `S + 4` / `S + 6` | `S + 3` / `S + 5` | `S + 2` / `S + 4` | `S` / `S + 2` | (2): low `S + 2` too / 2 | 2 / (2): high `S + 3` too | O |
+| LCDC.1 → object match (DMG only) | `d` | `d` | — | — | 2 | — | — |
+| LCDC.1 → object pixel shown | `d` | `d - 1`; pixel 0: `d` | `d` | `d - 2` | 2 | 2 | O |
+| LCDC.0 → BG pixel (DMG, compatibility mode) / priority (CGB mode) | `d` | `d - 1`; pixel 0: `d` | `d` | `d - 2` | 2 | 2 (compatibility mode); O (CGB mode) | O |
+| BGP → pixel | `d` | `d - 1` new; `d`: old OR new; pixel 0: `d` new | `d` | `d - 1` (CPU CGB C), `d` (D, E, AGB); no OR | 2 | 2 | not reachable |
+| OBP0 → pixel | `d` | as BGP, no pixel-0 capture | `d` | as BGP | the OR dot 2; the new value's dot not bracketed (`m3_obp0_change` only raises bits) | 2 | not reachable |
+
+"Not reachable": BGP and OBP colour nothing in CGB mode, the CGB palette RAM
+is locked in mode 3, and compatibility mode has no double speed. LCDC.2 →
+OAM-scan height compare, LCDC.5 and WX are the timeline's rows, unchanged
+(M10 and [ppu-window](ppu-window.md)).
+
+On a bare line `R = 89 + 8n` for the tile shown at `x` 0-7 + 8`n`, so the
+tile-number cut-off is `(89, 90] + 8n` on the DMG and `(87, 88] + 8n` on the
+CGB: the timeline's LCDC.3 and SCY rows. Object rows: `(e - 3) / (e - 1)`
+and `(e - 6) / (e - 4)`, the timeline's.
+
+#### The map column
+
+`column = ((H + SCX) >> 3) & 31`, the adder of page 26 read on the
+tile-number step's dot: `H` is the X counter there (0 while the gate is
+set, `dot - m` after, not moving through a stall) and SCX the landed
+register, all eight bits. Unstalled, with `x0 = R - m` the screen position
+of the fetched tile's first pixel:
+
+| | `H` on the step's dot | column |
+|---|---|---|
+| DMG (second dot, `R + 1`) | `x0 + 1` | `(x0 + 1 + SCX) >> 3` |
+| CGB (first dot, `R`) | `x0` | `(x0 + SCX) >> 3` |
+
+`x0 ≡ -s (mod 8)` with `s` the value the hunt matched, so with the fine bits
+unchanged both give the tile's own column. Written to `s'` after the hunt, the
+CGB repeats a column whenever `s' < s`; the DMG only when `s' < s - 1`, and
+skips one when `s' = 7`, `s = 0`. Rows: `scx_during_m3/scx2_scx1_during_m3_1`
+and `scx1_scx0_during_m3_1` (`s' = s - 1`: the two models' pictures differ),
+`scx2_scx0_during_m3_1` (`s - 2`: both repeat), the `scx_0761c0`, `scx_0360c0`
+and `scx_0063c0` ladders, mealybug `m3_scx_high_5_bits` (SCX = LY, every
+`s'`, objects moving `R` a dot a band). One dot either way is excluded on
+each model and speed. No separate "+6 or +7": the port's two constants are
+these two `H`.
+
+#### The hunt
+
+The pixel-in-tile counter is `(dot - 89) & 7` from the first load on, moving
+with the shifter clock (an X = 0 object's 11-dot stall moves every compare by
+11); the compare of value `v` takes SCX bits 0-2 as landed, and a miss costs
+the rest of the eight dots (`scx_0360c0`, `scx_0367c0`, `scx_0761c0`:
+values 3 → 0, 3 → 7, 7 → 1 written across the compare, both speeds). The
+match dot `m` gives `H = dot - m`, the pixel positions and the end
+`E = m + 167`. The hex pair `scx_during_m3/scx_m3_extend_{1,2}` [dmg08,
+cgb04c] reads the miss as a length: SCX 7 → 5 sampled at `p` = 94 reaches
+the value-7 compare on dot 96, the value-5 compare of the next round matches
+on 102, `E` = 269, and FF41 reads mode 3 at 266 and mode 0 at 270 (a
+write that came too late would end the line on 263).
+
+Double speed pins the CGB cut-off at `87 + v` from both sides
+(`scx_0360c0/scx_during_m3_ds_{2,3}`, `scx_0063c0/scx_during_m3_ds_{1,2}`).
+Single-speed writes sit four dots apart and the rows leave `87 + v` and
+`88 + v` on both models (0 and 3 excluded: `scx_0761c0/scx_during_m3_{2,3}`,
+`scx_0360c0/scx_during_m3_{2,3}`). The oracle takes `87 + v` on both
+(probe: eight X = 0 objects, SCX 3 → 0 sampled at `p` = 102 against the
+value-3 compare on dot 103). For the CGB that is the double-speed value.
+**For the DMG it is oracle only**, and the structure reads the other way:
+the DMG's landing is a dot ahead of the CGB's on every other pixel-clock
+consumer (LCDC.0, LCDC.1), which would put its cut-off at `88 + v`. A
+`dmg08` capture settles it: the `sprites/late_scx4_{1,2}` pair with one
+object at X = 0 (its stall puts the compare on the other parity), or with
+SCX 3 → 0 as in the probe.
+
+#### What moved
+
+| cell (specification's Open table) | before | now |
+|---|---|---|
+| SCX → map column, all models and speeds | open | two-sided at one dot on DMG, CGB single and double speed |
+| the 8-dot miss | open | derived (three ladders, both speeds) |
+| hunt compares of values 1-7 | value 0 only | values 0, 1, 3, 7 exercised; CGB two-sided at one dot; DMG at two |
+| CGB double speed, LCDC.3 and LCDC.4 | no row | two-sided at one dot (`bgtilemap_spx0{8,9}_ds_*`, `bgtiledata_spx0{8,9}_ds_*`) |
+| CGB double speed, SCX and SCY | "delay 4 → 2 half-dots fails 15 rows" | two-sided at one dot (SCY high plane at two) |
+| DMG SCY | no row | two-sided at one dot (`scy/*` `dmg08`, mealybug `m3_scy_change`) |
+| CGB single speed SCY / SCX ("14 half-dots, no row at its site") | weak | two-sided at one dot: the object rows `scy_during_m3_spx0{8,9}_*`, `scx_during_m3_spx{0,1}` move the fetch by an odd dot |
+| object plane read dots | "pinned for object size; gap for the split" | planes two-sided as above; the OAM-read dot is still open |
+| CGB double speed, LCDC.0, LCDC.1 (pixel), LCDC.2 (planes) | no row | **oracle only**: the single-speed `p` (probes) |
+| CGB double speed, palettes | open | not reachable |
+
+#### Other models (oracle only)
+
+`sampling_oracle_probes.tsv`, the thirteen mealybug ROMs without a window:
+
+| oracle model | schedule that equals it on all thirteen |
+|---|---|
+| `dmg` | DMG |
+| `mgb` | DMG, without the first-pixel rule for LCDC.1 (LCDC.0 and BGP keep it) |
+| `sgb` | as `mgb`, and the object planes' cut-offs one dot earlier (`S + 2` / `S + 4`) |
+| `cgb` | CGB |
+| `cgbe`, `agb` | CGB with BGP / OBP landing on `p + 0` |
+
+The `mgb` and `sgb` differences have no capture (the Open evidence row "SGB
+and MGB LCDC write arms"). The CPU CGB D pictures (`_cgb_d.png`, parked in
+the harness) are drawn by the `p + 0` palette schedule for twelve of the
+thirteen ROMs; `m3_scy_change_cgb_d.png` differs from the CPU CGB C picture
+in 6217 pixels and is not a one-dot difference.
+
+#### Corrections to the specification above
+
+Numbers are unchanged; three readings are.
+
+- **M10, "Read as landings".** A CGB write does not land a dot sooner in
+  double speed with the fetch a dot earlier: it lands on `p + 2` at both
+  speeds and the pipeline sits on the same `p`. Decided by the probes
+  (LCDC.1, LCDC.0 and LCDC.2 cut-offs equal at both speeds) and by every
+  `_ds` row having the single-speed cut-off.
+- **M10, the DMG's object planes** do not see a write a dot early. The DMG
+  landing is `p + 1` for them too; their latches close a dot later in the
+  step than the BG's (the netlist's level strobes). Same cut-offs
+  (`e - 3` / `e - 1`).
+- **M2.** "`H` at a tile-number read lies inside the tile then shifting
+  out" is now a number: `x0 + 1` on the DMG, `x0` on the CGB (above). The
+  two models differ in what a fine-scroll write after the hunt does.
+
+The DMG first pixel takes LCDC.1 like LCDC.0 on the blob (mealybug
+`m3_lcdc_obj_en_change{,_variant}` lines 17 and 22, an X = 2 object under a
+clear sampled on pixel 0's dot); M10's table had it for LCDC.0 and BGP only.
+
+#### Evidence classes
+
+- `_cgb04c.png`, `_cgb_c.png`: captures (timeline) and photographs.
+- `_dmg08.png`: drawn by the suite author's emulator, not captures
+  (timeline, "The `dmg08` palette references draw no blend").
+- `_dmg_blob.png`: screenshots of the mealybug author's emulator (README:
+  "which I believe to be correct"), with photographs of the console beside
+  them. There is a DMG-blob photograph of every ROM used here except
+  `m3_scx_high_5_bits` and `m3_scy_change`; the timeline read several of
+  them directly.
+
+So the DMG's LCDC.0-4, palette and hunt-value-0 cells have a photograph
+behind them, and the DMG's SCX-column, `H` and SCY cells rest on pictures
+no DMG photograph backs. DMG-blob photographs of `m3_scx_high_5_bits` and
+`m3_scy_change` would close that.
+
+#### Still open
+
+| behaviour | state | what would settle it |
+|---|---|---|
+| DMG hunt cut-off, `87 + v` or `88 + v` | oracle only for the choice | the capture named under "The hunt" |
+| CGB double speed LCDC.0, LCDC.1 (pixel), LCDC.2 (planes); CGB-mode LCDC.0 at either speed | oracle only | a CGB-mode build of mealybug `m3_lcdc_obj_en_change`, `m3_lcdc_obj_size_change` and a priority variant of `m3_lcdc_bg_en_change`, at both speeds, photographed |
+| MGB and SGB arms | oracle only | mealybug `m3_lcdc_obj_en_change` and `m3_lcdc_obj_size_change` photographed on those models |
+| DMG object low-plane latch, `S + 3` or `S + 4`; CGB object high-plane address, `S + 4` or `S + 5`; CGB double speed SCY high plane, `R + 2` or `R + 3` | two-sided at two dots; the netlist (DMG) and the step pattern (CGB) choose | an object-size / SCY write one dot off the ones captured |
+| the OAM-read dot of an object fetch; the aborted-object rule | not examined here | as the Open table above |
+| LCDC.2 → OAM-scan compare, `gambatte/dmgpalette_during_m3`, window rows | not re-bracketed with this model | the timeline's rows stand |
+| `m3_scy_change_cgb_d.png` | not reproduced by any schedule tried | whether the picture is of the same ROM build |
 
 ## Implementation (2026-12-07)
 

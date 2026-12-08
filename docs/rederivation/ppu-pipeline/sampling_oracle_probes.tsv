@@ -1,0 +1,62 @@
+# Oracle-side checks of the schedule model: the model frame against the oracle frame through obs_trace per-line
+# hashes (oprobe.py). Not hardware evidence. probe ROMs are built by probes_px.py / mkrom.py (mode-2 handler in a
+# NOP sled writing the listed registers); "offsets" lists the values for which every compared line is equal.
+kind	rom_or_probe	oracle_model	speed	writes	result
+rom	gambatte/scx_during_m3/old/scx_during_m3_1.gb	dmg	ss	43=00@46 43=60@82 43=C0@242	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_2.gb	dmg	ss	43=00@46 43=60@86 43=C0@238	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_3.gb	dmg	ss	43=00@46 43=60@90 43=C0@234	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_4.gb	dmg	ss	43=00@46 43=60@94 43=C0@230	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_1.gb	dmg	ss	43=03@46 43=60@82 43=C0@242	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_2.gb	dmg	ss	43=03@46 43=60@86 43=C0@238	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_3.gb	dmg	ss	43=03@46 43=60@90 43=C0@234	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_4.gb	dmg	ss	43=03@46 43=60@94 43=C0@230	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_5.gb	dmg	ss	43=03@46 43=60@98 43=C0@226	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_1.gb	dmg	ss	43=00@46 43=63@82 43=C0@242	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_2.gb	dmg	ss	43=00@46 43=63@86 43=C0@238	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_3.gb	dmg	ss	43=00@46 43=63@90 43=C0@234	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_4.gb	dmg	ss	43=00@46 43=63@94 43=C0@230	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_5.gb	dmg	ss	43=00@46 43=63@98 43=C0@226	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_ds_1.gbc	cgb	ds	43=00@23 43=60@85 43=C0@243	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_ds_2.gbc	cgb	ds	43=00@23 43=60@87 43=C0@241	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_ds_3.gbc	cgb	ds	43=00@23 43=60@89 43=C0@239	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_ds_4.gbc	cgb	ds	43=00@23 43=60@91 43=C0@237	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_ds_5.gbc	cgb	ds	43=00@23 43=60@93 43=C0@235	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_ds_6.gbc	cgb	ds	43=00@23 43=60@95 43=C0@233	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/scx_during_m3_ds_7.gbc	cgb	ds	43=00@23 43=60@97 43=C0@231	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_1.gbc	cgb	ds	43=03@23 43=60@85 43=C0@243	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_2.gbc	cgb	ds	43=03@23 43=60@87 43=C0@241	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_3.gbc	cgb	ds	43=03@23 43=60@89 43=C0@239	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_4.gbc	cgb	ds	43=03@23 43=60@91 43=C0@237	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_5.gbc	cgb	ds	43=03@23 43=60@93 43=C0@235	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_6.gbc	cgb	ds	43=03@23 43=60@95 43=C0@233	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/offset_3/scx_during_m3_ds_7.gbc	cgb	ds	43=03@23 43=60@97 43=C0@231	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_ds_1.gbc	cgb	ds	43=00@23 43=63@85 43=C0@241	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_ds_2.gbc	cgb	ds	43=00@23 43=63@87 43=C0@239	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_ds_3.gbc	cgb	ds	43=00@23 43=63@89 43=C0@237	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_ds_4.gbc	cgb	ds	43=00@23 43=63@91 43=C0@235	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_ds_5.gbc	cgb	ds	43=00@23 43=63@93 43=C0@233	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_ds_6.gbc	cgb	ds	43=00@23 43=63@95 43=C0@231	equal on 144 lines (0 differ)
+rom	gambatte/scx_during_m3/old/revoffset_3/scx_during_m3_ds_7.gbc	cgb	ds	43=00@23 43=63@97 43=C0@229	equal on 144 lines (0 differ)
+probe	sanity (SCX write)	dmg	ss	43=00@62 43=35@106	equal on 144 lines
+probe	sanity (SCX write)	cgb	ss	43=00@62 43=35@106	equal on 144 lines
+probe	sanity (SCX write)	cgb	ds	43=00@61 43=35@105	equal on 144 lines
+probe	hunt: 8 objects at X=0 (lines 0-63), SCX 3 then 0	dmg	ss	43=03@62 43=00@102	hunt offset: equal for 2 and 3; 63 lines differ for 0 and 1
+probe	hunt: same	dmg	ss	43=03@62 43=00@98	hunt offset: equal for 2, 3; 1 line (line 0) differs for 0, 1
+probe	hunt: same	dmg	ss	43=03@62 43=00@106	equal for 0..3
+probe	hunt: same	cgb	ss	43=03@62 43=00@102	hunt offset: equal for 2 and 3; 63 lines differ for 0 and 1
+probe	LCDC.1 at the pixel: 10 objects X=40..49	cgb	ds	40=91@141 40=93@171	l1px offset: equal for 2 only (0..4 tried)
+probe	LCDC.1 at the pixel: same	cgb	ds	40=91@143 40=93@173	l1px offset: equal for 2 only
+probe	LCDC.1 at the pixel: same	cgb	ss	40=91@142 40=93@174	l1px offset: equal for 2 only
+probe	LCDC.1 at the pixel: same	dmg	ss	40=91@142 40=93@174	l1px offset: equal for 1 only
+probe	LCDC.0 (CGB mode, objects behind the BG)	cgb	ds	40=92@141 40=93@171	l0 offset: equal for 2 only
+probe	LCDC.0: same	cgb	ds	40=92@143 40=93@173	l0 offset: equal for 2 only
+probe	LCDC.0: same	cgb	ss	40=92@142 40=93@174	l0 offset: equal for 2 only
+probe	LCDC.2 to object planes: 10 objects X=43..52, 8x8 to 8x16	cgb	ds	40=97@133 / @135 / @137 (40=93 30 dots on)	(low, high) address dots after the fetch start with offset 2: {(1|2, 3..7)} / {(2, 3|4)} / {(1|2, 4)}: (2, 4)
+probe	LCDC.2 to object planes: same	cgb	ss	40=97@134 / @138	(2, 4) in both sets
+probe	LCDC.2 to object planes: same	dmg	ss	40=97@134 / @138	latch dots with offset 1: (4, 5|6|7) in both sets
+models	mealybug m3_{scx_low_3_bits,scx_high_5_bits,scy_change,lcdc_bg_map_change,lcdc_tile_sel_change,lcdc_bg_en_change,lcdc_obj_en_change{,_variant},lcdc_obj_size_change{,_scx},bgp_change{,_sprites},obp0_change}	dmg	ss		DMG schedule: 13 of 13 equal
+models	same 13 ROMs	cgb	ss		CGB schedule: 13 of 13 equal
+models	same 13 ROMs	mgb	ss		DMG schedule: 11 equal; lcdc_obj_en_change{,_variant} differ on lines 17, 22; all 13 equal with no first-pixel rule for LCDC.1
+models	same 13 ROMs	sgb	ss		as mgb, and lcdc_obj_size_change{,_scx} differ; all 13 equal with the object plane latches one dot earlier (low on the 3rd or 4th dot, high on the 5th, offset 1)
+models	same 13 ROMs	cgbe	ss		CGB schedule with palette offset 0 (BGP, OBP): 13 of 13 equal; with offset 1 four differ
+models	same 13 ROMs	agb	ss		CGB schedule with palette offset 0: 13 of 13 equal

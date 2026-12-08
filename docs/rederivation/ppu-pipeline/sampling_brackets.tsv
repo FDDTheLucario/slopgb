@@ -1,0 +1,63 @@
+# For each register -> consumer offset D of the schedule: the picture rows that the model no longer draws when D
+# is one lower / one higher, every other offset at its schedule value (brackets_all.py). D: a write sampled at p
+# is seen by a consumer acting on dot d iff p + D <= d. A count of 0 means that side is not bracketed by this group.
+# groups: scx (gambatte scx_during_m3 + mealybug m3_scx*), scy, l3 (bgtilemap), l4 (bgtiledata), *_mb mealybug only.
+model	speed	group	offset	schedule_value	rows	rows_failing_at_schedule	fail_at_minus_1	first_rows_minus_1	fail_at_plus_1	first_rows_plus_1
+dmg	ss	scx	hunt	2	44	0	0	(1 also draws every row; 0 excluded by scx_0761c0/scx_during_m3_2 scx_0761c0/scx_during_m3_3)	6	scx_0360c0/scx_during_m3_2 scx_0360c0/scx_during_m3_3 scx_0367c0/scx_during_m3_2
+dmg	ss	scx	col	1	44	0	34	scx_0060c0/scx_during_m3_2 scx_0060c0/scx_during_m3_3 scx_0060c0/scx_during_m3_4	2	scx_during_m3/scx_during_m3_spx2 ppu/m3_scx_high_5_bits
+dmg	ss	scx	dH	0	44	0	5	scx_0761c0/scx_during_m3_2 scx_0761c0/scx_during_m3_3 scx_0761c0/scx_during_m3_4	2	scx_during_m3/scx2_scx0_during_m3_1 ppu/m3_scx_high_5_bits
+cgb	ss	scx	hunt	2	45	0	0	(1 also draws every row; 0 excluded by scx_0761c0/scx_during_m3_2 scx_0761c0/scx_during_m3_3)	6	scx_0360c0/scx_during_m3_2 scx_0360c0/scx_during_m3_3 scx_0367c0/scx_during_m3_2
+cgb	ss	scx	col	2	45	0	2	scx_during_m3/scx_during_m3_spx1 ppu/m3_scx_high_5_bits	1	scx_during_m3/scx_during_m3_spx0
+cgb	ss	scx	dH	0	45	0	43	scx_0060c0/scx_during_m3_1 scx_0060c0/scx_during_m3_2 scx_0060c0/scx_during_m3_3	7	scx_0761c0/scx_during_m3_1 scx_0761c0/scx_during_m3_2 scx_0761c0/scx_during_m3_3
+cgb	ds	scx	hunt	2	51	0	8	scx_0360c0/scx_during_m3_ds_3 scx_0360c0/scx_during_m3_ds_4 scx_0367c0/scx_during_m3_ds_3	3	scx_0063c0/scx_during_m3_ds_1 scx_0063c0/scx_during_m3_ds_2 scx_0360c0/scx_during_m3_ds_2
+cgb	ds	scx	col	2	51	0	2	scx_during_m3/scx_attrib_during_m3_spx2_ds scx_during_m3/scx_during_m3_spx2_ds	49	scx_0060c0/scx_during_m3_ds_2 scx_0060c0/scx_during_m3_ds_3 scx_0060c0/scx_during_m3_ds_4
+cgb	ds	scx	dH	0	51	0	42	scx_0060c0/scx_during_m3_ds_1 scx_0060c0/scx_during_m3_ds_2 scx_0060c0/scx_during_m3_ds_3	5	scx_0761c0/scx_during_m3_ds_1 scx_0761c0/scx_during_m3_ds_2 scx_0761c0/scx_during_m3_ds_3
+dmg	ss	scy	scy_map	1	24	0	23	scx3/scy_during_m3_1 scx3/scy_during_m3_2 scx3/scy_during_m3_3	3	scy/scy_during_m3_spx0A_1 scy/scy_during_m3_spx0A_2 scy/scy_during_m3_spx0A_3
+dmg	ss	scy	scy_lo	1	24	0	1	scy/scy_during_m3_spx09_2	0	
+dmg	ss	scy	scy_hi	1	24	0	2	scy/scy_during_m3_spx09_2 scy/scy_during_m3_spx0A_2	1	scy/scy_during_m3_spx0A_2
+cgb	ss	scy	scy_map	2	28	0	4	scy/scy_during_m3_spx09_1 scy/scy_during_m3_spx09_2 scy/scy_during_m3_spx09_3	4	scy/scy_during_m3_spx08_1 scy/scy_during_m3_spx08_2 scy/scy_during_m3_spx08_3
+cgb	ss	scy	scy_lo	2	28	0	14	scx3/scy_during_m3_2 scx3/scy_during_m3_4 scx3/scy_during_m3_6	2	scy/scy_during_m3_spx0A_1 scy/scy_during_m3_spx0A_3
+cgb	ss	scy	scy_hi	2	28	0	0		2	scy/scy_during_m3_spx08_2 scy/scy_during_m3_spx08_4
+cgb	ds	scy	scy_map	2	15	0	2	scy/scy_during_m3_spx08_ds_1 scy/scy_during_m3_spx08_ds_2	9	scy/scy_during_m3_ds_2 scy/scy_during_m3_ds_5 scy/scy_during_m3_ds_6
+cgb	ds	scy	scy_lo	2	15	0	1	scy/scy_during_m3_spx08_ds_4	1	scy/scy_during_m3_spx09_ds_1
+cgb	ds	scy	scy_hi	2	15	0	0		5	scy/scy_during_m3_ds_3 scy/scy_during_m3_ds_7 scy/scy_during_m3_spx08_ds_1
+dmg	ss	l3	l3	1	16	0	16	bgtilemap/bgtilemap_spx08_1 bgtilemap/bgtilemap_spx08_2 bgtilemap/bgtilemap_spx08_3	4	bgtilemap/bgtilemap_spx0A_1 bgtilemap/bgtilemap_spx0A_2 bgtilemap/bgtilemap_spx0A_3
+cgb	ss	l3	l3	2	16	0	4	bgtilemap/bgtilemap_spx09_1 bgtilemap/bgtilemap_spx09_2 bgtilemap/bgtilemap_spx09_3	4	bgtilemap/bgtilemap_spx08_1 bgtilemap/bgtilemap_spx08_2 bgtilemap/bgtilemap_spx08_3
+cgb	ds	l3	l3	2	8	0	4	bgtilemap/bgtilemap_spx08_ds_1 bgtilemap/bgtilemap_spx08_ds_2 bgtilemap/bgtilemap_spx08_ds_3	4	bgtilemap/bgtilemap_spx08_ds_1 bgtilemap/bgtilemap_spx08_ds_4 bgtilemap/bgtilemap_spx09_ds_1
+dmg	ss	l4	l4_lo	1	16	0	4	bgtiledata/bgtiledata_spx09_1 bgtiledata/bgtiledata_spx09_2 bgtiledata/bgtiledata_spx09_3	0	
+dmg	ss	l4	l4_hi	1	16	0	8	bgtiledata/bgtiledata_spx09_1 bgtiledata/bgtiledata_spx09_2 bgtiledata/bgtiledata_spx09_3	4	bgtiledata/bgtiledata_spx0A_1 bgtiledata/bgtiledata_spx0A_2 bgtiledata/bgtiledata_spx0A_3
+cgb	ss	l4	l4_lo	2	12	0	4	bgtiledata/bgtiledata_spx08_1 bgtiledata/bgtiledata_spx08_2 bgtiledata/bgtiledata_spx08_3	6	bgtiledata/bgtiledata_spx08_1 bgtiledata/bgtiledata_spx08_2 bgtiledata/bgtiledata_spx08_3
+cgb	ss	l4	l4_hi	2	12	0	0		4	bgtiledata/bgtiledata_spx08_2 bgtiledata/bgtiledata_spx08_4 bgtiledata/bgtiledata_spx09_1
+cgb	ds	l4	l4_lo	2	6	0	4	bgtiledata/bgtiledata_spx08_ds_4 bgtiledata/bgtiledata_spx09_ds_1 bgtiledata/bgtiledata_spx09_ds_3	3	bgtiledata/bgtiledata_spx08_ds_3 bgtiledata/bgtiledata_spx08_ds_4 bgtiledata/bgtiledata_spx09_ds_4
+cgb	ds	l4	l4_hi	2	6	0	3	bgtiledata/bgtiledata_spx08_ds_3 bgtiledata/bgtiledata_spx09_ds_1 bgtiledata/bgtiledata_spx09_ds_3	2	bgtiledata/bgtiledata_spx08_ds_3 bgtiledata/bgtiledata_spx09_ds_1
+dmg	ss	scy_mb	scy_map	1	1	0	1	ppu/m3_scy_change	1	ppu/m3_scy_change
+dmg	ss	scy_mb	scy_lo	1	1	0	1	ppu/m3_scy_change	1	ppu/m3_scy_change
+dmg	ss	scy_mb	scy_hi	1	1	0	0		0	
+cgb	ss	scy_mb	scy_map	2	2	0	1	ppu/m3_scy_change	1	ppu/m3_scy_change
+cgb	ss	scy_mb	scy_lo	2	2	0	2	ppu/m3_scy_change ppu/m3_scy_change2	2	ppu/m3_scy_change ppu/m3_scy_change2
+cgb	ss	scy_mb	scy_hi	2	2	0	2	ppu/m3_scy_change ppu/m3_scy_change2	2	ppu/m3_scy_change ppu/m3_scy_change2
+dmg	ss	l3_mb	l3	1	1	0	1	ppu/m3_lcdc_bg_map_change	1	ppu/m3_lcdc_bg_map_change
+cgb	ss	l3_mb	l3	2	2	0	2	ppu/m3_lcdc_bg_map_change ppu/m3_lcdc_bg_map_change2	2	ppu/m3_lcdc_bg_map_change ppu/m3_lcdc_bg_map_change2
+dmg	ss	l4_mb	l4_lo	1	1	0	1	ppu/m3_lcdc_tile_sel_change	1	ppu/m3_lcdc_tile_sel_change
+dmg	ss	l4_mb	l4_hi	1	1	0	0		0	
+cgb	ss	l4_mb	l4_lo	2	2	0	2	ppu/m3_lcdc_tile_sel_change ppu/m3_lcdc_tile_sel_change2	2	ppu/m3_lcdc_tile_sel_change ppu/m3_lcdc_tile_sel_change2
+cgb	ss	l4_mb	l4_hi	2	2	0	2	ppu/m3_lcdc_tile_sel_change ppu/m3_lcdc_tile_sel_change2	2	ppu/m3_lcdc_tile_sel_change ppu/m3_lcdc_tile_sel_change2
+dmg	ss	l0	l0	1	1	0	1	ppu/m3_lcdc_bg_en_change	1	ppu/m3_lcdc_bg_en_change
+dmg	ss	l0	px0	1	1	0	1	ppu/m3_lcdc_bg_en_change	1	ppu/m3_lcdc_bg_en_change
+cgb	ss	l0	l0	2	2	0	2	ppu/m3_lcdc_bg_en_change ppu/m3_lcdc_bg_en_change2	2	ppu/m3_lcdc_bg_en_change ppu/m3_lcdc_bg_en_change2
+cgb	ss	l0	px0	0	2	0	1	ppu/m3_lcdc_bg_en_change	1	ppu/m3_lcdc_bg_en_change
+dmg	ss	pal	pal	1	3	0	2	ppu/m3_bgp_change ppu/m3_bgp_change_sprites	2	ppu/m3_bgp_change ppu/m3_bgp_change_sprites
+dmg	ss	pal	obp	1	3	0	0		0	
+dmg	ss	pal	palor	0	3	0	3	ppu/m3_bgp_change ppu/m3_bgp_change_sprites ppu/m3_obp0_change	3	ppu/m3_bgp_change ppu/m3_bgp_change_sprites ppu/m3_obp0_change
+cgb	ss	pal	pal	1	3	0	2	ppu/m3_bgp_change ppu/m3_bgp_change_sprites	2	ppu/m3_bgp_change ppu/m3_bgp_change_sprites
+cgb	ss	pal	obp	1	3	0	1	ppu/m3_obp0_change	1	ppu/m3_obp0_change
+dmg	ss	l1	l1	0	2	0	2	ppu/m3_lcdc_obj_en_change ppu/m3_lcdc_obj_en_change_variant	1	ppu/m3_lcdc_obj_en_change_variant
+dmg	ss	l1	l1px	1	2	0	2	ppu/m3_lcdc_obj_en_change ppu/m3_lcdc_obj_en_change_variant	2	ppu/m3_lcdc_obj_en_change ppu/m3_lcdc_obj_en_change_variant
+cgb	ss	l1	l1	0	2	0	0		0	
+cgb	ss	l1	l1px	2	2	0	2	ppu/m3_lcdc_obj_en_change ppu/m3_lcdc_obj_en_change_variant	2	ppu/m3_lcdc_obj_en_change ppu/m3_lcdc_obj_en_change_variant
+dmg	ss	l2	l2	1	2	0	2	ppu/m3_lcdc_obj_size_change ppu/m3_lcdc_obj_size_change_scx	2	ppu/m3_lcdc_obj_size_change ppu/m3_lcdc_obj_size_change_scx
+dmg	ss	l2	obj_lo	4	2	0	0		1	ppu/m3_lcdc_obj_size_change
+dmg	ss	l2	obj_hi	6	2	0	2	ppu/m3_lcdc_obj_size_change ppu/m3_lcdc_obj_size_change_scx	2	ppu/m3_lcdc_obj_size_change ppu/m3_lcdc_obj_size_change_scx
+cgb	ss	l2	l2	2	2	0	1	ppu/m3_lcdc_obj_size_change_scx	2	ppu/m3_lcdc_obj_size_change ppu/m3_lcdc_obj_size_change_scx
+cgb	ss	l2	obj_lo	2	2	0	2	ppu/m3_lcdc_obj_size_change ppu/m3_lcdc_obj_size_change_scx	1	ppu/m3_lcdc_obj_size_change_scx
+cgb	ss	l2	obj_hi	4	2	0	2	ppu/m3_lcdc_obj_size_change ppu/m3_lcdc_obj_size_change_scx	0	
