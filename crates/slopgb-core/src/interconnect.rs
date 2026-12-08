@@ -111,10 +111,6 @@ pub struct Interconnect {
     ie: u8,
     /// The acknowledge, halt-wake, write-commit and speed-switch state
     /// ([`IrqHaltStop`]).
-    #[expect(
-        dead_code,
-        reason = "rederive: interrupts-halt-stop, read once the entry points are implemented"
-    )]
     irq: IrqHaltStop,
     /// FF46 readback is simply the last written value
     /// (acceptance/oam_dma/reg_read).

@@ -141,6 +141,9 @@ fn park_before_oam_row(b: &mut Interconnect, row: u8) {
 #[path = "interconnect_tests/boot.rs"]
 mod boot;
 
+#[path = "interconnect_tests/halt_entry.rs"]
+mod halt_entry;
+
 #[path = "interconnect_tests/hdma.rs"]
 mod hdma;
 

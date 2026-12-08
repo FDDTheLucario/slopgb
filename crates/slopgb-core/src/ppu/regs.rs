@@ -220,6 +220,7 @@ impl Ppu {
             self.line = 0;
             self.dot = 0;
             self.ly = 0;
+            self.lcd_half_dots = 0;
             self.glitch_line = true;
             // Hardware keeps the panel blank for the whole first frame
             // after enabling (see `frame_skip`).

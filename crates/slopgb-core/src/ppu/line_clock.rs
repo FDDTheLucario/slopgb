@@ -369,13 +369,6 @@ impl Ppu {
     ///   one sample, `p = 257`; `..._lcdoff_nop_..._scx1_1` / `scx4_2` (14
     ///   dots) read mode 3 at SCX 1 and, four dots on, mode 0 at SCX 4:
     ///   `p = 255, 259`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
-        )
-    )]
     pub(crate) fn derived_switch_hd(&self, entering: bool) -> Option<i8> {
         self.enabled.then_some(if entering { 4 } else { -2 })
     }

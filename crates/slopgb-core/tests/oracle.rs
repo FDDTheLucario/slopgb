@@ -560,6 +560,160 @@ fn fuzz_rom(seed: u64, regs: &[u8], writes: usize) -> Vec<u8> {
     rom
 }
 
+/// Frames per interrupt / HALT / STOP case: two speed switches and their
+/// LCD-off variants fit in it.
+const IRQ_FRAMES: u32 = 30;
+
+/// The interrupts / HALT / STOP plan's corpus
+/// (docs/rederivation/interrupts-halt-stop.md §Acceptance): the gambatte
+/// `halt`, `irq_precedence`, `lcdirq_precedence`, `speedchange`, `lcd_offset`,
+/// `tima` and `serial` ROMs, mooneye's interrupt, HALT, EI / DI and
+/// interrupt-timing tests, gbmicrotest `int_*` and `halt_*`, and age
+/// `speed-switch` and `halt`, on every model. `SLOPGB_ORACLE_FILTER` keeps
+/// the ROMs whose path contains it.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_irq_halt_stop() {
+    let Some(root) = corpus_root() else { return };
+    let filter = std::env::var("SLOPGB_ORACLE_FILTER").unwrap_or_default();
+    let list = |dir: &str, pick: fn(&str) -> bool| -> Vec<PathBuf> {
+        std::fs::read_dir(root.join(dir))
+            .map(|d| {
+                d.filter_map(|e| e.ok().map(|e| e.path()))
+                    .filter(|p| p.file_name().is_some_and(|n| pick(&n.to_string_lossy())))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let rom = |n: &str| n.ends_with(".gb") || n.ends_with(".gbc");
+    let mut roms = Vec::new();
+    for dir in [
+        "halt",
+        "irq_precedence",
+        "lcdirq_precedence",
+        "speedchange",
+        "lcd_offset",
+        "tima",
+        "serial",
+    ] {
+        roms.extend(list(&format!("gambatte/{dir}"), rom));
+    }
+    roms.extend(list("mooneye-test-suite/acceptance", |n| {
+        ["halt_", "ei_", "di_", "rapid_di_ei", "intr_timing", "reti"]
+            .iter()
+            .any(|p| n.starts_with(p))
+            && n.ends_with(".gb")
+    }));
+    roms.extend(list("mooneye-test-suite/acceptance/interrupts", rom));
+    roms.extend(list("gbmicrotest", |n| {
+        (n.starts_with("int_") || n.starts_with("halt_")) && n.ends_with(".gb")
+    }));
+    for dir in ["speed-switch", "speed-switch/caution", "halt"] {
+        roms.extend(list(&format!("age-test-roms/{dir}"), rom));
+    }
+    roms.retain(|p| p.to_string_lossy().contains(&filter));
+    roms.sort();
+    assert!(!roms.is_empty(), "no ROM matched");
+    check_all(roms.iter(), |rom, model| {
+        compare_frames(rom, model, IRQ_FRAMES)
+    });
+}
+
+/// Interrupt fuzz programs per run (`SLOPGB_IRQ_FUZZ=<n>` overrides).
+const IRQ_FUZZ_PROGRAMS: u64 = 16;
+
+/// The interrupts / HALT / STOP plan's fuzzer: [`irq_fuzz_rom`] programs on
+/// every model, against the oracle, with CGB features off and on.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_irq_fuzz() {
+    let n = std::env::var("SLOPGB_IRQ_FUZZ")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(IRQ_FUZZ_PROGRAMS);
+    let dir = std::env::temp_dir().join(format!("slopgb-irq-fuzz-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fuzz ROM dir");
+    let roms: Vec<PathBuf> = (0..n)
+        .flat_map(|seed| [false, true].map(|cgb| (seed, cgb)))
+        .map(|(seed, cgb)| {
+            let path = dir.join(format!("irq_seed{seed}_{}.gbc", u8::from(cgb)));
+            std::fs::write(&path, irq_fuzz_rom(seed, cgb)).expect("write a fuzz ROM");
+            path
+        })
+        .collect();
+    check_all(roms.iter(), |rom, model| compare_frames(rom, model, 20));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A program of 150 random steps against the interrupt sources: IE, IF, STAT,
+/// LYC, TAC, TIMA, TMA and DIV writes, EI / DI, HALTs with a wake source
+/// armed, speed switches (CGB features on), LCD off / on, SCX and delay
+/// loops. Each handler records IF and STAT in WRAM and returns with RETI.
+fn irq_fuzz_rom(seed: u64, cgb: bool) -> Vec<u8> {
+    let mut rng = Rng((seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(cgb)) | 1);
+    let mut rom = vec![0; 0x8000];
+    for (i, vector) in [0x40u16, 0x48, 0x50, 0x58, 0x60].into_iter().enumerate() {
+        let handler = 0x70 + 0x10 * i;
+        let v = usize::from(vector);
+        rom[v..v + 3].copy_from_slice(&[0xC3, handler as u8, 0x00]); // jp handler
+        // push af ; ldh a,(0F) ; ld (hl+),a ; ld a,h ; and 1F ; or C0 ; ld h,a
+        // ldh a,(41) ; ld (hl+),a ; pop af ; reti
+        rom[handler..handler + 15].copy_from_slice(&[
+            0xF5, 0xF0, 0x0F, 0x22, 0x7C, 0xE6, 0x1F, 0xF6, 0xC0, 0x67, 0xF0, 0x41, 0x22, 0xF1,
+            0xD9,
+        ]);
+    }
+    rom[0x100..0x104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]); // nop ; jp $0150
+    if cgb {
+        rom[0x143] = 0x80;
+    }
+    let below = |rng: &mut Rng, n: u64| rng_below(rng, n) as u8;
+    let mut p = vec![0xF3, 0x31, 0xFE, 0xFF, 0x21, 0x00, 0xC0]; // di ; ld sp ; ld hl,$C000
+    let w = |p: &mut Vec<u8>, reg: u8, v: u8| p.extend([0x3E, v, 0xE0, reg]);
+    let tac = 0x05 | below(&mut rng, 4);
+    w(&mut p, 0x07, tac);
+    for _ in 0..150 {
+        match rng_below(&mut rng, 40) {
+            0..=3 => w(&mut p, 0xFF, below(&mut rng, 32)),
+            4..=7 => w(&mut p, 0x0F, below(&mut rng, 32)),
+            8..=10 => w(&mut p, 0x41, below(&mut rng, 256)),
+            11..=12 => w(&mut p, 0x45, below(&mut rng, 154)),
+            13..=14 => w(&mut p, 0x07, 0x04 | below(&mut rng, 4)),
+            15..=16 => w(&mut p, 0x05, 0xF0 | below(&mut rng, 16)),
+            17 => w(&mut p, 0x06, 0xF0 | below(&mut rng, 16)),
+            18 => w(&mut p, 0x04, 0),
+            19..=20 => p.push(0xFB), // ei
+            21 => p.push(0xF3),      // di
+            22..=26 => {
+                // HALT with the timer armed to wake it.
+                w(&mut p, 0xFF, 0x04 | below(&mut rng, 32));
+                w(&mut p, 0x07, 0x04 | below(&mut rng, 4));
+                p.extend(std::iter::repeat_n(0x00, usize::from(below(&mut rng, 3))));
+                p.extend([0x76, [0x00, 0x3C, 0x04][usize::from(below(&mut rng, 3))]]);
+            }
+            27..=28 if cgb => {
+                w(&mut p, 0x4D, 1);
+                p.extend(std::iter::repeat_n(0x00, usize::from(below(&mut rng, 2))));
+                p.extend([0x10, [0x00, 0x3C][usize::from(below(&mut rng, 2))]]); // stop
+            }
+            29 => w(
+                &mut p,
+                0x40,
+                [0x00, 0x91, 0x91][usize::from(below(&mut rng, 3))],
+            ),
+            30 => w(&mut p, 0x43, below(&mut rng, 8)),
+            31..=32 => p.extend([0x06, below(&mut rng, 256), 0x05, 0x20, 0xFD]),
+            _ => p.extend(std::iter::repeat_n(
+                0x00,
+                1 + usize::from(below(&mut rng, 4)),
+            )),
+        }
+    }
+    p.extend([0xF3, 0x3E, 0x91, 0xE0, 0x40, 0x18, 0xFE]); // di ; LCD on ; jr -2
+    rom[0x150..0x150 + p.len()].copy_from_slice(&p);
+    rom
+}
+
 /// xorshift64*, as `tests/fuzz.rs`.
 struct Rng(u64);
 

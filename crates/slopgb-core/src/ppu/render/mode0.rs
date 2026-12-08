@@ -105,6 +105,13 @@ impl Ppu {
         self.projection(true)
     }
 
+    /// The mode-0 interrupt's projection `(proj, lead)`: it rises on the
+    /// dot where `proj <= lead` plus one in double speed
+    /// ([`Self::m0_flip_events`]).
+    pub(in crate::ppu) fn irq_projection(&self) -> (u16, u16) {
+        self.projection(false)
+    }
+
     /// [`Self::flip_projection`], with or without the fetches of objects
     /// still ahead on the last pixel position (X 167), which the mode-0
     /// interrupt does not wait for (`Ppu::m0_flip_events`).

@@ -211,3 +211,108 @@ fn pending_irq_speed_switch_div_reset_survives_a_save_state() {
     ticks(&mut c, 2);
     assert_eq!(c.timer.div_counter(), 0);
 }
+
+/// A switch with nothing pending: `F+1` at the old speed, then 2^15 machine
+/// M-cycles of pause (2^17 divider counts), entering with its first M-cycle
+/// still at single speed. With the LCD on, entering, the PPU and the cycle
+/// count take 2 more dots at the release (`Ppu::derived_switch_hd`); with it
+/// off, leaving realigns the CPU by 1 or 3 dots (oracle only). The divider
+/// then reads as if cleared in the M-cycle before the first fetch
+/// (`speedchange{,2}_div_{1,2}`).
+#[test]
+fn the_speed_switch_pause_lasts_2_pow_17_divider_counts() {
+    for lcd_on in [false, true] {
+        let mut b = ic_cgb_mode();
+        if lcd_on {
+            b.write(0xFF40, 0x91);
+        }
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, false));
+        let entering = 4 + 4 + 32767 * 2 + if lcd_on { 2 } else { 0 };
+        assert_eq!(b.cycles() - c0, entering, "entering, LCD on {lcd_on}");
+        assert_eq!(
+            b.timer.div_counter(),
+            0,
+            "the divider wrapped at the release"
+        );
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, false));
+        let leaving = b.cycles() - c0;
+        if lcd_on {
+            assert_eq!(leaving, 4 + 32768 * 4, "leaving, LCD on");
+        } else {
+            assert!([4 + 32768 * 4 + 1, 4 + 32768 * 4 + 3].contains(&leaving));
+        }
+    }
+}
+
+/// Leaving double speed with the LCD off realigns the CPU by 3 dots when
+/// the PPU's half-dot count since the LCD was enabled reads 4, else by 1,
+/// and every switch but an LCD-on leave moves that count by 4 (oracle only:
+/// the LCD enable re-anchors the PPU, so no row sees it).
+#[test]
+fn an_lcd_off_leave_realigns_by_the_half_dot_count() {
+    for count in 0..8u8 {
+        let mut b = ic_cgb_mode();
+        b.write(0xFF4D, 0x01);
+        assert!(b.stop(0x0000, false));
+        b.ppu.set_lcd_half_dots(count);
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, false));
+        let realign = if count == 4 { 3 } else { 1 };
+        assert_eq!(b.cycles() - c0, 4 + 32768 * 4 + realign, "count {count}");
+        assert_eq!(b.ppu.lcd_half_dots(), (count + 4) & 7, "count {count}");
+    }
+}
+
+/// An immediate switch on CPU CGB E and the AGB holds one extra new-speed
+/// M-cycle inside STOP (age `caution/spsw-interrupts-cgbE`; the AGB as the
+/// oracle has it).
+#[test]
+fn an_immediate_switch_takes_one_extra_m_cycle_on_later_revisions() {
+    for (model, cost) in [(Model::Cgb, 0), (Model::CgbE, 2), (Model::Agb, 2)] {
+        let mut b = ic_cgb_mode_on(model);
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, true));
+        assert_eq!(b.cycles() - c0, cost, "{model:?}");
+    }
+}
+
+/// The pause ends in the M-cycle whose tick raises `IE AND IF`, with no
+/// wake lag (age `caution/spsw-interrupts` timer cases; oracle only to the
+/// M-cycle).
+#[test]
+fn the_pause_ends_on_the_rise_itself() {
+    let mut b = ic_cgb_mode();
+    b.write(0xFFFF, 0x04);
+    b.write(0xFF07, 0x05);
+    b.write(0xFF05, 0xF0);
+    b.write(0xFF4D, 0x01);
+    assert!(b.stop(0x0000, false));
+    assert_eq!(b.pending(), 0x04);
+    assert_eq!(
+        b.pending_halt_wake(),
+        0,
+        "the bit rose in the pause's last M-cycle"
+    );
+}
+
+/// v36-v38 streams carry the HBlank-DMA gate and the deferred divider clear
+/// in bytes 2 and 3 of their seven-byte block: the gate goes to the VRAM DMA
+/// engine's unheld-HALT countdown; the rest is dropped.
+#[test]
+fn a_v36_block_keeps_the_gate_and_the_deferred_clear() {
+    let old = [0x00, 0x80, 0x01, 0x02, 0x04, 0x00, 0x00];
+    let mut b = ic_cgb_mode();
+    let mut r = crate::state::Reader::new(&old);
+    r.set_version(36);
+    b.read_irq_halt_stop_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    assert_eq!(b.vram_dma.unheld_halt, 1);
+    ticks(&mut b, 2);
+    assert_eq!(b.timer.div_counter(), 0, "the clear landed");
+}

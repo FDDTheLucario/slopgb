@@ -24,18 +24,23 @@ fn an_lcd_off_match_lands_on_the_latch_and_the_stat_line() {
     }
 }
 
-/// A v39 block round-trips at v39 and reads whole; a v38 one carries one
-/// more byte, the VRAM DMA engine's retired PPU byte.
+/// The current block round-trips at the current version and reads whole.
+/// (The v36-v39 block, two bytes longer, and v38's, one more still with the
+/// VRAM DMA engine's retired PPU byte, are pinned by the `v36` to `v39`
+/// fixtures of `tests/savestate_migration.rs`.)
 #[test]
 fn the_current_block_round_trips() {
     for model in [Model::Dmg, Model::Cgb] {
+        let mut ppu = Ppu::new(model);
+        ppu.lcd_half_dots = 6;
         let mut w = Writer::new();
-        Ppu::new(model).write_state(&mut w);
+        ppu.write_state(&mut w);
         let bytes = w.into_vec();
         let mut p = Ppu::new(model);
         let mut r = Reader::new(&bytes);
-        r.set_version(39);
+        r.set_version(crate::STATE_VERSION);
         p.read_state(&mut r).unwrap();
         assert_eq!(r.remaining(), 0, "{model:?}: the whole block is read");
+        assert_eq!(p.lcd_half_dots, 6, "{model:?}: the LCD half-dot count");
     }
 }

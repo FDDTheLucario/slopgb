@@ -41,6 +41,7 @@ impl Ppu {
             line: 0,
             dot: 0,
             dhalf: 0,
+            lcd_half_dots: 0,
             glitch_line: false,
             frame_skip: false,
             pending_if: 0,
@@ -192,6 +193,9 @@ impl Ppu {
     /// known line/dot.) Returns the IF bits produced (0 on the non-completing
     /// half).
     pub(crate) fn tick_half(&mut self) -> u8 {
+        if self.enabled {
+            self.lcd_half_dots = (self.lcd_half_dots + 1) & 7;
+        }
         if self.dhalf == 0 {
             self.dhalf = 1;
             // The odd half-dot's position; the even one is taken by `tick`.

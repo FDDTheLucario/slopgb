@@ -221,6 +221,9 @@ impl Ppu {
             false
         };
         self.pending_if = r.u8()?;
+        if (36..40).contains(&r.version()) {
+            r.skip(1)?; // retired: a halt-mask flag of the IF group
+        }
         if r.version() <= 18 {
             r.skip(1)?; // the retired late STAT flag
         }
@@ -251,6 +254,9 @@ impl Ppu {
             }
             self.stat_update.read_state(r)?;
             self.lyc_interrupt_line = r.bool()?;
+            if (36..40).contains(&r.version()) {
+                r.skip(1)?; // retired: a halt-mask flag of the STAT engine
+            }
         }
         if (2..=5).contains(&r.version()) {
             r.skip(2)?; // two retired clock-mode flags
@@ -430,20 +436,24 @@ impl Ppu {
         Ok(())
     }
 
-    /// The acknowledge, halt and speed-switch portion of the PPU's save-state
-    /// stream, between `dhalf` and the retired `lcd_shift_dots` bytes: the
-    /// PPU state the interrupts/halt/STOP rederivation
-    /// (docs/rederivation/interrupts-halt-stop.md) keeps here, replacing
-    /// three removed flag and phase bytes of the line, IF and STAT-engine
-    /// groups (the streams' other bytes keep their places).
-    fn write_irq_halt_stop_state(&self, _w: &mut Writer) {
-        todo!("rederive: interrupts-halt-stop state")
+    /// The speed-switch portion of the PPU's save-state stream, between
+    /// `dhalf` and the retired `lcd_shift_dots` bytes: the LCD half-dot count
+    /// ([`Self::lcd_half_dots`]).
+    fn write_irq_halt_stop_state(&self, w: &mut Writer) {
+        w.u8(self.lcd_half_dots);
     }
 
-    /// Reads what [`Self::write_irq_halt_stop_state`] writes, for every
-    /// stream version that loads.
-    fn read_irq_halt_stop_state(&mut self, _r: &mut Reader<'_>) -> Result<(), StateError> {
-        todo!("rederive: interrupts-halt-stop state")
+    /// Reads what [`Self::write_irq_halt_stop_state`] writes. v36-v39 hold
+    /// the same count here (and two retired halt-mask flags further on,
+    /// skipped in place by [`Self::read_state`]); v2-v35 three bytes of
+    /// their own, dropped.
+    fn read_irq_halt_stop_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        if r.version() >= 36 {
+            self.lcd_half_dots = r.u8()? & 7;
+        } else {
+            r.skip(3)?;
+        }
+        Ok(())
     }
 }
 

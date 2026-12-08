@@ -26,34 +26,13 @@
 /// 110. Gambatte `speedchange{,2}_tima01{,_nop}_1`, `_tima0{2,3}_{1a,2a}`
 /// and `_tima00_{1a,2a}` (CPU CGB C) bracket the same four edges. The DMG
 /// family has no capture and takes this value.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
-    )
-)]
 pub const STOP_CARRY_REACH: u16 = 1 << 7;
 
 /// [`STOP_CARRY_REACH`] on CPU CGB E: the 262 kHz tap. Age `spsw-tima-cgbE`
 /// clocks TIMA from `DELAY` 4, 7, 15 and 111.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
-    )
-)]
 pub const STOP_CARRY_REACH_CGB_E: u16 = 1 << 3;
 
 /// Result of one M-cycle [`Timer::tick`].
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
-    )
-)]
 pub struct TimerTick {
     /// IF bits to request (bit 2 = timer), 0 if none.
     pub iff: u8,
@@ -195,13 +174,6 @@ impl Timer {
     /// low when it is cleared, and the edge detector sees nothing; a tap the
     /// step lowers falls once, by the carry or by the reset.
     /// [`STOP_CARRY_REACH`] and [`STOP_CARRY_REACH_CGB_E`] hold the rows.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
-        )
-    )]
     pub fn stop_div_reset(&mut self, carry_reach: u16) {
         let tap = self.selected_bit();
         // Above the reach the tap still shows the divider of one M-cycle ago.
@@ -217,13 +189,6 @@ impl Timer {
     /// divider first runs through the M-cycle the reset ends, clocking TIMA
     /// on a falling tap. The reload pipeline stays put: it counts the
     /// M-cycles the machine ticks.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
-        )
-    )]
     pub fn stop_div_reset_next_cycle(&mut self, carry_reach: u16) {
         for _ in 0..4 {
             self.step_div();

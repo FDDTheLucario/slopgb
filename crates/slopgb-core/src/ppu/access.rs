@@ -42,13 +42,6 @@ impl Ppu {
     /// real OAM entries (madness/mgb_oam_dma_halt_sprites.s; see
     /// `mgb_dma_freeze_glitch_entry` in render.rs).
     /// Interconnect wiring: CGB double speed engaged/left (see `ds`).
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "rederive: interrupts-halt-stop, used once the entry points are implemented"
-        )
-    )]
     pub(crate) fn set_double_speed(&mut self, ds: bool) {
         self.ds = ds;
     }
@@ -161,6 +154,16 @@ impl Ppu {
     /// Read only; true from the pipe end until the next line starts.
     pub(crate) fn pipe_ends_within_a_dot(&self) -> bool {
         self.render_finished || (self.render.active && self.flip_projection().0 <= 1)
+    }
+
+    /// [`Self::lcd_half_dots`](Ppu) as a speed switch reads it.
+    pub(crate) fn lcd_half_dots(&self) -> u8 {
+        self.lcd_half_dots
+    }
+
+    /// A speed switch sets [`Self::lcd_half_dots`](Ppu) (mod 8).
+    pub(crate) fn set_lcd_half_dots(&mut self, half_dots: u8) {
+        self.lcd_half_dots = half_dots & 7;
     }
 
     /// LCDC bit 7 as committed (architectural view).

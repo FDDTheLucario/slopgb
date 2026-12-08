@@ -315,6 +315,12 @@ pub struct Ppu {
     /// work ran), `1` mid-dot (a DS read landing on an odd CPU-T resolves here —
     /// the sub-dot read position samples).
     dhalf: u8,
+    /// Half-dots the PPU has run since the LCD was last enabled, mod 8, with
+    /// each speed switch's adjustment (`Interconnect::stop_impl`). Leaving
+    /// double speed with the LCD off realigns the CPU by 6 half-dots when
+    /// this reads 4, else by 2. Oracle only: no test ROM observes it
+    /// (docs/rederivation/interrupts-halt-stop.md "LCD off").
+    lcd_half_dots: u8,
     /// First line after LCD enable (no OAM scan, shifted mode 3, 452 dots).
     glitch_line: bool,
     /// The frame currently being rendered is the first one after an LCD

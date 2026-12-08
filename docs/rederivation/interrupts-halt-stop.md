@@ -1016,3 +1016,95 @@ used, and it was needed only for M-cycle counts.
 - Save states taken inside an acknowledge window cannot be translated
   exactly from flags alone.
 - Size: **L**. About 600 lines in four files, plus 500 lines of tests.
+
+## Implementation status
+
+Implementation role, 2026-12-07. Code: `interconnect/speed.rs` (state
+`IrqHaltStop`, acknowledge, halt wake and entry, write commit, save state) and
+`interconnect/speed/stop.rs` (STOP and the speed switch); the PPU's
+`lcd_half_dots` (`ppu/mod.rs`, counted in `Ppu::tick_half`, reset by the LCD
+enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
+(`ppu/stat_irq.rs`, on `Ppu::irq_projection`). Save states: v38
+(`docs/ui-state/save-states-and-link.md`). Tests:
+`interconnect_tests/halt_entry.rs`, new cases in `interconnect_tests/speed.rs`;
+`tests/oracle.rs` gains `oracle_irq_halt_stop` (the §Acceptance corpus) and
+`oracle_irq_fuzz`.
+
+### As built
+
+- **Set points.** Each IF bit records whether it rose in the M-cycle just
+  ticked and in which half: PPU dots by their clock step (cc 3-4 = second
+  half), the timer by its reload substep (`TimerTick::late`), serial at the
+  M-cycle's end.
+- **Acknowledge `A`.** The clear consumes a re-set of the acked bit in the next
+  M-cycle: VBlank / STAT in its first half (both families), timer / serial in
+  all of it on the CGB family, none on DMG. One rule per family, as the rows
+  bracket it; the derivation of `A` itself (task 2) is still open.
+- **Write commit `W`.** An FF0F write (every model) and a CGB single-speed FF41
+  write run the next M-cycle's first dot ahead and commit after it; the next
+  M-cycle skips that dot.
+- **Halt wake `L`.** DMG: bits that rose in the M-cycle's second half wait a
+  cycle; CGB: every bit that rose in the M-cycle waits a cycle.
+- **HALT entry.** `IE AND IF` at HALT's fetch, plus, in single speed only, the
+  mode-0 STAT rise of the next M-cycle (the render's interrupt projection).
+- **STOP.** As the Specification, with the pause = `2^15` machine M-cycles
+  after `F+1`; the switch timing, divider clear, VRAM / OAM DMA cases and
+  KEY1 as below.
+
+### Oracle findings that refine the Specification
+
+Black-box `obs_trace` runs against probe ROMs (scripts and ROMs were scratch,
+not kept); each is reproduced as found and has no row of its own.
+
+- HALT entry looks ahead for the **mode-0** rise only, and only in single
+  speed: a rise anywhere in `P` (every SCX) gives the halt bug / rewind; an
+  LYC, OAM, VBlank or timer rise in `P`, or a double-speed mode-0 one, does
+  not, and wakes through `L`. The mode-0 peek covers the LCD-on line too.
+- The first wake check after the core clock gates (`P+1`) sees only bits that
+  stood before it, on DMG too: a first-half rise in `P+1` wakes at `P+2`.
+- The speed switch's pause wakes on `IE AND IF` with **no** `L` lag (the
+  Specification's "the check offset is the CGB `L`" does not hold).
+- Entering double speed, `F+1` and `P1` run at single speed and the rest at
+  double speed; a pause cut short still changes speed. With the LCD on the PPU
+  and the cycle count take 2 dots at the release. Leaving, `F+1` already runs
+  at single speed and the PPU is held one dot in `P2`.
+- The divider clear lands at the end of `F+1` with its falling-edge check on
+  the next M-cycle's step (`Timer::stop_div_reset_next_cycle`). An immediate
+  switch clears at the end of the dispatch's first M-cycle (CPU CGB C) or of
+  one extra new-speed M-cycle inside STOP (CPU CGB E **and the AGB**), with the
+  check on the following step. Leaving, the frame sequencer takes no edge from
+  the clear (`Apu::div_write_switching`); an immediate leave moves the APU grid
+  like a paused one (`Apu::leave_double_speed`), an immediate enter does not.
+- VRAM DMA across the pause: entering, a block flagged in `F+1` copies from
+  `P2` on with the clock gated (FF55 `80` OR the length) and the operand is
+  kept; leaving, only `F+1`'s first half counts (old speed's clock) and the
+  block waits for the release as a held block. The M-cycle after any pause
+  takes no HBlank trigger. These match the case table above to the row.
+- LCD off: leaving double speed moves the CPU by 6 half-dots when the PPU's
+  half-dot count since the last LCD enable reads 4, else by 2. The count runs
+  on PPU half-dots with the LCD on (HALT and the pause included) and steps by
+  4 at every switch except a full-length LCD-on leave. Unobserved by every
+  row; reproduced because the oracle's cycle count and frame boundaries see it
+  (README decision 5, default).
+
+### Save states
+
+v38 writes 5 bytes (run-ahead steps and their IF rises, first-gated flag,
+HBlank-DMA gate, deferred clear) and the PPU's 1-byte count. v36-v37 keep the
+gate, the deferred clear and the count (exact); older blocks are dropped. A
+v36-v37 state taken right after an FF0F / FF41 write or at the end of `P`
+resumes without the run-ahead dot or the first-gated check (neither stream
+had them). `oracle_save_state` (96 instants) loads the oracle's v36 states
+and tracks it for 30 frames.
+
+### Open
+
+- Task 2 (fable recommended, not attempted): deriving `A`, `W` and `L` as one
+  instant per family from the rows; the implementation states each per
+  family as the rows bracket it.
+- Task 8 (the LCD-off test ROM), task 9's 500-instant cross-version measure,
+  task 10 (default flip is moot: no port remains; `docs/hardware-state/
+  cpu-interrupts.md` still describes the port).
+- The `v37` save-state fixtures are a stand-in (see the save-state doc).
+- `tests/savestate_migration.rs` fails on the `v01` / `v02f` fixtures inside
+  the APU's v1 output-queue read, before this plan's spans; not caused here.
