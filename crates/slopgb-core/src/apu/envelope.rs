@@ -13,7 +13,7 @@
 //! latch, set by an arming that finds the volume at 15 going up or 0 going
 //! down, stops it there.
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct Envelope {
     /// NRx2 as written.
     pub(super) reg: u8,
@@ -29,6 +29,10 @@ pub(super) struct Envelope {
     pub(super) armed: bool,
     /// 2 MHz cycles left of the restart's hold on the period counter.
     pub(super) hold: u8,
+    /// 2 MHz cycles since the volume counter last stepped, saturating.
+    pub(super) since_step: u8,
+    /// The volume before that step.
+    pub(super) step_from: u8,
 }
 
 /// 2 MHz cycles a trigger's restart holds the period counter at its load:
@@ -38,6 +42,21 @@ pub(super) struct Envelope {
 /// dmg08, `_{15,16}` against `_{13,14}` on cgb04c; docs/rederivation/apu.md
 /// V1).
 const RESTART_HOLD: u8 = 2;
+
+impl Default for Envelope {
+    fn default() -> Self {
+        Self {
+            reg: 0,
+            volume: 0,
+            timer: 0,
+            railed: false,
+            armed: false,
+            hold: 0,
+            since_step: u8::MAX,
+            step_from: 0,
+        }
+    }
+}
 
 impl Envelope {
     /// The channel's DAC is on while NRx2's top five bits are not all 0
@@ -67,6 +86,19 @@ impl Envelope {
     /// One 2 MHz cycle: the restart's hold runs out.
     pub(super) fn cycle(&mut self) {
         self.hold = self.hold.saturating_sub(1);
+        self.since_step = self.since_step.saturating_add(1);
+    }
+
+    /// The volume step a double-speed read on CPU CGB C sees in the machine
+    /// cycle of the step: the bits of `out` (the channel's output after the
+    /// step) that `mask` keeps, `mask` being made from the volume before the
+    /// step; `out` otherwise.
+    pub(super) fn pcm_step_mask(&self, out: u8, mask: impl Fn(u8) -> u8) -> u8 {
+        if self.since_step <= 1 {
+            out & mask(self.step_from)
+        } else {
+            out
+        }
     }
 
     /// The sequencer bit's rise: a period counter run out under a
@@ -104,6 +136,8 @@ impl Envelope {
         if self.railed {
             return;
         }
+        self.since_step = 0;
+        self.step_from = self.volume;
         if self.increasing() {
             self.volume = (self.volume + 1).min(15);
         } else {

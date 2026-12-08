@@ -181,6 +181,9 @@ impl Apu {
         u.ch1 = old_pulse(p1, u.powered);
         u.ch2 = old_pulse(p2, u.powered);
         u.sweep = old_sweep(p1);
+        // The write-back's arming is not in the old block: a channel loaded
+        // by a trigger since the APU reset is taken as armed.
+        u.sweep.live = u.ch1.triggered;
         u.ch4 = old_noise(noise);
         self.nr50 = rest[0];
         self.nr51 = rest[1];
@@ -278,6 +281,8 @@ fn old_envelope(b: &[u8]) -> Envelope {
         armed: b[5] != 0,
         railed: b[6] != 0 || b[7] != 0,
         hold: 0,
+        since_step: u8::MAX,
+        step_from: 0,
     }
 }
 
@@ -364,6 +369,8 @@ impl Envelope {
         w.bool(self.railed);
         w.bool(self.armed);
         w.u8(self.hold);
+        w.u8(self.since_step);
+        w.u8(self.step_from);
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -373,6 +380,8 @@ impl Envelope {
         self.railed = r.bool()?;
         self.armed = r.bool()?;
         self.hold = r.u8()?;
+        self.since_step = r.u8()?;
+        self.step_from = r.u8()? & 15;
         Ok(())
     }
 }
@@ -427,6 +436,8 @@ impl Sweep {
         w.bool(self.stalled);
         w.bool(self.hold_until.is_some());
         w.u32(self.hold_until.unwrap_or(0));
+        w.bool(self.live);
+        w.bool(self.overflowed);
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -445,6 +456,8 @@ impl Sweep {
         let held = r.bool()?;
         let hold_until = r.u32()?;
         self.hold_until = held.then_some(hold_until);
+        self.live = r.bool()?;
+        self.overflowed = r.bool()?;
         Ok(())
     }
 }
@@ -462,6 +475,7 @@ impl Noise {
         w.bool(self.counted);
         w.u8(self.start_wait);
         w.u8(self.since_rise);
+        w.bool(self.late);
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -476,6 +490,7 @@ impl Noise {
         self.counted = r.bool()?;
         self.start_wait = r.u8()?;
         self.since_rise = r.u8()?;
+        self.late = r.bool()?;
         Ok(())
     }
 }

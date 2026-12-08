@@ -595,6 +595,63 @@ fn oracle_fuzz() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The APU's register fuzz (`docs/rederivation/apu.md` §Acceptance): seeded
+/// programs of 300 writes to FF10-FF26 and DIV on the four APU revisions,
+/// `SLOPGB_APU_FUZZ_SEEDS` seeds (default 100), run in parallel. A failing
+/// program is kept as `apu_seed<n>.gbc` under the temp dir's
+/// `slopgb-apu-fuzz` for a trace by hand.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_apu_fuzz() {
+    const MODELS: [&str; 4] = ["dmg", "cgb", "cgbe", "agb"];
+    let seeds: u64 = std::env::var("SLOPGB_APU_FUZZ_SEEDS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100);
+    let dir = std::env::temp_dir().join("slopgb-apu-fuzz");
+    std::fs::create_dir_all(&dir).expect("create the fuzz ROM dir");
+    let regs: Vec<u8> = (0x10..=0x26)
+        .filter(|r| ![0x15, 0x1F].contains(r))
+        .chain([0x04])
+        .collect();
+    for seed in 0..seeds {
+        let rom = fuzz_rom(0xA9_0000 + seed, &regs, 300);
+        std::fs::write(dir.join(format!("apu_seed{seed}.gbc")), rom).expect("write a fuzz ROM");
+    }
+    let cases: Vec<(u64, &str)> = (0..seeds).flat_map(|s| MODELS.map(|m| (s, m))).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(&(seed, model)) = cases.get(i) else {
+                        break;
+                    };
+                    let path = dir.join(format!("apu_seed{seed}.gbc"));
+                    if let Err(e) = compare_frames(&path, model, 24) {
+                        failed
+                            .lock()
+                            .unwrap()
+                            .push(format!("{} [{model}]: {e}", path.display()));
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort();
+    assert!(
+        failed.is_empty(),
+        "{} of {} case(s) differ from the oracle:\n{}",
+        failed.len(),
+        cases.len(),
+        failed.join("\n")
+    );
+}
+
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_save_state() {

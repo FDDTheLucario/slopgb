@@ -48,6 +48,20 @@ pub(super) struct Sweep {
     /// The restart's hold on the timer: a sequencer clock before this
     /// instant is lost.
     pub(super) hold_until: Option<u32>,
+    /// The write-back is armed: set by the restart, cleared by an overflow
+    /// at a calculation instant. A channel its DAC, its length counter or
+    /// leaving subtract mode turned off keeps it armed (oracle only: a sweep
+    /// tick after a trigger with the DAC off, after a length expiry or after
+    /// NR10's direction bit was cleared moves the period the next trigger
+    /// plays on `cgbe` and `agb`; a `channel_1_sweep`-style kernel reading
+    /// the period after such a tick would settle it).
+    pub(super) live: bool,
+    /// The last calculation overflowed (latched at its instant, as the adder
+    /// saw NR10's direction bit then): it gates the next write-back. A sum
+    /// carried out only because the direction bit was cleared since is
+    /// written back, wrapped to 11 bits (oracle only: same probes as
+    /// [`Self::live`]).
+    pub(super) overflowed: bool,
 }
 
 /// `a` is before `b` on the wrapping dot count.
@@ -93,12 +107,14 @@ impl Sweep {
         self.a = 0;
         self.b = 0;
         self.subtracted = false;
+        self.overflowed = false;
         self.copy = period;
         self.shifts = self.step();
         self.stalled = false;
         self.hold_until = Some(hold_until);
         self.calc_at = (self.step() != 0).then_some(calc);
         self.from_restart = true;
+        self.live = true;
     }
 
     /// Sequencer stage 1's fall at instant `t`: the timer counts (a timer
@@ -115,23 +131,24 @@ impl Sweep {
         self.timer == 0 && self.pace() != 0
     }
 
-    /// A sweep tick at `t` on a channel with frequency `period`, on or off:
-    /// the timer reloads; the write-back writes the sum when the step is
-    /// not 0, the channel is on and there is no overflow; then the next
-    /// calculation starts from the frequency, at `calc`.
+    /// A sweep tick at `t` on a channel with frequency `period`: the timer
+    /// reloads; the write-back writes the sum when the step is not 0, the
+    /// write-back is armed ([`Self::live`]) and the last calculation did not
+    /// overflow ([`Self::overflowed`]); then
+    /// the next calculation starts from the frequency, at `calc`.
     ///
     /// A tick while the restart's own calculation still shifts writes back
     /// the shifted copy alone, as if A were 0 and the shifts done (oracle
     /// only: the die's latches are both clear then, which would write 0; a
     /// `channel_1_sweep_restart`-style kernel with the tick inside the
     /// restart's calculation would settle it).
-    pub(super) fn tick(&mut self, period: u16, on: bool, calc: u32) -> Option<u16> {
+    pub(super) fn tick(&mut self, period: u16, calc: u32) -> Option<u16> {
         self.timer = self.pace();
         if self.calc_at.is_some() && self.from_restart {
             self.a = 0;
             self.b = self.shifted();
         }
-        let new = (self.step() != 0 && on && !self.overflow()).then(|| self.sum() & 0x7FF);
+        let new = (self.step() != 0 && self.live && !self.overflowed).then(|| self.sum() & 0x7FF);
         self.copy = new.unwrap_or(period);
         self.shifts = self.step();
         self.stalled = false;
@@ -147,7 +164,9 @@ impl Sweep {
         self.a = period;
         self.b = self.shifted();
         self.subtracted |= self.subtracting();
-        self.overflow()
+        self.overflowed = self.overflow();
+        self.live &= !self.overflowed;
+        self.overflowed
     }
 
     /// An NR10 write at `now`. `next_edge` is the next 2 MHz edge after it.
@@ -191,6 +210,7 @@ impl Sweep {
         {
             self.a = period;
             self.b = self.shifted();
+            self.overflowed = self.overflow();
         }
         let off = left_subtract || self.overflow();
         let held = self.hold_until.is_some_and(|h| before(now, h));

@@ -218,7 +218,7 @@ impl ChannelUnits {
         let calc = self
             .opposite(t.wrapping_add(1))
             .wrapping_add(4 * u32::from(self.sweep.step()));
-        let Some(period) = self.sweep.tick(self.ch1.period, self.ch1.on, calc) else {
+        let Some(period) = self.sweep.tick(self.ch1.period, calc) else {
             return;
         };
         self.ch1.period = period;

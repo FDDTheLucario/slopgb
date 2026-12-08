@@ -50,3 +50,52 @@ fn the_rail_latch_is_set_by_an_arming_that_finds_the_volume_at_its_rail() {
     e.write(0x08, false);
     assert_eq!(e.volume, 15);
 }
+
+#[test]
+fn a_cgb_c_double_speed_pcm12_read_masks_an_envelope_steps_new_volume() {
+    // Oracle only (docs/rederivation/apu.md §Implementation round 3): in the
+    // machine cycle of a step, channel 1 keeps the new volume's bits set in
+    // the old one and bit 0, channel 2 bit 0 and, from an old volume of 8 or
+    // more, bit 1; neither keeps anything after a step from 0.
+    let mut apu = crate::apu::Apu::new(crate::Model::Cgb);
+    let u = &mut apu.units;
+    u.double_speed = true;
+    for ch in [&mut u.ch1, &mut u.ch2] {
+        ch.on = true;
+        ch.high = true;
+        ch.env.volume = 0xB;
+        ch.env.step_from = 0xC;
+        ch.env.since_step = 1;
+    }
+    assert_eq!(
+        apu.pcm12(),
+        0x39,
+        "channel 1: B & (C | 1); channel 2: B & 3"
+    );
+    apu.units.ch1.env.step_from = 0;
+    apu.units.ch2.env.step_from = 0x6;
+    assert_eq!(
+        apu.pcm12(),
+        0x10,
+        "channel 1 from 0: none; channel 2: B & 1"
+    );
+    apu.units.ch1.env.since_step = 2;
+    apu.units.ch2.env.since_step = 2;
+    assert_eq!(apu.pcm12(), 0xBB, "a cycle on: the new volume");
+    apu.units.ch1.env.since_step = 1;
+    apu.units.double_speed = false;
+    assert_eq!(apu.pcm12(), 0xBB, "single speed: the new volume");
+}
+
+#[test]
+fn a_railed_envelope_step_is_no_step_for_the_pcm12_mask() {
+    let mut e = Envelope {
+        reg: 0xF9,
+        volume: 15,
+        railed: true,
+        ..Envelope::default()
+    };
+    e.armed = true;
+    e.event(false);
+    assert_eq!(e.since_step, u8::MAX);
+}

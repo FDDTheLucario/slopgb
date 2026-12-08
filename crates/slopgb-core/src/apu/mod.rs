@@ -257,7 +257,8 @@ impl ChannelUnits {
         self.ch4.env.cycle();
         self.ch1.cycle();
         self.ch2.cycle();
-        self.ch4.cycle(self.revision == Revision::Dmg);
+        let late = self.revision == Revision::CgbC && self.double_speed;
+        self.ch4.cycle(self.revision == Revision::Dmg, late);
     }
 }
 
@@ -404,11 +405,27 @@ impl Apu {
     /// that cycle's [`Self::tick`].
     pub fn pcm12(&self) -> u8 {
         let u = &self.units;
-        if u.revision == Revision::CgbC {
-            u.ch1.pcm_hiding_rise() | u.ch2.pcm_hiding_rise() << 4
-        } else {
-            u.ch1.digital() | u.ch2.digital() << 4
+        if u.revision != Revision::CgbC {
+            return u.ch1.digital() | u.ch2.digital() << 4;
         }
+        let (mut lo, mut hi) = (u.ch1.pcm_hiding_rise(), u.ch2.pcm_hiding_rise());
+        if u.double_speed {
+            // A read in the machine cycle of an envelope step keeps only
+            // some bits of the new volume, chosen by the volume before it
+            // (none when that was 0): channel 1 the bits set in it and bit
+            // 0, channel 2 bit 0, and bit 1 when the old volume was 8 or
+            // more (oracle only: decreasing and increasing period-1
+            // envelopes through every volume on `cgb` in double speed;
+            // single speed and CPU CGB E read the new volume; a
+            // `channel_1_volume`-style kernel reading PCM12 at each step in
+            // double speed on a CPU CGB C would settle it).
+            lo = u.ch1.env.pcm_step_mask(lo, |old| old | u8::from(old != 0));
+            hi = u
+                .ch2
+                .env
+                .pcm_step_mask(hi, |old| old >> 2 | u8::from(old != 0));
+        }
+        lo | hi << 4
     }
 
     /// CGB PCM34 (FF77): channel 3 low nibble, channel 4 high nibble.

@@ -147,3 +147,42 @@ fn cgb_c_pcm34_hides_a_rising_noise_output_for_the_reads_cycle() {
     let e = run(Model::CgbE);
     assert_eq!(first_c, e.iter().position(|&b| b == 1).unwrap());
 }
+
+#[test]
+fn the_sweep_writes_back_to_a_channel_its_dac_turned_off() {
+    // Oracle only (docs/rederivation/apu.md §Implementation round 3): the
+    // restart arms the write-back; only an overflow at a calculation
+    // disarms it.
+    let mut s = crate::apu::sweep::Sweep {
+        reg: 0x11,
+        ..Default::default()
+    };
+    s.restart(0x100, 0, 0);
+    assert!(!s.calculate(0x100), "0x100 + 0x80 does not overflow");
+    assert_eq!(
+        s.tick(0x100, 0),
+        Some(0x180),
+        "written back, channel on or off"
+    );
+    s.reg = 0x17;
+    assert!(s.calculate(0x7FF), "an overflow disarms it");
+    s.reg = 0x11;
+    assert!(!s.calculate(0x100));
+    assert_eq!(s.tick(0x100, 0), None, "disarmed until the next restart");
+}
+
+#[test]
+fn the_sweep_write_back_after_leaving_subtract_mode_wraps() {
+    // Oracle only: the overflow gating the write-back is the one latched at
+    // the calculation, under the direction then; clearing the direction bit
+    // turns the channel off but the wrapped sum is still written back.
+    let mut s = crate::apu::sweep::Sweep {
+        reg: 0x1D,
+        ..Default::default()
+    };
+    s.restart(0x400, 0, 0);
+    assert!(!s.calculate(0x400));
+    let (off, _) = s.write(0x15, 0, 0, None);
+    assert!(off, "leaving subtract mode after a subtraction");
+    assert_eq!(s.tick(0x400, 0), Some(0x3DF), "0x400 + !0x20, carry-in 0");
+}
