@@ -62,6 +62,7 @@ v36  1cd500b3   dmg cgb
 v37  cd4beeb4   dmg cgb
 v38  92718864   dmg cgb
 v39  340ab322   dmg cgb
+v40  3da35975   dmg cgb
 EOF
 )
 
