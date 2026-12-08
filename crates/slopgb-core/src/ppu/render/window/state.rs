@@ -102,13 +102,16 @@ impl Window {
     }
 }
 
-/// Bytes the earlier window machine kept in a v1-v37 stream, at four of its
+/// Bytes the earlier window machine kept in a v1-v40 stream, at four of its
 /// five places: the PPU block after `pal_open_dot` (the head), and the render
 /// block after `fetch_x`, before `prefill_pos` and after it. The fifth is
-/// the [`EARLIER_TAIL`] after `ds`. Measured from the recorded fixture of
-/// every version (the bytes around each place align with the neighbouring
-/// versions' and with the current fields: every version's PPU span ends in
-/// the same two tail bytes after `staged_ds` and `ds`) and from the oracle's
+/// the [`EARLIER_TAIL`] after `ds`. v38-v40 keep v36-v37's counts; from
+/// v38 the pipeline's fields, the prefill position among them, follow the
+/// render block as one portion, so the last two places are adjacent.
+/// Measured from the recorded fixture of every version (the bytes around
+/// each place align with the neighbouring versions' and with the current
+/// fields: every version's PPU span ends in the same two tail bytes after
+/// `staged_ds` and `ds`) and from the oracle's
 /// v36 states, whose `ds` byte follows the four head bytes and is set
 /// exactly when the CPU runs at double speed; v37 changed only the
 /// interconnect's OAM DMA portion. v1's four render bytes after `fetch_x`'s
@@ -126,13 +129,13 @@ fn earlier_layout(version: u16) -> [usize; 4] {
     }
 }
 
-/// The earlier window bytes after the PPU block's `ds`, in every v1-v37
+/// The earlier window bytes after the PPU block's `ds`, in every v1-v40
 /// stream: the row counter, then a byte this machine has no use for.
 const EARLIER_TAIL: usize = 2;
 
 /// The earlier window bytes after the render block's `fetch_x`.
 pub(in crate::ppu) fn render_bytes_after_fetch_x(version: u16) -> usize {
-    if version >= 38 {
+    if version >= 41 {
         0
     } else {
         earlier_layout(version)[1]
@@ -141,7 +144,7 @@ pub(in crate::ppu) fn render_bytes_after_fetch_x(version: u16) -> usize {
 
 /// The earlier window bytes before the render block's `prefill_pos`.
 pub(in crate::ppu) fn render_bytes_before_prefill(version: u16) -> usize {
-    if version >= 38 {
+    if version >= 41 {
         0
     } else {
         earlier_layout(version)[2]
@@ -150,14 +153,14 @@ pub(in crate::ppu) fn render_bytes_before_prefill(version: u16) -> usize {
 
 /// The earlier window bytes after the render block's `prefill_pos`.
 pub(in crate::ppu) fn render_bytes_after_prefill(version: u16) -> usize {
-    if version >= 38 {
+    if version >= 41 {
         0
     } else {
         earlier_layout(version)[3]
     }
 }
 
-/// The earlier window machine's bytes of a v1-v37 render block, read where
+/// The earlier window machine's bytes of a v1-v40 render block, read where
 /// [`render_bytes_after_fetch_x`], [`render_bytes_before_prefill`] and
 /// [`render_bytes_after_prefill`] place them.
 pub(in crate::ppu) struct EarlierRender {
@@ -177,32 +180,32 @@ impl Ppu {
 
     /// Reads what [`Self::write_window_state`] wrote, at the same position
     /// (after `pal_open_dot`, before the retired STOP fields and `ds`). Of a
-    /// v1-v37 stream it reads the earlier head and returns it for
+    /// v1-v40 stream it reads the earlier head and returns it for
     /// [`Self::window_from_earlier`]; of a current one, nothing.
     pub(in crate::ppu) fn read_window_state(
         &mut self,
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, StateError> {
-        if r.version() >= 38 {
+        if r.version() >= 41 {
             self.window.read_state(r, self.model.is_cgb())?;
             return Ok(Vec::new());
         }
         r.bytes_vec(earlier_layout(r.version())[0])
     }
 
-    /// Of a v1-v37 stream, the earlier tail after `ds`; of a current one,
+    /// Of a v1-v40 stream, the earlier tail after `ds`; of a current one,
     /// nothing.
     pub(in crate::ppu) fn read_earlier_window_tail(
         r: &mut Reader<'_>,
     ) -> Result<Vec<u8>, StateError> {
-        if r.version() < 38 {
+        if r.version() < 41 {
             r.bytes_vec(EARLIER_TAIL)
         } else {
             Ok(Vec::new())
         }
     }
 
-    /// A v1-v37 window, built once the render block is read, from the bytes
+    /// A v1-v40 window, built once the render block is read, from the bytes
     /// `docs/rederivation/ppu-window-old-save-formats.md` places: the
     /// window-Y latch (v14 on: head byte 0; v1-v13: the line's sampled latch,
     /// head byte 0, or the immediate-compare latch `head[7]` that
@@ -275,13 +278,14 @@ impl Ppu {
     /// pixel-clock edge left for the request flip-flop.
     fn window_counter_from_output(&mut self) {
         let r = &self.render;
-        if !r.active || !r.hunt_done || r.pos_dot <= FIRST_SAMPLE_DOT {
+        if !r.active || !self.fine_scroll_locked() || r.pos_dot <= FIRST_SAMPLE_DOT {
             return;
         }
         let h = if r.lx > 0 {
             r.lx + 8
         } else {
-            // `hunt_fine` is not in the stream: the fine scroll as it stands.
+            // The fine scroll as it stands: an older stream's locked value
+            // is not always the line's own.
             let locked = FIRST_SAMPLE_DOT - 1 + u16::from(self.eff.scx & 7);
             r.pos_dot.saturating_sub(locked).min(8) as u8
         };
@@ -304,7 +308,7 @@ impl Ppu {
         }
     }
 
-    /// v2-v37, mode 3: the window episode the render block records (the
+    /// v2-v40, mode 3: the window episode the render block records (the
     /// window-fetch flag after `fetch_x`, from v25 the window-end flag after
     /// it, the restart flag second before `prefill_pos`, the WX match's line
     /// dot after it).

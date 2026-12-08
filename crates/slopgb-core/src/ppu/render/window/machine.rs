@@ -116,7 +116,7 @@ impl Ppu {
     /// The line's last pixel is the next to leave the pipe.
     pub(super) fn at_last_position(&self) -> bool {
         let r = &self.render;
-        r.lx == 159 && r.bg_count > 0 && r.discard == 0 && r.hunt_done
+        r.lx == 159 && r.bg_count > 0 && r.discard == 0 && self.fine_scroll_locked()
     }
 
     /// Clock the last pixel-clock edge's sample into the request flip-flop.
@@ -201,8 +201,8 @@ impl Ppu {
     /// The line's fine scroll: as the walk locked it, or as it stands while
     /// the walk is still on.
     pub(super) fn window_fine(&self) -> u8 {
-        if self.render.hunt_done {
-            self.render.hunt_fine & 7
+        if self.fine_scroll_locked() {
+            self.fine_scroll_value() & 7
         } else {
             self.eff.scx & 7
         }
@@ -233,12 +233,9 @@ impl Ppu {
         r.fetch_x = 0;
         r.first_discard = false;
         r.discard = drop;
-        if !r.hunt_done {
-            r.hunt_done = true;
-            r.hunt_fine = self.eff.scx & 7;
-        }
         r.penalty_tiles = 0;
         r.bg_count = 0;
+        self.lock_fine_scroll();
         self.window_episode_start();
         let w = &mut self.window;
         w.fetching = true;
@@ -263,6 +260,7 @@ impl Ppu {
     /// discard is over).
     pub(super) fn window_edge(&mut self, tile_end: bool) {
         let latch = self.window_latch_seen();
+        let locked = self.fine_scroll_locked();
         let w = &mut self.window;
         w.sample = Some(Sample {
             h: w.h,
@@ -272,7 +270,7 @@ impl Ppu {
         });
         if w.h_hold > 0 {
             w.h_hold -= 1;
-        } else if self.render.hunt_done {
+        } else if locked {
             w.h = w.h.saturating_add(1);
         }
     }
@@ -353,6 +351,6 @@ impl Ppu {
     pub(super) fn window_bg_column_after(&self) -> u8 {
         let r = &self.render;
         let lag = u8::from(!self.model.is_cgb());
-        ((r.lx + r.bg_count + (r.hunt_fine & 7) + lag) >> 3) & 31
+        ((r.lx + r.bg_count + (self.fine_scroll_value() & 7) + lag) >> 3) & 31
     }
 }

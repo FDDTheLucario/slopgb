@@ -128,7 +128,7 @@ pub(in crate::ppu) struct Window {
     /// A WX = 0 match seen while the pixel counter held 0: the pipeline dot
     /// (`pos_dot`) the request rose on, its start still to come.
     wx0_rise: Option<u16>,
-    /// Loaded from a v1-v37 stream, whose pipeline view of LCDC follows the
+    /// Loaded from a v1-v40 stream, whose pipeline view of LCDC follows the
     /// window block: [`Self::enable`] takes it on the next half-dot.
     enable_unread: bool,
 }

@@ -109,20 +109,6 @@ pub(super) struct FetchSamples {
     pub map_col: u8,
 }
 
-impl Render {
-    /// Whether the OAM scan selected an object that can match a pixel
-    /// position. Called by [`Ppu::line_fetches_objects`]; a line with no
-    /// such object renders and times as a bare line. `H` runs 0-167, so an
-    /// object at X ≥ 168 never matches (mooneye `intr_2_mode0_timing_sprites`,
-    /// ten objects at X 168 and 169: no extra cycle).
-    pub(in crate::ppu) fn has_line_objects(&self) -> bool {
-        self.sprites
-            .iter()
-            .take(usize::from(self.n_sprites))
-            .any(|s| s.x < 168)
-    }
-}
-
 impl Ppu {
     /// Mode 3 begins on this line (`render_init`, after the shared
     /// per-line reset). Resets the pipeline's per-line state from the

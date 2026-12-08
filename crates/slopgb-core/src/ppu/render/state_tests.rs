@@ -1,55 +1,67 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The tile-data latch v31 re-meant, and the layouts up to v37: the
-//! pipeline's fields at three places inside the block and one byte before
-//! `wx_match_dot` (from v38 they follow the block as one portion), and up to
-//! v35 three retired window slots.
+//! The tile-data latch v31 re-meant, and the layouts up to v40: up to v37 the
+//! pipeline's fields at three places inside the block and one byte between
+//! the earlier window machine's last two places (from v38 they follow the
+//! block as one portion), and up to v40 those window bytes, `scx_write_dot`
+//! among them (from v41 it alone follows `sp_fifo`).
 
 use super::*;
 
-/// Today's bytes rebuilt as the layout of `version` (25..=37): the trailing
-/// pipeline portion moved back inside the block (zeroed: four bytes after
-/// `pos_dot`, three after `t_hi`, 52 after `fetched`, one before
-/// `wx_match_dot`) and, before v36, the three retired slots put back (two
-/// u16s ahead of `win_reenable_dot` and `wx_write_dot`, a byte after
-/// `wx_match_dot`). The window fields are found by the sentinel values
-/// [`saved`] puts in them.
-fn interleaved_layout(src: &Render, version: u16) -> Vec<u8> {
+/// Today's bytes rebuilt as the layout of `version` (25..=40):
+/// `scx_write_dot` moved into the earlier window bytes (zeroed otherwise: two
+/// after `fetch_x`, sixteen after `sp_fifo` up to v35 and twelve from v36,
+/// then five or four) and, up to v37, the trailing pipeline portion moved
+/// back inside the block (zeroed: four bytes after `pos_dot`, three after
+/// `t_hi`, 52 after `fetched`, one before the last window bytes).
+fn earlier_layout(src: &Render, version: u16) -> Vec<u8> {
     let mut w = Writer::new();
     src.write_state(&mut w);
-    let mut b = w.into_vec();
-    let mut portion = Writer::new();
-    src.write_pipeline_state(&mut portion);
-    b.truncate(b.len() - portion.into_vec().len());
-    let at = |b: &[u8], v: u16| {
-        let pat = v.to_le_bytes();
-        b.windows(2).position(|x| x == pat).unwrap()
+    let now = w.into_vec();
+    let mut w = Writer::new();
+    src.write_pipeline_state(&mut w);
+    let portion = w.into_vec();
+    // Without the portion and the two `scx_write_dot` bytes before it.
+    let fields = &now[..now.len() - portion.len() - 2];
+    let interleaved = version <= 37;
+    let (before, at, after) = if version >= 36 {
+        (12, 9, 4)
+    } else {
+        (16, 13, 5)
     };
-    let m = at(&b, 0x3456);
-    if version < 36 {
-        b.insert(m + 2, 0);
+    let mut window = vec![0; before];
+    window[at..at + 2].copy_from_slice(&src.scx_write_dot.to_le_bytes());
+    let mut out = fields[..7].to_vec(); // `active` to `pos_dot`
+    if interleaved {
+        out.extend([0; 4]);
     }
-    b.insert(m, 0);
-    if version < 36 {
-        let x = at(&b, 0x2345);
-        b.splice(x..x, [0, 0]);
-        let e = at(&b, 0x1234);
-        b.splice(e..e, [0, 0]);
+    out.extend(&fields[7..17]); // `stall` to `fetch_x`
+    out.extend([0; 2]);
+    out.extend(&fields[17..22]); // `first_discard` to `t_hi`
+    if interleaved {
+        out.extend([0; 3]);
     }
-    // `fetched` ends at 78: seven bytes to `pos_dot`'s end, seventeen more to
-    // `t_hi`'s, then the tile-data latch, ten sprites, `n_sprites` and
-    // `fetched`.
-    b.splice(78..78, [0; 52]);
-    b.splice(24..24, [0; 3]);
-    b.splice(7..7, [0; 4]);
-    b
+    out.extend(&fields[22..76]); // `sel_glitch_data` to `fetched`
+    if interleaved {
+        out.extend([0; 52]);
+    }
+    out.extend(&fields[76..]); // `penalty_tiles`, `sp_fifo`
+    out.extend(window);
+    if interleaved {
+        out.push(0);
+    }
+    out.extend(vec![0; after]);
+    if !interleaved {
+        out.extend(portion);
+    }
+    out
 }
 
 /// `src` written today and read back as format `version`.
 fn read_as(src: &Render, version: u16, cgb: bool) -> Render {
-    let bytes = if version <= 37 {
-        interleaved_layout(src, version)
+    let bytes = if version <= 40 {
+        earlier_layout(src, version)
     } else {
         let mut w = Writer::new();
         src.write_state(&mut w);
@@ -66,7 +78,7 @@ fn read_as(src: &Render, version: u16, cgb: bool) -> Render {
 fn saved() -> Render {
     let mut src = Render::new();
     src.sel_glitch_data = 0xAB;
-    (src.win_reenable_dot, src.wx_write_dot, src.wx_match_dot) = (0x1234, 0x2345, 0x3456);
+    src.scx_write_dot = 0x2345;
     src
 }
 
@@ -82,14 +94,12 @@ fn v31_keeps_the_stored_tile_data_latch() {
     assert_eq!(read_as(&saved(), 31, true).sel_glitch_data, 0xAB);
 }
 
-/// Every layout from v25 to today reads the whole block and keeps the
-/// fields outside the pipeline's.
+/// Every layout from v25 to today reads the whole block and keeps the SCX
+/// write dot, inside the earlier window bytes up to v40.
 #[test]
 fn the_interleaved_layouts_read_whole() {
-    for version in [25, 30, 35, 36, 37, 38] {
+    for version in [25, 30, 35, 36, 37, 38, 40, 41] {
         let got = read_as(&saved(), version, true);
-        assert_eq!(got.win_reenable_dot, 0x1234, "v{version}");
-        assert_eq!(got.wx_write_dot, 0x2345, "v{version}");
-        assert_eq!(got.wx_match_dot, 0x3456, "v{version}");
+        assert_eq!(got.scx_write_dot, 0x2345, "v{version}");
     }
 }

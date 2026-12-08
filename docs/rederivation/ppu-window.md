@@ -766,7 +766,7 @@ compared under a scanned candidate).
 |---|---|---|
 | 0, BG column after a mid-line window end | done | the fetch reads the BG tile under the output position its first pixel takes: `(SCX & 7 + lx + queued + lag) >> 3` tiles past `SCX >> 3`, `queued` the pixels still in the pipe (0 when the clear cut the restart), `lag` 1 on the DMG family and 0 on the CGB (the one-dot offset `bg_map_col`'s position form carries, anchors 7 / 6). Structure: sheet 26, the BG map X address is H + SCX (adder ATAD..ACUL into MA0-4). Oracle only: `perline` at `p` 98-182 (DMG, CGB) and 150/166 (CGB double speed), SCX 0-15 x WX 8-40: every line the column decides matches the oracle at offset 0 and no other offset fits all lines. No gbtr row, mealybug or acid reference and no golden line moves under a whole-tile offset (checked at -8, -1, +1, +8). Unit test `bg_after_a_window_clear_reads_the_tile_under_its_first_pixel` |
 | A, CGB LCDC.5 change reaching later lines | done | the last LCDC.5 change's dot is cleared at each line start (`window_start_line`), so no later line's start compares against it. `late_reenable_scx3_2`, `late_reenable_ds_2`, `late_enable_ly0_ds_2` [cgb, cgbe, agb] now match the oracle (oracle_window 55 → 46 cases). Unit test `a_late_lcdc5_set_does_not_reach_later_lines` (failed on the CGB with the set from dot 92 before the fix) |
-| F, save states v1-v37 | done for the instants below | conversions per the parent's layout record (`ppu-window-old-save-formats.md`), listed in `docs/ui-state/save-states-and-link.md` (the earlier-window row). Checked: `tests/savestate_window.rs` (new) loads every fixture of `tests/savestate_fixtures/window/` and asserts the continuation from v16 wherever this engine run natively matches the old build: 37 of 59 pass, 0 fail, 22 unchecked (v1-v15, and four v24 scenarios this engine runs differently natively); and the oracle's own v36 states (`fix_probes.py` `save_compare`, swept every 13 or 37 dots over WX 0-166 windows, SCX 0-7, DMG WX = 166 carry lines, both models: 0 differing instants, before 23/50, 50/50, 19/50, 18/50), except one DMG instant inside SCX 6 mode 3 whose save line differs because `Render::hunt_fine` (a pipeline field) is in no stream. `oracle_save_state` passes. Unit tests `a_v36_mode3_window_state_keeps_the_window_drawing`, `a_v36_held_wx166_request_sets_window_mode_from_the_line_start` |
+| F, save states v1-v37 | done for the instants below | conversions per the parent's layout record (`ppu-window-old-save-formats.md`), listed in `docs/ui-state/save-states-and-link.md` (the earlier-window row). Checked: `tests/savestate_window.rs` (new) loads every fixture of `tests/savestate_fixtures/window/` and asserts the continuation from v16 wherever this engine run natively matches the old build: 37 of 59 pass, 0 fail, 22 unchecked (v1-v15, and four v24 scenarios this engine runs differently natively); and the oracle's own v36 states (`fix_probes.py` `save_compare`, swept every 13 or 37 dots over WX 0-166 windows, SCX 0-7, DMG WX = 166 carry lines, both models: 0 differing instants, before 23/50, 50/50, 19/50, 18/50), except one DMG instant inside SCX 6 mode 3 whose save line differs because the pipeline's locked fine scroll was then in no stream. `oracle_save_state` passes. Unit tests `a_v36_mode3_window_state_keeps_the_window_drawing`, `a_v36_held_wx166_request_sets_window_mode_from_the_line_start` |
 | G, doc names | done | `ppu-render.md` and `power-on-ram.md` now cite `Ppu::obj_fetch_enabled`, `Ppu::render_step` and `Ppu::flip_projection` |
 | B, CGB clear calling off a WX 7 restart (12 cases) | open | oracle-only artifact, finding 3 below; the grids are in `fix_probes.py m0` (CGB, WX 1-14, SCX 0-7, clear `p` 90-118). Needs the oracle's call-off law, not found |
 | C, DMG clear before `T` (5 cases) | open | finding 4 |
@@ -776,7 +776,7 @@ compared under a scanned candidate).
 Gate state at the end of the session (this tree, default profile): `cargo test -p
 slopgb-core --lib` 1101 pass; gbtr 231 of 232 functions pass, census 7202 pass + the
 harness's demo rows, `golden_fingerprint` drifting only on the two CGB lines of E (as
-before the session); mooneye 94/94; `savestate_window` passes; `savestate_migration` 6/7 (`fixtures_cover_every_older_version`:
+before the session); mooneye 94/94; `tests/savestate_window.rs` passes; `savestate_migration` 6/7 (`fixtures_cover_every_older_version`:
 no v37 fixture, which needs a build of the v37 tree, outside this role); oracle:
 `oracle_window` 46 cases (27 gambatte: B, C, D; 19 mealybug: E), `oracle_corpus`,
 `oracle_fuzz`, `oracle_save_state`, `oracle_oam_dma_fuzz`, `oracle_oam_dma_save_state`
@@ -837,3 +837,36 @@ needs the oracle's internal state machine, which the black-box probes show only 
    264, 264, 268 against 260); a clear landing at `p` 134 with `s'` = 7 gives a bare line
    (256 against 260). The netlist's discard flag ROXY is set only outside mode 3, so a
    window start after the discard pays no fine scroll.
+
+## Merge onto the rederived pipeline (2026-12-08)
+
+Parent-side merge role. The branch was rebased onto `rederive` after the
+pipeline (save state v38), VRAM DMA (v39) and interrupts (v40) landed; the
+window code and docs kept the branch's side, the pipeline (`ppu/render.rs`,
+`ppu/render/pipeline*`, `ppu/render/mode0.rs`) and everything else
+`rederive`'s. No window rule changed; the call sites moved to the pipeline's
+interface:
+
+| Window call site | Old pipeline | Rederived pipeline |
+|---|---|---|
+| the fine scroll locked (`at_last_position`, `window_fine`, `window_edge`, the pixel counter of a loaded state) | the hunt-done flag | `Ppu::fine_scroll_locked` |
+| the locked fine scroll (`window_fine`, `window_bg_column_after`) | the hunt's fine scroll | `Ppu::fine_scroll_value` |
+| a start ahead of the comparator's match locks the fine scroll (`window_restart`) | sets those two | `Ppu::lock_fine_scroll` |
+| the WX = 166 line's IRQ-side latch (`m0_flip_events`) | `irq_done` at `254 + SCX & 7` | `Ppu::wx166_irq_latch` (`lx` 159), gated by `window_draws_nothing` |
+| `render_step` | `pos_dot` stepped before `window_trigger_step` | the same, after `fine_scroll_prefill_step` |
+
+`Render::scx_write_dot` (a window field of the old block) is the pipeline's
+since v38 (`bg_map_col`'s position form) and stays: set by the FF43 commit,
+saved after `sp_fifo`. The object-selection query the old window code
+asked (whether a line's objects are fetched) had no caller left and is gone.
+
+Save state: the window layout is v41 (`STATE_VERSION` 41). v38-v40 streams
+hold the earlier window bytes as v36-v37 do (the PPU head after
+`pal_open_dot` and tail after `ds` did not move: VRAM DMA's v39 and
+interrupts' v40 dropped bytes ahead of the head), except that the pipeline's
+v38 portion took the prefill position from between the render block's last
+two places; they convert through `window_from_earlier` like v1-v37, and the
+SCX write dot among them (v2-v40) is kept. Tests: the window's
+`a_v36_*` state tests run on v36 and v40 blocks, the pipeline's
+`the_interleaved_layouts_read_whole` on v25-v41; the v40 fixtures are
+3da35975's (`savestate_fixtures/regen.sh`).
