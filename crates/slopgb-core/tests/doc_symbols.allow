@@ -147,7 +147,8 @@ ld_sp_hl
 # Names the snes-audio plan's docs cite
 IPL_ROM
 dsp/echo.rs
-# Names this plan's docs cite (sgb-hle)
+
+# Names the sgb-hle plan's docs cite
 command_ready
 load_attribute_file
 ppu/sgb/bios.rs
