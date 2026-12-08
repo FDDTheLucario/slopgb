@@ -75,6 +75,9 @@ an obstacle to route around.
   slopscript, slopcam, slopgb-plugin-host). Keep every public item they use
   source-compatible (same names, signatures and meaning): `cargo test -p
   slopgb --bins` must build and pass with the frontend untouched.
+- `cargo test -p slopgb-core --test doc_symbols` cannot run here (one doc
+  is read-denied, so it fails with PermissionDenied): grep each name you cite
+  instead; the parent's gate runs it.
 - Do not commit. Leave your work in the working tree; the parent session
   reviews and commits it. End with a short report: what you did, what is
   open, and every command whose result you rely on.
