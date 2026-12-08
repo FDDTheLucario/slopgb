@@ -64,16 +64,18 @@ For each `.txt`: take the scenario named in it from `scenarios()`, build
    shows here first);
 3. `continuation(&mut gb, cont_steps)` equals the continuation lines.
 
-The `v01-*` fixtures (like `../v01-*`) stop today in the APU's v1 read,
-before this plan's spans, so they test these layouts only once that read is
-fixed.
-
 Check 3 also needs the current engine to do on the scenario what the old one
-did. Run the scenario natively first (power-on, `steps` steps, then
-`continuation`): where the native run already differs from the fixture's
-lines the engines differ on that scenario, and check 3 is reported, not
-asserted. A `sensitive=yes` fixture that fails check 3 while its native run
-passes points at that field's conversion.
+did. Run the scenario natively (power-on, `steps` steps, then
+`continuation`): the table's `native` column says whether that run gives the
+fixture's lines. Where it `differs` the engines differ on that scenario, and
+check 3 is reported, not asserted. A `sensitive=yes` fixture that fails
+check 3 while its native run matches points at that field's conversion.
+`irq_block_fixtures_restore_and_agree_per_save_point`
+(`tests/savestate_migration.rs`) applies the three checks to every fixture
+and reads the column; re-measure the column when the engine changes what a
+scenario does (the `pause_gate` native runs take 15-70 s each in a debug
+build). Measured 2026-12-08: where the native run differs, the loaded run
+still matches for `v18-halt_gate`, `v24-halt_gate` and every `pause_gate`.
 
 ## Fixtures
 
@@ -103,41 +105,41 @@ The scenarios (ROMs in `fixture.rs`):
   dot inside the step (`live=same`), so no older stream holds one: a v40
   reader leaves its run-ahead steps at 0 (layout only).
 
-| Fixture | Model | Version | Field it pins (value, stream offset) | `live` |
-|---|---|---|---|---|
-| `v01-edges` | cgb | v1 | (layout only) | same |
-| `v01-halt_gate` | dmg | v1 | (layout only) | same |
-| `v04-edges` | cgb | v4 | (layout only) | same |
-| `v04-halt_gate` | dmg | v4 | (layout only) | same |
-| `v18-edges` | cgb | v18 | (layout only) | same |
-| `v18-halt_gate` | dmg | v18 | (layout only) | same |
-| `v18-lcdoff_realign` | cgb | v18 | LCD half-dot count 04 at ppu+9 (pins) | same |
-| `v24-edges` | cgb | v24 | (layout only) | same |
-| `v24-halt_gate` | dmg | v24 | (layout only) | same |
-| `v27-halt_gate` | dmg | v27 | halt-entry IF snapshot 85 at ic+3 (pins) | same |
-| `v27-hdma_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (pins) | same |
-| `v27-lcdoff_realign` | cgb | v27 | LCD half-dot count 04 at ppu+9 (pins) | same |
-| `v27-pause_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (pins) | same |
-| `v28-stop_div` | cgb | v28 | pending divider clear 02 at ic+34 (pins) | same |
-| `v30-ff0f_write` | dmg | v30 | (layout only) | same |
-| `v30-ff0f_write_cgb` | cgb | v30 | (layout only) | same |
-| `v30-halt_gate` | dmg | v30 | halt-entry IF snapshot 85 at ic+12 (pins) | same |
-| `v30-hdma_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same |
-| `v30-lcdoff_realign` | cgb | v30 | LCD half-dot count 04 at ppu+9 (pins) | same |
-| `v30-pause_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same |
-| `v30-stop_div` | cgb | v30 | pending divider clear 02 at ic+43 (pins) | same |
-| `v35-edges` | cgb | v35 | (layout only) | same |
-| `v35-halt_gate` | dmg | v35 | halt-entry IF snapshot 85 at ic+12 (pins) | same |
-| `v35-hdma_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same |
-| `v35-lcdoff_realign` | cgb | v35 | LCD half-dot count 04 at ppu+9 (pins) | same |
-| `v35-pause_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same |
-| `v35-stop_div` | cgb | v35 | pending divider clear 02 at ic+43 (pins) | same |
-| `v36-halt_gate` | dmg | v36 | halt-entry IF snapshot 85 at ic+12 (pins) | same |
-| `v36-lcdoff_realign` | cgb | v36 | LCD half-dot count 04 at ppu+7 (pins) | same |
-| `v37-ff0f_write` | dmg | v37 | (layout only) | same |
-| `v37-ff0f_write_cgb` | cgb | v37 | (layout only) | same |
-| `v37-halt_gate` | dmg | v37 | halt-entry IF snapshot 85 at ic+12 (pins) | same |
-| `v37-hdma_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (pins) | same |
-| `v37-lcdoff_realign` | cgb | v37 | LCD half-dot count 04 at ppu+7 (pins) | same |
-| `v37-pause_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (pins) | same |
-| `v37-stop_div` | cgb | v37 | pending divider clear 02 at ic+14 (pins) | same |
+| Fixture | Model | Version | Field it pins (value, stream offset) | `live` | native |
+|---|---|---|---|---|---|
+| `v01-edges` | cgb | v1 | (layout only) | same | matches |
+| `v01-halt_gate` | dmg | v1 | (layout only) | same | differs |
+| `v04-edges` | cgb | v4 | (layout only) | same | matches |
+| `v04-halt_gate` | dmg | v4 | (layout only) | same | differs |
+| `v18-edges` | cgb | v18 | (layout only) | same | matches |
+| `v18-halt_gate` | dmg | v18 | (layout only) | same | differs |
+| `v18-lcdoff_realign` | cgb | v18 | LCD half-dot count 04 at ppu+9 (pins) | same | differs |
+| `v24-edges` | cgb | v24 | (layout only) | same | matches |
+| `v24-halt_gate` | dmg | v24 | (layout only) | same | differs |
+| `v27-halt_gate` | dmg | v27 | halt-entry IF snapshot 85 at ic+3 (pins) | same | matches |
+| `v27-hdma_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (pins) | same | matches |
+| `v27-lcdoff_realign` | cgb | v27 | LCD half-dot count 04 at ppu+9 (pins) | same | matches |
+| `v27-pause_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (pins) | same | differs |
+| `v28-stop_div` | cgb | v28 | pending divider clear 02 at ic+34 (pins) | same | matches |
+| `v30-ff0f_write` | dmg | v30 | (layout only) | same | matches |
+| `v30-ff0f_write_cgb` | cgb | v30 | (layout only) | same | matches |
+| `v30-halt_gate` | dmg | v30 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
+| `v30-hdma_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | matches |
+| `v30-lcdoff_realign` | cgb | v30 | LCD half-dot count 04 at ppu+9 (pins) | same | matches |
+| `v30-pause_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | differs |
+| `v30-stop_div` | cgb | v30 | pending divider clear 02 at ic+43 (pins) | same | matches |
+| `v35-edges` | cgb | v35 | (layout only) | same | matches |
+| `v35-halt_gate` | dmg | v35 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
+| `v35-hdma_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | matches |
+| `v35-lcdoff_realign` | cgb | v35 | LCD half-dot count 04 at ppu+9 (pins) | same | matches |
+| `v35-pause_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | differs |
+| `v35-stop_div` | cgb | v35 | pending divider clear 02 at ic+43 (pins) | same | matches |
+| `v36-halt_gate` | dmg | v36 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
+| `v36-lcdoff_realign` | cgb | v36 | LCD half-dot count 04 at ppu+7 (pins) | same | matches |
+| `v37-ff0f_write` | dmg | v37 | (layout only) | same | matches |
+| `v37-ff0f_write_cgb` | cgb | v37 | (layout only) | same | matches |
+| `v37-halt_gate` | dmg | v37 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
+| `v37-hdma_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (pins) | same | matches |
+| `v37-lcdoff_realign` | cgb | v37 | LCD half-dot count 04 at ppu+7 (pins) | same | matches |
+| `v37-pause_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (pins) | same | differs |
+| `v37-stop_div` | cgb | v37 | pending divider clear 02 at ic+14 (pins) | same | matches |

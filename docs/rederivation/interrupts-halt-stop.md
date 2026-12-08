@@ -953,7 +953,7 @@ used, and it was needed only for M-cycle counts.
 
 ### Clean-room record
 
-Specification (8c289ec4, with the task-2 analysis ec04e13e by a second specification session) and implementation (4851c9e7) ran as separate sandboxed sessions with no access to the ported code, its history or any emulator source tree. Their transcripts show reads only of the clone, the evidence and test-ROM caches and oracle runs; the implementer also read the frontend's user config file. The implementer worked from cfeaa06a, before the task-2 analysis landed. Its base no longer carried the upstream comments the preparation had re-added (2b34ef89), but it still described the port in three places: the plan's "What is ported today" table, the boundary contract of the write-commit lead, and kept tests at tick granularity (`interconnect_tests/irq.rs`, `interconnect_tests/speed.rs`). The implementer also decoded the oracle's save states to fit the LCD-off half-dot count to the port's serialized byte and to check the HBlank-DMA gate and deferred divider clear against it. The audit (2026-12-08) found no upstream name or copied expression against the replaced code, gambatte `memory.cpp` or SameBoy `sm83_cpu.c`. The acknowledge is per-family set points in M-cycle halves, not the port's dot and tick countdowns, and the pause counts 2^15 M-cycles from the divider clear. Where behaviour matches the port (the write lead's scope, the pause decomposition, the mode-0-only HALT-entry peek, the AGB on the CGB E path, the LCD-off realignment), rows, kept tests or the oracle force it; the last three are oracle only. The acknowledge, write commit and halt wake agree with the task-2 instants. Verdict PASS-WITH-CHANGES, the changes being the old-version save-state readers (the v1 and v2-v35 PPU spans, the variable-length v2-v35 interconnect span, the latches v26-v37 carried), the stale task-2 and v01-fixture statements in this plan, and the row citations for the first gated wake check. The old-save readers were then corrected from the frozen layout ([Frozen save-state layouts (old versions)](#frozen-save-state-layouts-old-versions)) and its 36 discriminating fixtures (`tests/savestate_fixtures/irq/`) for the PPU spans, the v1 block's length and the v36-v37 HALT-entry snapshot; the v2-v35 option tags and the v26-v35 snapshot and divider clear are still read at a fixed length and dropped, and the fixtures' loader test does not yet run ([Save states](#save-states)).
+Specification (8c289ec4, with the task-2 analysis ec04e13e by a second specification session) and implementation (4851c9e7) ran as separate sandboxed sessions with no access to the ported code, its history or any emulator source tree. Their transcripts show reads only of the clone, the evidence and test-ROM caches and oracle runs; the implementer also read the frontend's user config file. The implementer worked from cfeaa06a, before the task-2 analysis landed. Its base no longer carried the upstream comments the preparation had re-added (2b34ef89), but it still described the port in three places: the plan's "What is ported today" table, the boundary contract of the write-commit lead, and kept tests at tick granularity (`interconnect_tests/irq.rs`, `interconnect_tests/speed.rs`). The implementer also decoded the oracle's save states to fit the LCD-off half-dot count to the port's serialized byte and to check the HBlank-DMA gate and deferred divider clear against it. The audit (2026-12-08) found no upstream name or copied expression against the replaced code, gambatte `memory.cpp` or SameBoy `sm83_cpu.c`. The acknowledge is per-family set points in M-cycle halves, not the port's dot and tick countdowns, and the pause counts 2^15 M-cycles from the divider clear. Where behaviour matches the port (the write lead's scope, the pause decomposition, the mode-0-only HALT-entry peek, the AGB on the CGB E path, the LCD-off realignment), rows, kept tests or the oracle force it; the last three are oracle only. The acknowledge, write commit and halt wake agree with the task-2 instants. Verdict PASS-WITH-CHANGES, the changes being the old-version save-state readers (the v1 and v2-v35 PPU spans, the variable-length v2-v35 interconnect span, the latches v26-v37 carried), the stale task-2 and v01-fixture statements in this plan, and the row citations for the first gated wake check. The old-save readers were then corrected from the frozen layout ([Frozen save-state layouts (old versions)](#frozen-save-state-layouts-old-versions)) and its 36 discriminating fixtures (`tests/savestate_fixtures/irq/`) for the PPU spans, the v1 block's length and the v36-v37 HALT-entry snapshot, and then for the v1-v35 interconnect span (its option tags walked, the v25-v35 snapshot and v28-v35 divider clear converted), with the fixtures' loader test running ([Save states](#save-states)).
 
 ## Tasks
 
@@ -1134,17 +1134,19 @@ gate.
   (none was found after FF0F writes), so a state saved right after one
   resumes without it.
 - **Interconnect block, v39** (6 bytes): v38's without byte 2.
-- **Interconnect block, v1-v35.** Skipped at its length with its three
-  optional fields absent (v1 8 bytes, v19-v27 39, the others 40: every
-  `savestate_fixtures` stream); from v26 its byte 31, the HBlank-DMA gate,
-  goes to the VRAM DMA engine as v36-v38's byte 2 does. Open: where the three
-  optional fields sit and how long their payloads are, and where v26-v35 keep
-  the HALT-entry snapshot and (v28 on) the pending divider-clear countdown,
-  which should convert as v36's do. The oracle writes v36 only; the frozen
-  layout ("Frozen save-state layouts (old versions)") and the fixtures under
-  `tests/savestate_fixtures/irq/`, streams with those fields present or
-  non-zero, settle it, and `irq_block_fixtures_restore_and_agree_per_save_point`
-  is to consume them.
+- **Interconnect block, v1-v35.** Read by the frozen layout ([Frozen
+  save-state layouts (old versions)](#frozen-save-state-layouts-old-versions)):
+  the fixed head (v1 2 bytes, v19-v27 32, the others 33), the three
+  `opt<u8>` instants walked by their tags, then the fixed tail (v1 3 bytes,
+  the others 4). From the head, as v36-v38's bytes 1-3 convert: byte 1, the
+  HALT-entry snapshot, sets the first-gated flag from v25; byte 31, the
+  HBlank-DMA gate, goes to the VRAM DMA engine from v26; byte 32, the
+  pending divider clear, is the deferred clear from v28.
+  `irq_block_fixtures_restore_and_agree_per_save_point` loads the 36
+  fixtures of `tests/savestate_fixtures/irq/` and applies their README's
+  checks; dropping any one of the three conversions fails its pinning
+  fixture (`v27-halt_gate`, `v27-hdma_gate`, `v28-stop_div`), and the
+  fixed-length skip failed `v01-edges` (an instant present).
 - **PPU, every version below 40.** One byte after `dhalf`'s retired
   neighbour (v2 on): the count the LCD-off realignment reads, kept. Two
   retired flags further on, v1 included: the late-halt tag of a line-start
@@ -1259,5 +1261,3 @@ next 2000 steps.
 - Task 8 (the LCD-off test ROM), task 9's 500-instant cross-version measure,
   task 10 (default flip is moot: no port remains; `docs/hardware-state/
   cpu-interrupts.md` still describes the port).
-- The v1-v35 interconnect block's optional fields and its v26-v35
-  conversions ([Save states](#save-states)).

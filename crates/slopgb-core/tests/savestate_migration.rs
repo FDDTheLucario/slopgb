@@ -13,9 +13,16 @@ use slopgb_core::{GameBoy, Model, StateError};
 
 include!("savestate_fixtures/fixture.rs");
 
+/// The interrupt / HALT / STOP fixtures' scenarios and continuation.
+#[allow(dead_code, reason = "the generator's search fields")]
+mod irq {
+    include!("savestate_fixtures/irq/fixture.rs");
+}
+
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/savestate_fixtures");
 /// Old-version states saved where the acknowledge / HALT / STOP block holds
-/// live values: `v<NN>-<model>-<point>.{slz,txt}`, recorded like the others.
+/// live values: `v<NN>-<scenario>.{slz,txt}`, the model in the `.txt`
+/// (`savestate_fixtures/irq/README.md`).
 const IRQ_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/savestate_fixtures/irq");
 
 /// Reverse `mkstate.rs`'s `pack`: `0, len, bytes` is a literal run, `1, len,
@@ -52,12 +59,9 @@ fn unpack(src: &[u8]) -> Vec<u8> {
     out
 }
 
-/// One recorded fixture: `v<NN>[f]-<model>[-<point>].slz` and its `.txt`
-/// summary.
+/// One recorded fixture: `v<NN>[f]-<model>.slz` and its `.txt` summary.
 struct Fixture {
     name: String,
-    /// The save point: the name without its version.
-    point: String,
     version: u16,
     model: Model,
     state: Vec<u8>,
@@ -65,23 +69,26 @@ struct Fixture {
 }
 
 fn fixtures() -> Vec<Fixture> {
-    fixtures_in(Path::new(FIXTURES))
+    slz_paths(FIXTURES)
+        .iter()
+        .map(|p| load_fixture(p))
+        .collect()
 }
 
-fn fixtures_in(dir: &Path) -> Vec<Fixture> {
+/// The `.slz` files in `dir`, sorted.
+fn slz_paths(dir: &str) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .expect("fixture dir")
         .map(|e| e.expect("fixture entry").path())
         .filter(|p| p.extension().is_some_and(|e| e == "slz"))
         .collect();
     paths.sort();
-    paths.iter().map(|p| load_fixture(p)).collect()
+    paths
 }
 
 fn load_fixture(path: &Path) -> Fixture {
     let name = path.file_stem().unwrap().to_str().unwrap().to_string();
-    let (tag, point) = name.split_once('-').expect("v<NN>-<model>");
-    let model = point.split('-').next().unwrap();
+    let (tag, model) = name.split_once('-').expect("v<NN>-<model>");
     let version = tag[1..3].parse().expect("two-digit version");
     let model = match model {
         "dmg" => Model::Dmg,
@@ -92,7 +99,6 @@ fn load_fixture(path: &Path) -> Fixture {
     let state = unpack(&std::fs::read(path).unwrap());
     let summary = std::fs::read_to_string(path.with_extension("txt")).unwrap();
     Fixture {
-        point: point.to_string(),
         name,
         version,
         model,
@@ -141,24 +147,103 @@ fn every_fixture_restores_its_recorded_machine_and_runs_on() {
     }
 }
 
+/// The `key=value` token `key` of an irq fixture's summary (its first
+/// occurrence: the save point's, not the continuation's).
+fn summary_field<'a>(name: &str, summary: &'a str, key: &str) -> &'a str {
+    summary
+        .split_whitespace()
+        .find_map(|t| t.strip_prefix(key)?.strip_prefix('='))
+        .unwrap_or_else(|| panic!("{name}: no {key}= in the summary"))
+}
+
+/// The lines [`irq::continuation`] prints, as the old build recorded them.
+fn recorded_continuation(summary: &str) -> String {
+    summary
+        .lines()
+        .filter(|l| {
+            l.starts_with("end")
+                || l.strip_prefix("steps")
+                    .is_some_and(|s| s.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+/// The irq README's `native` column for `name`: whether this engine, run
+/// from power-on to the save point, continues as the old build recorded.
+fn native_run_matches(readme: &str, name: &str) -> bool {
+    let row = readme
+        .lines()
+        .find(|l| l.starts_with(&format!("| `{name}` |")))
+        .unwrap_or_else(|| panic!("{name}: no row in the irq README"));
+    match row.trim_end().trim_end_matches('|').rsplit('|').next() {
+        Some(" matches ") => true,
+        Some(" differs ") => false,
+        c => panic!("{name}: native column {c:?}"),
+    }
+}
+
 #[test]
 fn irq_block_fixtures_restore_and_agree_per_save_point() {
-    // Absent until the old layouts' discriminating fixtures are recorded.
-    if !Path::new(IRQ_FIXTURES).is_dir() {
-        eprintln!("skip: no {IRQ_FIXTURES}");
-        return;
-    }
-    let all = fixtures_in(Path::new(IRQ_FIXTURES));
-    for f in &all {
-        let want = all
+    // `savestate_fixtures/irq/README.md` § What a loader test checks.
+    let scenarios = irq::scenarios();
+    let readme = std::fs::read_to_string(Path::new(IRQ_FIXTURES).join("README.md")).unwrap();
+    let paths = slz_paths(IRQ_FIXTURES);
+    assert_eq!(paths.len(), 36, "irq fixtures found");
+    for path in &paths {
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let summary = std::fs::read_to_string(path.with_extension("txt")).unwrap();
+        let field = |key| summary_field(name, &summary, key);
+        let s = scenarios
             .iter()
-            .filter(|g| g.point == f.point)
-            .max_by_key(|g| g.version)
-            .unwrap();
-        let (gb, want) = (load_and_run(f, 30), load_and_run(want, 30));
-        assert!(gb.frame() == want.frame(), "{}: frame 30 frames on", f.name);
-        assert_eq!(gb.cpu_regs(), want.cpu_regs(), "{}: registers", f.name);
-        assert_eq!(gb.cycles(), want.cycles(), "{}: cycles", f.name);
+            .find(|s| s.name == field("scenario"))
+            .unwrap_or_else(|| panic!("{name}: no scenario {}", field("scenario")));
+        assert_eq!(field("model"), s.model_name, "{name}: model");
+        let version: u16 = field("version").parse().unwrap();
+        assert_eq!(
+            name,
+            format!("v{version:02}-{}", s.name),
+            "{name}: file name"
+        );
+        let state = unpack(&std::fs::read(path).unwrap());
+
+        // 1. It loads, as a migration from its version.
+        let mut gb = GameBoy::new(s.model, (s.rom)()).unwrap();
+        gb.load_state(&state)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(
+            GameBoy::state_migrated_from(&state),
+            Some(version),
+            "{name}"
+        );
+
+        // 2. The plain-storage IO registers as saved.
+        let io = field("io_ff00");
+        let saved = |a: u16| {
+            let i = usize::from(a - 0xFF00) * 2;
+            u8::from_str_radix(&io[i..i + 2], 16).unwrap()
+        };
+        for a in [
+            0xFF05, 0xFF06, 0xFF07, 0xFF0F, 0xFF40, 0xFF42, 0xFF43, 0xFF45,
+        ]
+        .into_iter()
+        .chain(0xFF47..=0xFF4B)
+        {
+            assert_eq!(gb.debug_read(a), saved(a), "{name}: {a:04X}");
+        }
+        let ie = u8::from_str_radix(field("ie"), 16).unwrap();
+        assert_eq!(gb.debug_read(0xFFFF), ie, "{name}: FFFF");
+
+        // 3. The old build's continuation, asserted where this engine run
+        // natively to the save point reproduces it too.
+        assert_eq!(field("cont_steps"), s.cont_steps.to_string(), "{name}");
+        let want = recorded_continuation(&summary);
+        let got = irq::continuation(&mut gb, s.cont_steps);
+        if native_run_matches(&readme, name) {
+            assert_eq!(got, want, "{name}: continuation");
+        } else if got != want {
+            eprintln!("{name}: the continuation differs (so does the native run)");
+        }
     }
 }
 

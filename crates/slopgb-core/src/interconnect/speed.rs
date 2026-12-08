@@ -261,9 +261,12 @@ impl Interconnect {
     /// 3 the deferred divider clear, which means the same here (read off
     /// oracle states at a HALT, a held HALT and an immediate switch). v39
     /// (6 bytes) is that block without the gate. The rest of an older block
-    /// is dropped. Up to v35 the block's length with all three of its
-    /// optional fields absent is skipped (v1 8 bytes, v19-v27 39, the others
-    /// 40).
+    /// is dropped. Up to v35 the block holds three optional fields (a tag
+    /// byte, then a `u8` only when the tag is set), walked by
+    /// [`Self::skip_old_irq_tail`]; ahead of them v2-v35 hold, at byte 1,
+    /// the same HALT-entry IF snapshot (set from late v25), at byte 31 the
+    /// gate (from v26) and, from v28, at byte 32 the divider clear (the
+    /// frozen layouts: docs/rederivation/interrupts-halt-stop.md).
     pub(super) fn read_irq_halt_stop_state(
         &mut self,
         r: &mut Reader<'_>,
@@ -286,19 +289,38 @@ impl Interconnect {
                 self.read_vram_dma_halt_byte_v38(old[2]);
                 self.irq.div_clear_due = old[3];
             }
-            26..=27 => {
-                let old = r.bytes_vec(39)?;
-                self.read_vram_dma_halt_byte_v38(old[31]);
+            v @ 2..=35 => {
+                // v19-v27 lack v2-v18's byte 32; v28 puts the clear there.
+                let old = r.bytes_vec(if (19..=27).contains(&v) { 32 } else { 33 })?;
+                if v >= 25 {
+                    self.irq.gate_fresh = old[1] != 0;
+                }
+                if v >= 26 {
+                    self.read_vram_dma_halt_byte_v38(old[31]);
+                }
+                if v >= 28 {
+                    self.irq.div_clear_due = old[32];
+                }
+                Self::skip_old_irq_tail(r, 4)?;
             }
-            28..=35 => {
-                let old = r.bytes_vec(40)?;
-                self.read_vram_dma_halt_byte_v38(old[31]);
+            _ => {
+                r.skip(2)?;
+                Self::skip_old_irq_tail(r, 3)?;
             }
-            19..=25 => r.skip(39)?,
-            2.. => r.skip(40)?,
-            _ => r.skip(8)?,
         }
         Ok(())
+    }
+
+    /// Skips the end of a v1-v35 block: three optional `u8` fields (the last
+    /// M-cycle's mode-3-end instants), then `fixed` bytes (the acknowledged
+    /// bit, its two windows and, from v2, a squash flag). All are dropped:
+    /// the frozen layout's meanings table finds none of them live at an
+    /// instruction boundary.
+    fn skip_old_irq_tail(r: &mut Reader<'_>, fixed: usize) -> Result<(), StateError> {
+        for _ in 0..3 {
+            r.read_opt(Reader::u8)?;
+        }
+        r.skip(fixed)
     }
 }
 
