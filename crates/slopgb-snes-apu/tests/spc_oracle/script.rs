@@ -183,8 +183,8 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Run `script`, handing every trace line to `each`.
-pub fn run(script: &Script, mut each: impl FnMut(String)) {
+/// Run `script`, handing every trace line to `each`; the SPC700 at the end.
+pub fn run(script: &Script, mut each: impl FnMut(String)) -> Spc700 {
     let (mut spc, dsp) = power_on(script.ram_seed);
     let mut ram = spc.apu_ram().to_vec();
     let (mut port, mut io) = (ports(&spc), spc.io_snapshot());
@@ -246,6 +246,7 @@ pub fn run(script: &Script, mut each: impl FnMut(String)) {
     let mut h = Fnv::new();
     h.bytes(&spc.apu_ram()[..]);
     each(format!("end {cycle} {:016x}", h.0));
+    spc
 }
 
 /// FNV-1a, 64-bit: stable across toolchains, unlike `DefaultHasher`.

@@ -22,8 +22,10 @@
 //!
 //! The script ends early at the first instruction that is neither the boot
 //! ROM's (mapped, entered from outside only at `$FFC0` or `$FFC9`) nor one of
-//! an intact stub's: execution of anything else would show the ROM's layout,
-//! which the oracle does not constrain.
+//! an intact stub's, or that is the handoff of an execute inside the ROM
+//! (`$FFC1-$FFFF` but `$FFC9`), which a stale `$CC` in port 0 can start from a
+//! mix of old and new port values. Execution of anything else would show the
+//! ROM's layout, which the oracle does not constrain.
 
 use slopgb_snes_apu::spc700::Spc700;
 
@@ -67,7 +69,12 @@ impl Driver {
         }
     }
 
-    /// The next instruction is the mapped boot ROM's or an intact stub's.
+    /// The next instruction is the mapped boot ROM's or an intact stub's, and
+    /// not the handoff of an execute inside the ROM: from the ROM to the
+    /// address in RAM `$0000-$0001`, in `$FFC1-$FFFF` but `$FFC9`, with the
+    /// handoff's A = X = Y = 0 (`docs/rederivation/snes-audio.md`, IPL
+    /// "Handoff" and "Outside the bar"). Without the registers, a transfer
+    /// whose destination word names a ROM address would match too.
     fn allowed(&mut self) -> bool {
         let pc = self.spc.pc;
         if self.spc.stopped {
@@ -75,10 +82,12 @@ impl Driver {
         }
         let rom = pc >= 0xFFC0 && self.spc.io_snapshot()[1] & 0x80 != 0;
         let was = std::mem::replace(&mut self.in_rom, rom);
-        if rom {
-            return was || pc == 0xFFC0 || pc == 0xFFC9;
-        }
         let ram = self.spc.apu_ram();
+        if rom {
+            let spc = &self.spc;
+            let handoff = pc == u16::from_le_bytes([ram[0], ram[1]]) && spc.a | spc.x | spc.y == 0;
+            return pc == 0xFFC0 || pc == 0xFFC9 || (was && !handoff);
+        }
         self.stubs.iter().any(|s| {
             s.starts.contains(&pc)
                 && s.bytes

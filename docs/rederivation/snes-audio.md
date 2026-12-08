@@ -511,8 +511,8 @@ S-DSP write, and the registers when control passes to uploaded code. The
 oracle is `~/.cache/slopgb-oracle/spc_trace`, built from
 `rederive-tools/spc-oracle`; formats, the trace set and what the bar leaves
 out (writes of an unchanged value, execution outside the ROM and uploaded
-stubs, ROM entries other than `$FFC0` and `$FFC9`, reads of the ROM's own
-bytes) are in [snes-audio/ipl-traces](snes-audio/ipl-traces/README.md). The
+stubs, ROM entries other than `$FFC0` and `$FFC9`, executes inside the ROM,
+reads of the ROM's own bytes) are in [snes-audio/ipl-traces](snes-audio/ipl-traces/README.md). The
 differential:
 
 ```sh
@@ -849,9 +849,9 @@ produce follows from the rules above:
 - Entering the program with P = 1, with the ROM unmapped, or anywhere but
   `$FFC0`, `$FFC9` and the fall from `$FFBF`; uploaded code reading the ROM's
   bytes. The fuzzer excludes these ([ipl-traces](snes-audio/ipl-traces/README.md)).
-- **An execute address in `$FFC1-$FFFF` other than `$FFC9`.** This one the
-  fuzzer does not exclude. When the CPU side leaves `$CC` in port 0 and then
-  rewrites ports 1-3 for its next command, the ready wait takes a command at
+- **An execute address in `$FFC1-$FFFF` other than `$FFC9`.** When the CPU
+  side leaves `$CC` in port 0 and then rewrites ports 1-3 for its next
+  command, the ready wait takes a command at
   once from a mix of old and new values (the `en-stale` mechanism), and the
   mix can be an execute inside the ROM. The ROM then runs from the middle of
   itself, which depends on the original's layout: no replacement can match
@@ -860,14 +860,17 @@ produce follows from the rules above:
   after the restart becomes an execute of `$FFxx`. Four of 5000 fuzz seeds,
   each with the RAM `$0000-$0001` write that holds the address: 1182
   (56601), 1761 (4890), 6020 (5258), 7575 (4871). 1182 and 1761 lie in the
-  default `ipl_matches_oracle` range (seeds 0-1999), so about 80 in the
-  100 000-script run are expected. The fuzzer's guard admits any
-  ROM address reached from the ROM itself. A layout-free cut: end the script
-  when the next step's PC is in `$FFC1-$FFFF`, is not `$FFC9`, equals the
-  word in RAM `$0000-$0001`, and the previous step was the ROM's. That can
-  also cut a script early when a ROM step happens to sit at the address word
-  during a transfer to that region; a shorter script is still a valid one.
-  Until the fuzzer changes, these seeds are expected differences.
+  default `ipl_matches_oracle` range (seeds 0-1999). The fuzzer now ends
+  these scripts at the handoff (`Driver::allowed`, `629ef618` on
+  `rederive-tools/spc-oracle`, the oracle binary's source): the next step's
+  PC is in `$FFC1-$FFFF`, is not `$FFC9`, equals the word in RAM
+  `$0000-$0001`, the previous step was the ROM's, and A = X = Y = 0
+  ([Handoff](#handoff)). The register term keeps out transfers whose word
+  names a ROM address: a block wrapping from `$FFFF` to `$0000` writes over
+  the word's low byte, and mixed ports can name one directly. With it, of
+  seeds 0-1999 and 5000-7999 only the four above change, each script a
+  prefix of its old one that ends at the handoff
+  (`fuzz_ends_at_an_execute_inside_the_rom`).
 
 #### Evidence
 

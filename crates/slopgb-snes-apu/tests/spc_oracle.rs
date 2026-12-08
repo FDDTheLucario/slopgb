@@ -16,6 +16,8 @@
 //! `SLOPGB_SPC_FUZZ_N` scripts (default 2000) from seed `SLOPGB_SPC_FUZZ_SEED`
 //! (default 0).
 
+#[path = "spc_oracle/fuzz.rs"]
+mod fuzz;
 #[path = "spc_oracle/script.rs"]
 mod script;
 
@@ -142,5 +144,30 @@ fn script_text_round_trips() {
         "script a 10 0\nport 1 4 cc\n",
     ] {
         assert!(script::parse(bad).is_err(), "{bad:?}");
+    }
+}
+
+/// Where `seed`'s fuzz script ends: the PC, the word in RAM `$0000-$0001`
+/// and A, X, Y.
+fn fuzz_end(seed: u64) -> (u16, u16, [u8; 3]) {
+    let spc = script::run(&fuzz::script(seed), |_| ());
+    let ram = spc.apu_ram();
+    let word = u16::from_le_bytes([ram[0], ram[1]]);
+    (spc.pc, word, [spc.a, spc.x, spc.y])
+}
+
+/// Seeds 1182, 1761, 6020 and 7575 leave `$CC` in port 0, so a later command
+/// starts at once from a mix of old and new port values: an execute inside
+/// the boot ROM, whose script ends at the handoff
+/// (`docs/rederivation/snes-audio.md`, IPL "Outside the bar").
+#[test]
+fn fuzz_ends_at_an_execute_inside_the_rom() {
+    for seed in [1182, 1761, 6020, 7575] {
+        let (pc, word, regs) = fuzz_end(seed);
+        assert_eq!((pc, regs), (word, [0; 3]), "seed {seed}");
+        assert!(
+            (0xFFC1..=0xFFFF).contains(&pc) && pc != 0xFFC9,
+            "seed {seed}"
+        );
     }
 }

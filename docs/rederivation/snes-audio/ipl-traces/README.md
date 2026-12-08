@@ -9,12 +9,12 @@ what the program does from outside the SPC700, never its instructions.
 
 `~/.cache/slopgb-oracle/spc_trace`, the `spc_trace` example
 (`crates/slopgb-snes-apu/examples/spc_trace.rs`) built in the default profile
-from `rederive-tools/spc-oracle` at `1550e3fa` (the SPC700 and IPL of
+from `rederive-tools/spc-oracle` at `629ef618` (the SPC700 and IPL of
 `rederive` `454310a1`, unchanged), sha256
-`5ed0a235de6cabefbd1aa386a2c176aa67341335b6a98b8a0a4461274a0479cd`:
+`e26bd96c0bce9ca95159a60c8c141a28880f13d69253dd7df85be7f0b3e091a9`:
 
 ```sh
-git worktree add -b rederive-tools/spc-oracle .claude/worktrees/spc-oracle rederive
+git worktree add .claude/worktrees/spc-oracle rederive-tools/spc-oracle
 CARGO_TARGET_DIR=target/spc-oracle cargo build -p slopgb-snes-apu --example spc_trace
 install -m 755 target/spc-oracle/debug/examples/spc_trace ~/.cache/slopgb-oracle/spc_trace
 ```
@@ -77,7 +77,10 @@ boot ROM or the uploaded stubs. Outside it, by construction:
   middle of the ROM, or a block that unmaps the ROM (`$F1` bit 7 clear) would
   show where the program keeps each instruction, which a replacement need not
   reproduce. Block and entry addresses are always below `$FFC0` except the
-  two entries.
+  two entries. A script also ends at the handoff of an execute inside the
+  ROM (`$FFC1-$FFFF` but `$FFC9`), which a stale `$CC` in port 0 can start
+  from a mix of old and new port values
+  ([Outside the bar](../../snes-audio.md#outside-the-bar)).
 - No stub reads the ROM's bytes.
 
 ## The set
@@ -118,7 +121,7 @@ through the in-tree SPC700 and the oracle, compares the trace hashes, and
 names the first differing line of up to five failing scripts.
 
 Checked on 2026-12-07 at `1550e3fa`: 2000 and 20 000 scripts identical
-(1.7 s and 30 s). A scratch copy with one IPL byte changed (the operand of
+(1.7 s and 30 s); at `629ef618`, 20 000 identical. A scratch copy with one IPL byte changed (the operand of
 the pointer-high increment, `$01` to `$02`) differed in 385 of 2000 scripts,
 the first at a page crossing (`ram 25017 0002 01` against the oracle's
 `ram 25017 0001 f3`). Over 1000 fuzz scripts, 767 reach at least one stub
