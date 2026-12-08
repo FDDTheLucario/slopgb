@@ -21,10 +21,12 @@ impl Ppu {
 
     /// The mode-0 STAT IRQ rise and the externally visible mode-0 flip
     /// (STAT mode bits read 0, OAM/VRAM unblock), evaluated once per
-    /// mode-3 dot (after the dot's render step). Both land on the same
-    /// dot, leading the pipe end *including every late stall* by 2 dots
-    /// on a bare line — 254 + SCX%8 + penalties — 1 dot in double speed
-    /// or on a line with a window (the `lead` computation below).
+    /// mode-3 dot (after the dot's render step). The flip leads the pipe
+    /// end *including every late stall* by 2 dots on a bare line — 254 +
+    /// SCX%8 + penalties — 1 dot in double speed or on a line with a window
+    /// (the `lead` computation below). The rise keeps the bare line's 2 dots
+    /// at both speeds and on a line with a window ([`Self::rise_projection`]),
+    /// so on a bare single-speed line the two land on the same dot.
     /// The pins: the gbmicrotest hblank_int_scx0-7 dispatch
     /// grid and hblank_int_scx*_if_b/c FF0F-vs-dispatch races (IRQ),
     /// the wilbertpol intr_2_mode0_scx*_nops STAT polls and mooneye's
@@ -66,11 +68,8 @@ impl Ppu {
         // (`10spritesPrLine_10xposA7_m3stat_{1,2}`). One position earlier
         // the interrupt waits with the mode: `10xposA6_m0irq_{1,2}` are clear
         // at 306 and set at 310.
-        if !self.irq_done {
-            let (irq_proj, irq_lead) = self.projection(false);
-            if irq_proj <= irq_lead + u16::from(self.ds) {
-                self.irq_done = true;
-            }
+        if !self.irq_done && self.rise_projection() == 0 {
+            self.irq_done = true;
         }
         if proj <= lead {
             self.m0_src = true;
@@ -92,26 +91,49 @@ impl Ppu {
     /// [`Self::m0_flip_events`] evaluates it each mode-3 dot: the dispatch
     /// fires when `proj <= lead`, so the PROJECTED dispatch dot from any
     /// mid-render read position is `dot + proj - lead`. Split out so the
-    /// FF41 mode bits and the locks (`Ppu::m3_over`) and the FF0F / halt-wake
-    /// peeks (`Ppu::projected_flip_dot`) can see the render's own flip BEFORE
+    /// FF41 mode bits and the locks (`Ppu::m3_over`) and the halt-wake
+    /// HBlank-DMA peek (`Ppu::projected_flip_dot`) can see the render's own flip BEFORE
     /// it fires — which tracks mid-line SCX writes while the discard is open
     /// (late_scx4 / scx_m3_extend) where a live-`scx` closed form cannot.
     /// Pure (`&self`).
     pub(in crate::ppu) fn flip_projection(&self) -> (u16, u16) {
-        self.projection(true)
+        self.projection(false)
     }
 
     /// The mode-0 interrupt's projection `(proj, lead)`: it rises on the
     /// dot where `proj <= lead` plus one in double speed
     /// ([`Self::m0_flip_events`]).
     pub(in crate::ppu) fn irq_projection(&self) -> (u16, u16) {
-        self.projection(false)
+        self.projection(true)
     }
 
-    /// [`Self::flip_projection`], with or without the fetches of objects
-    /// still ahead on the last pixel position (X 167), which the mode-0
-    /// interrupt does not wait for (`Ppu::m0_flip_events`).
-    fn projection(&self, last_position_objects: bool) -> (u16, u16) {
+    /// Dots from now to the mode-0 interrupt's rise (0: this dot or
+    /// earlier), as [`Self::m0_flip_events`] evaluates it each mode-3 dot:
+    /// the flip projection without the fetches of objects still ahead on
+    /// the last pixel position (X 167), which the interrupt does not wait
+    /// for, and with the bare line's lead over the pipe end on a line with
+    /// a window.
+    ///
+    /// The rise is the pixel counter reaching its end value, and the FF41
+    /// mode flip follows it by one dot (`docs/rederivation/stat-irq.md`,
+    /// Analysis of task 3, the die's item 3), so the rise keeps FF41's
+    /// relation to the pipe end, and FF41's mode-0 read (`Ppu::m3_over`)
+    /// has no window term. A window's first tile fetch stalls the counter
+    /// itself: the rise moves with the pipe end, to `260 + SCX mod 8` where
+    /// a bare line has `254 + SCX mod 8`. FF0F reads bracket it on both
+    /// captures: clear on dot 256 (`window/m2int_wxA5_m0irq_1` [dmg08,
+    /// cgb04c], `out0`), set on dot 260 (`m2int_wxA5_m0irq_2`, `out2`). No
+    /// row reads the flag on a line where an LCDC.5 clear ended the window
+    /// after its first tile loaded; the rise there takes the same relation.
+    /// Pure (`&self`).
+    pub(in crate::ppu) fn rise_projection(&self) -> u16 {
+        let (proj, lead) = self.irq_projection();
+        proj.saturating_sub(lead + u16::from(self.ds))
+    }
+
+    /// [`Self::flip_projection`], or with `irq` the interrupt's view
+    /// [`Self::irq_projection`].
+    fn projection(&self, irq: bool) -> (u16, u16) {
         let r = &self.render;
         let mut proj = r.stall + (160 - u16::from(r.lx));
         // Dots until the FIFO can pop again (it refills mid-fetch only
@@ -136,7 +158,7 @@ impl Ppu {
                     continue;
                 }
                 let x = r.sprites[i].x;
-                if x == 167 && !last_position_objects {
+                if x == 167 && irq {
                     continue;
                 }
                 if (8..168).contains(&x) && x - 8 >= r.lx {
@@ -155,8 +177,14 @@ impl Ppu {
         // object fetch (`OBJ_FETCH_DOTS`) puts the pixels a dot later than
         // the mode-0 flip the mooneye/gbmicrotest IRQ grids hold (the
         // photographs move the pixels, the IRQ grids hold the flip).
-        let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds))
-            .saturating_sub(self.window_flip_lead_cut());
+        // A window on the line shortens the visible flip's lead, not the
+        // interrupt's ([`Self::rise_projection`]).
+        let window = if irq {
+            0
+        } else {
+            self.window_flip_lead_cut()
+        };
+        let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds)).saturating_sub(window);
         (proj, lead)
     }
 

@@ -319,17 +319,18 @@ found while implementing").
 
 ## Mode-0 end-of-line event grid
 
-- The visible flip **AND** the mode-0 IRQ source rise together, via a stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`).
+- The visible flip and the mode-0 IRQ source rise come from one stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`); the rise takes it without objects on X 167 and without the window terms (`Ppu::rise_projection`).
 - `pipe end = 256 + SCX%8 + penalties` stays the palette anchor.
 
 ### Flip / m0-IRQ-rise offset from pipe end
 
-| Line type | Offset |
-|---|---|
-| default / bare lines | pipe end −2 (bare lines flip 2 early) |
-| double speed, window-stalled lines | pipe end −1 |
-| DMG window-aborted lines | pipe end −0 |
-| sprite-laden lines, either model | pipe end −3 |
+| Line type | Flip | IRQ rise |
+|---|---|---|
+| default / bare lines | pipe end −2 | pipe end −2 |
+| double speed | −1 | −2 |
+| window-stalled lines (a window started) | −1 (double speed −0) | −2: `260 + SCX%8` on a WX ≤ 165 line (`window/m2int_wxA5_m0irq_{1,2}`; `rederivation/stat-irq.md`, task 5) |
+| DMG window-aborted lines | −0 | −2 (no row reads it) |
+| sprite-laden lines, either model | −3 (double speed −2) | −3 |
 
 - Sprite-line flips stay on their **mooneye-frozen dots** while the pop grid sits one dot later (mealybug `m3_bgp_change_sprites`/`m3_obp0_change` pin the pixels).
 

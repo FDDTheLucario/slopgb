@@ -179,3 +179,10 @@ _1_incrementing
 m3_lcdc_win_en_change_multiple
 wxA6_weoff_at_xposA6
 wxA6_wy01_weoff_ly02_weon_ly60
+
+# Names the stat-irq plan cites as removed (the FF0F read arm and the tests
+# that pinned it)
+an_ff0f_read_sees_a_rise_a_window_cut_lead_delays
+eager_ff0f_read_peek_passes
+eager_window_m0irq_deliver_passes
+ff0f_stat_peek

@@ -182,4 +182,12 @@ impl GameBoy {
     pub fn cpu_sleep(&self) -> (bool, bool) {
         self.cpu.sleep()
     }
+
+    /// Whether a window started on the PPU's current line, its first tile
+    /// fetch stalling the pixel counter. Read-only; the oracle differential
+    /// uses it to place a window line's mode-0 rise.
+    #[must_use]
+    pub fn ppu_window_started(&self) -> bool {
+        self.bus.ppu().window_started()
+    }
 }

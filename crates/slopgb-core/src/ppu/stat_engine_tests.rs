@@ -148,23 +148,65 @@ fn the_double_speed_register_takes_lyc_on_every_dot() {
     assert_eq!(p.tick() & IF_STAT, IF_STAT);
 }
 
-#[test]
-fn an_ff0f_read_sees_a_rise_a_window_cut_lead_delays() {
-    // `window/m2int_wxA5_m0irq_{1,2}`: the read sees the rise when the pipe
-    // is within the bare line's two-dot lead, and the line is low.
-    let mut p = on(Model::Dmg, false);
+/// The dot of line 5 on which the mode-0 source raises the flag under
+/// STAT = `08`, with LCDC `lcdc`, SCX `scx` and the window at WY 0, WX `wx`.
+fn mode0_rise_dot(model: Model, ds: bool, lcdc: u8, scx: u8, wx: u8) -> u16 {
+    let mut p = Ppu::new(model);
+    p.ds = ds;
+    p.write(0xFF45, 0xFF);
+    p.write(0xFF43, scx);
+    p.write(0xFF4A, 0);
+    p.write(0xFF4B, wx);
     p.write(0xFF41, 0x08);
+    p.write(0xFF40, lcdc);
+    run_to(&mut p, 5, 100);
+    while p.tick() & IF_STAT == 0 {}
+    p.dot
+}
+
+#[test]
+fn a_window_start_delays_the_mode_0_rise_by_its_six_dot_stall() {
+    // Analysis of task 3, "The rise by line class": the source is the pixel
+    // counter at its end value, and a window started on the line stalls the
+    // counter for its first tile fetch, so the rise is `260 + SCX mod 8`
+    // where a bare line's is `254 + SCX mod 8` (constant 7). FF0F reads
+    // bracket it: clear on dot 256 (`window/m2int_wxA5_m0irq_1`, `out0`),
+    // set on dot 260 (`m2int_wxA5_m0irq_2`, `out2`), both captures.
+    for model in [Model::Dmg, Model::Cgb] {
+        for ds in [false, true] {
+            for scx in 0..8u8 {
+                let s = u16::from(scx);
+                let at = format!("{model:?} ds={ds} SCX {scx}");
+                assert_eq!(
+                    mode0_rise_dot(model, ds, 0x91, scx, 0xA5),
+                    254 + s,
+                    "bare, {at}"
+                );
+                for wx in [7, 0x50, 0xA5] {
+                    let rise = mode0_rise_dot(model, ds, 0xB1, scx, wx);
+                    assert_eq!(rise, 260 + s, "WX {wx}, {at}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_window_terms_shorten_the_flips_lead_not_the_rises() {
+    // `Ppu::rise_projection`: the rise keeps FF41's relation to the pipe end,
+    // which has no window term, on a line whose window started or an LCDC.5
+    // clear ended after its first tile loaded; the visible flip waits for
+    // the pipe end there.
+    let mut p = on(Model::Dmg, false);
     run_to(&mut p, 5, 250);
-    p.irq_done = false;
-    p.set_pipe_left(3);
-    assert_eq!(p.ff0f_stat_peek(), 0);
     p.set_pipe_left(2);
-    assert_eq!(p.ff0f_stat_peek(), IF_STAT);
-    p.force_stat_line(true);
-    assert_eq!(p.ff0f_stat_peek(), 0, "a high line has no edge");
-    p.force_stat_line(false);
-    p.set_stat_enables(0x40);
-    assert_eq!(p.ff0f_stat_peek(), 0, "HBlank source disabled");
+    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 2)));
+    p.set_window_started(false);
+    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 1)));
+    p.set_window_started(true);
+    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 0)));
+    p.set_pipe_left(3);
+    assert_eq!(p.rise_projection(), 1);
 }
 
 #[test]

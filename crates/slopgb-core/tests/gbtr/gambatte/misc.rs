@@ -167,14 +167,14 @@ fn eager_ds_mode3_entry_passes() {
     }
 }
 
-/// FF0F reads that see a STAT rise of their own instant (`interconnect/bus.rs`,
-/// `Ppu::ff0f_stat_peek`, re-derived in `docs/rederivation/stat-irq.md`): the
-/// CGB LYC/STAT rows plus their DMG legs.
+/// FF0F reads on the instant of a STAT rise (a plain read of IF as the
+/// M-cycle's dots left it, `docs/rederivation/stat-irq.md`): the CGB LYC/STAT
+/// rows plus their DMG legs.
 #[test]
-fn eager_ff0f_read_peek_passes() {
+fn eager_ff0f_read_passes() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_ff0f_read_peek",
+            "eager_ff0f_read",
             "game-boy-test-roms collection not present",
         );
         return;

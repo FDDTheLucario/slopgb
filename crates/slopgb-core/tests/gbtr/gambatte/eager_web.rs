@@ -254,67 +254,48 @@ fn eager_halt_wake_passes() {
     }
 }
 
-/// WINDOW mode-0 STAT-IF reads (`Ppu::ff0f_stat_peek`, re-derived in
-/// `docs/rederivation/stat-irq.md`): `m2int_wxA5/A6_m0irq_2` deliver 2/E2,
-/// while the `_1` polls (`m2int_m0irq_1`, `m2int_wxA6_m0irq_1`) want 0.
+/// The sixteen rows that read a window line's mode-0 STAT flag
+/// (`docs/rederivation/stat-irq.md`, Analysis of task 3, "Verdict on the FF0F
+/// read arm"), every planned model, with FF0F read as IF stands: the rise is
+/// on dot `260 + SCX mod 8` where the window started
+/// (`window/m2int_wxA5_m0irq_{1,2}` read dots 256 and 260), the bare line's
+/// with WX = 166, and up through the fetches of objects on X = 167.
 #[test]
-fn eager_window_m0irq_deliver_passes() {
+fn window_m0irq_rows_pass_with_a_plain_ff0f_read() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_window_m0irq_deliver",
+            "window_m0irq_rows_plain_read",
             "game-boy-test-roms collection not present",
         );
         return;
     };
-    // (rel, expect, is_cgb). The `_2` targets deliver; the `_1` and
-    // non-window guards stay clear.
     let rows = [
-        // Targets: the window `m0irq` `_2` reads.
-        (
-            "gambatte/window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            true,
-        ),
-        (
-            "gambatte/window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            false,
-        ),
-        (
-            "gambatte/window/m2int_wxA6_m0irq_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            false,
-        ),
-        (
-            "gambatte/window/m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            false,
-        ),
-        // Guards (want 0): a window `_1` poll and non-window polls.
-        (
-            "gambatte/window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc",
-            "0",
-            false,
-        ),
-        (
-            "gambatte/m2int_m0irq/m2int_m0irq_1_dmg08_cgb04c_out0.gbc",
-            "0",
-            false,
-        ),
-        (
-            "gambatte/m2int_m0irq/m2int_m0irq_scx2_1_dmg08_cgb04c_out0.gbc",
-            "0",
-            true,
-        ),
+        "window/m2int_wxA5_m0irq_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2",
+        "window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA6_m0irq_2_dmg08_cgb04c_out2",
+        "window/m2int_wxA6_m0irq2_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2",
+        "window/m2int_wxA6_spxA7_m0irq_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA6_spxA7_m0irq_2_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_1_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_2_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_3_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_4_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_1_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_2_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_3_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_4_cgb04c_out2",
     ];
-    for (rel, expect, is_cgb) in rows {
-        let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        let model = if is_cgb { Model::Cgb } else { Model::Dmg };
-        let mut gb = harness::boot(&rom, model);
-        run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(&rom, gb.frame(), expect).unwrap_or_else(|e| {
-            panic!("{rel} [{model:?}] expected out{expect} (eager window m0irq): {e}")
-        });
+    for stem in rows {
+        let path = root.join(format!("gambatte/{stem}.gbc"));
+        let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("read {stem}: {e}"));
+        let cases = rom_cases(&path);
+        assert!(!cases.is_empty(), "{stem}: no planned case");
+        for (model, check) in cases {
+            run_case(&rom, model, &check, &path)
+                .unwrap_or_else(|e| panic!("{stem} [{model:?}]: {e}"));
+        }
     }
 }
 

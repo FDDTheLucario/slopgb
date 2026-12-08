@@ -500,9 +500,18 @@ impl Ppu {
         self.window_start_ahead() && self.eff.wx == LAST_H - 1
     }
 
-    /// Whether this line's mode-0 flip carries a window's start cost.
-    pub(in crate::ppu) fn window_flip_extended(&self) -> bool {
-        self.window.started || self.window_start_ahead()
+    /// A window started on this line and its first tile fetch stalled the
+    /// pixel counter (`Ppu::rise_projection`). Pure accessor.
+    pub(crate) fn window_started(&self) -> bool {
+        self.window.started
+    }
+
+    /// Test set-up: a window started on this line; with `cut_after_load` an
+    /// LCDC.5 clear then ended it after its first tile loaded.
+    #[cfg(test)]
+    pub(in crate::ppu) fn set_window_started(&mut self, cut_after_load: bool) {
+        self.window.started = true;
+        self.window.cut_after_load = cut_after_load;
     }
 
     /// Whether the window is armed, for `stage_write_dots`'s SCX commit

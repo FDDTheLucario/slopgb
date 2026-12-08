@@ -17,13 +17,6 @@ impl Bus for Interconnect {
         self.maybe_oam_bug(addr, OamBugKind::Read);
         self.check_access(addr, false);
         let value = self.read_no_tick(addr);
-        // The PPU may add a STAT rise the raw FF0F read has to see
-        // (`Ppu::ff0f_stat_peek`); `intf` itself is untouched.
-        let value = if addr == 0xFF0F {
-            value | self.ppu.ff0f_stat_peek()
-        } else {
-            value
-        };
         self.trace_access(1, addr, value);
         value
     }

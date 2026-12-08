@@ -33,7 +33,8 @@ files keep working unchanged.
 Live: all of it. The FF0F read arm is live for exactly one ROM: with a raw
 read only `gambatte/window/m2int_wxA5_m0irq_2` fails (executed by the code
 review of 2026-12-07, code-review-433a06a0 in the main checkout's
-target/scratch).
+target/scratch). The arm is deleted since (task 5, [Implementation
+status](#implementation-status)).
 
 ## Behaviour to preserve
 
@@ -320,7 +321,7 @@ routine when the constant moves (`−` / `+` one dot, or the named change;
 | Double-speed LYC register | takes the compare on every dot, with the holds of [Sources](#sources) | the 4-dot cadence (the die's, and single speed's) meets every double-speed row as well: with it 10 runs depart from the oracle (`lycEnable/ff45_enable_weirdpoint_ds_4`, `lyc153_late_ff45_enable_ds_4`, `lycwirq_trigger_ly00_stat50_ds_2`, `miscmstatirq/lycwirq_trigger_m0_late_ly44_lyc45_ds_4`, ...), each by one dot on one M-cycle and none at a verdict read | a CGB ROM in double speed that writes a matching LYC seen on a dot `≡ 0 (mod 4)` and reads FF0F on the next two M-cycles: the cadence sets the flag one M-cycle later than the oracle |
 | The LYC value LCD off freezes, in the first dots of a line | FF41 bit 2 as it reads at that instant | no row switches the LCD off there (the timeline's "Not derived in this pass") | a ROM switching the LCD off on dots 0..2 of a line with LYC = the ending line, then writing STAT = `40` |
 | DMG 0 | the DMG rules | mooneye `stat_irq_blocking`'s header records a fail on DMG 0; no DMG 0 capture says how | a DMG 0 trace of `stat_irq_blocking` |
-| The mode-0 rise on window lines (one dot late, with the FF0F look-ahead), the CGB WX = 166 rise, the DMG level during the fetch of objects on X = 167 | [Analysis: task 3](#analysis-task-3), "Oracle only, and what would settle it" | — | there |
+| The mode-0 rise on window lines (one dot late, with the FF0F look-ahead; this tree no longer follows it, task 5 in [Implementation status](#implementation-status)), the CGB WX = 166 rise, the DMG level during the fetch of objects on X = 167 | [Analysis: task 3](#analysis-task-3), "Oracle only, and what would settle it" | — | there |
 | Sub-M-cycle instants on CPU CGB E and the AGB | the CPU CGB C rules | only aligned-grid captures exist for those revisions (the timeline's "CGB E and the AGB") | shifted-grid (`lcd_offset`-style) captures on a CPU CGB E |
 
 ### Models
@@ -690,12 +691,8 @@ tail patches and the line-144 compare/bridge helpers are gone from
 - The halt tag `stat_halt_late` marks any rise of the line-start pulse
   (dot 0, the M-cycle's second half), line 144 included on every model; the
   interconnect reads it on the DMG family only.
-- The FF0F read arm stays, documented in `Ppu::ff0f_stat_peek` as a
-  compensation with its row: the read sees the mode-0 rise when the pipe is
-  within the bare line's 2-dot lead (1 in double speed), on a line whose
-  lead a window cut. Task 3 (fable recommended) stays open: it needs the
-  WX = `A5` line's rise placed in dots `(256, 260]` by the window pipeline,
-  after which the arm can be deleted.
+- The FF0F read arm stayed in this pass as a compensation with its row;
+  task 5 below deleted it.
 
 **Save states.** `STATE_VERSION` 39 (38 in the session; renumbered when
 merged onto `rederive`, where 38 is the pixel pipeline's layout): the
@@ -808,7 +805,7 @@ tag. The `stat/` fixtures and the v37 fixture were added on merge.
 | `state_tests::the_current_block_round_trips` | reads at the current version, not 36 | itself; `stat_engine_tests::the_engine_round_trips`, `a_v36_write_on_its_way_lands_on_the_next_dot` |
 
 New: `ppu/stat_engine_tests.rs` (constants 2, 3, 5, 6, 8, 11, the
-double-speed register, the FF0F arm, the v36 decoding, the round trip);
+double-speed register, the v36 decoding, the round trip);
 `tests/oracle.rs` `oracle_stat_irq` (this plan's corpus),
 `oracle_stat_fuzz` (random LCDC/STAT/SCX/LYC/WY/WX/IF writes over random
 objects, IE = VBlank | STAT so every rise dispatches, odd seeds in double
@@ -921,6 +918,115 @@ reader, `ff41_pending` fails to load for v18-v35 (1, 2), `lcdoff_nomatch`
 comparator is set on DMG and clear on CGB), `hblank_ds` diverges for v36 and
 v37 (4). Run natively on that branch the `lcdoff` and `hblank_ds` scenarios
 match the old builds' lines, so those divergences are the reader's.
+
+### Task 5: the window line's rise, the FF0F read arm deleted
+
+Implementation role, 2026-12-08, on the user's decision to move the rise of
+[Analysis: task 3](#analysis-task-3) for every observer and delete the arm
+(uncommitted in the clone for the parent to review).
+
+**What changed.**
+
+- `Ppu::rise_projection` (`ppu/render/mode0.rs`): the dots left to the mode-0
+  interrupt's rise, which `Ppu::m0_flip_events` turns into `irq_done`. It is
+  the flip projection without objects on X 167, as before, and now without
+  the window terms in its lead: `win_stalled` and `win_aborted` shorten the
+  visible flip's lead, not the interrupt's. Why both: the rise is the pixel
+  counter's end and FF41's mode flip follows it (die item 3), so the rise
+  keeps FF41's relation to the pipe end, and FF41's mode-0 read
+  (`Ppu::m3_over`) has no window term; this is the verdict's "take the rise
+  from FF41's flip as a bare line does", with no predicate per line class.
+  On a line where the window started the rise moves from dot `261 + s` to
+  `260 + s` at both speeds, six dots after the bare line's. On a DMG line
+  whose started window an LCDC.5 clear aborted (`win_aborted` with
+  `win_stalled` still set) it moves two dots earlier than the oracle's, by
+  the same relation: no row reads the flag on such a line (the census below
+  is unchanged), so that instant is derived from the structure, not pinned.
+  The flip, FF41, the locks and every other line class are unchanged. IF,
+  the dispatch and the HALT wake take the rise from `irq_done`, so all of
+  them see the new dot.
+- `Ppu::stat_m0_rise_within` (the HALT-entry peek, `ppu/stat_irq.rs`; DMG
+  and single-speed CGB) keys on `rise_projection` instead of the visible
+  flip. That also reaches the lines where the rise already preceded the
+  flip: objects on X 167 (six dots or more) and the CGB WX = 166 latch. No
+  census row, golden line or oracle case moved with it.
+  `Ppu::m0_stat_flip_reached` (the halt wake's HBlank-DMA re-evaluation)
+  still keys on the flip: it places the HBlank, not the interrupt.
+- Deleted: `Ppu::ff0f_stat_peek` and the FF0F read's OR in
+  `interconnect/bus.rs`. An FF0F read returns IF as it stands.
+- Added: `GameBoy::ppu_window_started` (`lib/debug.rs`, read-only; it reads
+  `Ppu::window_started`), used by the oracle exemption below.
+- Unchanged: the CGB WX = 166 rise (`Ppu::wx166_irq_latch`, dot `256 + s`,
+  oracle only), and the `fetched` term (objects already fetched lengthen
+  both leads by a dot; the sprite IRQ grids hold it).
+
+**Golden (G3).** One line changed and was recaptured:
+`mealybug-tearoom-tests/ppu/win_without_bg.gb [Cgb]`, framebuffer
+`2efc02e7535ece18` → `991cb0615c874949`, audio `b6b0632d997517d6`
+unchanged: its CGB HALT wake on the window line is one M-cycle earlier, as
+the verdict predicted. `scribbltests/fairylake/fairylake.gb` [Cgb] and the
+other 9018 lines are unchanged.
+
+**Oracle differential (G8): the exemption.** `tests/oracle.rs`
+(`compare_frames`, `window_rise`). On the first differing frame both dumps are
+walked step by step, each step's M-cycles before its CPU state. A record is
+exempt when it is this rise: IF differs only in bit 1, set here and clear in
+the oracle, which sets it on its next record; FF41 bit 3 (the mode-0 source)
+is enabled; LY ≤ 143; an FF0F read in that M-cycle differs only in that bit;
+and the window started on that line (`GameBoy::ppu_window_started` at the end
+of the record's step, still on that LY: one in-process run per frame; an
+aborted DMG window counts, its rise being two dots ahead of the oracle's). A
+frame whose only differences are exempt records (and so its M-cycle hash) is
+passed over and the comparison goes on. A case whose CPU then takes another
+path (a dispatch, a HALT wake or an FF0F read that saw the earlier rise) is
+compared up to that rise and not past it. Every other difference fails as
+before. The save-state comparisons have no exemption; none needed one.
+
+| Test | Result |
+|---|---|
+| `oracle_stat_irq` (1377 ROMs × 8 models) | identical but `window/m2int_wxA5_m0irq_{1,2}` on all 8 models: exempt, nothing else differs (the FF0F reads already agreed: the arm returned the bit on the same reads) |
+| `oracle_stat_fuzz` (seeds 0-7) | 8 of 64 cases identical (seed 0 on the DMG family, seed 7 on the CGB family); 56 exempt, each with the CPU seeing the rise (IE has STAT, so the dispatch moves), compared to frame 0..9 of 60 |
+| `oracle_corpus`, `oracle_fuzz`, `oracle_save_state`, `oracle_oam_dma` (451 ROMs), `oracle_oam_dma_save_state`, `oracle_oam_dma_fuzz`, `oracle_stat_irq_save_state`, `small_items::{oracle_small_items_corpus, oracle_serial_fuzz, oracle_oam_bug_fuzz}` | identical, no exemption used |
+
+Open: the STAT fuzzer now compares 56 of its 64 cases only up to the first
+window-line rise. Keeping it comparing would need a resynchronisation (the
+oracle's state saved after each exempt rise, loaded here) or a fuzz variant
+that keeps the HBlank source off on window lines.
+
+**Tests (G6).**
+
+| Test | Change | Now covered by |
+|---|---|---|
+| `stat_engine_tests::an_ff0f_read_sees_a_rise_a_window_cut_lead_delays` | removed with `ff0f_stat_peek` | `stat_engine_tests::a_window_start_delays_the_mode_0_rise_by_its_six_dot_stall` (dot `260 + s` for WX 7, `50`, `A5` at SCX 0-7, `254 + s` on the bare line, DMG and CGB, both speeds), `stat_engine_tests::the_window_terms_shorten_the_flips_lead_not_the_rises` (the rule on a started and an aborted window); gbtr `window_m0irq_rows_pass_with_a_plain_ff0f_read` |
+| gbtr `eager_window_m0irq_deliver_passes` | replaced by `window_m0irq_rows_pass_with_a_plain_ff0f_read`: the verdict's sixteen rows on every planned model (it held four targets and three guards) | itself; the two non-window guards (`m2int_m0irq/m2int_m0irq_1`, `m2int_m0irq_scx2_1`) by the census (`gambatte_matrix`) |
+| gbtr `eager_ff0f_read_peek_passes` | renamed `eager_ff0f_read_passes`, its doc no longer names the arm; same rows | itself |
+
+Red first: the new unit test failed on the unchanged tree (WX 7, DMG, SCX 0:
+261, not 260); with the window-start term put back into the rise's lead, the
+new gbtr test fails at `window/m2int_wxA5_m0irq_2` [Dmg] (`want 2`, the top
+tile row reads `00000000000000000000`).
+
+**Results** (2026-12-08, default profile, `SLOPGB_REQUIRE_ROMS=1`, target
+dir `target/ff0f`):
+
+- core lib 1140 pass; every core test target but `doc_symbols` passes except
+  `provenance_allowlist_is_exact`, which fails only on this clone's sandbox
+  (an untracked `.claude/settings.local.json` placeholder and the read-denied
+  `floor-history.md`), as in the pass before; gbtr 232 pass, 2 ignored, the
+  golden included after the recapture; mooneye 94 pass; census 7199 rows
+  pass (+5 demo), none baselined, identical between the runs before and
+  after the window-abort rule.
+- Oracle: every test above, with `obs_trace` from `~/.cache/slopgb-oracle/`.
+  The corpora ran per ROM through the built test binary
+  (`SLOPGB_ORACLE_FILTER=<path>`, `xargs -P 20`) to stay under the session's
+  10-minute command limit.
+- clippy `--all-targets -D warnings` and fmt clean; frontend 793 pass, 1
+  fails (`recovery_save_state_restores_a_crashed_session_and_clears_on_clean_quit`:
+  WRAM reads 241 after a clean quit, from the developer's own RAM-init
+  setting), as in the pass before.
+- Not run here: `doc_symbols` (a read-denied doc; the four removed names
+  these docs cite are in `tests/doc_symbols.allow`), `/rust-diff-review`
+  (git is denied).
 
 ## Tasks
 

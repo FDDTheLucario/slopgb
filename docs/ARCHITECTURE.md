@@ -169,7 +169,9 @@ are in [`rederivation/README.md`](rederivation/README.md).
   fetch on every model — see `OBJ_FETCH_DOTS`),
   sprite-laden lines flip at pipe end −3, keeping every sprite-laden
   flip on its mooneye-frozen dot while bare lines flip 2 dots earlier
-  (double speed: −1; lines with a window: less — `m0_flip_events`).
+  (double speed: −1; lines with a window: less — `m0_flip_events`;
+  the window terms move the flip only, the IRQ rise keeps −2 —
+  `Ppu::rise_projection`).
   The rise is fully visible to the running
   CPU's interrupt sample in its own M-cycle (no dispatch law). The LCD-enable
   glitch line starts its pipe at dot 82 (blocking still at 78), putting

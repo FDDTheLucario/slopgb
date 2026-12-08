@@ -6,7 +6,9 @@
 //! `SLOPGB_ORACLE` names (an `obs_trace` example build), and the two traces
 //! (`oracle/trace.rs`) must agree line for line. On the first differing frame
 //! both sides run again with that frame dumped, and the failure names the
-//! first differing step or M-cycle.
+//! first differing step or M-cycle. One difference is made on purpose and
+//! exempt: the mode-0 interrupt's rise on a line where the window started
+//! (`window_rise`).
 //!
 //! The comparisons are ignored by default:
 //! `SLOPGB_ORACLE=<binary> cargo test -p slopgb-core --test oracle -- --ignored`.
@@ -714,7 +716,10 @@ fn compare(rom: &Path, model: &str) -> Result<(), String> {
     compare_frames(rom, model, FRAMES)
 }
 
-/// [`compare`] over `frames` frames.
+/// [`compare`] over `frames` frames, with the window line's mode-0 rise
+/// exempt ([`window_rise`]): a frame whose only differences are exempt
+/// records is passed over, and a case whose CPU takes another path after one
+/// is compared up to that rise.
 fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
     let run = trace::Run {
         frames,
@@ -722,10 +727,49 @@ fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
         save_at: None,
         sgb: false,
     };
-    match first_difference(rom, model, run)? {
-        None => Ok(()),
-        Some((_, e)) => Err(e),
+    let ours = local_trace(rom, model, run, None)?.lines;
+    let theirs = oracle_trace(rom, model, frames, &[])?;
+    let mut from = 0;
+    while let Some(i) = first_diff(&ours[from..], &theirs[from..]).map(|i| i + from) {
+        let first = describe(&ours, &theirs, i);
+        if i == 0 {
+            return Err(first);
+        }
+        let frame = ours[..i].iter().filter(|l| l.starts_with("F ")).count() as u32;
+        let dump = frame.to_string();
+        let ours = local_trace(
+            rom,
+            model,
+            trace::Run {
+                dump: Some(frame),
+                ..run
+            },
+            None,
+        )?
+        .lines;
+        let theirs = oracle_trace(rom, model, frames, &["--dump", &dump])?;
+        let (rise, lines) = window_rise(&ours, &theirs);
+        if rise == Rise::Other || !window_lines(rom, model, &lines)? {
+            return Err(match first_diff(&ours, &theirs) {
+                Some(j) => format!("frame {frame}: {}", describe(&ours, &theirs, j)),
+                None => format!("frame {frame}: {first} (the dumped runs agree)"),
+            });
+        }
+        let how = if rise == Rise::Diverged {
+            "the CPU saw it"
+        } else {
+            "nothing else differs"
+        };
+        eprintln!(
+            "{} [{model}]: frame {frame}: window-line mode-0 rise exempt ({how})",
+            rom.display()
+        );
+        if rise == Rise::Diverged {
+            return Ok(());
+        }
+        from = i + 1;
     }
+    Ok(())
 }
 
 /// Where the two traces of `run` first differ: the frame (counting `F`
@@ -766,6 +810,156 @@ fn first_difference(
             None => format!("frame {frame}: {first} (the dumped runs agree)"),
         },
     )))
+}
+
+/// How a dumped frame differs from the oracle's, read by [`window_rise`].
+#[derive(PartialEq)]
+enum Rise {
+    /// Its only differences are exempt records (and the frame's M-cycle hash).
+    Converged,
+    /// It differs first in an exempt record, then elsewhere: the CPU saw the
+    /// earlier rise (a dispatch, a HALT wake or an FF0F read moved).
+    Diverged,
+    /// It differs first somewhere else.
+    Other,
+}
+
+/// The one difference from the oracle this tree makes on purpose
+/// (`docs/rederivation/stat-irq.md`, Analysis of task 3, "Verdict on the FF0F
+/// read arm"): on a line where the window started, the mode-0 source raises
+/// IF bit 1 on dot `260 + SCX mod 8` (the pixel counter reaching its end,
+/// stalled six dots by the window's first tile fetch), where the oracle
+/// raises it one dot later and lets only FF0F reads see it on time
+/// (`window/m2int_wxA5_m0irq_{1,2}` [dmg08, cgb04c] bracket it to dots
+/// 257..260 with plain reads). On a DMG line whose started window an LCDC.5
+/// clear aborted, the rise is two dots ahead of the oracle's (no row reads
+/// it; `Ppu::rise_projection`). A record is exempt when it is that rise: IF
+/// differs only in bit 1, set here and clear in the oracle, which sets it on
+/// its next record; FF41 has the mode-0 source enabled (bit 3); LY is a
+/// visible line; an FF0F read in it differs only in that bit; and the window
+/// started on that line ([`window_lines`] checks the `(cycles, LY)` of each
+/// exempt record's step, returned here).
+///
+/// Lines are grouped by step, each step's M-cycles before its CPU state (the
+/// dump prints the state first).
+fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64, u8)>) {
+    let (a, b) = (steps_of(ours), steps_of(theirs));
+    let oracle_m: Vec<&str> = b.iter().flat_map(|s| s.1.iter().copied()).collect();
+    let mut lines = Vec::new();
+    let mut m_index = 0;
+    for (sa, sb) in a.iter().zip(&b) {
+        for (ma, mb) in sa.1.iter().zip(&sb.1) {
+            m_index += 1;
+            if ma == mb {
+                continue;
+            }
+            match exempt_record(ma, mb, oracle_m.get(m_index).copied()) {
+                Some(ly) => lines.push((step_cycles(sa.0), ly)),
+                None => return (rise_after(&lines), lines),
+            }
+        }
+        if sa.1.len() != sb.1.len() || sa.0 != sb.0 {
+            return (rise_after(&lines), lines);
+        }
+    }
+    if a.len() != b.len() || frame_after_steps(ours) != frame_after_steps(theirs) {
+        return (rise_after(&lines), lines);
+    }
+    let rise = if lines.is_empty() {
+        Rise::Other
+    } else {
+        Rise::Converged
+    };
+    (rise, lines)
+}
+
+/// A non-exempt difference: a consequence of an earlier exempt record, or
+/// none came before it.
+fn rise_after(lines: &[(u64, u8)]) -> Rise {
+    if lines.is_empty() {
+        Rise::Other
+    } else {
+        Rise::Diverged
+    }
+}
+
+/// The dumped steps: each `S` line with the `M` lines after it.
+fn steps_of(lines: &[String]) -> Vec<(&str, Vec<&str>)> {
+    let mut steps: Vec<(&str, Vec<&str>)> = Vec::new();
+    for l in lines {
+        if l.starts_with("S ") {
+            steps.push((l, Vec::new()));
+        } else if l.starts_with("M ")
+            && let Some(step) = steps.last_mut()
+        {
+            step.1.push(l);
+        }
+    }
+    steps
+}
+
+/// The dumped frame's `F` line with its M-cycle hash blanked: the one field
+/// an exempt record changes.
+fn frame_after_steps(lines: &[String]) -> Option<String> {
+    let last_step = lines
+        .iter()
+        .rposition(|l| l.starts_with("S ") || l.starts_with("M "))?;
+    let f = lines.get(last_step + 1)?;
+    Some(
+        f.split(' ')
+            .filter(|x| !x.starts_with("mc="))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// The T-cycle count an `S` line ends its step on.
+fn step_cycles(s: &str) -> u64 {
+    let hex = &s[2..];
+    let byte = |i: usize| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or(0);
+    u64::from_le_bytes(std::array::from_fn(|k| byte(17 + k)))
+}
+
+/// The LY of an exempt record (see [`window_rise`]), or `None`.
+fn exempt_record(ours: &str, theirs: &str, oracle_next: Option<&str>) -> Option<u8> {
+    let parse = |l: &str| -> Option<(Vec<u8>, String, u8)> {
+        let mut f = l.split(' ').skip(1);
+        let reads = f.next()?;
+        let reads = (0..reads.len() / 2)
+            .map(|i| u8::from_str_radix(&reads[2 * i..2 * i + 2], 16).ok())
+            .collect::<Option<Vec<u8>>>()?;
+        let access = format!("{} {}", f.next()?, f.next()?);
+        let value = u8::from_str_radix(f.next()?, 16).ok()?;
+        Some((reads, access, value))
+    };
+    // MCYCLE_READS: DIV, TIMA, IF, STAT, LY, ...
+    let (if_, stat, ly) = (2, 3, 4);
+    let (ra, aa, va) = parse(ours)?;
+    let (rb, ab, vb) = parse(theirs)?;
+    let (rn, ..) = parse(oracle_next?)?;
+    let others_agree = (0..ra.len()).all(|i| i == if_ || ra[i] == rb[i]);
+    let ff0f_read = aa == "r FF0F";
+    let access_agrees = aa == ab && (va == vb || (ff0f_read && va ^ vb == 0x02 && va & 0x02 != 0));
+    let rise = ra[if_] ^ rb[if_] == 0x02 && ra[if_] & 0x02 != 0 && rn[if_] & 0x02 != 0;
+    (others_agree && access_agrees && rise && ra[stat] & 0x08 != 0 && ra[ly] <= 143)
+        .then_some(ra[ly])
+}
+
+/// Whether, at the end of each step `(cycles, LY)`, the PPU is still on that
+/// line and a window started on it (`GameBoy::ppu_window_started`): one run
+/// of `rom` on `model` in process.
+fn window_lines(rom: &Path, model: &str, at: &[(u64, u8)]) -> Result<bool, String> {
+    let bytes = std::fs::read(rom).map_err(|e| e.to_string())?;
+    let mut gb = trace::machine(bytes, trace::model(model).expect("a model name"))?;
+    for &(cycles, ly) in at {
+        while gb.cycles() < cycles {
+            gb.step();
+        }
+        if gb.cycles() != cycles || gb.ppu_scan_pos().0 != ly || !gb.ppu_window_started() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The oracle saves at T-cycle `at`; the state loaded here must then trace

@@ -8364,7 +8364,7 @@ mealybug-tearoom-tests/ppu/m3_wx_5_change.gb [Cgb] | a4a75927678a6fa3 | b6b0632d
 mealybug-tearoom-tests/ppu/m3_wx_5_change.gb [Dmg] | e1592a82dae311e2 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_wx_6_change.gb [Cgb] | 000f6f8093309254 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_wx_6_change.gb [Dmg] | fa0104b588b2efac | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/win_without_bg.gb [Cgb] | 2efc02e7535ece18 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/win_without_bg.gb [Cgb] | 991cb0615c874949 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/win_without_bg.gb [Dmg] | 1b436632bb8d1f5a | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/add_sp_e_timing.gb [Cgb] | f660101854b0c8b5 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/add_sp_e_timing.gb [Dmg] | f660101854b0c8b5 | b6b0632d997517d6

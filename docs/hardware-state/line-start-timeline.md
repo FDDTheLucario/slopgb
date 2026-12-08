@@ -576,7 +576,6 @@ directly. The compensating terms still in the code (see
 |---|---|
 | `Bus::pending_halt_wake`, `Interconnect::halt_wake_mid_impl` | one rule: wake iff the flag was set 2 (DMG) / 4 (CGB) dots before the dispatch sample |
 | the LCD-off speed-switch alignment shadow | the real CPU grid phase after a speed switch with the LCD off |
-| the FF0F read's STAT bit (`Ppu::ff0f_stat_peek`, re-derived in `rederivation/stat-irq.md`) | the IF bit being set mid-M-cycle |
 
 ## Render-register writes
 
@@ -1442,15 +1441,17 @@ comparator now takes a compare later.
 The earlier line clock and every path only it read were deleted on
 2026-12-07, the FF41 read-law table and the leading-edge FF41 sample last
 (census and `golden_fingerprint` unchanged). Every FF41 read, the CPU's and the
-debugger's, is `Ppu::derived_stat`. What the derived clock still reaches of
-the earlier model's code:
+debugger's, is `Ppu::derived_stat`. The FF0F read's STAT bit went on
+2026-12-08: a window line's mode-0 rise sits on its own dot, `260 + SCX mod 8`
+(`Ppu::rise_projection`, [stat-irq.md](../rederivation/stat-irq.md), Analysis
+of task 3), and every FF0F read is IF as it stands. What the derived clock
+still reaches of the earlier model's code:
 
 | code | reached from | what retires it |
 |---|---|---|
 | the LCD-off leave advance in `Interconnect::stop_impl` | a switching `stop` with the LCD off | mechanism: what a switch with the LCD off moves (the PPU's pending stages and the machine cycle count) |
 | the LCD-off arms of the write staging: `Ppu::stage_write_dots` (a double-speed SCX write defers nothing), the `stage_write` debts keyed on the LCD (CGB FF40, double-speed FF4B, CPU CGB E palettes), `Ppu::dmg_lcdc_write_conflict`'s early view, the single-speed-clear-only `tile_sel_glitch` | a render-register write with the LCD off | mechanism: whether a stage armed with the LCD off can reach a render at all |
 | the DMG halt-wake masks | a DMG rise inside a halted M-cycle | mechanism: D2's DMG rule (wake iff the flag stood two dots before the dispatch sample) written the way the CGB one is; the gbmicrotest `int_*_halt` and `halt/` ladders already bracket it |
-| the FF0F read's STAT bit (`Ppu::ff0f_stat_peek`, re-derived in `rederivation/stat-irq.md`) | an FF0F read on a single-speed window line in the two dots before the mode-0 flip (`window/m2int_wxA5_m0irq_2`) | mechanism: the window line's mode-0 STAT rise on its own dot, two dots before the flip |
 
 Retired fields are no longer written; older streams are read and skipped
 ([`save-states-and-link.md`](../ui-state/save-states-and-link.md)).

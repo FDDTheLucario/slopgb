@@ -41,7 +41,7 @@ GPL-3.0-or-later, both verified ([snes-audio.md](snes-audio.md)).
 | Window machine | `ppu/render/window.rs`, `ppu/render.rs`, `ppu/engine.rs`, `ppu/line_setup.rs` | gambatte `ppu.cpp`; SameBoy `wy_check`, `check_window` | port, derived | live | `gambatte/window` (478), mealybug, acid tests | **yes** | [ppu-window](ppu-window.md) |
 | Pipeline sampling instants, object fetch and abort rules, CGB write delays, mode-3 end anchors | `ppu/render.rs`, `ppu/render/mode0.rs`, `ppu/render/sprite.rs`, `ppu/regs/stage.rs` | SameBoy `display.c`, `sm83_cpu.c`; gambatte for two pieces | port, derived | live | `gambatte/{sprites, scx_during_m3, scy, m0enable, …}`, mealybug photos | two pieces | [ppu-pipeline](ppu-pipeline.md) |
 | APU channels 1, 2, 4, envelope, frame sequencer; the granule grid | `apu/pulse.rs`, `apu/noise.rs`, `apu/envelope.rs`, `apu/mod.rs` | SameBoy `apu.c`; gambatte `sound.cpp` for the grid | port, data, derived | live | SameSuite `apu` (hardware on CPU CGB E; **SameBoy's verdict** on CPU CGB C, 43 ROMs), `gambatte/sound` (300), blargg | the grid: **yes** | [apu](apu.md) |
-| STAT interrupt engine, FF0F read arm | `ppu/stat_engine.rs` (boundary only) | SameBoy `GB_STAT_update` | port, derived | live (the read arm for one ROM) | `gambatte/{miscmstatirq, lycEnable, m1, m0enable, m2enable, …}`, mooneye, gbmicrotest | no | [stat-irq](stat-irq.md) |
+| STAT interrupt engine (the FF0F read arm deleted 2026-12-08: [stat-irq](stat-irq.md), Implementation status) | `ppu/stat_engine.rs` (boundary only) | SameBoy `GB_STAT_update` | port, derived | live | `gambatte/{miscmstatirq, lycEnable, m1, m0enable, m2enable, …}`, mooneye, gbmicrotest | no | [stat-irq](stat-irq.md) |
 | SGB packets, commands, border composite | `joypad.rs`, `ppu/sgb.rs`, `ppu/sgb/{commands,transfer,border}.rs` | SameBoy `sgb.c` | port | live on SGB | same-suite `sgb`, unit tests | no | [sgb-hle](sgb-hle.md) |
 | Serial clock, OAM-bug triggers, MBC30 and MBC1-multicart detection, bus corners | `serial.rs`, `cpu/execute.rs`, `ppu/blocking.rs`, `cartridge.rs`, `interconnect/memory.rs` | SameBoy; mooneye-gb; one quoted gambatte formula | port, derived | live | see the plan | one comment | [small-items](small-items.md) |
 | "DMG on GBC LCD" colour matrix | `crates/slopgb/src/postfx.rs` | gambatte's formula (comment says SameBoy) | formula | live (optional filter) | none | **yes** | [small-items](small-items.md) |
@@ -78,7 +78,7 @@ repeated.
 | Mutation | Census rows that fail | Golden | Mooneye | Reading |
 |---|---|---|---|---|
 | Cycle clock and conflict maps, `vis_*`, palette stamps and the line-0 pulse mask, neutralised together | 0 | same | pass | inert (review) |
-| FF0F read arm off | 1 (`window/m2int_wxA5_m0irq_2`) | n/a | n/a | live for one ROM (review) |
+| FF0F read arm off | 1 (`window/m2int_wxA5_m0irq_2`) | n/a | n/a | live for one ROM (review); the arm is deleted since, with the window line's rise moved to the dot it stood in for |
 | Timer/serial acknowledge window off | 4, all `[Cgb]` (`tima/tc00_irq_late_retrigger{,_ds}_2`, `serial/start_wait_trigger_int8_read_if{,_ds}_2`) | drifts | pass | pinned |
 | STAT/VBlank acknowledge window off | 13 (seven `late_*_retrigger_2` ROMs) | drifts | pass | pinned |
 | DMG halt-late masks off | 78 (35 mooneye2022, 28 wilbertpol, 9 gambatte, 6 gbmicrotest) | drifts | 2 functions fail | pinned |

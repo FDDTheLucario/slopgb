@@ -301,8 +301,10 @@ pub struct Ppu {
     /// `m0_flip_events` in render/mode0.rs), and can drop back mid-line when
     /// a late write arms a new stall (`m0_unflip`).
     line_render_done: bool,
-    /// The IRQ-side companion of [`Self::line_render_done`]. They move together
-    /// except on a line whose window renders nothing
+    /// The IRQ-side companion of [`Self::line_render_done`]: the mode-0
+    /// interrupt's rise has happened (`Ppu::rise_projection`). It is set
+    /// before the flip on a line with a window, with objects on X 167, in
+    /// double speed and on a line whose window renders nothing
     /// ([`Self::window_draws_nothing`], `Ppu::wx166_irq_latch`).
     irq_done: bool,
     /// The dot `line_render_done` fired on this line (0 =
@@ -310,7 +312,8 @@ pub struct Ppu {
     /// (projection + the `advance_lx` pipe-end fallback); reset at line start,
     /// `m0_unflip`, and LCD transitions.
     flip_dot: u16,
-    /// The mode-0 STAT IRQ source level: rises on the visible flip's
+    /// The visible flip's level (the STAT engine's mode-0 source is
+    /// [`Self::irq_done`]): rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
     /// speed and on lines with a window
     /// (see `m0_flip_events` in render/mode0.rs) — taking over the OAM

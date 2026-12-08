@@ -20,17 +20,16 @@
 //! - **OAM** = pulse AND NOT vblank latch: dots 0-3 of lines 1-143, dots 0-1
 //!   of line 144, dots 2-3 of line 0, never on lines 145-153;
 //! - **mode 1** = the vblank latch;
-//! - **mode 0** = the pixel pipeline's end (`irq_done`), held into the next
-//!   line until its dot 2 (dot 1 in double speed) and cut by the vblank edge
-//!   after line 143;
+//! - **mode 0** = the pixel counter at its end value (`irq_done`, from
+//!   `Ppu::rise_projection`), held into the next line until its dot 2 (dot 1
+//!   in double speed) and cut by the vblank edge after line 143;
 //! - **LYC** = the LY == LYC comparator registered on the line clock, every
 //!   fourth dot in single speed.
 //!
 //! The events of one dot run in a fixed order ([`Ppu::stat_dot_events`]); a
 //! step that changes several sources changes the line once.
 //!
-//! Callers: `Ppu::tick` (the per-dot driver), the FF0F read in
-//! `interconnect/bus.rs`, `ppu/stat_write.rs` (FF41 / FF45 / LCD on-off
+//! Callers: `Ppu::tick` (the per-dot driver), `ppu/stat_write.rs` (FF41 / FF45 / LCD on-off
 //! writes placed on the line), `ppu/line_clock.rs` (the LYC register with the
 //! LCD off), `ppu/stat_irq.rs` (the halt-wake peeks) and `ppu/state.rs`
 //! (save states).
@@ -256,32 +255,6 @@ impl Ppu {
         self.stat_engine.lyc = self.lyc == 0;
         self.stat_engine.mode0 = false;
         self.stat_line_to(self.stat_sources_now());
-    }
-
-    /// Called from the CPU's FF0F read (`interconnect/bus.rs`) after the raw
-    /// read. The bus ORs the returned bits (0 or `IF_STAT`) into the value
-    /// the CPU sees, without changing IF: a STAT rise the read's instant
-    /// already has to see. 0 when the raw read needs no help.
-    ///
-    /// A compensation, not a mechanism (`docs/rederivation/stat-irq.md`, task
-    /// 3, open): on a line whose mode-0 lead a window start cut below the
-    /// bare line's (`Ppu::flip_projection`), the read sees the mode-0 rise
-    /// as if the lead were the bare line's two dots (one in double speed).
-    /// One row needs it: `window/m2int_wxA5_m0irq_2` [dmg08, cgb04c] reads
-    /// FF0F on dot 260 of a WX = `A5` line whose rise the pipeline puts on
-    /// 261 (`out2`), and `m2int_wxA5_m0irq_1` reads on 256 (`out0`). The
-    /// rows bracket the rise to dots `(256, 260]`; placing it there is the
-    /// pipeline's (task 3).
-    pub(crate) fn ff0f_stat_peek(&self) -> u8 {
-        let bare_lead = 2 - u16::from(self.ds);
-        let seen = self.enabled
-            && self.line <= 143
-            && self.render.active
-            && !self.irq_done
-            && !self.stat_engine.high
-            && self.stat_engine.enables & STAT_SRC_HBLANK != 0
-            && self.flip_projection().0 <= bare_lead;
-        if seen { IF_STAT } else { 0 }
     }
 
     /// The FF41 enable bits (3-6) as the line currently sees them: `stat_en`
