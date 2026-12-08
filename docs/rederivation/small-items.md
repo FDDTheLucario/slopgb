@@ -93,6 +93,33 @@ serial rewrite needs a temporary switch (`SLOPGB_SERIAL=port`) for its
 differential; the serial clock's part of the save-state stream keeps loading;
 if its layout is unchanged no version bump is needed.
 
+## Specification
+
+The specification session was stopped before it wrote this section; its
+result is the tables in [small-items/](small-items/):
+
+| Table | Items |
+|---|---|
+| `serial-rows.tsv`, `serial-probes.tsv` | 1-3: the serial clock, its DIV tap, the SC-write and DIV-write edges |
+| `mbc1-multicart-detection.tsv`, `mbc3-bank-width.tsv` | 8-10: MBC1M and MBC30 detection |
+| `fexx-reads.tsv`, `ff56-reads.tsv` | 11-13: FEA0-FEFF and FF56 reads (task 5, open) |
+
+Items 4-7 (the OAM bug and the CPU's internal-cycle bus value) were
+specified by the implementation session from Pan Docs, gbctr and its own
+oracle probes (`oam-bug-probes.tsv`, `mutation-census.tsv`).
+
+Oracle only (no hardware row pins the detail): the extra shift an FF02
+write takes when the toggle is high; the CALL, RST and LD SP,HL
+internal-cycle bus value; the OAM read-increase row bounds; the operands of
+the DMG line-start row-0 write (age `oam-write-dmgC` pins only that the
+glitch exists).
+
+### Clean-room record
+
+Specification (4e306ae5) and implementation (6b60a535) ran as separate sandboxed sessions with no access to the ported code, its history or any emulator source tree. Their transcripts show no read outside the clone, the evidence caches and oracle runs. The specification session was stopped before it wrote its prose section, so the specification is the six tables in `small-items/`: serial rows and probes, the MBC1M and MBC3 tables, and the FEA0-FEFF and FF56 reads. The OAM-bug items 4-7 were specified by the implementation session from Pan Docs, gbctr and its own oracle probes (`oam-bug-probes.tsv`). The implementer's base (432b2d58) kept no upstream quote, but its kept unit tests carried the port's expected values: the serial clock tests, including the SC-write forced shift; the CALL, RST and LD SP,HL bus events; and the MBC1M and MBC30 detection tests. The plan's inventory also states each ported mechanism in one line. The audit (2026-12-07) found the new code behaviour-identical to the port, as the oracle differential requires, with a different decomposition and names. The serial clock follows the die trace's toggle (COTY) and keeps the v1 save-state bytes, recovered from oracle `--save-at` files. The read-during-increase pattern and bounds and the MBC30 limits are Pan Docs'; the MBC1M logo check and the internal-cycle bus value are gbctr's. The line-start row-0 operands are oracle probes, marked oracle only. No gambatte formula or SameBoy name remains in the new code. The session's frontend colour-filter edit, a matrix fitted to one Pan Docs swatch, was dropped at landing: under decision (a) `postfx.rs` keeps its formula byte-identical and cites the howto's "Screenshot Colors" (36406b1c). Verdict PASS-WITH-CHANGES, the changes being this record, a specification section pointing to the tables, and task 6's text.
+
+Items 11-13 (task 5) are open, so this plan is not yet marked replaced.
+
 ## Tasks
 
 ```xml
@@ -124,8 +151,8 @@ if its layout is unchanged no version bump is needed.
   </task>
   <task id="6" model="sonnet" deps="none">
     <do>colour filter: decided (a), done by the parent: the formula stays, its comment cites the howto; no session task</do>
-    <test>gbc_lcd_px maps white, black and the three primaries to the values the cited measurement gives</test>
-    <done>frontend tests pass; no gambatte-shaped weights in crates/slopgb</done>
+    <test>none: postfx.rs and postfx_tests.rs stay byte-identical in code</test>
+    <done>frontend tests pass unmodified; the comment cites the howto's "Screenshot Colors"</done>
   </task>
 </plan>
 ```
