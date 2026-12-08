@@ -928,23 +928,10 @@ the row's 2723 differing pixels were that white and 429, three a line, the
 column.)
 
 In code: the map read of the line's first tile takes SCY from two fetcher
-steps back at both speeds (`Ppu::fetch_samples`). A double-speed WX write is held
-as many dots past its M-cycle as a single-speed one (`Ppu::stage_write`),
-which is one dot more in `p`: our WX ≤ 7 window start sits on one fixed dot,
-a dot after the SCX 0 cut-off above, and only the double-speed rungs resolve
-that dot. For LCDC.5 the rows above: a CGB re-enable is in time if sampled by
-`p = 94 + s` measured from the first WX match; a clear ahead of a
-WX 15 to 18 window leaves a bare line if sampled by `p = m - 2`, `m` our
-WX match dot, and calls the decided start off for the next four
-dots: landing ahead of the match it withholds the start, and on the bus
-when the WX match comes it is met there. The called-off start costs the
-line one to three dots over a bare line (`late_disable_early_*_2` read mode 3
-on the bare exit; `late_disable_wx0f_1`, `late_scx_late_disable_1` [cgb04c]
-read mode 0 three dots past it), and no row resolves it further: every rung
-that reads such a line is one of the two samples that bracket it. The double-speed OAM scan reads
-LCDC.2 live (`oam_scan_entry`); a CGB always fetches a
-line's objects (`Ppu::obj_fetch_enabled`); the line-0 exception to the held
-map column is gone (`render_step`). Unit tests: `ppu/render_tests/ds_writes.rs`.
+steps back at both speeds (`Ppu::fetch_samples`). The double-speed OAM scan
+reads LCDC.2 live; a CGB always fetches a line's objects; a double-speed WX
+write is held as many dots past its M-cycle as a single-speed one. Unit tests:
+`ppu/render_tests/ds_writes.rs`.
 
 Three terms of the earlier model these rows showed to be compensations:
 

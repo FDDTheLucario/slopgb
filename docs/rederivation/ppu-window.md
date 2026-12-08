@@ -14,12 +14,12 @@ Paths are under `crates/slopgb-core/src/ppu/`. Lands with or after
 |---|---|---|---|
 | Per-dot WX compare, the prefill match at `WX + 6`, LCDC.0 not gating the window | `render/window.rs:14-45, 63-67`; `render.rs:116-127, 282-285` | gambatte `plotPixel` (`wx == xpos`), `lcdcWinEn` | **gambatte**, derived |
 | WX = 166 on DMG: the match draws nothing in-line and a start request is carried to the next line; row bookkeeping | `render/window.rs:117-145, 208-223, 267-276`; `render.rs:466-496`; `mod.rs:542-547` | `plotPixel`, `handleWinDrawStartReq`, `M3Start::f0/f1`, `win_draw_start(ed)` | **gambatte**, port |
-| Window line counter: starts at `0xFF`, incremented at activation | `mod.rs:537-541`; `line_setup.rs:17-21`; `engine.rs:74, 174-176`; `render/window.rs:202-207` | `winYPos`, `M2_Ly0::f0` | **gambatte**, port (field) |
-| After a mid-line disable the next BG column is `(SCX + x + 1 - cgb) >> 3` | `render/window.rs:341-350, 594-606` | `setLcdc` + `Tile::f0` | **gambatte**, port |
+| Window line counter: preset in vblank, stepped at activation | `mod.rs:537-541`; `line_setup.rs:17-21`; `engine.rs:74, 174-176`; `render/window.rs:202-207` | `winYPos`, `M2_Ly0::f0` | **gambatte**, port (field) |
+| After a mid-line disable, the BG tile column the fetch resumes at (expression withheld: re-derive from rows and the oracle) | `render/window.rs:341-350, 594-606` | `setLcdc` + `Tile::f0` | **gambatte**, port |
 | Frame-sticky WY latch: set when LY = WY with LCDC.5 on, cleared at the frame top | `engine.rs:230-244, 333-339`; `mod.rs:507-518`; `line_setup.rs:22-28` | SameBoy `wy_check` | port |
 | Activation needs the latch; CGB reads the architectural LCDC.5 | `render/window.rs:46-48, 97-105` | SameBoy `check_window` | port |
 | A match that failed only on WY stays live until a later instant; a WX ≤ 7 activation lags by the locked fine scroll | `render/window.rs:71-96`; `render.rs:259-268`; `engine.rs:253-277` | SameBoy activation instant ("dual-traced") | derived |
-| The BG discard carried into a WX ≤ 7 window ("263 + SCX&7") | `render/window.rs:244-258` | SameBoy | derived |
+| The BG discard carried into a WX ≤ 7 window | `render/window.rs:244-258` | SameBoy | derived |
 | A clear past a fetch's first dot leaves that tile window; the window ends on the next fetch's first dot | `render.rs:170-174`; `render/mode0.rs:361-365`; `render/window.rs:545-551, 587-593` | SameBoy `GB_FETCHER_GET_TILE_T1` | port |
 | LCDC.5 clear ignored on an unarmed window; the pre-draw abort note; the `unstarted` arm | `render/window.rs:356-368, 399-401, 565-580` | SameBoy `display.c` | cross-check / derived |
 
@@ -611,8 +611,7 @@ the implementation marks each "oracle only" where it follows the oracle.
 - Window pixels for a CGB clear at `L = T + 1 .. T + 5`; a WX re-match on a
   tile's last pixel on the CGB; LCDC.0 on the CGB: unchanged from the
   oracle-only table.
-- After a mid-line clear, the BG column the next fetch reads (the ported
-  `(SCX + x + 1 - cgb) >> 3`): not analysed; it is the fetch address at the
+- After a mid-line clear, the BG column the next fetch reads (the ported column): not analysed; it is the fetch address at the
   tile-number step and belongs with the fetcher in ppu-pipeline.
 
 #### Ported arms against the derived mechanism
@@ -627,7 +626,7 @@ ported today" table.
 | Line counter starting at `0xFF`, incremented at activation | the netlist's form is the step on each episode's end. The oracle agrees with it on every picture and on clears inside mode 3, and not on clears outside mode 3 (above): to keep the gate the implementation counts as the oracle does there, marked oracle only |
 | WY latch, activation gate, CGB's unlagged LCDC.5 | subsumed: REJO; C7 as the CGB request term |
 | "A match that failed only on WY stays live"; "a WX ≤ 7 activation lags by the locked fine scroll" | subsumed: the sampled request needs no deadline; the lag is WX = 0's discard, and only WX = 0's |
-| The discard carried into a WX ≤ 7 window ("263 + SCX & 7") | subsumed for WX = 0 (the restarted discard); no term for WX 1..7 |
+| The discard carried into a WX ≤ 7 window | subsumed for WX = 0 (the restarted discard); no term for WX 1..7 |
 | A clear past a fetch's first dot leaves that tile window | subsumed: the tile-number step |
 | Next BG column after a disable | not analysed (above) |
 | LCDC.5 clear ignored on an unarmed window; the pre-draw abort note; the `unstarted` arm | not mapped: named only by their code. The mechanism has "a clear while window mode is clear does nothing" and the three clear cases of the table above; an arm doing more needs its row |

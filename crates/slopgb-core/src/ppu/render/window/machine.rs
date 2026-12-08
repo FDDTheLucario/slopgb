@@ -335,20 +335,9 @@ impl Ppu {
         self.window.request_before = self.window.request;
         self.window_edge(false);
     }
-
-    /// The BG map column the fetch after a window reads: the one the output
-    /// position of its first pixel gives, `(SCX + x + 1 - CGB) >> 3`, as a
-    /// tile count from SCX's own column.
+    /// The background tile column the fetch resumes at after the window ends
+    /// mid-line (re-derived: see the plan's window fix task).
     pub(super) fn window_bg_column_after(&self) -> u8 {
-        let r = &self.render;
-        let x = u16::from(r.lx)
-            + if self.window.restarting {
-                0
-            } else {
-                u16::from(r.bg_count)
-            };
-        let scx = u16::from(self.eff.scx);
-        let col = (scx + x + 1 - u16::from(self.model.is_cgb())) >> 3;
-        (col as u8).wrapping_sub((scx >> 3) as u8)
+        todo!("rederive: ppu-window bg column")
     }
 }
