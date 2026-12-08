@@ -274,7 +274,7 @@ hardware evidence today. They are the honest remainder of "derived".
 | VRAM DMA: invalid sources copy `$FF`; LCD back on resumes an arming | unit tests only | two small ROMs on a CGB |
 | OAM DMA: CGB `$E0-$FF` sources, the AGB extra-RAM skip | unit test only; no AGB capture | the `busyread` matrix extended; an AGB run |
 | PPU: SGB and MGB LCDC-write arms, the aborted-object rule, LCDC.0 against the window, CGB's unlagged LCDC.5 at activation, WX = 166 re-arm | source-only at the code | mealybug-style photos on those models |
-| SGB: stop-bit discard, the `$F1` single-packet rule, reserved border bits | no ROM, no capture | two small SGB ROMs |
+| SGB: stop-bit discard, the `$F1` single-packet rule, reserved border bits; the pending command across a malformed packet (kept, against the oracle: [sgb-hle](sgb-hle.md) De-bias) | no ROM, no capture | two small SGB ROMs, and [sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm) |
 | RP bit 4 on CPU CGB E | no row | one read on hardware |
 | AGB WRAM and OBJ palette RAM statistics | one capture each, published only inside gambatte source | independent captures |
 | The DMG logo tile-map rows left out of post-boot VRAM | the rows that need it are judged against emulator-rendered reference PNGs | hardware photos of those ROMs |

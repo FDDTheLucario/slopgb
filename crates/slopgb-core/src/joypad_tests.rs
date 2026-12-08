@@ -780,31 +780,47 @@ fn sgb_headers_with_f1_set_are_single_packets() {
     }
 }
 
-/// A packet cut by a start after one or more bits, or ended by a 1 in the
-/// stop slot, drops the command being assembled; a start after no bit does
-/// not (A09, A10, A12, A14).
+/// A packet cut by a start, after any number of bits, or ended by a 1 in
+/// the stop slot never reaches the command being assembled, which keeps
+/// waiting: the next good packet completes it. The SNES side sees only
+/// completed 16-byte packets (fullsnes "SGB Port 6002h", "SGB Port
+/// 7000h-700Fh"), and a start resets only the ICD2's receiving circuit (Pan
+/// Docs "Command Packet Transfers"). Probes A09-A17 record the oracle
+/// dropping the command instead (docs/rederivation/sgb-hle.md, De-bias).
+/// The start that cuts the packet is inside a command, so it is no
+/// transfer start.
 #[test]
-fn sgb_a_malformed_packet_drops_the_pending_command() {
+fn sgb_a_malformed_packet_leaves_the_pending_command() {
     let pal = sgb_cmd(0x01, &[0x1F]);
-    let cut_after = |bits: usize| {
+    let completes_the_attr_blk = |j: &mut Joypad, what: &str| {
+        let cmd = j.take_sgb_command().expect(what);
+        assert_eq!(&cmd[..16], &attr_blk_two()[..], "{what}");
+        assert_eq!(&cmd[16..], &pal[..], "{what}");
+    };
+    for bits in [0, 1, 64, 127, 128] {
         let mut j = sgb_joypad();
         send_packet(&mut j, &attr_blk_two());
         sgb_head(&mut j, &pal, bits);
-        send_packet(&mut j, &pal);
-        j.take_sgb_command()
-    };
-    assert_eq!(cut_after(1).as_deref(), Some(&pal[..]), "1 bit drops it");
-    assert_eq!(cut_after(64).as_deref(), Some(&pal[..]), "64 bits drop it");
-    let kept = cut_after(0).expect("the PAL01 completes the ATTR_BLK");
-    assert_eq!(kept.len(), 32, "0 bits keep it");
+        assert!(!j.write(0x00), "cut after {bits} bits: no transfer start");
+        j.write(0x30);
+        sgb_bits(&mut j, &pal, 0);
+        j.write(0x20); // stop
+        j.write(0x30);
+        completes_the_attr_blk(&mut j, &format!("cut after {bits} bits"));
+    }
 
     let mut j = sgb_joypad();
     send_packet(&mut j, &attr_blk_two());
     sgb_head(&mut j, &pal, 128);
     j.write(0x10); // 1 in the stop slot
     j.write(0x30);
+    assert_eq!(
+        j.take_sgb_command(),
+        None,
+        "the bad packet is not delivered"
+    );
     send_packet(&mut j, &pal);
-    assert_eq!(j.take_sgb_command().as_deref(), Some(&pal[..]));
+    completes_the_attr_blk(&mut j, "after a bad stop");
 }
 
 /// The player-count field is byte 1 AND 3 (M10-M13), and an MLT_REQ of

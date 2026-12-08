@@ -218,10 +218,10 @@ the lines at Space free it (free at power-on).
 | held | any other write | none |
 | Waiting, free | the lines become `(0,0)`, from any level | Receiving, n = 0; held |
 | Waiting, free | a data level | none (the receiver stays free) |
-| Receiving, free | Start | if n ≥ 1, the pending multi-packet command is dropped; n = 0; held |
+| Receiving, free | Start | n = 0; held (the oracle also drops the pending multi-packet command if n ≥ 1; not kept, see [De-bias](#de-bias-rom-source-analysis)) |
 | Receiving, free, n < 128 | Data | bit n of the buffer = 1 for Data1, 0 for Data0 (byte n / 8, bit n mod 8: LSB first); n + 1; held |
 | Receiving, free, n = 128 | Data0 | the 16 bytes go to the command processor; Waiting; held |
-| Receiving, free, n = 128 | Data1 | the bytes are discarded and the pending multi-packet command is dropped; Waiting; held |
+| Receiving, free, n = 128 | Data1 | the bytes are discarded; Waiting; held (the oracle also drops the pending command; not kept) |
 
 While Receiving every level taken holds the receiver, so "free" there is
 "the previous write was Space": a level is taken on the write that leaves
@@ -258,7 +258,9 @@ A17; not after zero bits, A14, A16) and on a 1 in the stop slot (A09) is
 oracle only, and the hardware structure argues against it: the BIOS sees
 only completed packets through `$6002`, so it cannot know that a malformed
 one was abandoned. A hardware run could show either that the pending command
-keeps counting (the malformed packet is invisible) or the oracle's drop.
+keeps counting (the malformed packet is invisible) or the oracle's drop. The
+implementation follows the structure and keeps the command
+([De-bias](#de-bias-rom-source-analysis), with the probe ROM that settles it).
 
 ### Player select
 
@@ -391,7 +393,7 @@ the rows after it the other.
 | Stop slot value | 0 accepts, 1 discards | R01 / R02 | 0 documented; the discard two-sided, oracle only |
 | Packet count field | h AND 7, 0 → 1 | A01, A02 (2 counts two) / A04 (0 counts one) | 1-7 documented; 0 oracle only |
 | Single-packet headers | (h AND `$F1`) = `$F1` | A05 (`$F1`, `$F3`, `$FB`, `$FD`, `$FF` single) / A06 (`$F2`, `$FA`, `$E3`, `$D2` counted) | six headers documented; the mask oracle only |
-| Bits before a start drops the pending command | 1 | A12 (1 bit drops) / A14, A16 (0 bits keep) | oracle only |
+| Bits before a start drops the pending command | 1 | A12 (1 bit drops) / A14, A16 (0 bits keep) | oracle only; not kept: no start drops it ([De-bias](#de-bias-rom-source-analysis)) |
 | MLT_REQ field | byte 1 AND 3 | M10, M11, M13 / M12 | 0, 1, 3 documented; the mask oracle only |
 | Joypad ID | `$F` − i | `command_mlt_req` rows 7-9 (FE, FD, FC) | Pan Docs + SameSuite |
 | Mode-2 entry | (i + 1) AND 2 | `command_mlt_req` rows 16-19 (all four i) | SameSuite, two-sided |
@@ -418,7 +420,7 @@ the rows after it the other.
 | Packet count from the header, no timeout | Pan Docs packet format; A01-A03, A08 | documented, pinned by the oracle |
 | Length 0 = 1 | A04 | oracle only |
 | Single-packet rule | Pan Docs `Power_Up_Sequence.md` (six headers); A05-A07 | the six documented; the mask oracle only |
-| Pending command dropped by a malformed packet | A09-A17 | oracle only; the structure argues against it |
+| Pending command dropped by a malformed packet | A09-A17 | oracle only; the structure argues against it, and the implementation keeps the command (De-bias) |
 | Player index on P15 rise, AND with the mode | Pan Docs; SameSuite 32 rows | pinned (SameSuite verified on hardware) |
 | Mode-2 entry and increments | SameSuite `command_mlt_req` rows 4, 5, 16-24 | pinned |
 | Mode-2 entry from 2 players, exit from mode 2 | M02-M06, M15, M16 | oracle only |
@@ -447,7 +449,7 @@ the rows after it the other.
 |---|---|
 | Sampling only on leaving Space; level start while Waiting; the hold after a stop slot | an SGB run of a ROM sending R14-R20, R23-R29 and R32 style sequences, then a visible PAL01 |
 | Stop 1 discards; length 0 = 1; the `$F1` mask | an SGB run: P1(PAL01) then nothing; a length-0 PAL01; `$FD`/`$F2` headers before a PAL01 |
-| Drop of the pending command on a malformed packet | an SGB run: a 2-packet ATTR_BLK's first packet, a malformed packet, then a PAL01 (both outcomes are visible) |
+| Drop of the pending command on a malformed packet | an SGB run: a 2-packet ATTR_BLK's first packet, a malformed packet, then a PAL01 (both outcomes are visible), or [sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm), which reads the outcome back through MLT_REQ |
 | Mode-2 entry from 2 players and exit | MLT_REQ reads on an SGB, extending `command_mlt_req` with M02-M06, M15, M16 |
 | Field masks (coordinates, ctrl, palette byte, file number, ID, MASK_EN, style) | per-command SGB runs with the high bits set |
 | PAL_SET colour 0 source | a PAL_SET of four system palettes with different colour 0 on an SGB |
@@ -539,6 +541,100 @@ Specification (f681dbfc) and implementation (dcdf785a) ran as separate sandboxed
 A second sandboxed implementation session (5c5ee161) made both changes. The receiver now holds a latch that takes one level per pulse and releases at Space, derived from the oracle's saved states after each of 1050 writes (probe rows R32, R33); 250 new fuzz ROMs and 330 loaded states match the oracle on sgb and sgb2. The BIOS border cross-fade cannot be observed through the oracle (no BIOS load, no border surface in the trace), so the session followed the kept `docs/hardware-state/sgb.md`, which describes the replaced code's behaviour: a recorded exposure, limited to that one flag.
 
 Task 6 is done (the port was deleted by the enforced clean room; the remaining comments, `docs/hardware-state/sgb.md` and the two capture ROM specs are written). Task 1 (SGB observables in the oracle trace, sgb_fuzz_matches_oracle) is open, so this plan is not yet marked replaced.
+
+### De-bias: ROM-source analysis
+
+Written by an implementation session on 2026-12-08: every oracle-only item
+above, checked against the test ROMs that could pin it. Method: each item
+switched off or changed in a scratch copy (environment-switched mutations,
+one build), the gbtr census of the functions that run SGB models diffed
+against an unmodified census of this tree (7202 `pass` rows and the two
+`demo` self-test rows).
+
+**What the census can see.** Exactly two ROMs in the bundles unlock SGB
+functions (header `$146` = `$03`, `$14B` = `$33`, scanned over all 4625
+ROMs): same-suite `sgb/command_mlt_req.gb` and
+`sgb/command_mlt_req_1_incrementing.gb`, both run on `Sgb` by
+`same_suite_breakpoint_matrix`. Every other SGB-model row (188 wilbertpol,
+130 mooneye2022, of 320 `[Sgb]`/`[Sgb2]` rows) runs a locked cart, so it
+has no packet port, only the view's colouring, and every SGB-model row is
+judged on CPU registers (the Fibonacci signature); `golden_fingerprint` runs
+`Dmg` and `Cgb` only. Two reachability probes in the scratch build make this
+exact: panicking whenever a command reaches the view (`SgbView::sgb_command`)
+leaves the census unchanged (and fails `sgb_boot_rom_converges_to_post_boot`
+at once, so it does fire when reached), and panicking on any delivered packet
+whose header is not `$89` leaves it unchanged. So no census row executes any
+command other than MLT_REQ, and no row looks at an SGB picture. A positive
+control: dropping the `+ 1` of the mode-2 entry fails `command_mlt_req`.
+
+**What the two ROMs measure** (`~/.cache/slopgb-test-rom-src/SameSuite/sgb/`).
+`SendSgbPacket` writes P1 `$00,$30` (start), `$10,$30` or `$20,$30` per bit,
+`$20,$30` (stop): Space between every level, no malformed packet. Every
+packet is `$89, v, 0 × 14` (MLT_REQ, one packet, v = 0-3). After each packet
+`SgbWait` spins 7000 × 10 M-cycles (about four frames, the wait Pan Docs
+"Command Packet Transfers" recommends); `Increment` is `$10,$30`, one P15
+rise; results are P1 reads with `$30` written. `command_mlt_req` (24 reads)
+chains MLT_REQ 0-3 and increments; `_1_incrementing` (8 reads) sends raw
+`$10`/`$20`/`$00` sequences after one MLT_REQ 1. The expected values are the
+ROMs' `CorrectResults` tables; SameSuite's purpose is documenting hardware
+behaviour, and the bundle's howto lists no verifying device for the non-apu
+tests; Pan Docs "SGB Command $11" states the AND rule and the P15 rise from a
+separate hardware test ROM. Replayed by hand, they pin:
+
+- the index advances on every write that takes P15 from 0 to 1, whatever P14
+  or the receiver does: `_1_incrementing` row 3 (`$10,$20,$30`, the rise on
+  `$20`) and row 4 (`$10,$20,$10,$30`, two rises, so not "on the return to
+  Space");
+- entering modes 0, 1, 3 gives i AND F (`command_mlt_req` rows 1-15),
+  entering 2 from four players gives (i + 1) AND 2 for all four i (rows
+  16-19), and mode 2 holds the index (rows 20-24);
+- the packet's own rises (start and each 1 bit: five for `$89,$01`, six for
+  `$89,$03`, as the ROM's comments count) are counted in the old mode (rows
+  10-13, 15-19): the mode takes effect after the packet's last rise and
+  before the next `Increment`, about 70 000 M-cycles later;
+- the ID read `$F` − i (rows 7-9).
+
+| Item | Mutation: rows that fail | What the ROM source exercises | How the port got there | Verdict | Change |
+|---|---|---|---|---|---|
+| One level per pulse, taken on leaving Space (R13-R20) | every change of level taken: none | Space between every level, so both rules read the same bits | the ported pulse decoder (inventory: "P14/P15 pulse decoder") | undecided | none |
+| Start from a data level while waiting (R23-R28) | a data level holds while waiting: none | raw data/start sequences only after the last packet (`_1_incrementing` rows 3-8); nothing they open completes | the ported decoder | undecided | none |
+| No start after the stop slot until Space (R32, R33) | the stop slot does not hold: none | every stop slot is followed by `$30` | the ported decoder; the latch was fitted to the oracle's saved states (R33) | undecided, oracle only | none |
+| A 1 in the stop slot discards (R02-R04, R21, R22) | a 1 accepted as a 0: none | every stop slot is `$20` | the ported stop-bit check | undecided (Pan Docs: "a `0` bit must be transferred") | none |
+| A cut or bad-stop packet drops the pending command (A09-A17) | never dropped: none | no multi-packet command, no malformed packet | the port assembled commands inside the receiver: one 7-packet buffer under one bit index (the stream layout above; the Design section's "packet count taken from the first packet's header byte"), so a restart off a packet boundary rewound the whole command | **artefact**: the ICD2 hands the SNES program one 16-byte buffer and one flag, "New 16-byte Packet Available", reset by reading `$7000` (fullsnes "SGB Port 6002h", "7000h-700Fh"), and a start resets "the ICD2 packet receiving circuit" (Pan Docs); the program that counts a command's packets never sees a packet that did not complete | **changed** (below) |
+| Length 0 counts one packet (A04) | 0 counts two: none | header `$89` only | the ported accumulator | undecided (Pan Docs: 1-7) | none |
+| Headers with `$F1` set are one packet (A05-A07) | rule removed: none; only the six documented headers: none | `$89` AND `$F1` = `$81`: never single | the ported rule | the six headers documented (Pan Docs "Power Up Sequence") and sent by this repo's boot ROM (`tests/sgb_bootrom.rs`), not by the census; the mask beyond them undecided | none |
+| MLT_REQ byte 1 AND 3 (M10-M13) | byte 1 > 3 ignored: none | byte 1 is 0-3 | Pan Docs: "Multiplayer Control (0-3) (Bit0=Enable, Bit1=Two/Four Players)" | documented field width; what bits 2-7 do undecided | none |
+| Mode-2 entry from two players (M15, M16), exit from mode 2 (M02-M06) | entry from mode 1 as i AND 2: none; exit keeping the index: none | mode 2 is entered only from mode 0 (index 0) and mode 3; it is left only by MLT_REQ 0 followed by another packet, whose start rise in mode 0 zeroes the index whatever the exit kept | the code has no case for either: they follow the rule rows 1-19 pin | hardware rule; the outcomes in these probes oracle only | none |
+| MLT_REQ takes effect at its stop slot (M01) | applied one write later, after that write's rise: none | the rows bracket the instant between the packet's last rise and the next `Increment` (about four frames) | the HLE runs every command at its stop slot | artefact in kind: the SNES program polls for packets ("may not check for packets for 4 frames", Pan Docs warning), so the mode lands some time after the stop slot; no row fixes the latency | none |
+| Command field masks: coordinates `$1F`, ATTR_BLK control 7 and palette byte, file number `$3F`, ID `$1FF`, MASK_EN 3, ATTR_CHR style 1 (C02-C06, C17, C21, C26, C31, C32, C36) | each widened or ignored past the mask, together: none | no command but MLT_REQ (view probe) | the ported command decoding | undecided: Pan Docs gives value ranges, not what larger values do | none |
+| PAL_SET colour 0 from palette 0's ID (C27) | colour 0 left alone: none | none | the port | undecided | none |
+| ATTR_CHR stops at the grid edge; sets read only received bytes (C19-C22, C09-C11, C14) | wraps; sets padded with zeros: none | none | the port | undecided | none |
+| One capture per `_TRN`; only a `_TRN` runs a pending capture early (X03, X04) | a later `_TRN` supersedes; every command runs it: none | none | the HLE runs commands at their stop slot and keeps one pending capture | artefact in kind (the SNES program reads the screen on its own schedule); undecided | none |
+| Line-granular colouring, mask at VBlank start, held picture (T01-T06, C39-C41) | colouring off; mask off: none (same-suite, wilbertpol, mooneye2022) | no row compares an SGB-model picture | the kept PPU path (`Ppu::dmg_shade` per pixel, `Ppu::start_line` at line 144) and the HLE's instant commands | artefact in kind: the SNES shows frames late, through its own buffers; undecided | none |
+| ICON_EN bit 2, OBJ_TRN (C42, C43) | bit 2 suppressing later commands, as Pan Docs says: none | none | the port stores the flags only | Pan Docs documents both, so the oracle's behaviour is an artefact relative to it; no row decides, the suppression would need a new saved field, OBJ_TRN is a feature, so they stay this plan's separate decision | none |
+| Power-on screen palettes (the grey ramp) | other colours: none (all SGB-model rows) | none | the oracle's saved palettes | undecided | none |
+| `SNES_QUEUE` = 64 | one entry: none | none | host plumbing; nothing on hardware queues commands | artefact, unobservable | none |
+| Border composite choices (backdrop, tile range, palette AND 3, both halves landed, the install fade) | the default border always: none | none (golden is `Dmg`/`Cgb`; the trace has no border surface) | the port and `docs/hardware-state/sgb.md` | undecided | none |
+
+**The change.** `SgbPort::write` no longer clears the command being
+assembled when a start cuts a packet or a 1 fills the stop slot; `Received`
+lost its `cut` flag and its bad-stop case (the receiver delivers complete
+packets or nothing). One consequence: the start that cuts a packet inside a
+command no longer reports a transfer start (`Joypad::write`'s return, the
+debugger's "SGB transfer start" edge), since the command is still being
+assembled. Test first: `sgb_a_malformed_packet_leaves_the_pending_command`
+(replacing the test that asserted the drop, and also asserting that edge) fails on the dropping code and passes on this.
+Census of the full battery identical to the unmodified tree; golden
+untouched (it runs no SGB model). The oracle corpus and fuzzer carry no
+unlocked SGB cart, so G8 does not see it. Against the oracle by hand,
+[sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm) (a two-packet ATTR_BLK,
+then a start after N bits or a 1 in the stop slot, then MLT_REQ 1, one P15
+rise, the P1 read stored at `$C000`): with no pending command, or a start
+after 0 bits, the 20-frame traces are identical on `sgb` and `sgb2`; after 1,
+64 or 128 bits, or a bad stop, the oracle stores `$FE` (the MLT_REQ ran: the
+ATTR_BLK was dropped) and this tree `$FF` (the MLT_REQ packet completed the
+ATTR_BLK), first differing at that frame. On an SGB the same ROM settles the
+item: `$FF` confirms the change, `$FE` restores the drop.
 
 ## Tasks
 

@@ -102,14 +102,15 @@ struct Receiver {
     in_pulse: bool,
 }
 
-/// What one P1 write did to the receiver.
+/// What one P1 write delivered from the receiver. A packet cut short by a
+/// start, or ended by a `1` in its stop slot, delivers nothing: the receiver
+/// hands on only complete packets (fullsnes "SGB Port 6002h": one flag,
+/// "New 16-byte Packet Available").
 enum Received {
-    /// A start was taken; `cut` = it ended a packet with bits taken.
-    Start { cut: bool },
+    /// A start was taken.
+    Start,
     /// A complete packet with a `0` in its stop slot.
     Packet([u8; SGB_PACKET_BYTES]),
-    /// A `1` in the stop slot: the packet is lost.
-    BadStop,
 }
 
 impl Receiver {
@@ -134,7 +135,7 @@ impl Receiver {
         let n = self.taken.unwrap_or(0);
         if new == START {
             self.restart();
-            return Some(Received::Start { cut: n > 0 });
+            return Some(Received::Start);
         }
         let one = new != DATA0;
         if n < PACKET_BITS {
@@ -144,11 +145,8 @@ impl Receiver {
             return None;
         }
         self.taken = None;
-        Some(if one {
-            Received::BadStop
-        } else {
-            Received::Packet(self.shift)
-        })
+        // Oracle only (R02): a `1` in the stop slot loses the packet.
+        (!one).then_some(Received::Packet(self.shift))
     }
 }
 
@@ -195,20 +193,19 @@ impl SgbPort {
         if old & P15 == 0 && new & P15 != 0 {
             self.player = (self.player + 1) & self.mode;
         }
+        // The SNES program assembling commands sees only complete packets
+        // (`Received`), so a packet cut by a start or lost to a bad stop
+        // leaves the command being assembled waiting for its next packet. No
+        // test ROM pins it; the oracle drops the command instead (probes
+        // A09-A17, docs/rederivation/sgb-hle.md, De-bias).
         match self.receiver.sample(new) {
-            Some(Received::Start { cut }) => {
-                // Oracle only (A09-A17): a packet cut after a bit, or lost
-                // to a bad stop, drops the command being assembled.
-                if cut {
-                    self.assembly.clear();
-                }
-                return self.assembly.is_empty();
+            Some(Received::Start) => self.assembly.is_empty(),
+            Some(Received::Packet(p)) => {
+                self.accept(p);
+                false
             }
-            Some(Received::Packet(p)) => self.accept(p),
-            Some(Received::BadStop) => self.assembly.clear(),
-            None => {}
+            None => false,
         }
-        false
     }
 
     /// A packet arrived: into the mailbox, then into the command it belongs
