@@ -613,6 +613,42 @@ fn oracle_save_state() {
     });
 }
 
+/// Sound ROMs for the APU state check: blargg's two suites drive every
+/// channel through its registers, the same-suite rows hold notes mid-period.
+const SOUND: [&str; 6] = [
+    "blargg/dmg_sound/dmg_sound.gb",
+    "blargg/cgb_sound/cgb_sound.gb",
+    "same-suite/apu/channel_1/channel_1_duty.gb",
+    "same-suite/apu/channel_2/channel_2_freq_change.gb",
+    "same-suite/apu/channel_4/channel_4_lfsr15.gb",
+    "gambatte/sound/ch1_duty0_pattern_pos0_dmg08_cgb04c_outaudio0.gbc",
+];
+
+/// States the oracle saves at seeded instants of the sound ROMs load here
+/// and run on like the oracle's: the channel block converts from the
+/// oracle's layout (`docs/rederivation/apu.md` §Save states).
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_apu_state_runs_on() {
+    let Some(root) = corpus_root() else { return };
+    let mut rng = Rng(0x5EED_0A9C);
+    let mut failed = Vec::new();
+    for _ in 0..200 {
+        let rom = root.join(SOUND[rng_below(&mut rng, SOUND.len() as u64) as usize]);
+        let (model, _) = trace::MODELS[rng_below(&mut rng, trace::MODELS.len() as u64) as usize];
+        let at = 1 + rng_below(&mut rng, 40 * u64::from(CYCLES_PER_FRAME));
+        if let Err(e) = compare_after_load(&rom, model, at) {
+            failed.push(format!("{} [{model}]: {e}", rom.display()));
+        }
+    }
+    assert!(
+        failed.is_empty(),
+        "{} state(s) run on differently:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
+}
+
 fn corpus_root() -> Option<PathBuf> {
     let root = common::gbtr_root();
     if root.is_none() {

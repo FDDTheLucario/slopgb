@@ -1,5 +1,19 @@
 # APU
 
+## Channels 1, 2, 4 and the sequencer: the derived units (2026-12-07)
+
+Channels 1, 2 and 4, the envelopes, the frame sequencer and the clock phases
+are the behavioural specification of `docs/rederivation/apu.md`
+(§Specification), one module per unit: `apu/sequencer.rs`, `apu/envelope.rs`,
+`apu/pulse.rs` (with the sweep), `apu/noise.rs`, `apu/io.rs` (register
+writes), `apu/state.rs` (save state, `STATE_VERSION` 37). The wave channel,
+the length counter and the output stage are unchanged. What the oracle
+alone fixes is listed under "Oracle-only and open behaviours" there; the
+sweep's timing (task 7) and the speed-switch sequencer (task 3) are open,
+and the oracle differential still differs on them, on CPU CGB C's noise
+first count and NR43 LFSR clock, and on CPU CGB C's double-speed envelope
+PCM12 read.
+
 ## Post-boot warmup
 
 - The APU is warmed ~1 emulated second post-boot so the boot beep's envelope is decayed at hand-off: PCM12/FF76 reads `$00`, and NR52 keeps the ch1 status bit.

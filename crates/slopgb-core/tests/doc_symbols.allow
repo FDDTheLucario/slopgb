@@ -10,10 +10,6 @@ bus_for_addr
 pixel_to_bits
 write_high_memory
 EventTimes
-GB_apu_div_event
-GB_apu_div_secondary_event
-GB_apu_init
-GB_apu_run
 GB_CONFLICT_DMG_LCDC
 GB_CONFLICT_SGB_LCDC
 GB_CONFLICT_WRITE_CPU
@@ -26,14 +22,12 @@ GB_serial_master_edge
 GB_sgb_load_default_data
 GB_sgb_render
 GB_sgb_write
-generateSamples
 HdmaState
 memevent_hdma
 nontrivial_ff_write
 pal_command
 pending_cycles
 screen_buffer
-set_envelope_clock
 transfer_dest
 
 # gambatte source symbols
@@ -47,7 +41,6 @@ ch2_late_reset_nr52
 channel_1_align_cpu
 channel_1_sweep
 channel_1_sweep_restart
-channel_1_volume
 gdma_cycles_long
 gdma_cycles_short
 halt_op_dupe

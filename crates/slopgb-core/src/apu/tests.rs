@@ -123,3 +123,12 @@ mod output;
 
 #[path = "tests/timing.rs"]
 mod timing;
+
+#[path = "tests/pulse.rs"]
+mod pulse;
+
+#[path = "tests/noise.rs"]
+mod noise;
+
+#[path = "tests/envelope.rs"]
+mod envelope;
