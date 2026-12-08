@@ -104,9 +104,9 @@ impl Interconnect {
     /// short by `IE AND IF` with no wake lag (age `spsw-interrupts` timer
     /// cases; the lag is oracle only), though not while a VRAM DMA block it
     /// carries is copying (`Self::vram_dma_pause_copying`). The VRAM DMA
-    /// engine's pause hook runs at `P2`, after `P1` and the new speed
-    /// (`Self::vram_dma_stop_pause`). Returns whether the pause ran to its
-    /// end.
+    /// engine's pause hook runs after `P1` and the new speed, before that
+    /// check (`Self::vram_dma_stop_pause`). Returns whether the pause ran to
+    /// its end.
     fn run_pause(&mut self, entering: bool, lcd_on: bool) -> bool {
         let start = self.irq.mcycles;
         loop {
@@ -114,20 +114,20 @@ impl Interconnect {
             if k >= PAUSE_MCYCLES {
                 return true;
             }
-            if k == 1 {
-                self.vram_dma_stop_pause(entering);
-                if !entering && lcd_on {
-                    // The PPU is held one dot (`Ppu::derived_switch_hd`).
-                    self.irq.lead_steps = 1;
-                }
+            if k == 1 && !entering && lcd_on {
+                // The PPU is held one dot (`Ppu::derived_switch_hd`).
+                self.irq.lead_steps = 1;
             }
             // The first double-speed M-cycle is two dots longer for the APU
             // (`Apu::set_double_speed_lag`).
             self.apu.set_double_speed_lag(entering && k == 1);
             self.tick_machine();
             self.apu.set_double_speed_lag(false);
-            if entering && k == 0 {
-                self.set_speed(true);
+            if k == 0 {
+                if entering {
+                    self.set_speed(true);
+                }
+                self.vram_dma_stop_pause(entering);
             }
             if self.intf & self.ie & IF_MASK != 0 && !self.vram_dma_pause_copying() {
                 return false;

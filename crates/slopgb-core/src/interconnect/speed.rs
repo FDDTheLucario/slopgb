@@ -290,7 +290,7 @@ impl Interconnect {
                 let old = r.bytes_vec(39)?;
                 self.read_vram_dma_halt_byte_v38(old[31]);
             }
-            26.. => {
+            28..=35 => {
                 let old = r.bytes_vec(40)?;
                 self.read_vram_dma_halt_byte_v38(old[31]);
             }
