@@ -910,6 +910,93 @@ structure. They are the root of items B, C and the two CGB golden lines of E.
    oracle with the window grid; a rewrite at `p` 98 into a WX 4 window does not, even for
    an object left of the new WX).
 
+   **The same charge after an LCDC.5 clear inside a drawing window** (second fix session,
+   2026-12-08). A clear that lands inside a window already drawing (WX 1-166, started well
+   before the clear, past its six-dot restart), on a line with objects fetched after the
+   clear: the oracle charges those objects the BG grid's alignment (`Ppu::bg_penalty_pos`,
+   the SCX grid); this tree keeps the window tile's (`Ppu::window_penalty_pos`, the grid the
+   start set), so its line length does not move with the clear (the same as with the window
+   left on), while the oracle's moves by -4 to +6 dots with SCX & 7, WX and the object's X.
+   Every model, both speeds. With no objects after the clear, or no clear, the two agree.
+
+   - *The oracle's charge.* A scratch build (not kept) whose `window_penalty_pos` answers
+     `None` once the window-mode latch has fallen matches the oracle on the repro
+     (`fix_probes.py obj <model> <speed> 8,32 60,97,60,97,60,97,60,97,60,97 40:D3:170`: 0
+     differing lines on DMG single speed and CGB double speed, against this tree's 26 and 65
+     per WX), and `oracle_stat_fuzz` seed 7 then passes on every model (this tree: cgb, cgbe,
+     agb differ from frame 2).
+   - *Grids* (WX 8 and up, away from findings 1-3; `obj`, WX 8, 9, 13, 16, 32, 57, 90 ×
+     SCX & 7 0-7 by line × one object per eight-line band at OAM X 60, 77, 85, 97, 104,
+     111, 120, 133, 150, 163; LCDC.5 cleared
+     at `p`, set again in HBlank). Lines differing from the oracle, out of 79 per WX, this
+     tree / the scratch build. The control (`40:F3:p`, the same write without the clear)
+     differs on no line anywhere. mgb's counts are dmg's; sgb differs a few lines more
+     both ways (`p` 130 WX 8: 40 / 0; `p` 210 WX 8: 16 / 4); cgbe and agb are cgb's.
+
+     | Model, speed | `p` | WX 8 | 9 | 13 | 16 | 32 | 57 | 90 |
+     |---|---|---|---|---|---|---|---|---|
+     | dmg | 130 | 34/0 | 38/0 | 43/0 | 34/0 | 39/7 | 70/70 | 70/70 |
+     | dmg | 170 | 32/0 | 32/0 | 38/3 | 32/0 | 32/0 | 32/0 | 70/70 |
+     | dmg | 210 | 9/1 | 16/1 | 21/0 | 9/1 | 9/1 | 16/1 | 19/1 |
+     | cgb single | 130 | 36/0 | 39/0 | 46/0 | 36/0 | 32/0 | 0/0 | 0/0 |
+     | cgb single | 170 | 31/1 | 34/1 | 38/4 | 31/1 | 31/1 | 34/1 | 0/0 |
+     | cgb single | 210 | 9/4 | 12/3 | 20/1 | 9/4 | 9/4 | 12/3 | 14/3 |
+     | cgb double | 130 | 53/0 | 52/0 | 33/0 | 23/0 | 0/0 | 0/0 | 0/0 |
+     | cgb double | 170 | 53/0 | 52/0 | 50/0 | 53/0 | 53/0 | 17/0 | 0/0 |
+     | cgb double | 210 | 30/6 | 31/3 | 36/1 | 30/6 | 30/6 | 31/3 | 35/2 |
+
+     The 70-line DMG cells are clears before the start (finding 4), alike under both, and
+     with the scratch build's `p` 130 WX 32 cell (objects at X 133) the only ones whose
+     pictures differ. The scratch build's few remaining lines are objects fetched near the
+     clear (DMG and CGB single speed: OAM X 77 under the clear at 170, X 111-120 under the
+     clear at 210, within a few dots of its landing; CGB double speed: X 97-104 under the
+     clear at 210): there the oracle switches grids at another instant, not located here.
+     The scratch build also leaves the gbtr census (7202 pass plus the harness's two demo
+     rows) and `golden_fingerprint` unchanged: no row and no golden line separates the two
+     charges.
+   - *Why this tree's charge is the hardware's.* Netlist (DMG-CPU B, sheet 27; TOMU on sheet
+     24): an object fetch starts on TEKY = FEPO and not TOMU and LYRY and not TAKA. LYRY is
+     not MOCE: the BG fetcher's step counter (LAXU, MESU, NYVA, clocked through LEBO =
+     NAND(CLK2, MOCE)) has reached its last step. TOMU is not SYLO, i.e. RYDY, the window
+     restart. The step counter is reset only by NYXU = NOR(AVAP, MOSU, TEVO): the line start,
+     the window-start pulse (MOSU from NUNY = PYNU and not NOPA, PYNU's rise only) and a tile
+     load. TEVO's normal trigger is the fine counter (RYKU, ROGA, RUBU) reaching 7 (ROZE,
+     through PANY, RYFA and SEKO), and that counter is cleared only by PASO = NOR(TEVO, not
+     XYMU). LCDC.5 enters only through XOFO, into PYNU's reset and, through XACO, the window
+     column counter's clear: neither touches the step counter or the fine counter. A clear
+     inside a drawing window leaves the fetcher on the cadence the window start set, a tile
+     load every eight pixel clocks from the window's first tile; the next tile-number step
+     reads the BG map on that cadence, and an object waits for the rest of the fetch begun at
+     the last load: the window tile's alignment. The pictures agree: on every line of the
+     grids outside the finding-4 cells the oracle's line hash equals this tree's, whose
+     fetcher loads the BG tiles after the clear whole and on the window's grid (item 0 of the
+     Fix session), so the oracle draws them there too. Pan Docs' step 1 ("the tile
+     (background or window) that The Pixel is within") applied to the tile as both draw it
+     gives the window grid. The oracle measures the wait on the SCX grid while drawing on the
+     window's: no single fetcher cadence gives both. CGB: no die schematic and no row; none
+     of element 6's row-forced differences touches the fetcher's cadence, so the DMG chain
+     stands.
+   - *Rows checked* (test-ROM sources; none clears LCDC.5 inside a drawing window with an
+     object fetched after the clear): gambatte `window/late_disable_spx10_wx0f_{1,2}` (the
+     only window rows with a clear and an object: one object at OAM X 16, the window's
+     first pixel under WX 15; the clear sampled at 102 / 106 against the start at 105, on
+     the start, not inside a drawing window); every other `window/late_disable*`,
+     `late_reenable*`, `late_wx*`, `on_screen/*` (OBJ off or OAM empty); `m2int_*spx*` and
+     `m0enable/enable_wxA6_2x_spxA7*` (no LCDC.5 clear); `sprites/`, `bgen/` (no LCDC.5
+     write in mode 3). Mealybug `m3_lcdc_win_en_change_multiple{,_wx}` (a clear inside a
+     drawing window, but OAM all `$FF` / OBJ off), `m3_lcdc_win_map_change*`,
+     `m3_lcdc_tile_sel_win_change*` (LCDC.6 / LCDC.4), `m2_win_en_toggle`,
+     `m3_window_timing*`, `m3_wx_{4,5,6}_change`, `win_without_bg`; `m3_wx_4_change_sprites`
+     is this finding's WX-rewrite case (no LCDC.5 clear). gbmicrotest `ppu_win_vs_wx` clears
+     LCDC.5 on every line with OBJ on and OAM never written, but has no verdict
+     (`TESTBENCHES` in `tests/gbtr/gbmicrotest.rs`) and no reference picture. SameSuite
+     `ppu/`, age, mooneye `acceptance/ppu`: no window LCDC.5 write in mode 3. The acid tests
+     write nothing in mode 3.
+   - *Result.* No code changed: the case falls under the 2026-12-08 decision with this
+     finding. For the oracle-parity tests: `oracle_stat_fuzz` seed 7 on cgb, cgbe and agb
+     is this case (the brief's line 138, double speed, WX 1, LCDC `$BF` to `$86` at dot
+     about 200, objects at X 106 and 117).
+
 A rule for 2, 3, 4 and 6 that reproduces the oracle was not found in this session; each
 needs the oracle's internal state machine, which the black-box probes show only through
 4-dot STAT records and line hashes.
