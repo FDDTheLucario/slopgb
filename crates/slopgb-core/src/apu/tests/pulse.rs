@@ -20,6 +20,32 @@ fn write_nr24_in_the_first_ticks_cycle(mut h: H, nr24: u8) -> u8 {
     h.apu.units.ch2.position
 }
 
+/// Channel 2 running at period $700 in double speed, `since` 2 MHz cycles
+/// past a tick; whether an NR23 write reaches that tick's reload.
+fn double_speed_reload_takes(model: Model, since: u8) -> bool {
+    let mut apu = Apu::new(model);
+    let u = &mut apu.units;
+    u.double_speed = true;
+    let ch = &mut u.ch2;
+    ch.env.reg = 0xF0;
+    ch.on = true;
+    ch.period = 0x700;
+    ch.loaded = 0x700;
+    ch.since_tick = since;
+    ch.countdown = ch.tick_cycles() - u16::from(since);
+    apu.write(0xFF18, 0x80);
+    apu.units.ch2.loaded == 0x780
+}
+
+#[test]
+fn a_double_speed_reload_takes_a_write_in_the_ticks_own_cycle_only() {
+    // Oracle only (docs/rederivation/apu.md §Implementation round 4).
+    for model in [Model::CgbE, Model::Agb, Model::Cgb] {
+        assert!(double_speed_reload_takes(model, 0), "{model:?}");
+        assert!(!double_speed_reload_takes(model, 1), "{model:?}");
+    }
+}
+
 #[test]
 fn an_nrx4_write_in_a_ticks_reload_window_steps_back_unless_it_triggers() {
     // Oracle only: a trigger written in the tick's 2 MHz cycle keeps the

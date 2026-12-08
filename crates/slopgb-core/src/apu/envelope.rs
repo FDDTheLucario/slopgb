@@ -94,10 +94,24 @@ impl Envelope {
     /// step) that `mask` keeps, `mask` being made from the volume before the
     /// step; `out` otherwise.
     pub(super) fn pcm_step_mask(&self, out: u8, mask: impl Fn(u8) -> u8) -> u8 {
-        if self.since_step <= 1 {
+        if self.stepped() {
             out & mask(self.step_from)
         } else {
             out
+        }
+    }
+
+    /// The volume counter stepped in the read's machine cycle (double
+    /// speed: this 2 MHz cycle or the last).
+    pub(super) fn stepped(&self) -> bool {
+        self.since_step <= 1
+    }
+
+    /// Close the step's PCM12 window: a step made after the machine cycle's
+    /// own clocks (a DIV write's event) is past by the next cycle's read.
+    pub(super) fn close_step_window(&mut self) {
+        if self.since_step == 0 {
+            self.since_step = u8::MAX;
         }
     }
 
@@ -138,11 +152,18 @@ impl Envelope {
         }
         self.since_step = 0;
         self.step_from = self.volume;
-        if self.increasing() {
-            self.volume = (self.volume + 1).min(15);
+        // A 4-bit up/down counter: only the rail latch holds it at a rail
+        // (die sheet 20, the stop latch FYNO beside the volume counters), so
+        // one that reached a rail through an NRx2 write after its last
+        // arming steps across it (oracle only: register fuzz seed 233 on
+        // `dmg`, NR42 = `$4D` then `$12` on a running channel with the step
+        // pending, steps 0 down to 15; a `channel_1_volume`-style kernel with
+        // the write between the arming and the step would settle it).
+        self.volume = if self.increasing() {
+            self.volume + 1
         } else {
-            self.volume = self.volume.saturating_sub(1);
-        }
+            self.volume.wrapping_sub(1)
+        } & 0xF;
     }
 
     /// An NRx2 write. CPU CGB C follows Pan Docs §Obscure Behavior's rules

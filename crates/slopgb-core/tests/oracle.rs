@@ -587,7 +587,7 @@ fn oracle_fuzz() {
     let roms: Vec<PathBuf> = (0..8)
         .map(|seed| {
             let path = dir.join(format!("io_seed{seed}.gbc"));
-            std::fs::write(&path, fuzz_rom(seed, &io, 200)).expect("write a fuzz ROM");
+            std::fs::write(&path, fuzz_rom(seed, &[], &io, 200)).expect("write a fuzz ROM");
             path
         })
         .collect();
@@ -603,6 +603,21 @@ fn oracle_fuzz() {
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_apu_fuzz() {
+    apu_fuzz("apu", &[], 24);
+}
+
+/// [`oracle_apu_fuzz`]'s programs run after a switch to double speed
+/// (`ld a,1 ; ldh (KEY1),a ; stop` first; the DMG ignores it), kept as
+/// `ds_seed<n>.gbc`.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_apu_fuzz_double_speed() {
+    apu_fuzz("ds", &[0x3E, 0x01, 0xE0, 0x4D, 0x10, 0x00], 30);
+}
+
+/// Run the APU fuzz programs, `prefix` first, as `<name>_seed<n>.gbc` for
+/// `frames` frames on each APU revision.
+fn apu_fuzz(name: &str, prefix: &[u8], frames: u32) {
     const MODELS: [&str; 4] = ["dmg", "cgb", "cgbe", "agb"];
     let seeds: u64 = std::env::var("SLOPGB_APU_FUZZ_SEEDS")
         .ok()
@@ -615,8 +630,8 @@ fn oracle_apu_fuzz() {
         .chain([0x04])
         .collect();
     for seed in 0..seeds {
-        let rom = fuzz_rom(0xA9_0000 + seed, &regs, 300);
-        std::fs::write(dir.join(format!("apu_seed{seed}.gbc")), rom).expect("write a fuzz ROM");
+        let rom = fuzz_rom(0xA9_0000 + seed, prefix, &regs, 300);
+        std::fs::write(dir.join(format!("{name}_seed{seed}.gbc")), rom).expect("write a fuzz ROM");
     }
     let cases: Vec<(u64, &str)> = (0..seeds).flat_map(|s| MODELS.map(|m| (s, m))).collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -630,8 +645,8 @@ fn oracle_apu_fuzz() {
                     let Some(&(seed, model)) = cases.get(i) else {
                         break;
                     };
-                    let path = dir.join(format!("apu_seed{seed}.gbc"));
-                    if let Err(e) = compare_frames(&path, model, 24) {
+                    let path = dir.join(format!("{name}_seed{seed}.gbc"));
+                    if let Err(e) = compare_frames(&path, model, frames) {
                         failed
                             .lock()
                             .unwrap()
@@ -1682,13 +1697,13 @@ fn fuzz_routine(rng: &mut Rng) -> Vec<u8> {
     r
 }
 
-/// A ROM that writes `writes` random values to random registers `0xFF00 +
-/// regs[k]` at random M-cycle offsets (a delay loop of 1-256 iterations and
-/// 0-3 NOPs before each write), then spins. A plan's fuzzer passes its
-/// subsystem's registers.
-fn fuzz_rom(seed: u64, regs: &[u8], writes: usize) -> Vec<u8> {
+/// A ROM that runs `prefix`, then writes `writes` random values to random
+/// registers `0xFF00 + regs[k]` at random M-cycle offsets (a delay loop of
+/// 1-256 iterations and 0-3 NOPs before each write), then spins. A plan's
+/// fuzzer passes its subsystem's registers.
+fn fuzz_rom(seed: u64, prefix: &[u8], regs: &[u8], writes: usize) -> Vec<u8> {
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-    let mut p = Vec::new();
+    let mut p = prefix.to_vec();
     for _ in 0..writes {
         let delay = rng_below(&mut rng, 256) as u8;
         p.extend([0x06, delay, 0x05, 0x20, 0xFD]); // ld b,n ; dec b ; jr nz,-3

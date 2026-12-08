@@ -43,9 +43,6 @@ pub(super) struct Noise {
     pub(super) start_wait: u8,
     /// 2 MHz cycles since the LFSR's output bit last rose, saturating.
     pub(super) since_rise: u8,
-    /// A shift that lands at the next 2 MHz edge (CPU CGB C in double
-    /// speed, see [`Self::count`]).
-    pub(super) late: bool,
 }
 
 /// 2 MHz cycles a DMG trigger written half a 512 kHz cycle off the grid
@@ -68,7 +65,6 @@ impl Noise {
             counted: false,
             start_wait: 0,
             since_rise: u8::MAX,
-            late: false,
         }
     }
 
@@ -87,18 +83,15 @@ impl Noise {
     /// One 2 MHz cycle. The counter runs while the channel is on, and on
     /// the DMG from power-on whether or not it is (die sheet 20: only the
     /// APU reset clears it).
-    pub(super) fn cycle(&mut self, free_running: bool, late_shift: bool) {
+    pub(super) fn cycle(&mut self, free_running: bool) {
         self.counted = false;
         self.since_rise = self.since_rise.saturating_add(1);
-        if std::mem::take(&mut self.late) {
-            self.shift();
-        }
         if (self.on || free_running) && self.divider != 0 {
             self.divider -= 1;
             if self.divider == 0 {
                 self.divider = self.period() + u16::from(self.realign);
                 self.realign = 0;
-                self.count(late_shift);
+                self.count();
             }
         }
         if self.start_wait != 0 {
@@ -112,37 +105,32 @@ impl Noise {
     /// The multiplexer output an NR43 write on CPU CGB E or the AGB compares
     /// across itself, for select `shift`: the selected counter bit, or, for a
     /// select below 8, counter bit 6 too while the register being replaced
-    /// held 7-bit mode, bit 7 while it held 15-bit mode; the AGB's is the
-    /// selected bit alone (oracle only: on CPU CGB E a write moving the select
-    /// between two stages below 8 clocks the LFSR only while that bit is
-    /// clear, and one from a stage of 8 or more down to a low one clocks it
-    /// whenever that bit is set and the old stage's bit is clear; a
+    /// held 7-bit mode, bit 7 while it held 15-bit mode, and for select 4
+    /// bit 12 too; the AGB's is the selected bit alone (oracle only: on CPU
+    /// CGB E a write moving the select between two stages below 8 clocks the
+    /// LFSR only while that bit is clear, and one from a stage of 8 or more
+    /// down to a low one clocks it whenever that bit is set and the old
+    /// stage's bit is clear; each select 0-13 written over select 13 at each
+    /// single-bit counter value reads its own stage and, for select 4 alone,
+    /// stage 12, docs/rederivation/apu.md §Implementation round 4; a
     /// `channel_4_freq_change`-style kernel with the write at counter values
     /// 64 apart, in both widths, would settle it).
     fn write_select(&self, shift: u8, old: u8, revision: Revision) -> bool {
         let extra = if old & 8 != 0 { 6 } else { 7 };
-        shift < 14 && self.counter >> shift & 1 != 0
-            || revision != Revision::Agb && shift < 8 && self.counter >> extra & 1 != 0
+        let bit = |b: u8| self.counter >> b & 1 != 0;
+        let later = revision != Revision::Agb;
+        shift < 14 && bit(shift) || later && (shift < 8 && bit(extra) || shift == 4 && bit(12))
     }
 
     /// One count of the ripple counter: the LFSR shifts when the selected
-    /// bit rises. With `late_shift` (CPU CGB C in double speed) a shift from
-    /// a select above 0 lands one 2 MHz cycle later (oracle only: the
-    /// first-count tables of `$18`, `$28`, `$38`, `$19`, `$29`, `$1A` sit one
-    /// double-speed cycle behind `$08`'s, `$09`'s and `$0A`'s on `cgb`, while
-    /// CPU CGB E's agree; `channel_4_align`-style kernels for selects 1 to 3
-    /// on a CPU CGB C would settle it).
-    fn count(&mut self, late_shift: bool) {
+    /// bit rises.
+    fn count(&mut self) {
         let old = self.counter;
         self.counter = (self.counter + 1) & 0x3FFF;
         self.counted = true;
         let shift = self.reg >> 4;
         if shift < 14 && (self.counter & !old) >> shift & 1 != 0 {
-            if late_shift && shift > 0 {
-                self.late = true;
-            } else {
-                self.shift();
-            }
+            self.shift();
         }
     }
 
@@ -196,33 +184,47 @@ impl Noise {
         }
         self.restart();
         let (wait, realign) = first_count(revision, self.r(), phase, odd, double_speed);
-        self.divider = wait;
+        // CPU CGB C in double speed: a trigger with a select above 0 counts
+        // one 2 MHz cycle later, and the counts keep that phase whatever
+        // NR43 selects later (oracle only: the first-count tables of `$18`,
+        // `$28`, `$38`, `$19`, `$29`, `$1A` sit one double-speed cycle behind
+        // `$08`'s, `$09`'s and `$0A`'s on `cgb`, CPU CGB E's do not; NR43
+        // written `$10` → `$00` keeps the lag, `$00` → `$10` does not take
+        // it, docs/rederivation/apu.md §Implementation round 4; a
+        // `channel_4_align`-style kernel for selects 1 to 3 on a CPU CGB C
+        // would settle it).
+        let lag = revision == Revision::CgbC && double_speed && self.reg >> 4 != 0;
+        self.divider = wait + u16::from(lag);
         self.realign = realign;
     }
 
     /// An NR43 write. It clocks the LFSR once when the multiplexer's output
     /// crosses it (CPU CGB E, AGB: [`Self::write_select`] rises) or holds a
     /// level (DMG, CPU CGB C: [`level_mask`]); on the DMG and CPU CGB C that
-    /// clock writes bit 6 too when the old value selected 7-bit mode (oracle
-    /// only, docs/rederivation/apu.md §Implementation round 3).
+    /// clock writes bit 6 too, as 7-bit mode does, whatever either value's
+    /// width (oracle only, docs/rederivation/apu.md §Implementation rounds 3
+    /// and 4: `$00` written over `$00`, `$08` over `$00` and `$00` over `$08`
+    /// at 40 counter values each on `cgb`).
     ///
     /// The divider keeps counting toward the reload it took, except when
     /// that reload happened in the write's own cycle: then it reloads again
     /// with the new period, moved onto the 512 kHz grid at least 4r (CPU CGB
-    /// E, AGB) or 4r + 2 (DMG, CPU CGB C) cycles on (oracle only: same-suite
+    /// E, AGB) or 4r + 1 (DMG, CPU CGB C) cycles on (oracle only: same-suite
     /// `channel_4_freq_change` rows 1, 3-7 are the instants it reaches,
-    /// Specification N4).
+    /// Specification N4; 4r + 1 against 4r + 2 shows only at an odd phase,
+    /// in double speed: r = 1-4 written over r = 0 on `cgb`,
+    /// docs/rederivation/apu.md §Implementation round 4).
     pub(super) fn write_nr43(&mut self, value: u8, revision: Revision, phase: u8) {
         let old = self.reg;
         let clocks = match revision {
-            Revision::Dmg | Revision::CgbC => self.counter & level_mask(value >> 4) != 0,
+            Revision::Dmg | Revision::CgbC => self.counter & level_mask(value >> 4, old) != 0,
             Revision::CgbE | Revision::Agb => {
                 !self.write_select(old >> 4, old, revision)
                     && self.write_select(value >> 4, old, revision)
             }
         };
-        let seven = matches!(revision, Revision::Dmg | Revision::CgbC) && old & 8 != 0;
-        self.reg = value | if clocks && seven { 8 } else { 0 };
+        let level = matches!(revision, Revision::Dmg | Revision::CgbC);
+        self.reg = value | if level { 8 } else { 0 };
         if clocks {
             self.shift();
         }
@@ -235,10 +237,7 @@ impl Noise {
             self.divider = 2;
             return;
         }
-        let lead = match revision {
-            Revision::CgbE | Revision::Agb => 0,
-            Revision::Dmg | Revision::CgbC => 2,
-        };
+        let lead = u16::from(level);
         let earliest = u16::from(phase & 3) + 4 * r + lead;
         self.divider = 4 * r + lead + (2 + 4 - earliest % 4) % 4;
     }
@@ -284,24 +283,27 @@ impl Noise {
         self.counted = false;
         self.start_wait = 0;
         self.since_rise = u8::MAX;
-        self.late = false;
     }
 }
 
 /// The counter bits whose OR an NR43 write on the DMG or CPU CGB C reads as
 /// the multiplexer's level for select `shift`: the selected stage, the stage
-/// 8 above it, and below select 8 stage 7, and stage 3 for selects 1 and 2 (oracle only: a
-/// write of any NR43 value clocks the LFSR once exactly when one of these
-/// counter bits is set, probed with single-bit counter values for selects 0
-/// to 4 on `dmg` and `cgb`; a `channel_4_lfsr_15_7`-style kernel with the
+/// 8 above it, and below select 8 stage 7, and stage 3 for selects 1 and 2;
+/// select 10 reads stage 11 too when the value replaced, `old`, held 7-bit
+/// mode (oracle only: a write clocks the LFSR once exactly when one of these
+/// counter bits is set, probed with each single-bit counter value for every
+/// select 0-13 in both widths, over old values `$00`, `$08`, `$38`, `$78`,
+/// `$80`, `$C8`, `$F0`, `$F8` on `cgb`, docs/rederivation/apu.md
+/// §Implementation round 4; a `channel_4_lfsr_15_7`-style kernel with the
 /// write at those counter values would settle it).
-fn level_mask(shift: u8) -> u16 {
+fn level_mask(shift: u8, old: u8) -> u16 {
     if shift >= 14 {
         return 0;
     }
     let low = match shift {
         0 | 3..=7 => 0x80,
         1 | 2 => 0x88,
+        10 if old & 8 != 0 => 0x800,
         _ => 0,
     };
     (1 << shift | 1u16.checked_shl(u32::from(shift) + 8).unwrap_or(0) | low) & 0x3FFF

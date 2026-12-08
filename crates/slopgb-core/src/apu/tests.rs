@@ -135,3 +135,6 @@ mod envelope;
 
 #[path = "tests/clock.rs"]
 mod clock;
+
+#[path = "tests/sweep.rs"]
+mod sweep;

@@ -276,7 +276,7 @@ impl Apu {
         u.ch1.power_off(clear_length);
         u.ch2.power_off(clear_length);
         u.ch4.power_off(clear_length);
-        u.sweep = Sweep::default();
+        u.sweep = Sweep::reset();
         self.ch3.power_off(clear_length);
         self.nr50 = 0;
         self.nr51 = 0;

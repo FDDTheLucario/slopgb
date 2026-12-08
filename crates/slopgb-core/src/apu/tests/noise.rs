@@ -70,6 +70,30 @@ fn an_nr43_write_on_cgb_e_clocks_when_the_select_output_rises() {
 }
 
 #[test]
+fn an_nr43_write_on_cgb_e_reads_stage_12_under_select_4() {
+    // Oracle only (docs/rederivation/apu.md §Implementation round 4): over
+    // each single-bit counter value, select 4's output is stage 4, stage 12
+    // and the round-3 stage 6 / 7 term; no other select reads a stage 8 above
+    // it (fuzz seed 50 in double speed on `cgbe`: $56 over $48 at counter
+    // $1320 does not clock). The AGB's select 4 reads stage 4 alone.
+    let e = Model::CgbE;
+    assert!(
+        !nr43_clocks(e, 0x48, 0x1020, 0x56),
+        "stage 12 holds select 4 high"
+    );
+    assert!(nr43_clocks(e, 0x48, 0x0020, 0x56));
+    assert!(
+        nr43_clocks(e, 0xD0, 0x1000, 0x40),
+        "select 4 rises with stage 12"
+    );
+    assert!(
+        !nr43_clocks(e, 0xD0, 0x0800, 0x30),
+        "select 3 does not read 11"
+    );
+    assert!(!nr43_clocks(Model::Agb, 0xD0, 0x1000, 0x40));
+}
+
+#[test]
 fn an_nr43_write_on_the_agb_compares_the_selected_bit_alone() {
     assert!(nr43_clocks(Model::Agb, 0x00, 0x082, 0x10));
     assert!(!nr43_clocks(Model::Agb, 0x00, 0x083, 0x10));
@@ -110,6 +134,21 @@ fn an_nr43_write_on_the_dmg_and_cgb_c_clocks_on_the_new_selects_level() {
 }
 
 #[test]
+fn a_cgb_c_nr43_write_of_select_10_over_7_bit_mode_also_reads_bit_11() {
+    // Oracle only (docs/rederivation/apu.md §Implementation round 4): with
+    // the counter at each single-bit value, select 10 clocks on bit 10, and
+    // on bit 11 too when the replaced value held 7-bit mode (old $08, $38,
+    // $78, $C8, $F8; not $00, $80, $F0); every other select's bits are the
+    // same either way.
+    for model in [Model::Dmg, Model::Cgb] {
+        assert!(nr43_clocks(model, 0x08, 0x800, 0xA0), "{model:?}");
+        assert!(!nr43_clocks(model, 0x00, 0x800, 0xA0), "{model:?}");
+        assert!(nr43_clocks(model, 0x08, 0x400, 0xA0), "{model:?}");
+        assert!(!nr43_clocks(model, 0x08, 0x1000, 0xB0), "{model:?}");
+    }
+}
+
+#[test]
 fn a_dmg_nr43_clock_out_of_7_bit_mode_writes_bit_6() {
     // Oracle only: `channel_4_lfsr_7_15` on `cgb` (7-bit to 15-bit), and the
     // same writes on `dmg`.
@@ -119,24 +158,63 @@ fn a_dmg_nr43_clock_out_of_7_bit_mode_writes_bit_6() {
 }
 
 #[test]
-fn a_cgb_c_double_speed_shift_above_select_0_lands_a_cycle_late() {
-    // Oracle only: CPU CGB C's double-speed first counts for selects 1-3
-    // sit one cycle behind select 0's.
+fn a_cgb_c_nr43_clock_writes_bit_6_in_either_width() {
+    // Oracle only (docs/rederivation/apu.md §Implementation round 4): an
+    // NR43 write of $00 over $00 at counter values $3E7-$3F2 and $49B-$4AE
+    // shifts as 7-bit mode does; a plain 15-bit shift fails half of them.
+    for (old, new) in [(0x00, 0x00), (0x00, 0x08), (0x08, 0x00)] {
+        let mut h = noise_at(Model::Cgb, old, 0x001);
+        h.apu.units.ch4.lfsr = 0x0004;
+        h.w(0xFF22, new);
+        assert_eq!(h.apu.units.ch4.lfsr, 0x4042, "{old:02X} -> {new:02X}");
+    }
+}
+
+/// The 2 MHz cycles to the first count after a trigger with NR43 = `reg`.
+fn first_wait(revision: Revision, reg: u8, double_speed: bool) -> u16 {
+    let mut n = crate::apu::noise::Noise::new();
+    n.reg = reg;
+    n.env.reg = 0xF0;
+    n.trigger(revision, 0, false, double_speed);
+    n.divider
+}
+
+#[test]
+fn a_cgb_c_double_speed_trigger_above_select_0_counts_a_cycle_later() {
+    // Oracle only (docs/rederivation/apu.md §Implementation rounds 3 and 4):
+    // CPU CGB C's double-speed first counts for selects 1-3 sit one cycle
+    // behind select 0's, and the lag is the trigger's: an NR43 write from
+    // select 1 to 0 keeps it, one from 0 to 1 does not take it.
+    let c = Revision::CgbC;
+    assert_eq!(first_wait(c, 0x10, true), first_wait(c, 0x00, true) + 1);
+    assert_eq!(first_wait(c, 0x10, false), first_wait(c, 0x00, false));
+    let e = Revision::CgbE;
+    assert_eq!(first_wait(e, 0x10, true), first_wait(e, 0x00, true));
     let mut n = crate::apu::noise::Noise::new();
     n.reg = 0x10;
     n.on = true;
     n.counter = 1;
     n.divider = 1;
-    n.cycle(false, true);
-    assert_eq!((n.counter, n.lfsr), (2, 0), "bit 1 rose, the shift waits");
-    n.cycle(false, true);
-    assert_eq!(n.lfsr, 0x4000, "the next 2 MHz edge shifts");
-    let mut n = crate::apu::noise::Noise::new();
-    n.reg = 0x00;
-    n.on = true;
-    n.divider = 1;
-    n.cycle(false, true);
-    assert_eq!(n.lfsr, 0x4000, "select 0 shifts at once");
+    n.cycle(false);
+    assert_eq!(
+        n.lfsr, 0x4000,
+        "a count that raises the select shifts at once"
+    );
+}
+
+#[test]
+fn a_dmg_and_cgb_c_r_change_reloads_onto_the_512_khz_grid_4r_plus_1_on() {
+    // Oracle only (docs/rederivation/apu.md §Implementation round 4): an
+    // NR43 write changing r in a 2 MHz cycle that counted puts the next
+    // count on the first cycle at phase 2 (mod 4) at least 4r + 1 cycles
+    // on: from phase 1 (double speed only) 4r + 1, from 3 4r + 3.
+    for (phase, wait) in [(0, 6), (1, 5), (2, 8), (3, 7)] {
+        let mut n = crate::apu::noise::Noise::new();
+        n.on = true;
+        n.counted = true;
+        n.write_nr43(0x01, Revision::CgbC, phase);
+        assert_eq!(n.divider, wait, "phase {phase}");
+    }
 }
 
 #[test]

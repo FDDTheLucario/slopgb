@@ -437,7 +437,9 @@ impl Sweep {
         w.bool(self.hold_until.is_some());
         w.u32(self.hold_until.unwrap_or(0));
         w.bool(self.live);
-        w.bool(self.overflowed);
+        // The v43 block's latched-overflow byte: the write-back no longer
+        // reads one.
+        w.bool(false);
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -457,7 +459,8 @@ impl Sweep {
         let hold_until = r.u32()?;
         self.hold_until = held.then_some(hold_until);
         self.live = r.bool()?;
-        self.overflowed = r.bool()?;
+        // The latched-overflow byte, always 0 (`write_state`).
+        r.bool()?;
         Ok(())
     }
 }
@@ -475,7 +478,9 @@ impl Noise {
         w.bool(self.counted);
         w.u8(self.start_wait);
         w.u8(self.since_rise);
-        w.bool(self.late);
+        // The v43 block's byte for a shift pending at the next 2 MHz edge:
+        // none is ever pending now.
+        w.bool(false);
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -490,7 +495,8 @@ impl Noise {
         self.counted = r.bool()?;
         self.start_wait = r.u8()?;
         self.since_rise = r.u8()?;
-        self.late = r.bool()?;
+        // The pending-shift byte, always 0 (`write_state`).
+        r.bool()?;
         Ok(())
     }
 }

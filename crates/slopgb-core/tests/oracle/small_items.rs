@@ -49,7 +49,7 @@ fn oracle_small_items_corpus() {
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_serial_fuzz() {
     let roms = write_roms("serial", |seed| {
-        fuzz_rom(seed, &[0x01, 0x02, 0x02, 0x04], 200)
+        fuzz_rom(seed, &[], &[0x01, 0x02, 0x02, 0x04], 200)
     });
     check_all(roms.iter(), compare);
     let _ = std::fs::remove_dir_all(roms[0].parent().expect("the fuzz dir"));

@@ -48,20 +48,17 @@ pub(super) struct Sweep {
     /// The restart's hold on the timer: a sequencer clock before this
     /// instant is lost.
     pub(super) hold_until: Option<u32>,
-    /// The write-back is armed: set by the restart, cleared by an overflow
-    /// at a calculation instant. A channel its DAC, its length counter or
-    /// leaving subtract mode turned off keeps it armed (oracle only: a sweep
-    /// tick after a trigger with the DAC off, after a length expiry or after
-    /// NR10's direction bit was cleared moves the period the next trigger
-    /// plays on `cgbe` and `agb`; a `channel_1_sweep`-style kernel reading
-    /// the period after such a tick would settle it).
+    /// The write-back is armed: set by the restart and the APU reset, never
+    /// cleared. It writes the sum wrapped to 11 bits whether or not it
+    /// carried: a channel its DAC, its length counter, leaving subtract mode
+    /// or an overflow turned off still takes it (oracle only: a sweep tick
+    /// after each of these kills moves the period the next trigger plays, on
+    /// `cgbe`, `agb` and `cgb`: after the restart's overflow at `$600` with
+    /// NR10 = `$11` it plays `$x80`, `$x81` once NR10 turned subtracting,
+    /// docs/rederivation/apu.md §Implementation round 4; a
+    /// `channel_1_sweep`-style kernel reading the period after such a tick
+    /// would settle it).
     pub(super) live: bool,
-    /// The last calculation overflowed (latched at its instant, as the adder
-    /// saw NR10's direction bit then): it gates the next write-back. A sum
-    /// carried out only because the direction bit was cleared since is
-    /// written back, wrapped to 11 bits (oracle only: same probes as
-    /// [`Self::live`]).
-    pub(super) overflowed: bool,
 }
 
 /// `a` is before `b` on the wrapping dot count.
@@ -72,6 +69,24 @@ pub(super) fn before(a: u32, b: u32) -> bool {
 impl Sweep {
     pub(super) fn pace(&self) -> u8 {
         (self.reg >> 4) & 7
+    }
+
+    /// The APU reset (power-off): NR10, the shift register and the latches
+    /// clear, the write-back is armed, and the timer is cleared, which puts
+    /// it seven clocks from its end, as an up counter ending at all ones
+    /// (oracle only: after a power cycle, with channel 1 not triggered
+    /// since, the 7th sweep clock is a tick at any NR10 written before it,
+    /// and it writes back the cleared latches' sum, the carry-in alone,
+    /// even after an overflow kill before the power cycle; register fuzz
+    /// seed 168 on every revision. A `channel_1_sweep`-style kernel run
+    /// after a power cycle, with no trigger before its first sweep tick,
+    /// would settle it).
+    pub(super) fn reset() -> Self {
+        Self {
+            timer: 7,
+            live: true,
+            ..Self::default()
+        }
     }
 
     pub(super) fn step(&self) -> u8 {
@@ -107,7 +122,6 @@ impl Sweep {
         self.a = 0;
         self.b = 0;
         self.subtracted = false;
-        self.overflowed = false;
         self.copy = period;
         self.shifts = self.step();
         self.stalled = false;
@@ -132,10 +146,9 @@ impl Sweep {
     }
 
     /// A sweep tick at `t` on a channel with frequency `period`: the timer
-    /// reloads; the write-back writes the sum when the step is not 0, the
-    /// write-back is armed ([`Self::live`]) and the last calculation did not
-    /// overflow ([`Self::overflowed`]); then
-    /// the next calculation starts from the frequency, at `calc`.
+    /// reloads; the write-back writes the sum when the step is not 0 and the
+    /// write-back is armed ([`Self::live`]); then the next calculation
+    /// starts from the frequency, at `calc`.
     ///
     /// A tick while the restart's own calculation still shifts writes back
     /// the shifted copy alone, as if A were 0 and the shifts done (oracle
@@ -148,7 +161,7 @@ impl Sweep {
             self.a = 0;
             self.b = self.shifted();
         }
-        let new = (self.step() != 0 && self.live && !self.overflowed).then(|| self.sum() & 0x7FF);
+        let new = (self.step() != 0 && self.live).then(|| self.sum() & 0x7FF);
         self.copy = new.unwrap_or(period);
         self.shifts = self.step();
         self.stalled = false;
@@ -164,9 +177,7 @@ impl Sweep {
         self.a = period;
         self.b = self.shifted();
         self.subtracted |= self.subtracting();
-        self.overflowed = self.overflow();
-        self.live &= !self.overflowed;
-        self.overflowed
+        self.overflow()
     }
 
     /// An NR10 write at `now`. `next_edge` is the next 2 MHz edge after it.
@@ -210,7 +221,6 @@ impl Sweep {
         {
             self.a = period;
             self.b = self.shifted();
-            self.overflowed = self.overflow();
         }
         let off = left_subtract || self.overflow();
         let held = self.hold_until.is_some_and(|h| before(now, h));

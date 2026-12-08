@@ -42,6 +42,11 @@ impl Apu {
     /// first 2 MHz edge at or after the cycle's end less 3 dots in single
     /// speed, at or after it in double speed. An edge this cycle has
     /// passed samples it now; a later one, at the next machine cycle.
+    ///
+    /// An envelope step that the clear makes now falls after the cycle's
+    /// own clocks, so CPU CGB C's double-speed PCM12 read of the next cycle
+    /// is past it and reads the new volume (oracle only: fuzz seeds 7 and 80
+    /// in double speed on `cgb`, a DIV write stepping channels 1 and 2).
     pub fn div_write(&mut self, double_speed: bool) {
         let u = &mut self.units;
         if !u.powered {
@@ -55,6 +60,10 @@ impl Apu {
         }
         if let Edge::Fall(ev) = u.seq.sample(false) {
             self.event(ev, at);
+            let u = &mut self.units;
+            for env in [&mut u.ch1.env, &mut u.ch2.env, &mut u.ch4.env] {
+                env.close_step_window();
+            }
         }
     }
 
@@ -241,8 +250,20 @@ impl ChannelUnits {
     /// 1 MHz edge 3 dots on, the pulse starts there (4 dots later from
     /// off), and the restart's calculation follows the start as a tick's
     /// does (W4).
+    ///
+    /// CPU CGB C in double speed takes the trigger at the first edge 5 dots
+    /// on (oracle only: an overflowing restart's kill at 8 consecutive
+    /// trigger cycles, steps 1 and 2, from off and running, 2 cycles later
+    /// than CPU CGB E's at every other one; 4 dots fits none of them; a
+    /// `channel_1_sweep_restart_2`-style kernel in double speed on a CPU CGB
+    /// C would settle it).
     pub(super) fn restart_sweep(&mut self, was_on: bool) {
-        let capture = self.edge1(self.clock.wrapping_add(3));
+        let lead = if self.revision == Revision::CgbC && self.double_speed {
+            5
+        } else {
+            3
+        };
+        let capture = self.edge1(self.clock.wrapping_add(lead));
         let start = capture.wrapping_add(if was_on { 0 } else { 4 });
         let calc = self
             .opposite(start.wrapping_add(1))

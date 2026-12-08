@@ -150,9 +150,9 @@ fn cgb_c_pcm34_hides_a_rising_noise_output_for_the_reads_cycle() {
 
 #[test]
 fn the_sweep_writes_back_to_a_channel_its_dac_turned_off() {
-    // Oracle only (docs/rederivation/apu.md §Implementation round 3): the
-    // restart arms the write-back; only an overflow at a calculation
-    // disarms it.
+    // Oracle only (docs/rederivation/apu.md §Implementation rounds 3 and
+    // 4): the restart arms the write-back and nothing disarms it, an
+    // overflow at a calculation included.
     let mut s = crate::apu::sweep::Sweep {
         reg: 0x11,
         ..Default::default()
@@ -165,10 +165,8 @@ fn the_sweep_writes_back_to_a_channel_its_dac_turned_off() {
         "written back, channel on or off"
     );
     s.reg = 0x17;
-    assert!(s.calculate(0x7FF), "an overflow disarms it");
-    s.reg = 0x11;
-    assert!(!s.calculate(0x100));
-    assert_eq!(s.tick(0x100, 0), None, "disarmed until the next restart");
+    assert!(s.calculate(0x7FF), "0x7FF + 0x180 >> 1 overflows");
+    assert_eq!(s.tick(0x7FF, 0), Some(0x0BF), "written back wrapped");
 }
 
 #[test]

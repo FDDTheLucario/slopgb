@@ -230,24 +230,25 @@ impl ChannelUnits {
     /// `channel_1_freq_change_timing-*`, Derived instants "The
     /// frequency-high write race").
     /// CPU CGB C's tick falls in the first half of a single-speed machine
-    /// cycle, past which the reload has closed (oracle only).
+    /// cycle, past which the reload has closed (oracle only). In double
+    /// speed every revision takes a write in the tick's own machine cycle
+    /// and not one in the next (oracle only: NR13 and NR14 written at each
+    /// cycle around a tick, after a switch and with the APU powered on in
+    /// double speed, `cgbe`, `agb`, `cgb`; fuzz seed 157 in double speed on
+    /// `cgbe`, docs/rederivation/apu.md §Implementation round 4).
     fn reload_open(&self) -> u8 {
         match self.revision {
-            Revision::Agb => 0,
-            Revision::CgbC => u8::from(self.double_speed),
-            Revision::CgbE | Revision::Dmg => 1,
+            Revision::Agb | Revision::CgbC => 0,
+            Revision::CgbE | Revision::Dmg => u8::from(!self.double_speed),
         }
     }
 
     /// 2 MHz cycles past a pulse tick's own that an NRx4 write still steps
-    /// its position back: the reload's window, and one cycle on CPU CGB C
-    /// at either speed (oracle only).
+    /// its position back: one, the AGB none, at either speed (same-suite
+    /// `channel_1_freq_change_timing-*` in double speed: wider than the
+    /// period reload's there; oracle only in single speed).
     fn step_back_open(&self) -> u8 {
-        if self.revision == Revision::CgbC {
-            1
-        } else {
-            self.reload_open()
-        }
+        u8::from(self.revision != Revision::Agb)
     }
 
     /// One 2 MHz edge of the channel clocks.
@@ -257,8 +258,7 @@ impl ChannelUnits {
         self.ch4.env.cycle();
         self.ch1.cycle();
         self.ch2.cycle();
-        let late = self.revision == Revision::CgbC && self.double_speed;
-        self.ch4.cycle(self.revision == Revision::Dmg, late);
+        self.ch4.cycle(self.revision == Revision::Dmg);
     }
 }
 
@@ -418,12 +418,21 @@ impl Apu {
             // envelopes through every volume on `cgb` in double speed;
             // single speed and CPU CGB E read the new volume; a
             // `channel_1_volume`-style kernel reading PCM12 at each step in
-            // double speed on a CPU CGB C would settle it).
+            // double speed on a CPU CGB C would settle it). Channel 2's read
+            // takes channel 4's step and old volume in place of its own when
+            // channel 4 steps in that cycle (oracle only: a steady channel 2
+            // reads `E & (old >> 2 | 1)` at each step of a channel 4 envelope,
+            // channel 1 reads its volume; with both stepping, channel 4's
+            // old volume decides, and a channel 4 step from 0 keeps bit 0;
+            // fuzz seeds 92, 99 and 233 in double speed).
             lo = u.ch1.env.pcm_step_mask(lo, |old| old | u8::from(old != 0));
-            hi = u
-                .ch2
-                .env
-                .pcm_step_mask(hi, |old| old >> 2 | u8::from(old != 0));
+            hi = if u.ch4.on && u.ch4.env.stepped() {
+                u.ch4.env.pcm_step_mask(hi, |old| old >> 2 | 1)
+            } else {
+                u.ch2
+                    .env
+                    .pcm_step_mask(hi, |old| old >> 2 | u8::from(old != 0))
+            };
         }
         lo | hi << 4
     }

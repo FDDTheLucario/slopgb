@@ -897,11 +897,11 @@ oracle's.
 | Behaviour | Rule (code) | Probes |
 |---|---|---|
 | CPU CGB C noise, double speed, r = 0 first count | one 2 MHz cycle later when the pulse grid's 1 MHz phase is even at the trigger (`noise.rs` `first_count_cgb_c`; the parity was inverted) | `channel_4_align` on `cgb`; power-off → trigger distances 0-6 |
-| CPU CGB C noise, double speed, select above 0 | the LFSR shift lands one 2 MHz cycle after the counter bit rises (`Noise::count`, `late`) | first counts of `$08 $18 $28 $38 $09 $19 $29 $0A $1A $0B` at four power-cycle phases: selects 1-3 one cycle behind select 0, CPU CGB E not |
+| CPU CGB C noise, double speed, select above 0 | the LFSR shift lands one 2 MHz cycle after the counter bit rises (replaced in [round 4](#implementation-round-4): the lag is the trigger's count phase) | first counts of `$08 $18 $28 $38 $09 $19 $29 $0A $1A $0B` at four power-cycle phases: selects 1-3 one cycle behind select 0, CPU CGB E not |
 | NR43 write, CPU CGB E and AGB | one LFSR clock when the compared output rises; CPU CGB E compares the selected counter bit OR, for a select below 8, bit 6 (old value in 7-bit mode) or bit 7 (15-bit); the AGB the bit alone (`Noise::write_select`) | select changes 0↔1, 0↔2, 0→3, 0↔4, 1→2, 0→5-9, 8→1, 9, 10, 13 → 0, 0↔14, 15→7 at every counter value below 1024, both widths; r changes 0↔1, 1↔2, 3→5, 7→1; selects 13 → 3 and 4 → 3 decoded at r = 1, 2, 4, 6 |
-| NR43 write, DMG and CPU CGB C | one LFSR clock when `counter & level_mask(new select)` is not 0: stage s, stage s + 8, below select 8 stage 7, and stage 3 for selects 1 and 2; the clock writes bit 6 too when the old value was in 7-bit mode (`level_mask`, `Noise::write_nr43`) | single-bit counter values for selects 0-4 and 8 on `dmg` and `cgb`; 5 select pairs × 100 writes on `dmg` (all agree with "new select"; the old select agrees in 70-86); `channel_4_lfsr_7_15` on `cgb` |
-| Sweep write-back | armed by the restart, disarmed only by an overflow at a calculation instant; the overflow that gates it is the one latched at the calculation (`Sweep::live`, `Sweep::overflowed`), so a channel its DAC, its length counter or leaving subtract mode turned off still takes it, the last as the wrapped sum | `cgbe`, `agb`: a sweep tick after each of these kills moves the period the next trigger plays (NR10 = `$1D`, trigger at `$400`, NR10 = `$A3`: the next trigger plays `$45A`) |
-| CPU CGB C double-speed PCM12 at an envelope step | a read in the machine cycle of a step keeps only some bits of the new volume, chosen by the old one (none from 0): channel 1 `old \| 1`, channel 2 `old >> 2 \| 1`; single speed, CPU CGB E and channel 4 read the new volume (`Apu::pcm12`, `Envelope::pcm_step_mask`) | period-1 envelopes up and down through every volume on both channels, `cgb` in double speed; the double-speed fuzz programs (task item 3) |
+| NR43 write, DMG and CPU CGB C | one LFSR clock when `counter & level_mask(new select)` is not 0: stage s, stage s + 8, below select 8 stage 7, and stage 3 for selects 1 and 2; the clock writes bit 6 too when the old value was in 7-bit mode (round 4: in either width; select 10 over 7-bit mode also reads stage 11) | single-bit counter values for selects 0-4 and 8 on `dmg` and `cgb`; 5 select pairs × 100 writes on `dmg` (all agree with "new select"; the old select agrees in 70-86); `channel_4_lfsr_7_15` on `cgb` |
+| Sweep write-back | armed by the restart, disarmed only by an overflow at a calculation instant; the overflow that gates it is the one latched at the calculation, so a channel its DAC, its length counter or leaving subtract mode turned off still takes it, the last as the wrapped sum (round 4: never disarmed, no overflow gate) | `cgbe`, `agb`: a sweep tick after each of these kills moves the period the next trigger plays (NR10 = `$1D`, trigger at `$400`, NR10 = `$A3`: the next trigger plays `$45A`) |
+| CPU CGB C double-speed PCM12 at an envelope step | a read in the machine cycle of a step keeps only some bits of the new volume, chosen by the old one (none from 0): channel 1 `old \| 1`, channel 2 `old >> 2 \| 1`; single speed, CPU CGB E and channel 4 read the new volume (`Apu::pcm12`, `Envelope::pcm_step_mask`; round 4: channel 4's step masks channel 2, a DIV write's step is past by the next read) | period-1 envelopes up and down through every volume on both channels, `cgb` in double speed; the double-speed fuzz programs (task item 3) |
 
 **Checks** (this tree, 2026-12-08): the golden fingerprint is unchanged and
 the census has 7199 rows passing; `oracle_corpus`, `oracle_fuzz`,
@@ -932,6 +932,79 @@ seeds all but seed 168), CPU CGB C differs in 15, the DMG in 9 (from 36,
 - CPU CGB E and AGB, single speed, seed 168: power cycle (NR52 `$68`, then
   `$F8` 2174 cycles later), NR10 = `$CC`, NR12 = `$3C`, NR14 = `$B4`: the
   duty position after the trigger differs (not isolated).
+
+### Implementation round 4
+
+Implementation role, 2026-12-08. Every rule below is **oracle only**
+unless it names a row. The fuzz now has a double-speed form
+(`tests/oracle.rs` `oracle_apu_fuzz_double_speed`: the same programs after
+`ld a,1 ; ldh (KEY1),a ; stop`, 30 frames, kept as `ds_seed<n>.gbc`).
+Shrunk programs and first differences of every failing case at the start of
+the round are in `apu/model/round4/`: `ss_cgb_*` (CPU CGB C, single speed,
+300 seeds), `ss_dmg_*` (DMG, with `dmgcut.py`, which finds the first
+differing machine cycle of the raw audio by appending a power-off and
+bisecting its instant), `ds_cgb_*` (CPU CGB C, double speed, 100 seeds),
+`e_agb_*` (CPU CGB E and AGB, with timing and value probes).
+
+At the start of the round: single speed, 300 seeds: DMG 35, CPU CGB C 47,
+CPU CGB E 1, AGB 1 differ; double speed, 100 seeds: CPU CGB C 37, CPU CGB
+E 2, AGB 1 (double-speed seed 35, not seen in round 3's hand runs), DMG 0.
+
+Probe tools added in `apu/model/round4/`: `edges.py` (every change of a
+column on both sides, from a chosen write), `oedges.py` (shared ROM builder),
+`nwin.py` (channel 4's output per machine cycle around a write), `nr43.py`
+(an NR43 write at each machine cycle of a range after a trigger),
+`nsim.py` / `nsim_core.py` (this tree's CPU CGB C noise channel in Python,
+run from its state at the write under candidate write actions, matched
+against the oracle's PCM34), `sel.py` (which counter bits make an NR43 write
+clock, per select, from single-bit counter values: a second write back to
+select 0 eight cycles later replays the LFSR), `sweeplast.py` (the last
+write moved over a range), `recheck.py` (reruns a list of shrunk programs).
+The noise state at a write was read from a temporary debug print in
+`Noise::write_nr43`, removed at the end of the round.
+
+| Behaviour | Rule (code) | Probes |
+|---|---|---|
+| The APU reset and the sweep | the reset arms the write-back and leaves the sweep timer seven clocks from its end, as a cleared up counter that ends at all ones (`Sweep::reset`); so after a power cycle with no trigger since, the 7th sweep clock is a tick at any non-zero pace, writing back the cleared latches' sum, the carry-in alone (1 when subtracting) | fuzz seed 168 on all four revisions: NR52 off/on, NR10 = `$CC`, NR14 = `$B4` plays period `$401`; a bisection of an NR13 write puts the write-back at the 28th sequencer event after power-on (the 7th stage-1 fall) for NR10 written before or after the 4th, at pace 2 and 4; NR13 = `$10` before it still gives `$401` (the latches, not the frequency plus 1); increase mode writes 0; a kill by overflow before the power cycle does not disarm it |
+| DMG and CPU CGB C NR43 write clock: its shift | the clock writes bit 6 as 7-bit mode does whatever either value's width (round 3 had it only out of 7-bit mode) | `$00` over `$00`, `$08` over `$00`, `$00` over `$08` at counter values `$3E7`-`$426` and `$49B`-`$4AE` on `cgb`, decoded by `nsim.py`: one shift with bit 6 written fits every write, a plain 15-bit shift fails half of them; fuzz seeds 7, 9, 123 and 41 others on `cgb`, 29 on `dmg` |
+| DMG and CPU CGB C NR43 write clock: which counter bits | round 3's level mask confirmed for every select 0-13 at each single-bit counter value, plus one term: select 10 reads stage 11 too when the old value held 7-bit mode (`level_mask`) | `sel.py` over old values `$00`, `$08`, `$38`, `$78`, `$80`, `$C8`, `$F0`, `$F8` (r = 0), new selects 0-13 in both widths; fuzz seed 281 on `cgb` and `dmg`, 154, 198, 218 on `dmg` (each writes select 10 over a 7-bit value) |
+
+| The volume counter at a rail | a 4-bit up/down counter that only the rail latch holds: one that reached a rail through an NRx2 write after its last arming steps across it, 0 down to 15, 15 up to 0 (`Envelope::step`; die sheet 20 has the stop latch FYNO beside the counters, not a saturating count) | fuzz seed 233 on `dmg` (NR42 `$4D` then `$12` with the step pending); double-speed seed 35 on `cgbe` and `agb` (NR22 `$F1` then `$69`); no forced volume, step flag, timer or rail state at either write reproduces the oracle's audio, the wrap does; with it all 1200 single-speed cases agree |
+| CPU CGB C, double speed: the noise lag | the one-cycle lag of selects above 0 is the trigger's: a trigger with a select above 0 counts one 2 MHz cycle later and the counts keep that phase whatever NR43 selects later; there is no per-shift delay (`Noise::trigger`) | `$10` → `$00`, `$00` → `$10`, `$10` → `$20`, `$20` → `$10`, `$10` → `$11` written at 64 consecutive cycles: the old per-shift delay differs at nearly all of them, the trigger's phase at none |
+| DMG and CPU CGB C: the r-change reload | the reload after a write in a cycle that counted lands on the first cycle at phase 2 (mod 4) at least 4r + 1 cycles on, not 4r + 2: the same at the even phases single speed has, 4 cycles sooner from an odd phase (double speed) | `rdiv.py` (this tree's divider forced to each value, kept where its PCM34 equals the oracle's): r = 1-4 over r = 0, phases 1 and 3 give 4r + 1 and 4r + 3 |
+| CPU CGB E: select 4 | the output an NR43 write compares reads stage 12 too under select 4, in both widths; no other select reads a stage 8 above it; the AGB's reads stage 4 alone (`Noise::write_select`) | `sel.py` on `cgbe` (old select 13, both widths) and `agb`; double-speed seed 50 on `cgbe` (`$56` over `$48` from counter `$1320` on) |
+
+| CPU CGB C, double speed: the sweep's trigger | the sweep takes a double-speed trigger at the first 1 MHz edge 5 dots after its machine cycle, CPU CGB E's 3 (`ChannelUnits::restart_sweep`); the pulse's own start is unchanged | an overflowing restart (NR10 step 1 and 2, from off and running) triggered at 8 consecutive cycles: the oracle's kill comes 2 cycles after this tree's at every other one, the same instant for two triggers a cycle apart; 4 dots fits none, 5 all 16; fuzz double-speed seeds 25, 49, 83 |
+| Double speed: the period reload | every revision takes an NR13 / NR14 period write in the tick's own machine cycle only; CPU CGB E took the next one too, CPU CGB C the next one (`reload_open`). The NRx4 step-back window keeps its widths: one 2 MHz cycle, the AGB none (`step_back_open`), which same-suite `channel_1_freq_change_timing-*` need in double speed | `winbat.py`: NR13 and NR14 written at each cycle from 4 before to 3 after a tick, single speed, double speed after a switch, and with the APU powered on in double speed, on `cgbe`, `agb`, `cgb`; fuzz double-speed seeds 103, 157, 193, 272 on `cgbe` |
+| CPU CGB C, double speed: the PCM12 envelope-step mask | the mask's window is the read's machine cycle: a step made by a DIV write's clear at the end of the write's cycle is past by the next read (`Envelope::close_step_window`). Channel 2's read takes a running channel 4's step and old volume in place of its own, with `old >> 2 \| 1` for every old volume, 0 included (channel 2's own step from 0 keeps nothing, as round 3 found); channel 1 is masked only by its own step (`Apu::pcm12`) | a steady channel 2 beside a channel 4 envelope stepping up from 0 and down from 15 reads `F & 1` at old volumes 0-7 and `F & 3` at 8-15; channel 1 beside it and either pulse channel beside the other read their volumes; fuzz double-speed seeds 7, 80 (DIV write), 92, 99, 233 (channel 4), seed 80 at 300 seeds (channel 4 off: no mask) |
+| The sweep write-back after a kill | armed by the restart and the APU reset and never disarmed: every tick with a non-zero step writes the sum wrapped to 11 bits, an overflow kill included; round 3's disarm by an overflow at a calculation and its latched-overflow gate are gone (`Sweep::tick`) | power cycle, NR10 = `$11`, a trigger at `$600` (the restart's calculation overflows, `$900`), NR10 = `$00` and a trigger at `$4xx` 20000 cycles later: the oracle plays `$480` (written `$100`, then `$180`), `$481` with NR10 turned subtracting first; a kill at a tick's calculation (`$500`) and the same without a power cycle likewise, on `cgbe`, `agb`, `cgb`; fuzz double-speed seed 295 on `cgbe`, `agb`, `cgb` (the write-back at an NR10 write over a timer at its end, `$600 + $300 + 1`) |
+
+**State at the end** (2026-12-08): `oracle_apu_fuzz` and
+`oracle_apu_fuzz_double_speed` at `SLOPGB_APU_FUZZ_SEEDS=300` agree on all
+1200 cases each (DMG, CPU CGB C, CPU CGB E, AGB). `oracle_corpus`,
+`oracle_fuzz`, `oracle_save_state`, `oracle_apu_state_runs_on` agree. The gbtr
+battery passes (7199 rows plus the harness's demo rows), with
+`golden_fingerprint` and the golden file unchanged; mooneye 94 functions;
+core lib 1041 tests. The save-state layout (v43 on `rederive`) is kept: the
+bytes of the removed CPU CGB C pending noise shift and the latched sweep
+overflow are written as 0 and read over.
+
+**Open after round 4** (oracle differences no fuzz case reaches):
+
+- CPU CGB C: an overflow kill, sweep ticks, then NR10 turned subtracting,
+  no power cycle (`arm.py`'s third case: power-on state, NR10 = `$11`,
+  NR12 = `$F0`, NR13 = `$FF`, NR14 = `$87`, then NR10 = `$CC`, NR12 = `$3C`,
+  NR11 = `$C0`, NR14 = `$B4` 92000 cycles later): the channel's second edge
+  differs (this tree 4652 cycles after the trigger, the oracle 5427); CPU CGB
+  E and AGB agree. Likely the CPU CGB C NR10-write latch (`Sweep::write`'s
+  `latch_period`) against the ungated write-back; not isolated.
+- Which reload window an NRx3 / NRx4 write meets in single speed after a
+  switch out of double speed (the 2 MHz edges then lie elsewhere in the
+  machine cycle): not probed.
+- A trigger with select 14 or 15 on CPU CGB C in double speed: whether it
+  takes the one-cycle count lag (this tree: yes, as any select above 0).
+- Whether channel 2's read takes channel 4's mask when channel 2 steps from
+  0 in the same cycle (this tree: channel 4's mask wins).
 
 ### Save states
 
@@ -1056,6 +1129,7 @@ add to the README's open-evidence table when this plan lands.
 | A power-on that moves the 2 MHz grid samples one dot twice or skips one | oracle only, from the raw audio | none: the raw stream is this emulator's |
 | CPU CGB C: an NR10 write while a calculation runs latches the adder; PCM34 hides a rising noise output; an NR43 write clocks the LFSR when r = 0 or the selected bit is high | oracle only (`channel_1_sweep_restart.gb` round 3, the channel 4 tables, on `cgb`) | the same-suite ROMs on a CPU CGB C |
 | The round-3 rules: NR43 write clocks per revision (CPU CGB E's bit 6 / 7 term, the DMG and CPU CGB C level mask), CPU CGB C's double-speed noise first count and late shift, the sweep write-back's arming and latched overflow, CPU CGB C's double-speed PCM12 envelope-step mask | oracle only ([round 3](#implementation-round-3)) | `channel_4_freq_change`-style kernels with the NR43 write at single-bit counter values, a `channel_1_sweep`-style kernel reading the period after a kill, a `channel_1_volume`-style kernel reading PCM12 at each step in double speed, on each revision |
+| The round-4 rules: the APU reset's sweep timer and armed write-back, the ungated write-back, the volume counter's wrap, the DMG and CPU CGB C NR43 clock's bit 6 and select-10 term, CPU CGB E's select-4 term, CPU CGB C's double-speed noise lag at the trigger and r-change reload, the double-speed period reload window, CPU CGB C's double-speed sweep trigger and PCM12 masks | oracle only ([round 4](#implementation-round-4)) | a `channel_1_sweep`-style kernel after a power cycle and after an overflow kill; a `channel_1_volume`-style kernel stepping a counter past a rail it reached by an NRx2 write; `channel_4_freq_change`-style kernels at single-bit counter values on each revision; `channel_1_freq_change_timing`-style kernels with NRx3 writes in double speed after a switch; PCM12 read at channel 4's steps on a CPU CGB C |
 | The dot values of the grid's anchor, the capture threshold and the reload window on CPU CGB E / AGB; CPU CGB C's anchor write | bracketed to a machine cycle by captures, exact only in the oracle ([Analysis: task 3](#analysis-task-3), "Still open") | the `speedchange*_ch1_*` kernels read through PCM12 on a CPU CGB E; `channel_1_align_cpu` on a CPU CGB C |
 
 ### Test-ROM families
