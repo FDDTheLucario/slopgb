@@ -1,0 +1,16 @@
+scenario=halt_gate model=dmg build=v36 version=36
+steps=534255
+regs=pc 029e sp dff0 a 91 f 80 b 00 c 00 d 00 e d8 h 9c l 00 ime=true ds=false
+io_ff00=cf007eff8abe00fdffffffffffffffe580bff3ffbfff3f00ffbf7fff9fffbfffff0000bf77f3f1ffffffffffffffffffa2925334d8c87cf78c18c96c917c54bf918800030c00ffe4d2ff0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+ie=02
+ic_at=209895 ic_bytes=0068de370000000000050200850000020000ff00000000010000000000000000000000000000000000000000000000000000000000ff00000000000000000000
+ppu_at=16762 ppu_bytes=0000010c000100000000000000000000000300000000000000000000000000ff0091910003e4d2ff000000000000019d00ac00ac0003015c0000000000000000
+pal_at=90
+field halt-entry IF snapshot: ic+12 = 85 sensitive=yes
+cont_steps=50000
+steps8=cea00d2de3c0cd1c
+steps64=87243c40b6bcffa8
+steps512=88f4204d9af81999
+end50000: dots=+353104 regs=b0fd32d007d01b81 wram=ab863f4b286f2adc hram=8314e9413e2dc82d ie=02 log=bb9f7b3bb840e433
+end50000.frame=1d345f5da1a26852
+live=same

@@ -14,6 +14,9 @@ use slopgb_core::{GameBoy, Model, StateError};
 include!("savestate_fixtures/fixture.rs");
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/savestate_fixtures");
+/// Old-version states saved where the acknowledge / HALT / STOP block holds
+/// live values: `v<NN>-<model>-<point>.{slz,txt}`, recorded like the others.
+const IRQ_FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/savestate_fixtures/irq");
 
 /// Reverse `mkstate.rs`'s `pack`: `0, len, bytes` is a literal run, `1, len,
 /// dist` repeats `len` bytes from `dist` back; lengths are LEB128.
@@ -49,9 +52,12 @@ fn unpack(src: &[u8]) -> Vec<u8> {
     out
 }
 
-/// One recorded fixture: `v<NN>[f]-<model>.slz` and its `.txt` summary.
+/// One recorded fixture: `v<NN>[f]-<model>[-<point>].slz` and its `.txt`
+/// summary.
 struct Fixture {
     name: String,
+    /// The save point: the name without its version.
+    point: String,
     version: u16,
     model: Model,
     state: Vec<u8>,
@@ -59,7 +65,11 @@ struct Fixture {
 }
 
 fn fixtures() -> Vec<Fixture> {
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(FIXTURES)
+    fixtures_in(Path::new(FIXTURES))
+}
+
+fn fixtures_in(dir: &Path) -> Vec<Fixture> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .expect("fixture dir")
         .map(|e| e.expect("fixture entry").path())
         .filter(|p| p.extension().is_some_and(|e| e == "slz"))
@@ -70,7 +80,8 @@ fn fixtures() -> Vec<Fixture> {
 
 fn load_fixture(path: &Path) -> Fixture {
     let name = path.file_stem().unwrap().to_str().unwrap().to_string();
-    let (tag, model) = name.split_once('-').expect("v<NN>-<model>");
+    let (tag, point) = name.split_once('-').expect("v<NN>-<model>");
+    let model = point.split('-').next().unwrap();
     let version = tag[1..3].parse().expect("two-digit version");
     let model = match model {
         "dmg" => Model::Dmg,
@@ -81,6 +92,7 @@ fn load_fixture(path: &Path) -> Fixture {
     let state = unpack(&std::fs::read(path).unwrap());
     let summary = std::fs::read_to_string(path.with_extension("txt")).unwrap();
     Fixture {
+        point: point.to_string(),
         name,
         version,
         model,
@@ -126,6 +138,27 @@ fn every_fixture_restores_its_recorded_machine_and_runs_on() {
             assert_eq!(gb.cpu_regs(), want.cpu_regs(), "{}: registers", f.name);
             assert_eq!(gb.cycles(), want.cycles(), "{}: cycles", f.name);
         }
+    }
+}
+
+#[test]
+fn irq_block_fixtures_restore_and_agree_per_save_point() {
+    // Absent until the old layouts' discriminating fixtures are recorded.
+    if !Path::new(IRQ_FIXTURES).is_dir() {
+        eprintln!("skip: no {IRQ_FIXTURES}");
+        return;
+    }
+    let all = fixtures_in(Path::new(IRQ_FIXTURES));
+    for f in &all {
+        let want = all
+            .iter()
+            .filter(|g| g.point == f.point)
+            .max_by_key(|g| g.version)
+            .unwrap();
+        let (gb, want) = (load_and_run(f, 30), load_and_run(want, 30));
+        assert!(gb.frame() == want.frame(), "{}: frame 30 frames on", f.name);
+        assert_eq!(gb.cpu_regs(), want.cpu_regs(), "{}: registers", f.name);
+        assert_eq!(gb.cycles(), want.cycles(), "{}: cycles", f.name);
     }
 }
 

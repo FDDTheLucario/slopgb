@@ -357,9 +357,14 @@ D2):
 
 On wake, the check M-cycle is the dispatch's `F` (IME = 1) or the fetch of
 the instruction after HALT (IME = 0). With the HALT-entry rule, a flag that
-`P`'s sample missed wakes the CPU one M-cycle after `P` at the earliest
-(CGB: the whole-M-cycle check; DMG: the half-M-cycle check of the M-cycle
-after `P`). The same `L` predicts, with no further constant:
+`P`'s sample missed is not seen by the first check after `P` on either
+model: that check takes the whole M-cycle on DMG too, so the earliest wake
+is two M-cycles after `P` (`halt/late_m0irq_halt_m0stat_scx3_{2a,2b}`,
+`late_m0int_halt_m0stat_scx3_{2a,2b}` [dmg08]: `P` at 258, rise at
+`(258, 259]`, resume at 266 where the half-M-cycle check would give 262;
+`kernels-gambatte.tsv`). From the second check on, DMG's half-M-cycle `L`
+holds (the `_1` rungs: `P` at 254, the same rise, wake at 262). The same
+`L` predicts, with no further constant:
 
 | Rows | DMG | CGB |
 |---|---|---|
@@ -1036,15 +1041,21 @@ enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
   ticked and in which half: PPU dots by their clock step (cc 3-4 = second
   half), the timer by its reload substep (`TimerTick::late`), serial at the
   M-cycle's end.
-- **Acknowledge `A`.** The clear consumes a re-set of the acked bit in the next
-  M-cycle: VBlank / STAT in its first half (both families), timer / serial in
-  all of it on the CGB family, none on DMG. One rule per family, as the rows
-  bracket it; the derivation of `A` itself (task 2) is still open.
+- **Acknowledge `A`.** One instant for every source and model, as
+  [Analysis: task 2](#analysis-task-2) derives it: the clear ends in the first
+  half of the M-cycle after the PC-low push (dot cell 2 after the push's
+  sample in single speed, 1 in double speed), and a re-set of the acked bit
+  up to it is consumed. PPU rises are placed against it to the dot. The timer
+  and serial flags rise on the push M-cycle's divider edge, which comes
+  before `A` on the CGB family and after it on DMG, so their rise in the next
+  M-cycle is consumed on the CGB family only.
 - **Write commit `W`.** An FF0F write (every model) and a CGB single-speed FF41
   write run the next M-cycle's first dot ahead and commit after it; the next
   M-cycle skips that dot.
 - **Halt wake `L`.** DMG: bits that rose in the M-cycle's second half wait a
-  cycle; CGB: every bit that rose in the M-cycle waits a cycle.
+  cycle; CGB: every bit that rose in the M-cycle waits a cycle. The first
+  check after the clock gates waits for every bit that rose in its M-cycle on
+  DMG too ([HALT](#halt): `late_m0i{rq,nt}_halt_m0stat_scx3_{2a,2b}` [dmg08]).
 - **HALT entry.** `IE AND IF` at HALT's fetch, plus, in single speed only, the
   mode-0 STAT rise of the next M-cycle (the render's interrupt projection).
 - **STOP.** As the Specification, with the pause = `2^15` machine M-cycles
@@ -1054,7 +1065,8 @@ enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
 ### Oracle findings that refine the Specification
 
 Black-box `obs_trace` runs against probe ROMs (scripts and ROMs were scratch,
-not kept); each is reproduced as found and has no row of its own.
+not kept); each is reproduced as found and has no row of its own, except the
+second, which rows pin.
 
 - HALT entry looks ahead for the **mode-0** rise only, and only in single
   speed: a rise anywhere in `P` (every SCX) gives the halt bug / rewind; an
@@ -1062,6 +1074,9 @@ not kept); each is reproduced as found and has no row of its own.
   not, and wakes through `L`. The mode-0 peek covers the LCD-on line too.
 - The first wake check after the core clock gates (`P+1`) sees only bits that
   stood before it, on DMG too: a first-half rise in `P+1` wakes at `P+2`.
+  Pinned by `halt/late_m0irq_halt_m0stat_scx3_{2a,2b}` and
+  `late_m0int_halt_m0stat_scx3_{2a,2b}` [dmg08] (resume at 266, not 262), with
+  the `_1` rungs bounding it to that one check ([HALT](#halt)).
 - The speed switch's pause wakes on `IE AND IF` with **no** `L` lag (the
   Specification's "the check offset is the CGB `L`" does not hold).
 - Entering double speed, `F+1` and `P1` run at single speed and the rest at
@@ -1090,21 +1105,45 @@ not kept); each is reproduced as found and has no row of its own.
 ### Save states
 
 v38 writes 5 bytes (run-ahead steps and their IF rises, first-gated flag,
-HBlank-DMA gate, deferred clear) and the PPU's 1-byte count. v36-v37 keep the
-gate, the deferred clear and the count (exact); older blocks are dropped. A
-v36-v37 state taken right after an FF0F / FF41 write or at the end of `P`
-resumes without the run-ahead dot or the first-gated check (neither stream
-had them). `oracle_save_state` (96 instants) loads the oracle's v36 states
-and tracks it for 30 frames.
+HBlank-DMA gate, deferred clear) and the PPU's 1-byte count.
+
+- **Interconnect block, v36-v37** (7 bytes; meanings read off oracle v36
+  states at a HALT that holds, one that does not and an immediate switch):
+  byte 1 is IF as HALT entered, non-zero only at the boundary after `P` (on
+  DMG with bit 7 set, so always non-zero there): the first-gated flag; byte 2
+  the HBlank-DMA gate; byte 3 the deferred divider clear. All three convert
+  exactly on DMG; on the CGB family a HALT entered with IF = 0 leaves byte 1
+  zero, and the flag it would set is not read there. Bytes 0 and 4-6 are
+  dropped: byte 0 was seen holding a bit that rose in the M-cycle just ended
+  (here the next M-cycle's check sees such a bit with nothing carried),
+  byte 4 a small count (0, 1, 2 or 4) with no counterpart here, bytes 5-6
+  zero in every probe. No v36 state holds a write commit's run-ahead dot
+  (none was found after FF0F writes), so a state saved right after one
+  resumes without it.
+- **Interconnect block, v1-v35.** Skipped at its length with its three
+  optional fields absent (v1 8 bytes, v19-v27 39, the others 40: every
+  `savestate_fixtures` stream). Open: where the three optional fields sit and
+  how long their payloads are, and where v26-v35 keep the HALT-entry
+  snapshot, the HALT-exit gate countdown and (v28 on) the pending
+  divider-clear countdown, which should convert as v36's do. No stream in
+  this tree has a field present or a non-zero value there, and the oracle
+  writes v36 only; the frozen layout ("Frozen save-state layouts (old
+  versions)") and the fixtures under `tests/savestate_fixtures/irq/` settle
+  it, and `irq_block_fixtures_restore_and_agree_per_save_point` consumes them.
+- **PPU, every version below 38.** One byte after `dhalf`'s retired
+  neighbour (v2 on): the count the LCD-off realignment reads, kept. Two
+  retired flags further on, v1 included: the late-halt tag of a line-start
+  STAT rise (after `pending_if`) and the mode-0 rise flag (after
+  `lyc_interrupt_line`); nothing here holds them across a step boundary.
+
+`oracle_save_state` (96 instants) loads the oracle's v36 states and tracks it
+for 30 frames.
 
 ### Open
 
-- Task 2 (fable recommended, not attempted): deriving `A`, `W` and `L` as one
-  instant per family from the rows; the implementation states each per
-  family as the rows bracket it.
 - Task 8 (the LCD-off test ROM), task 9's 500-instant cross-version measure,
   task 10 (default flip is moot: no port remains; `docs/hardware-state/
   cpu-interrupts.md` still describes the port).
 - The `v37` save-state fixtures are a stand-in (see the save-state doc).
-- `tests/savestate_migration.rs` fails on the `v01` / `v02f` fixtures inside
-  the APU's v1 output-queue read, before this plan's spans; not caused here.
+- The v1-v35 interconnect block's optional fields and its v26-v35
+  conversions ([Save states](#save-states)).

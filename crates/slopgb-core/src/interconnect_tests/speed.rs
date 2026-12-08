@@ -302,8 +302,8 @@ fn the_pause_ends_on_the_rise_itself() {
 }
 
 /// v36-v38 streams carry the HBlank-DMA gate and the deferred divider clear
-/// in bytes 2 and 3 of their seven-byte block: the gate goes to the VRAM DMA
-/// engine's unheld-HALT countdown; the rest is dropped.
+/// in bytes 2 and 3 of their seven-byte block; the gate goes to the VRAM DMA
+/// engine's unheld-HALT countdown.
 #[test]
 fn a_v36_block_keeps_the_gate_and_the_deferred_clear() {
     let old = [0x00, 0x80, 0x01, 0x02, 0x04, 0x00, 0x00];
@@ -315,4 +315,45 @@ fn a_v36_block_keeps_the_gate_and_the_deferred_clear() {
     assert_eq!(b.vram_dma.unheld_halt, 1);
     ticks(&mut b, 2);
     assert_eq!(b.timer.div_counter(), 0, "the clear landed");
+}
+
+/// Byte 1 of a v36-v37 block is IF as HALT entered, held only at the
+/// boundary after HALT's `P` (on DMG with bit 7 set, so it is non-zero
+/// whatever IF holds): the instant the first gated M-cycle is still ahead.
+/// Read off oracle states of `halt/late_m0int_halt_m0stat_scx2_1a` [dmg]: `80`
+/// at the boundary after `P`, `00` one M-cycle earlier and later.
+#[test]
+fn a_v36_halt_entry_snapshot_is_the_first_gated_cycle() {
+    for (snapshot, fresh) in [(0x80, 1), (0x82, 1), (0x00, 0)] {
+        let mut b = ic(Model::Dmg);
+        let old = [0x00, snapshot, 0x00, 0x00, 0x02, 0x00, 0x00];
+        let mut r = crate::state::Reader::new(&old);
+        r.set_version(37);
+        b.read_irq_halt_stop_state(&mut r).unwrap();
+        let mut w = crate::state::Writer::new();
+        b.write_irq_halt_stop_state(&mut w);
+        assert_eq!(w.into_vec()[2], fresh, "snapshot {snapshot:02x}");
+    }
+}
+
+/// Every stream version's block has its own length; all-absent optional
+/// fields (each a 0 tag) make the shortest: v1 8 bytes, v2-v18 and v28-v35
+/// 40, v19-v27 39 (the `savestate_fixtures` streams).
+#[test]
+fn old_blocks_are_read_to_their_end() {
+    for (version, len) in [
+        (1, 8),
+        (2, 40),
+        (18, 40),
+        (19, 39),
+        (27, 39),
+        (28, 40),
+        (35, 40),
+    ] {
+        let old = vec![0u8; len];
+        let mut r = crate::state::Reader::new(&old);
+        r.set_version(version);
+        ic(Model::Dmg).read_irq_halt_stop_state(&mut r).unwrap();
+        assert_eq!(r.remaining(), 0, "v{version}");
+    }
 }

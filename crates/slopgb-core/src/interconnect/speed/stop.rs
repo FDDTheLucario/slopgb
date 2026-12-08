@@ -51,7 +51,7 @@ impl Interconnect {
         if !entering {
             self.apu.leave_double_speed();
         }
-        if self.later_cpu_revision() {
+        if self.ppu.later_revision() {
             self.tick_machine();
             self.irq.div_clear_due = 1;
         } else {
@@ -156,15 +156,11 @@ impl Interconnect {
         }
     }
 
-    /// CPU CGB E and the AGB: the switch's divider clear takes one more
-    /// M-cycle, and the reset outruns the divider's carry below the 262 kHz
-    /// tap ([`STOP_CARRY_REACH_CGB_E`]).
-    fn later_cpu_revision(&self) -> bool {
-        matches!(self.model, Model::CgbE | Model::Agb)
-    }
-
+    /// How far the divider's carry reaches into the STOP reset: on the later
+    /// revisions (`Ppu::later_revision`) the reset outruns it below the
+    /// 262 kHz tap ([`STOP_CARRY_REACH_CGB_E`]).
     fn stop_carry_reach(&self) -> u16 {
-        if self.later_cpu_revision() {
+        if self.ppu.later_revision() {
             STOP_CARRY_REACH_CGB_E
         } else {
             STOP_CARRY_REACH

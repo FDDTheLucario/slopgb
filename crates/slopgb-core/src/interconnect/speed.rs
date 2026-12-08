@@ -40,12 +40,14 @@ pub(super) struct IrqHaltStop {
     /// Clock steps (from cc 1) of the next M-cycle whose PPU half-dots a
     /// write commit already ran.
     lead_steps: u8,
-    /// The bit an acknowledge just cleared, for the M-cycle after it: a PPU
-    /// rise of that bit in the cycle's first half is consumed by the clear.
-    ack_ppu: u8,
-    /// The same for the timer and serial bits, over the whole M-cycle
-    /// (CGB family only).
-    ack_timer_serial: u8,
+    /// The bit an acknowledge just cleared, for the M-cycle after it, whose
+    /// first half lies up to the clear's end `A`: a PPU rise of that bit
+    /// there is consumed by the clear.
+    acked_to_a: u8,
+    /// The same bit when the divider edge of the push M-cycle comes before
+    /// `A` (CGB family): the timer or serial rise on that edge, folded in the
+    /// next M-cycle, is consumed too.
+    acked_at_divider_edge: u8,
     /// The core clock gated at the end of the M-cycle last ticked: the
     /// halted CPU's first check after it sees only bits that stood before
     /// the next M-cycle, on every model.
@@ -81,7 +83,7 @@ impl Interconnect {
         }
         self.irq.rose = std::mem::take(&mut self.irq.lead_rose);
         self.irq.rose_second_half = 0;
-        self.irq_raise(t.iff & !self.irq.ack_timer_serial, t.late);
+        self.irq_raise(t.iff & !self.irq.acked_at_divider_edge, t.late);
     }
 
     /// The raw IF bits of a completed PPU dot, `cc` (1..=4) being the CPU
@@ -89,20 +91,20 @@ impl Interconnect {
     pub(super) fn irq_fold_ppu(&mut self, ppu_if: u8, cc: u8) {
         let mut bits = ppu_if;
         if cc <= 2 {
-            bits &= !self.irq.ack_ppu;
+            bits &= !self.irq.acked_to_a;
         }
         self.irq_raise(bits, cc > 2);
     }
 
     /// The serial port's IF bits for this M-cycle, set at its end.
     pub(super) fn irq_fold_serial(&mut self, iff: u8) {
-        self.irq_raise(iff & !self.irq.ack_timer_serial, true);
+        self.irq_raise(iff & !self.irq.acked_at_divider_edge, true);
     }
 
     /// End of a machine M-cycle: an acknowledge's consuming window closes.
     pub(super) fn irq_mcycle_end(&mut self) {
-        self.irq.ack_ppu = 0;
-        self.irq.ack_timer_serial = 0;
+        self.irq.acked_to_a = 0;
+        self.irq.acked_at_divider_edge = 0;
         self.irq.mcycles = self.irq.mcycles.wrapping_add(1);
     }
 
@@ -159,7 +161,12 @@ impl Interconnect {
     /// family, a whole one on the CGB family (spec "Wake `L`":
     /// `halt/m0int_m0stat_scx{2,3,4,5}_*`, `..._ds_*`), so a bit set after
     /// it waits for the next M-cycle. The first check after the clock gates
-    /// takes the whole M-cycle on every model (oracle only).
+    /// takes the whole M-cycle on every model:
+    /// `halt/late_m0irq_halt_m0stat_scx3_{2a,2b}` and
+    /// `late_m0int_halt_m0stat_scx3_{2a,2b}` [dmg08] (`P` at 258, rise at
+    /// `(258, 259]`) resume at 266, where a half-M-cycle check would wake at
+    /// 262; their `_1` rungs (`P` at 254, the same rise) wake at 262, so the
+    /// second gated check is the half one again.
     fn halt_wake_view(&self) -> u8 {
         let unseen = if self.model.is_cgb() || self.irq.gate_fresh {
             self.irq.rose
@@ -183,19 +190,26 @@ impl Interconnect {
     }
 
     /// `Bus::ack`: the dispatch chose interrupt `bit` (0..=4) and clears it
-    /// from IF, after the PC-low push. The clear also consumes a re-set of
-    /// the bit by its own source in the next M-cycle: a VBlank / STAT rise in
-    /// that cycle's first half (the seven `late_*_retrigger` pairs, both
-    /// models), a timer or serial set anywhere in it on the CGB family
-    /// (`tima/tc00_irq_late_retrigger_2`,
-    /// `serial/start_wait_trigger_int8_read_if_2`: `E4` / `E8` on dmg08,
-    /// `E0` on cgb04c).
+    /// from IF, after the PC-low push. The clear ends at one instant `A` for
+    /// every source and model (spec "Analysis: task 2"): the dot cell 2 after
+    /// the push's sample in single speed, 1 in double speed, which is the
+    /// first half of the next M-cycle here. A re-set of the bit by its own
+    /// source up to `A` is consumed with it. A VBlank / STAT rise is placed
+    /// to the dot (`irq_precedence/late_m0irq_retrigger_2` against
+    /// `late_m0irq_retrigger_scx1_1`, `late_m0irq_retrigger_scx1_ds_2`
+    /// against `late_m0irq_retrigger_ds_1`, and the other five
+    /// `late_*_retrigger` pairs). A timer or serial flag rises on the push
+    /// M-cycle's divider edge, folded in the next M-cycle: before `A` on the
+    /// CGB family, after it on DMG (`tima/tc00_irq_late_retrigger_2`,
+    /// `serial/start_wait_trigger_int8_read_if_2`: `E4` / `E8` on dmg08, `E0`
+    /// on cgb04c; the `_3` rungs `E0` on both). The joypad flag has no row
+    /// and is not consumed.
     pub(super) fn ack_impl(&mut self, bit: u8) {
         let mask = 1 << bit;
         self.intf &= !mask;
         match bit {
-            0 | 1 => self.irq.ack_ppu = mask,
-            2 | 3 if self.model.is_cgb() => self.irq.ack_timer_serial = mask,
+            0 | 1 => self.irq.acked_to_a = mask,
+            2 | 3 if self.model.is_cgb() => self.irq.acked_at_divider_edge = mask,
             _ => {}
         }
     }
@@ -237,12 +251,19 @@ impl Interconnect {
     }
 
     /// Reads what [`Self::write_irq_halt_stop_state`] writes, and the older
-    /// streams' block in that span (docs/ui-state/save-states-and-link.md):
-    /// v36-v38 (7 bytes) keep the deferred divider clear (byte 3), which
-    /// means the same here, and v39 (6 bytes, without the HBlank-DMA gate)
-    /// keeps it in byte 2; the rest of an older block is dropped. The
-    /// HBlank-DMA gate of v26-v38 (byte 2 from v36, byte 31 before) goes to
-    /// the VRAM DMA engine (`read_vram_dma_halt_byte_v38`).
+    /// streams' block in that span (docs/ui-state/save-states-and-link.md).
+    /// v36-v38 (7 bytes): byte 1 is IF as HALT entered, held only at the
+    /// boundary after HALT's `P` (bit 7 set with it on DMG), so non-zero
+    /// there is the first gated M-cycle still ahead (on the CGB family a
+    /// zero IF leaves it unmarked, and the flag is not read there); byte 2 is
+    /// the HBlank-DMA gate, which goes to the VRAM DMA engine
+    /// (`read_vram_dma_halt_byte_v38`, as byte 31 of v26-v35 does), and byte
+    /// 3 the deferred divider clear, which means the same here (read off
+    /// oracle states at a HALT, a held HALT and an immediate switch). v39
+    /// (6 bytes) is that block without the gate. The rest of an older block
+    /// is dropped. Up to v35 the block's length with all three of its
+    /// optional fields absent is skipped (v1 8 bytes, v19-v27 39, the others
+    /// 40).
     pub(super) fn read_irq_halt_stop_state(
         &mut self,
         r: &mut Reader<'_>,
@@ -256,10 +277,12 @@ impl Interconnect {
             }
             39 => {
                 let old = r.bytes_vec(6)?;
+                self.irq.gate_fresh = old[1] != 0;
                 self.irq.div_clear_due = old[2];
             }
             36..=38 => {
                 let old = r.bytes_vec(7)?;
+                self.irq.gate_fresh = old[1] != 0;
                 self.read_vram_dma_halt_byte_v38(old[2]);
                 self.irq.div_clear_due = old[3];
             }
@@ -273,7 +296,7 @@ impl Interconnect {
             }
             19..=25 => r.skip(39)?,
             2.. => r.skip(40)?,
-            _ => {}
+            _ => r.skip(8)?,
         }
         Ok(())
     }

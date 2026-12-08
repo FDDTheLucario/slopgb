@@ -221,8 +221,8 @@ impl Ppu {
             false
         };
         self.pending_if = r.u8()?;
-        if (36..40).contains(&r.version()) {
-            r.skip(1)?; // retired: a halt-mask flag of the IF group
+        if r.version() < 40 {
+            r.skip(1)?; // retired: the late-halt tag of a line-start STAT rise
         }
         if r.version() <= 18 {
             r.skip(1)?; // the retired late STAT flag
@@ -254,9 +254,9 @@ impl Ppu {
             }
             self.stat_update.read_state(r)?;
             self.lyc_interrupt_line = r.bool()?;
-            if (36..40).contains(&r.version()) {
-                r.skip(1)?; // retired: a halt-mask flag of the STAT engine
-            }
+        }
+        if r.version() < 40 {
+            r.skip(1)?; // retired: the mode-0 rise flag (v1 has it too)
         }
         if (2..=5).contains(&r.version()) {
             r.skip(2)?; // two retired clock-mode flags
@@ -443,16 +443,14 @@ impl Ppu {
         w.u8(self.lcd_half_dots);
     }
 
-    /// Reads what [`Self::write_irq_halt_stop_state`] writes. v36-v39 hold
-    /// the same count here (and two retired halt-mask flags further on,
-    /// skipped in place by [`Self::read_state`]); v2-v35 three bytes of
-    /// their own, dropped.
+    /// Reads what [`Self::write_irq_halt_stop_state`] writes. Every stream
+    /// from v2 on holds one byte here, the count the LCD-off realignment
+    /// reads, kept with the same meaning. Up to v39 two retired flags follow
+    /// further on (the late-halt tag of a line-start STAT rise after
+    /// `pending_if`, the mode-0 rise flag after `lyc_interrupt_line`, v1
+    /// included), skipped in place by [`Self::read_state`].
     fn read_irq_halt_stop_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
-        if r.version() >= 36 {
-            self.lcd_half_dots = r.u8()? & 7;
-        } else {
-            r.skip(3)?;
-        }
+        self.lcd_half_dots = r.u8()? & 7;
         Ok(())
     }
 }

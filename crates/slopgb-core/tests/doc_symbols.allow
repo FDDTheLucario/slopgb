@@ -166,3 +166,8 @@ write_vram_dma_halt_state
 # Names the interrupts-halt-stop plan's docs cite
 hdma_cycles
 speedchange_ly44_m3_ly
+
+# Notation, not code: the CPU-side instants of the interrupts-halt-stop plan's
+# "Analysis: task 2" (the FF0F write end and the FF41 commit of M-cycle `c`)
+Wif
+W41
