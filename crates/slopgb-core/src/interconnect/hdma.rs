@@ -354,18 +354,19 @@ impl Interconnect {
         }
     }
 
-    /// STOP's operand M-cycle has just been read (`operand`) at the old
-    /// speed. Called by `stop_operand_cycle` after its `tick_machine`, only
-    /// when no interrupt is pending. `switching` is a KEY1 speed switch,
-    /// `entering_ds` one into double speed. A request this cycle's tick
-    /// latched is the STOP form of HALT's prefetch: the operand runs as an
-    /// opcode ([`Self::vram_dma_stop_operand_kept`]). Entering double speed
-    /// the block is copied inside the pause ([`Self::vram_dma_stop_pause`]);
-    /// leaving it, it is served after the pause and the operand's M-cycle,
-    /// with no trailing M-cycle (`hdma_late_m3speedchange_hdma5_scx{1,2}_ds_2`:
-    /// `FF`; `hdma_late_speedchange_inc_scx1_ds_2`: `02`). A STOP that does
-    /// not switch keeps nothing: the request waits for its wake (no row;
-    /// oracle only).
+    /// STOP's operand M-cycle has just been read (`operand`) at the old speed.
+    /// Called by `switch_with_pause` after the operand M-cycle's `tick_machine`
+    /// (no interrupt pending), when a block request is latched. `switching` is
+    /// a KEY1 speed switch, `entering_ds` one into double speed. A request this
+    /// cycle's tick latched is the STOP form of HALT's prefetch: the operand
+    /// runs as an opcode ([`Self::vram_dma_stop_operand_kept`]). Entering
+    /// double speed the block is copied inside the pause
+    /// ([`Self::vram_dma_stop_pause`]); leaving it, it is served after the
+    /// pause and the operand's M-cycle, with no trailing M-cycle
+    /// (`hdma_late_m3speedchange_hdma5_scx{1,2}_ds_2`: `FF`;
+    /// `hdma_late_speedchange_inc_scx1_ds_2`: `02`). A STOP that does not
+    /// switch keeps nothing: the request waits for its wake (no row; oracle
+    /// only).
     pub(super) fn vram_dma_stop_operand(
         &mut self,
         operand: u8,
@@ -386,13 +387,13 @@ impl Interconnect {
     pub(super) fn vram_dma_stop_unswitched(&mut self) {}
 
     /// A speed switch taken with IE & IF pending: no pause. Called by
-    /// `stop_impl` just before it returns true. There was no operand
+    /// `switch_at_once` before any of its cycles. There was no operand
     /// M-cycle, so nothing is kept and no tick moves (no row).
     pub(super) fn vram_dma_stop_no_pause(&mut self) {
         self.vram_dma.early_tick = 0;
     }
 
-    /// The speed-switch pause is about to start. Called by `stop_impl` after
+    /// The speed-switch pause is about to start. Called by `run_pause` after
     /// the core clock gate is engaged, the one internal M-cycle ticked and
     /// the new speed applied (`entering_ds` as above), before the pause's
     /// M-cycles. A block the operand M-cycle latched on the way into double

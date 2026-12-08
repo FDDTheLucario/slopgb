@@ -6,6 +6,7 @@
 //! opcode's fetch, `F+1` the M-cycle after it, `P1`.. the pause's M-cycles.
 
 use super::*;
+use crate::interconnect::hdma::Request;
 
 impl Interconnect {
     /// `Bus::stop`: the CPU executed STOP, `skipped_addr` being the byte
@@ -76,8 +77,10 @@ impl Interconnect {
         self.tick_machine();
         // A VRAM DMA block request `F+1` latched keeps the operand to run as
         // an opcode after the pause (`Self::vram_dma_stop_operand`).
-        let operand = self.read_no_tick(skipped_addr);
-        self.vram_dma_stop_operand(operand, true, entering);
+        if self.vram_dma.request == Request::Block {
+            let operand = self.read_no_tick(skipped_addr);
+            self.vram_dma_stop_operand(operand, true, entering);
+        }
         self.stop_div_clear(!entering);
         self.engage_halt_gate(true);
         let shift = self.ppu.derived_switch_hd(entering);
