@@ -50,12 +50,8 @@ crates/slopgb-core/src/ppu/render_tests/cgb_fetch.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/obj_enable.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/sprite.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/window.rs SameBoy,gambatte ppu-window
-crates/slopgb-core/src/ppu/stat_irq/ff0f.rs SameBoy stat-irq
-crates/slopgb-core/src/ppu/stat_irq/reclock.rs SameBoy stat-irq
 crates/slopgb-core/src/ppu/stat_write.rs SameBoy stat-irq
 crates/slopgb-core/src/ppu/state.rs SameBoy ppu-window
-crates/slopgb-core/src/stat_update.rs SameBoy stat-irq
-crates/slopgb-core/src/stat_update_tests.rs SameBoy stat-irq
 crates/slopgb-core/tests/doc_symbols.allow SameBoy,gambatte ppu-pipeline,vram-dma,apu,sgb-hle
 crates/slopgb-core/tests/gbtr/gambatte/misc.rs SameBoy interrupts-halt-stop
 crates/slopgb-core/tests/gbtr/gambatte/window.rs SameBoy ppu-window
