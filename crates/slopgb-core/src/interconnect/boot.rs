@@ -191,14 +191,14 @@ impl Interconnect {
     ///
     /// The boot ROM decompresses the logo from the cartridge header
     /// ([`Self::boot_logo`]): the standard image for every cart the DMG
-    /// boot ROM accepts and for the gambatte test ROMs, whose headers carry
+    /// boot ROM accepts and for the suite test ROMs, whose headers carry
     /// no logo at all; a
     /// CGB or SGB cart's own lower half, which those boot ROMs do not check.
     ///
     /// Deliberately NOT modelled: the DMG boot also leaves the logo's two
     /// tile-map rows at $9904/$9924 (+ the (R) entry at $9910). The
-    /// pinned gambatte reference PNGs are emulator captures from before
-    /// gambatte modelled initial VRAM — they encode a cleared map, and
+    /// pinned reference PNGs are emulator frames, not photographs of
+    /// hardware — they encode a cleared map, and
     /// several otherwise-passing screens (scx_during_m3/old,
     /// bgtilemap/bgtiledata) show the logo rows if the entries are
     /// installed, while no test in the corpus needs them.

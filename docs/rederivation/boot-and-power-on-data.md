@@ -5,6 +5,12 @@ No gambatte *code* is ported here. What comes from gambatte's repository is
 measurement data (hardware memory captures) and one quoted expression. Shared
 rules: [README](README.md).
 
+## Status (2026-12-08): replaced
+
+Option 1 (measurements) is implemented: the hand-off dot is derived, the
+comments cite the captures as measurements of named units, and the golden is
+unchanged ([Clean-room record](#clean-room-record)).
+
 Paths are under `crates/slopgb-core/`.
 
 ## What comes from gambatte's repository
@@ -580,19 +586,21 @@ outputs and the capture files; each TSV's header names its columns.
 
 Specification (15a0f244) and implementation (afbf59d2) ran as separate sandboxed sessions with no access to the ported `Model::cgb_lcd_phase_dots` body, its history or any emulator source tree; the specification session read nothing under `crates/`. The preparation commit (fc42a278) deleted the two hand-off literals and the quoted `initstate.cpp` expression, but the implementer's base kept the port's expected values in `model_tests.rs` (`144 * 456 + 164 + 0x7DC`, and `+ 4` on the AGB: the upstream expression's shape plus this project's DMG-cart tail) with a comment giving the same decomposition, a contract comment ("less `0x7DC` dots for a CGB-flagged cart; the AGB lands a few dots after the CGB"), and the derived positions, without upstream attribution, in `docs/hardware-state/ppu-timing.md` ("Post-boot LCD phase"), `tests/bootrom.rs`, `interconnect_tests/boot.rs` and `hardware-pass-plan.md`. The session replaced those expected values with tests on the bracketing rows. The audit (2026-12-07) compared the new code with the port and with gambatte `initstate.cpp` `setPostBiosState` and SameBoy's colour boot ROM source. The CGB-cart position `144 * 456 + 164` and the AGB's 4 dots coincide with gambatte's video-position expression: the first is forced from both sides by the `display_startstate` cgb04c rows, the second derived from Pan Docs' `inc b` and mooneye `boot_div-A` (no PPU row compares the AGB with the CGB directly). The 2012-dot DMG-cart tail has no upstream counterpart. The sum-of-increments structure follows specification S1, which derived it and named its alternatives; no expression, name or comment text was copied. Verdict PASS-WITH-CHANGES, the changes being this record and the bound convention of `handoff-rows.tsv` in the row-table list (its lower bounds are inclusive).
 
-**Task 1, not applied.** The `ram_init.rs` constants are rounded figures, not
+**Task 1, decided: kept as rounded constants.** The `ram_init.rs` constants are rounded figures, not
 exact ratios of the capture counts (recomputed: `DMG_WEAK_FLIP` 2425 against
 2448, `CGB_FALL` 1087/1091, `CGB_RISE` 89/85, `CGB_HRAM_EVEN` 19595/19757,
 `CGB_HRAM_ODD` 44958/44932). Making them exact moves the golden, which the
 accuracy bar forbids, so they stay as they are, measured statistics rounded
-when they were first written. Tasks 3-5 are open, so this plan is not yet
-marked replaced; only `Model::cgb_lcd_phase_dots` is rewritten.
+when they were first written; the power-on-stats example is not added.
+Task 3 rewrote the provenance comments as measurement citations (unit, what
+was dumped), task 5 added the dumper ROM sources and the capture checklist
+under `roms/capture/power-on-dump/`, and task 4 is optional and not done.
 
 ## Tasks
 
 ```xml
 <plan goal="post-boot and power-on data cited as measurements, reproducible from the captures">
-  <task id="1" model="opus" deps="none">
+  <task id="1" model="opus" deps="none" status="done: kept as rounded constants, see the clean-room record">
     <do>add the power_on_stats example that recomputes each ram_init statistic from a capture file</do>
     <test>ram_init_statistics_match_the_captures (ignored unless SLOPGB_CAPTURES names the directory holding the files): every constant equals the recomputed value</test>
     <done>all five memories reproduce from data</done>
@@ -602,17 +610,17 @@ marked replaced; only `Model::cgb_lcd_phase_dots` is rewritten.
     <test>cgb_cart_handoff_is_line_144_dot_164: derived from the rungs in an evidence table, AGB four dots later</test>
     <done>model_tests and tests/bootrom.rs pass; no initstate reference in src/</done>
   </task>
-  <task id="3" model="sonnet" deps="1">
+  <task id="3" model="sonnet" deps="1" status="done">
     <do>rewrite the provenance comments in ram_init.rs, boot.rs, residue.rs, lib_tests and tests/gbtr/power_on.rs as measurement citations; update docs/hardware-state/power-on-ram.md's source table wording</do>
     <test>the provenance check finds no gambatte source-file name in these files</test>
     <done>gate green, golden untouched</done>
   </task>
-  <task id="4" model="opus" deps="none">
+  <task id="4" model="opus" deps="none" status="not done (optional)">
     <do>optional: generate the compatibility palette tables from the black-box extraction</do>
     <test>palette_choice_matches_for_every_header: all 256 checksums and the disambiguation letters give today's palettes</test>
     <done>tests/bootrom.rs palette comparison still passes where the ROM is present</done>
   </task>
-  <task id="5" model="sonnet" deps="none">
+  <task id="5" model="sonnet" deps="none" status="done: roms/capture/power-on-dump/">
     <do>option 2 preparation: build instructions for the WRAM and OBJ-palette dumper ROMs and a capture checklist (unit, revision, power-cycle count)</do>
     <test>the dumper ROMs run in the emulator and write the expected regions to cart RAM</test>
     <done>checklist committed under roms/ with the ROM sources</done>

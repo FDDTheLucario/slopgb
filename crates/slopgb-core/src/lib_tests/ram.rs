@@ -147,7 +147,7 @@ fn init_ram_result_is_independent_of_any_earlier_init() {
     }
 }
 
-/// DMG-family WRAM, gambatte hwtests `wram_dumper_dmg08.bin` (DMG-CPU-08):
+/// DMG-family WRAM, measured on a DMG-CPU-08 (WRAM dumped to cart SRAM):
 /// 256-byte runs alternating $00/$FF from $C000, inverted in the upper 2 KiB
 /// of each 4 KiB; the even bytes of $00 runs and the odd bytes of $FF runs
 /// flip 3.7% of their bits, every other byte is exact.
@@ -180,7 +180,7 @@ fn dmg_wram_has_the_dmg08_stripes_and_weak_cell_noise() {
     }
 }
 
-/// CGB WRAM, gambatte hwtests `wram_dumper_cgb.bin`: every bank but 2 holds
+/// CGB WRAM, measured on a CGB unit: every bank but 2 holds
 /// 8-byte runs ($FF where address bits 3 and 11 agree), bytes 2 and 10 of
 /// every 16 inverted in the last 512 bytes of each bank (the column the
 /// CasualPokePlayer WRAM visualisation shows as notches); 1.66% of 1-cells
@@ -237,7 +237,7 @@ fn agb_wram_density_follows_address_bit_7() {
     assert!((0.25..0.29).contains(&high), "high rows {high}");
 }
 
-/// DMG OAM and HRAM, gambatte hwtests `fexx_ffxx_dumper_dmg08.bin`:
+/// DMG OAM and HRAM, measured on a DMG-CPU-08 ($FE00-$FFFF dumped):
 /// unstructured (47.6% / 52.4% 1-bits, no address-bit dependence). The boot
 /// ROM's stack bytes FFFA-FFFD read as that dump does.
 #[test]
@@ -267,7 +267,7 @@ fn dmg_oam_and_hram_are_unbiased_noise() {
     }
 }
 
-/// CGB HRAM, gambatte hwtests `fexx_ffxx_dumper_cgb.bin` (the 66 bytes the
+/// CGB HRAM, measured on a CGB unit ($FE00-$FFFF dumped; the 66 bytes the
 /// boot ROM leaves): 29.9% 1-bits at even addresses, 68.6% at odd. The logo
 /// buffer FF80-FFAF and the stack FFF2-FFFD keep their post-boot value.
 #[test]
@@ -290,7 +290,7 @@ fn cgb_hram_is_parity_biased_noise() {
 }
 
 /// Wave RAM. DMG: per-unit noise with no bias (gbdev wiki "Gameboy sound
-/// hardware" §Power Control unit `84 40 43 AA ...`; gambatte dmg08 unit `71 72
+/// hardware" §Power Control unit `84 40 43 AA ...`; a DMG-CPU-08 unit `71 72
 /// D5 91 ...`). CGB/AGB: the boot ROM leaves `00 FF` x8 (same wiki section).
 #[test]
 fn wave_ram_is_noise_on_dmg_and_the_boot_pattern_on_cgb() {
