@@ -506,6 +506,15 @@ equals this tree's but for that stop-slot byte after the bad stop; oracle states
 the stop slots of R32 and R33 and at 240 random instants of the fuzz ROMs
 load and trace on identically.
 
+
+### Clean-room record
+
+Specification (f681dbfc) and implementation (dcdf785a) ran as separate sandboxed sessions; their transcripts show reads only inside their own clones, the evidence cache, the SameSuite and mooneye sources and runs of the oracle, with no access to the ported receiver, commands or composite, their history or any emulator source tree. The implementer's base (the preparation branch at f681dbfc) carried no upstream quote in the code it kept. It did carry upstream function names and port hints in this plan's inventory (`command_ready`, `load_attribute_file`, the even-count gate, the `0x300` skip, `table[checksum % len]`), the port's 16-packet mailbox cap in a kept joypad test, and the save stream's tail order in the kept `SgbView` fields. Of these, only the cap and the title-table index reached the new code, the index without the port's 8-bit wrap. The save-state layout was recovered from oracle state files and is the port's, field for field. The structures follow the specification, not the port or SameBoy `sgb.c`: a receiver that samples when the lines leave Space, a player-count field ANDed into the player index, packet assembly outside the receiver, and a tile-number range check in place of the `0x300` skip. The coincidences are those the command tables force: the PAL pairings, the Pan Docs command names, the `$F1` mask, `entry >> 10 & 3` and the SNES 4bpp plane layout. The audit (2026-12-07) found no copied expression, comment or test. It found one divergence from the oracle (a start written straight after the stop slot, with no return to Space, opens a packet in the new receiver but not in the oracle) and a BIOS border install that does not cross-fade. Verdict PASS-WITH-CHANGES, the changes being this record, the receiver's probe row and fix, and the install fade.
+
+A second sandboxed implementation session (5c5ee161) made both changes. The receiver now holds a latch that takes one level per pulse and releases at Space, derived from the oracle's saved states after each of 1050 writes (probe rows R32, R33); 250 new fuzz ROMs and 330 loaded states match the oracle on sgb and sgb2. The BIOS border cross-fade cannot be observed through the oracle (no BIOS load, no border surface in the trace), so the session followed the kept `docs/hardware-state/sgb.md`, which describes the replaced code's behaviour: a recorded exposure, limited to that one flag.
+
+Task 1 (SGB observables in the oracle trace) and task 6 (making this the default and deleting the port) are open, so this plan is not yet marked replaced.
+
 ## Tasks
 
 ```xml
