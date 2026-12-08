@@ -153,10 +153,85 @@ const OAM_DMA_FRAMES_AFTER_LOAD: u32 = 4;
 /// verdict and every mealybug ROM reaches its breakpoint within them.
 const WINDOW_FRAMES: u32 = 24;
 
+/// The DMG-family models of [`trace::MODELS`].
+const DMG_FAMILY: &[&str] = &["dmg0", "dmg", "mgb", "sgb", "sgb2"];
+/// The CGB-family models of [`trace::MODELS`].
+const CGB_FAMILY: &[&str] = &["cgb", "cgbe", "agb"];
+
+/// The `oracle_window` cases the 2026-12-08 decision exempts
+/// (docs/rederivation/ppu-window.md, "Decision (2026-12-08)"): there the
+/// window machine follows the netlist and Pan Docs where the oracle keeps an
+/// artefact of the ported machine ("Findings: oracle behaviour contrary to
+/// the netlist", the finding numbered on each line). Every one passes its
+/// gbtr row either way. An exempt case must still differ, so the list stays
+/// exact.
+const WINDOW_DECISION_EXEMPT: &[(&str, &[&str])] = &[
+    // B, finding 3: a CGB LCDC.5 clear inside a WX 1-7 restart.
+    (
+        "gambatte/window/late_disable_ds_1_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    (
+        "gambatte/window/late_disable_scx2_1_dmg08_out3_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    (
+        "gambatte/window/late_disable_scx3_1_dmg08_out3_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    (
+        "gambatte/window/late_disable_scx5_ds_1_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    // C, finding 4: a DMG LCDC.5 clear before the start on an armed line.
+    (
+        "gambatte/window/late_disable_scx5_0_dmg08_cgb04c_out0.gbc",
+        DMG_FAMILY,
+    ),
+    // D, finding 7: a late SCX write on a DMG window line.
+    (
+        "gambatte/window/late_scx_late_disable_1_dmg08_out3_cgb04c_out0.gbc",
+        DMG_FAMILY,
+    ),
+    (
+        "gambatte/window/late_scx_late_disable_2_dmg08_cgb04c_out3.gbc",
+        DMG_FAMILY,
+    ),
+    // E: the mealybug window ROMs. Finding 3 (CGB, lines 1-4 at SCX 0); the
+    // DMG lines 1-15 are the WX 1-15 family of findings 1-4, not separated.
+    (
+        "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
+        CGB_FAMILY,
+    ),
+    (
+        "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
+        DMG_FAMILY,
+    ),
+    // E, finding 6: objects after a WX rewrite inside the drawing window.
+    (
+        "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
+        DMG_FAMILY,
+    ),
+    (
+        "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
+        CGB_FAMILY,
+    ),
+    // E, finding 2: the WX 1-7 start decision instant.
+    ("mealybug-tearoom-tests/ppu/m3_wx_6_change.gb", CGB_FAMILY),
+];
+
+/// Whether [`WINDOW_DECISION_EXEMPT`] lists `rom` on `model`.
+fn window_decision_exempt(rom: &Path, model: &str) -> bool {
+    WINDOW_DECISION_EXEMPT
+        .iter()
+        .any(|(path, models)| rom.ends_with(path) && models.contains(&model))
+}
+
 /// The window plan's corpus (docs/rederivation/ppu-window.md §Acceptance):
 /// every gambatte `window` ROM, the mealybug window ROMs, the acid tests and
-/// age `stat-mode-window`, on every model. `SLOPGB_ORACLE_FILTER=<substring>`
-/// keeps the ROMs whose path contains it.
+/// age `stat-mode-window`, on every model, but for
+/// [`WINDOW_DECISION_EXEMPT`]. `SLOPGB_ORACLE_FILTER=<substring>` keeps the
+/// ROMs whose path contains it.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_window() {
@@ -200,7 +275,16 @@ fn oracle_window() {
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
     check_all_parallel(&roms, |rom, model| {
-        compare_frames(rom, model, WINDOW_FRAMES)
+        let result = compare_frames(rom, model, WINDOW_FRAMES);
+        if !window_decision_exempt(rom, model) {
+            return result;
+        }
+        match result {
+            Ok(()) => Err("exempt by the 2026-12-08 decision but matches the oracle: \
+                 drop it from WINDOW_DECISION_EXEMPT"
+                .to_owned()),
+            Err(_) => Ok(()),
+        }
     });
 }
 

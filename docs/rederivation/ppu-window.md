@@ -952,3 +952,41 @@ SCX write dot among them (v2-v40) is kept. Tests: the window's
 `a_v36_*` state tests run on v36 and v40 blocks, the pipeline's
 `the_interleaved_layouts_read_whole` on v25-v41; the v40 fixtures are
 3da35975's (`savestate_fixtures/regen.sh`).
+
+### Decision (2026-12-08)
+
+The user's decision, asked in the parent session and answered "Follow
+evidence": where the evidence (test-ROM sources, the die, Pan Docs) shows the
+old emulator's behaviour is an artefact, and the evidence-based behaviour
+keeps all 7,199 census rows identical, the new code follows the evidence. The
+golden lines that move are recaptured with the reason recorded, and exactly
+those documented cases are exempted from the oracle-parity tests. It covers
+this plan's open groups B-E ("Fix session"), whose oracle frames are the
+findings 1-7 above, and the two CGB golden lines below. Neither ROM ships a
+CGB reference (only `_dmg_blob` / `_dmg_b` photographs); both keep their DMG
+lines and pass every matrix.
+
+Checked on the merged tree (2026-12-08): the gbtr census reads 7,199 rows
+identical to the pre-window baseline (suite, case, verdict); the golden
+fingerprint moves on these two lines and no other, audio unchanged:
+
+| Golden line | Frame | Why it moves |
+|---|---|---|
+| `mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb` [Cgb] | `beccbdb3140c7f16` → `f03469ff5eeb3572` | finding 3: on lines 1-4 (SCX 0) an LCDC.5 clear lands inside a WX 1-7 restart; the oracle's line ends by 256, before the bare exit, where the netlist's clear only holds the window-mode latch clear and the restart is called off `min(L - T, 6)` dots on (260) |
+| `mealybug-tearoom-tests/ppu/m3_wx_6_change.gb` [Cgb] | `b86855029ec00680` → `000f6f8093309254` | finding 2: WX 6 rewritten to 4 at `p` 94 on line 4; the oracle decides the WX 1-7 start at a step in `SCX & 7` (`90 + w` here), the netlist's comparator on the pixel counter `H == WX` after the fine-scroll discard |
+
+`oracle_window` exempts exactly the 46 cases of groups B-E
+(`WINDOW_DECISION_EXEMPT` in `tests/oracle.rs`, which fails an exempt case
+that stops differing): B, finding 3, `late_disable_ds_1`,
+`late_disable_scx{2,3}_1`, `late_disable_scx5_ds_1` on the CGB family (12);
+C, finding 4, `late_disable_scx5_0` on the DMG family (5); D, finding 7,
+`late_scx_late_disable_{1,2}` on the DMG family (10); E, mealybug
+`m3_lcdc_win_en_change_multiple_wx` on every model (finding 3 on the CGB
+family, the WX 1-15 family of findings 1-4 on the DMG family, not separated),
+`m3_wx_4_change_sprites` on every model (finding 6) and `m3_wx_6_change` on
+the CGB family (finding 2) (19). With them every other case matches the
+oracle on every model but the DMG0: since the boot-and-power-on-data
+rederivation (bf447976) the DMG0 boot leaves tile `$19` clear (no ®), so
+every DMG0 case differs from the oracle in VRAM in frame 0. That is not this
+plan's and is not exempted here; with the tile put back in a scratch build
+every case passes.
