@@ -123,7 +123,13 @@ port, establishes the edge cases.
    `200f0d3b`): 1468 of 1610 cases differ, 1466 in `border=` alone (the
    oracle starts the border cross-fade on every CHR_TRN or PCT_TRN
    capture, this tree only once both have landed) and 2 in a scanline of
-   `fb` after a mid-mode-3 SCY write (also on `dmg`, so outside this plan).
+   `fb` after a mid-mode-3 SCY write. With `border=` stripped from both
+   traces, 18 cases (9 ROMs, both models each) differ, every one in the
+   line during whose mode 3 an SCX or SCY write lands, seen in `fb` or,
+   under a mask, in the captured shades (`snes=`) and a `*_TRN` capture
+   (`sgb=`); the same ROMs differ in the same frame on `dmg`, so that is a
+   picture difference outside this plan. Command state and P1 reads agree
+   everywhere else.
 2. New modules beside the old (`SLOPGB_SGB=port`), differential clean,
    default flipped, port deleted.
 3. Save states: the SGB view's serialized state is the documented SGB state;
