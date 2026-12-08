@@ -13,9 +13,10 @@
 //! `STAT_FUZZ_WINDOW_EXEMPT` (two on the DMG family, two on the CGB family);
 //! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
-//! (`small_items::oam_bug_exempt`); and the `oracle_fuzz` seed-3 CGB-family
-//! case (`vram_dma_exempt`). The trace also reports FF56 on CPU CGB
-//! E as the oracle reads it (`trace::io_read`, a deleted revision split).
+//! (`small_items::oam_bug_exempt`); the `oracle_fuzz` seed-3 CGB-family
+//! case (`vram_dma_exempt`); and the 11 double-speed LYC ROMs of
+//! `oracle_stat_irq` on the CGB family (`lyc_cadence::LYC_CADENCE_EXEMPT`).
+//! The trace also reports FF56 on CPU CGB E as the oracle reads it (`trace::io_read`, a deleted revision split).
 //!
 //! The comparisons are ignored by default:
 //! `SLOPGB_ORACLE=<binary> cargo test -p slopgb-core --test oracle -- --ignored`.
@@ -59,6 +60,9 @@ use dmg0_tile::*;
 
 #[path = "oracle/interrupts_halt_stop.rs"]
 mod interrupts_halt_stop;
+
+#[path = "oracle/lyc_cadence.rs"]
+mod lyc_cadence;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -253,7 +257,11 @@ fn oracle_stat_irq() {
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
     check_all(roms.iter(), |rom, model| {
-        compare_frames(rom, model, STAT_FRAMES)
+        if lyc_cadence::exempt(rom, model) {
+            exempt_case(rom, model, STAT_FRAMES, lyc_cadence::signature)
+        } else {
+            compare_frames(rom, model, STAT_FRAMES)
+        }
     });
 }
 

@@ -48,9 +48,6 @@ impl Ppu {
             return;
         }
         let (proj, lead) = self.flip_projection();
-        if !self.irq_done && self.window_draws_nothing() && self.line < 144 {
-            self.wx166_irq_latch();
-        }
         // Double speed: the mode-0 interrupt rises at
         // `p (254, 255] + SCX`, with the mode-0 reading and a dot before the
         // render's flip (`m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`: FF0F
@@ -170,8 +167,15 @@ impl Ppu {
                 }
             }
         }
-        // A window start still ahead.
-        proj += self.window_flip_projection_dots();
+        // A window start still ahead. The interrupt does not wait for one on
+        // the last pixel position (CGB WX 166): its stall starts on the edge
+        // after the WX match, the one that took the counter to its end
+        // (`window/m2int_wxA6_m0irq_{1,2}` [cgb04c]: FF0F clear at `p = 254`,
+        // set at 258, while FF41 leaves mode 3 six dots late,
+        // `m2int_wxA6_m3stat_{2,3}`).
+        if !(irq && self.window_draws_nothing()) {
+            proj += self.window_flip_projection_dots();
+        }
         // Sprite-laden lines flip 3 dots before the pipe end: the 6-dot
         // object fetch (`OBJ_FETCH_DOTS`) puts the pixels a dot later than
         // the mode-0 flip the mooneye/gbmicrotest IRQ grids hold (the

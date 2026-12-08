@@ -858,7 +858,10 @@ clear at `p` = 254 and set at 258, where `10spritesPrLine_10xposA7_m3stat_
 {1,2}` read mode 3 at 306 and mode 0 at 310. At X 166 the interrupt waits
 with the mode (`10xposA6_m0irq_{1,2}`: clear at 306, set at 310). The
 interrupt is the pixel position reaching the line's end; an object matched
-on that position is fetched after it (`Ppu::m0_flip_events`).
+on that position is fetched after it (`Ppu::m0_flip_events`). On the DMG the
+source is down again from the next dot until those fetches end (the die's
+gate on an object match; no row reads the level there:
+[stat-irq](../rederivation/stat-irq.md), De-bias item 4).
 
 The height compare sees a growing object one dot longer than a shrinking
 one: for that dot the bit reads as the OR of its old and new value.
@@ -1048,12 +1051,16 @@ line").
 
 - The LYC-flag *set* instant below `(2,6]` SS / `(1,3]` DS, and the line-153
   LYC brackets below 4 dots (no shifted-grid row reads them).
-- The double-speed comparator's cadence, if it has one: the double-speed
-  LYC rows are met by a write seen two dots after its sample and the compare
-  hold from the dot after the LY change, and none separates that from a
-  cadence.
+- The double-speed comparator's cadence: the double-speed LYC rows are met
+  by a write seen two dots after its sample and the compare hold from the
+  dot after the LY change, and no captured row separates that from a
+  cadence. The STAT line takes the single-speed 4-dot cadence at both
+  speeds, from the die's structure, not from a row
+  ([stat-irq](../rederivation/stat-irq.md), De-bias item 1).
 - Which of the two LYC results the LCD-off freeze takes when they differ (the
-  first dots of a line): no row switches the LCD off there.
+  first dots of a line): no row switches the LCD off there. The engine keeps
+  the LYC register's own value, from the die (FF41 bit 2 is read from that
+  register; De-bias item 2).
 - DMG OAM pulses on lines 145..153 and the end of the OAM-source window
   (`m2enable/late_enable_{1,2}`: a STAT=`20` sampled at `p = 2` fires, at 6
   does not).

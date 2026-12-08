@@ -188,10 +188,12 @@ eager_window_m0irq_deliver_passes
 ff0f_stat_peek
 intr_2_timing
 m0_irq_rise_within
+m0_rise
 m0_stat_flip_reached
 stat_halt_late
 stat_m0_rise_within
 stat_update_tick
+the_double_speed_register_takes_lyc_on_every_dot
 win_aborted
 win_stalled
 
@@ -213,3 +215,5 @@ stop_restart
 same_suite_cgb_c_matches_sameboy
 kernel_pair_matches_sameboy_target
 oam_dma_signature
+wx166_irq_latch
+wx166_latch_waits_for_the_last_pixel_position

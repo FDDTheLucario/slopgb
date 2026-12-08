@@ -162,7 +162,10 @@ impl Ppu {
         self.window_lcdc_write(old, value);
         let now_on = value & LCDC_ENABLE != 0;
         if was_on && !now_on {
-            let held = self.derived_lcd_off_match();
+            // The LYC register keeps what it last took: FF41 bit 2 reads it
+            // and its clock, the line clock, stops (DMG-CPU B page 21: `ROPO`
+            // on `TALU`, read through `RUPO` and `SEGO`).
+            let held = self.lyc_latch();
             // LCD off: LY=0, mode 0, instantly; the comparison clock stops
             // with the flag frozen (`stat_lyc_onoff`); the displayed frame
             // goes white.

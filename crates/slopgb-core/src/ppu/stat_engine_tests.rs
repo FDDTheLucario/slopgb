@@ -137,15 +137,60 @@ fn the_dmg_register_takes_lyc_before_the_mode_0_rise_the_cgb_after() {
 }
 
 #[test]
-fn the_double_speed_register_takes_lyc_on_every_dot() {
-    // Oracle only (Specification, Oracle-only behaviours): a matching LYC
-    // seen on dot 103 is taken there, where single speed waits for 106.
+fn the_double_speed_register_keeps_the_line_clocks_cadence() {
+    // The register is clocked by the line clock (DMG-CPU B page 21, `ROPO`
+    // on `TALU`), a PPU signal CPU double speed does not change: a matching
+    // LYC seen on dot 103 is taken on 106, as in single speed.
     let mut p = on(Model::Cgb, true);
     p.write(0xFF41, 0x40);
     run_to(&mut p, 9, 101);
     p.write(0xFF45, 9); // seen from dot 103
-    assert_eq!(p.tick() & IF_STAT, 0);
-    assert_eq!(p.tick() & IF_STAT, IF_STAT);
+    assert_eq!(run_to(&mut p, 9, 105) & IF_STAT, 0, "not before 106");
+    assert_eq!(p.tick() & IF_STAT, IF_STAT, "taken on 106");
+    // `m0enable/lycdisable_ff45_ds_1_cgb04c_out2`: LYC = `FF` seen on 250
+    // under a held match with STAT = `48` leaves a gap before the SCX-0
+    // rise on 254. `lycdisable_ff45_ds_2_xout0` (seen on 252; the author's
+    // expectation, no capture) leaves none: the register takes it on 254,
+    // after the CGB's mode-0 rise (constant 11).
+    for (write_dot, want) in [(248, IF_STAT), (250, 0)] {
+        let mut p = on(Model::Cgb, true);
+        p.write(0xFF45, 9);
+        p.write(0xFF41, 0x48);
+        run_to(&mut p, 9, write_dot);
+        p.write(0xFF45, 0xFF); // seen two dots on
+        assert_eq!(
+            run_to(&mut p, 9, 254) & IF_STAT,
+            want,
+            "written on {write_dot}"
+        );
+    }
+}
+
+#[test]
+fn lcd_off_keeps_the_lyc_registers_own_value() {
+    // DMG-CPU B page 21: FF41 bit 2 is read from the LYC register (`ROPO`,
+    // through `RUPO` and the tribuffer `SEGO`), and the line clock that steps
+    // it stops with the LCD, so the register keeps what it last took. On dot
+    // 1 of line 6 under LYC = 5 FF41's flag has left line 5 while the
+    // register, last taken on line 5's dot 454, still holds the match.
+    for model in [Model::Dmg, Model::Cgb] {
+        let mut p = on(model, false);
+        p.write(0xFF45, 5);
+        run_to(&mut p, 6, 1);
+        assert_eq!(
+            p.read(0xFF41) & 0x04,
+            0,
+            "{model:?}: the flag has left line 5"
+        );
+        assert!(p.lyc_latch(), "{model:?}");
+        p.write(0xFF40, 0x11);
+        assert_eq!(
+            p.read(0xFF41) & 0x04,
+            0x04,
+            "{model:?}: the register is kept"
+        );
+        assert!(p.lyc_latch(), "{model:?}");
+    }
 }
 
 /// The dot of line 5 on which the mode-0 source raises the flag under
@@ -188,6 +233,75 @@ fn a_window_start_delays_the_mode_0_rise_by_its_six_dot_stall() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_window_on_the_last_position_leaves_the_rise_on_the_bare_dot() {
+    // WX = 166: the window's stall starts on the edge after the WX match,
+    // the edge that took the pixel counter to its end value, so the rise
+    // stays on the bare line's dot. FF0F reads bracket it to dots 253-256
+    // (`window/m2int_wxA6_m0irq_{1,2}` [dmg08, cgb04c]: clear at `p = 254`,
+    // set at 258) while the CGB's FF41 leaves mode 3 six dots late
+    // (`m2int_wxA6_m3stat_{2,3}` [cgb04c]).
+    for model in [Model::Dmg, Model::Cgb] {
+        for ds in [false, true] {
+            for scx in 0..8u8 {
+                assert_eq!(
+                    mode0_rise_dot(model, ds, 0xB1, scx, 0xA6),
+                    254 + u16::from(scx),
+                    "{model:?} ds={ds} SCX {scx}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn objects_on_the_last_position_hold_the_dmg_mode_0_source_down() {
+    // DMG-CPU B page 21: the HBlank source is the pixel counter at its end
+    // AND NOT an object matched there (`WODU`, `TARU`), so it is down while
+    // the objects on X = 167 wait for their fetch and comes up when they are
+    // done. The flag still sets on the counter's arrival, before the match
+    // settles (`sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08]: FF0F
+    // clear at `p = 254`, set at 258, with FF41 in mode 3 to 306). The CGB
+    // keeps the source up through the fetches
+    // (`m0enable/enable_wxA6_2x_spxA7_{1,2}`, `_ds_{2,3,4}` [cgb04c] read the
+    // flag set while FF41 still reads mode 3; the die does not show why: not
+    // derived).
+    for model in [Model::Dmg, Model::Cgb] {
+        let dmg = !model.is_cgb();
+        let mut p = Ppu::new(model);
+        p.write(0xFF45, 0xFF);
+        // Two objects on line 5 at X = 167.
+        for (i, v) in [21u8, 167, 0, 0, 21, 167, 1, 0].into_iter().enumerate() {
+            p.write(0xFE00 + i as u16, v);
+        }
+        p.write(0xFF41, 0x08);
+        p.write(0xFF40, 0x93);
+        run_to(&mut p, 5, 253);
+        assert_eq!(
+            p.tick() & IF_STAT,
+            IF_STAT,
+            "{model:?}: the counter's arrival"
+        );
+        assert_eq!(p.stat_line_high(), !dmg, "{model:?}: on the rise's dot");
+        let mut ifs = 0;
+        while !p.m0_src {
+            ifs |= p.tick();
+            assert_eq!(
+                p.stat_line_high(),
+                !dmg || p.m0_src,
+                "{model:?} dot {}",
+                p.dot
+            );
+        }
+        let again = if dmg { IF_STAT } else { 0 };
+        assert_eq!(
+            ifs & IF_STAT,
+            again,
+            "{model:?}: up again when the fetches end"
+        );
     }
 }
 

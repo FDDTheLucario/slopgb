@@ -305,7 +305,7 @@ pub struct Ppu {
     /// interrupt's rise has happened (`Ppu::rise_projection`). It is set
     /// before the flip on a line with a window, with objects on X 167, in
     /// double speed and on a line whose window renders nothing
-    /// ([`Self::window_draws_nothing`], `Ppu::wx166_irq_latch`).
+    /// ([`Self::window_draws_nothing`]).
     irq_done: bool,
     /// The dot `line_render_done` fired on this line (0 =
     /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths

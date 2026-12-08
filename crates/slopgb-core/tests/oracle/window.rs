@@ -193,22 +193,12 @@ pub(super) fn step_cycles(s: &str) -> u64 {
 
 /// The LY of record `i` when it is exempt (see [`window_rise`]), or `None`.
 pub(super) fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<u8> {
-    let parse = |l: &str| -> Option<(Vec<u8>, String, u8)> {
-        let mut f = l.split(' ').skip(1);
-        let reads = f.next()?;
-        let reads = (0..reads.len() / 2)
-            .map(|i| u8::from_str_radix(&reads[2 * i..2 * i + 2], 16).ok())
-            .collect::<Option<Vec<u8>>>()?;
-        let access = format!("{} {}", f.next()?, f.next()?);
-        let value = u8::from_str_radix(f.next()?, 16).ok()?;
-        Some((reads, access, value))
-    };
     // MCYCLE_READS: DIV, TIMA, IF, STAT, LY, ...
     let (if_, stat, ly) = (2, 3, 4);
-    let (ra, aa, va) = parse(ours[i])?;
-    let (rb, ab, vb) = parse(theirs[i])?;
+    let (ra, aa, va) = parse_record(ours[i])?;
+    let (rb, ab, vb) = parse_record(theirs[i])?;
     let set_in = |l: Option<&&str>| {
-        l.and_then(|l| parse(l))
+        l.and_then(|l| parse_record(l))
             .is_some_and(|(r, ..)| r[if_] & 0x02 != 0)
     };
     let others_agree = (0..ra.len()).all(|k| k == if_ || ra[k] == rb[k]);
@@ -222,6 +212,19 @@ pub(super) fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<
         };
     (others_agree && access_agrees && rise && ra[stat] & 0x08 != 0 && ra[ly] <= 143)
         .then_some(ra[ly])
+}
+
+/// An `M` line's register reads ([`trace::MCYCLE_READS`]), its access (`r
+/// FF0F`, `w C000`, `- 0000`) and the value read or written.
+pub(super) fn parse_record(l: &str) -> Option<(Vec<u8>, String, u8)> {
+    let mut f = l.split(' ').skip(1);
+    let reads = f.next()?;
+    let reads = (0..reads.len() / 2)
+        .map(|i| u8::from_str_radix(&reads[2 * i..2 * i + 2], 16).ok())
+        .collect::<Option<Vec<u8>>>()?;
+    let access = format!("{} {}", f.next()?, f.next()?);
+    let value = u8::from_str_radix(f.next()?, 16).ok()?;
+    Some((reads, access, value))
 }
 
 /// Whether, at the end of each step `(cycles, LY)`, the PPU is still on that

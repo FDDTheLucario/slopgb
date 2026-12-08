@@ -22,9 +22,10 @@
 //! - **mode 1** = the vblank latch;
 //! - **mode 0** = the pixel counter at its end value (`irq_done`, from
 //!   `Ppu::rise_projection`), held into the next line until its dot 2 (dot 1
-//!   in double speed) and cut by the vblank edge after line 143;
+//!   in double speed) and cut by the vblank edge after line 143; on the DMG
+//!   down while objects matched at that value wait for their fetch;
 //! - **LYC** = the LY == LYC comparator registered on the line clock, every
-//!   fourth dot in single speed.
+//!   fourth dot.
 //!
 //! The events of one dot run in a fixed order ([`Ppu::stat_dot_events`]); a
 //! step that changes several sources changes the line once.
@@ -107,10 +108,31 @@ impl Ppu {
         if vblank {
             up |= STAT_SRC_VBLANK;
         }
-        if e.mode0 {
+        if e.mode0 && !self.mode0_held_by_objects() {
             up |= STAT_SRC_HBLANK;
         }
         up
+    }
+
+    /// DMG: objects matched on the last pixel position (X = 167) hold the
+    /// mode-0 source down until their fetches end, where FF41 leaves mode 3.
+    /// DMG-CPU B page 21: the source is the pixel counter at its end AND NOT
+    /// an object match there (`WODU`, then `TARU`). The flag still sets on the
+    /// counter's arrival ([`Self::stat_dot_events`], step 2:
+    /// `sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08]). The CGB keeps
+    /// the source up through those fetches: `m0enable/enable_wxA6_2x_spxA7_{1,2}`
+    /// and `_ds_{2,3,4}` [cgb04c] land STAT = `08` after the rise and read the
+    /// flag set while FF41 still reads mode 3. The die (a DMG's) does not show
+    /// why the CGB differs: that side is not derived.
+    fn mode0_held_by_objects(&self) -> bool {
+        let r = &self.render;
+        !self.model.is_cgb()
+            && r.active
+            && !self.m0_src
+            && self.obj_fetch_enabled()
+            && r.sprites[..usize::from(r.n_sprites)]
+                .iter()
+                .any(|s| s.x == 167)
     }
 
     /// The sources at rest, after every event of the current dot.
@@ -130,17 +152,18 @@ impl Ppu {
         }
     }
 
-    /// The LYC register takes `LY == LYC` on this dot: dots `2 mod 4` in
-    /// single speed (the line clock's phase; constant 9: on dots `1 mod 4`
-    /// every `lcd_offset/offset{1,2,3}_lyc*` row departs, on every dot
-    /// `lycEnable/late_ff45_enable_1` [cgb04c] does), every dot in double
-    /// speed (oracle only: every double-speed row also fits the 4-dot
-    /// cadence; a CGB ROM in double speed writing a matching LYC seen on a
-    /// dot `0 mod 4` and reading FF0F on the next two M-cycles would settle
-    /// it). Where the comparator holds (`Ppu::derived_lyc_compare`), it keeps
-    /// its value.
+    /// The LYC register takes `LY == LYC` on this dot: dots `2 mod 4`, the
+    /// line clock's phase (constant 9: on dots `1 mod 4` every
+    /// `lcd_offset/offset{1,2,3}_lyc*` row departs, on every dot
+    /// `lycEnable/late_ff45_enable_1` [cgb04c] does). The line clock is a PPU
+    /// signal (DMG-CPU B page 21, `ROPO` on `TALU`) that CPU double speed
+    /// does not change, so the cadence holds at both speeds: the one
+    /// double-speed ROM that tells a per-dot register apart,
+    /// `m0enable/lycdisable_ff45_ds_2_xout0`, expects the cadence's `0`
+    /// (no capture; its captured neighbours fit both). Where the comparator
+    /// holds (`Ppu::derived_lyc_compare`), it keeps its value.
     fn take_lyc(&mut self) -> bool {
-        if !self.ds && self.dot % 4 != line_clock::LINE_IRQ_DOT {
+        if self.dot % 4 != line_clock::LINE_IRQ_DOT {
             return false;
         }
         let Some(ly) = self.derived_lyc_compare() else {
@@ -184,11 +207,16 @@ impl Ppu {
         if !cgb && self.take_lyc() {
             self.stat_line_to(self.stat_sources(before_edge));
         }
-        // 2. The mode-0 rise (and a stall re-armed after it, its fall).
+        // 2. The mode-0 rise (and a stall re-armed after it, its fall). The
+        // counter's arrival is up before an object match there settles.
         if self.line <= 143 && (self.line == 0 || self.dot >= self.mode0_fall_dot()) {
             let m0 = self.irq_done;
             if std::mem::replace(&mut self.stat_engine.mode0, m0) != m0 {
-                self.stat_line_to(self.stat_sources(before_edge));
+                let up = self.stat_sources(before_edge);
+                if m0 {
+                    self.stat_line_to(up | STAT_SRC_HBLANK);
+                }
+                self.stat_line_to(up);
             }
         }
         // 3. The CGB LYC register.
@@ -379,8 +407,8 @@ impl Ppu {
         Ok(())
     }
 
-    /// Save-state hole in [`Self::write_state`], after `m0_src` and before
-    /// `m0_rise`: the line's level, the LYC register and the mode-0 source.
+    /// Save-state hole in [`Self::write_state`], after `m0_src`: the line's
+    /// level, the LYC register and the mode-0 source.
     pub(super) fn write_stat_line_state(&self, w: &mut Writer) {
         w.bool(self.stat_engine.high);
         w.bool(self.stat_engine.lyc);
@@ -388,8 +416,8 @@ impl Ppu {
     }
 
     /// Reads what [`Self::write_stat_line_state`] wrote, for every stream
-    /// version the loader accepts, retired slots of older versions between
-    /// `m0_src` and `m0_rise` included.
+    /// version the loader accepts, retired slots of older versions after
+    /// `m0_src` included.
     ///
     /// v36-v41: a retired mode byte, the earlier engine's level (dropped)
     /// and the LYC register. v2-v35: two retired bytes, the level and the

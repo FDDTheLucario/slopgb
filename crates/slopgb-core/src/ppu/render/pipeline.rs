@@ -417,24 +417,6 @@ impl Ppu {
         }
     }
 
-    /// A window with WX >= 0xA6 is active on a visible line whose mode-0
-    /// IRQ latch (`irq_done`) has not flipped (`m0_flip_events`, each
-    /// mode-3 dot). Flips the IRQ-side latch where this line's interrupt
-    /// belongs, which can differ from the visible flip (`line_render_done`).
-    ///
-    /// The interrupt rises once the X counter has reached the last pixel
-    /// position (`H` = 167, `lx` 159), where a window with WX 166 starts:
-    /// only the visible mode waits out that start (gambatte
-    /// `window/m2int_wxA6_m0irq{,2}_{1,2}`: the same outcome on `dmg08`,
-    /// which starts no window there, and `cgb04c`). A DMG line whose window
-    /// the previous line's WX 166 match started at its left edge ends like
-    /// any window line.
-    pub(super) fn wx166_irq_latch(&mut self) {
-        if self.render.lx >= 159 {
-            self.irq_done = true;
-        }
-    }
-
     /// Half-dots between the architectural commit of a CGB write to FF42,
     /// FF43 or FF47-FF49 and the pipeline view (`eff`) taking it, beyond
     /// the `dots` the stage already carries. `stage_write` calls it for

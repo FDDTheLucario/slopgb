@@ -210,7 +210,9 @@ fn lyc_flag_frozen_while_lcd_off() {
     p.write(0xFF40, 0x81);
     run_to(&mut p, 144, 10);
     p.write(0xFF45, 0x90); // LY = LYC = 144
-    p.tick();
+    // Two CPU writes are at least 8 dots apart; the LYC register has taken
+    // the match by then (dot 14), and LCD off keeps the register.
+    run_to(&mut p, 144, 18);
     assert_eq!(p.read(0xFF41), 0xC5); // cmp set, mode 1 (vblank)
     p.write(0xFF40, 0x01); // LCD off
     assert_eq!(p.read(0xFF41), 0xC4, "flag retained");
@@ -227,7 +229,7 @@ fn lyc_no_edge_when_comparison_unchanged_across_off_on() {
     p.write(0xFF40, 0x81);
     run_to(&mut p, 144, 10);
     p.write(0xFF45, 0x90);
-    p.tick();
+    run_to(&mut p, 144, 18); // taken on dot 14
     p.write(0xFF40, 0x01);
     p.write(0xFF45, 0x00); // will match LY=0 on enable
     assert_eq!(p.read(0xFF41), 0xC4);
