@@ -121,8 +121,7 @@ through the in-tree SPC700 and the oracle, compares the trace hashes, and
 names the first differing line of up to five failing scripts.
 
 Checked on 2026-12-07 at `1550e3fa`: 2000 and 20 000 scripts identical
-(1.7 s and 30 s); at `629ef618`, 20 000 identical. A scratch copy with one IPL byte changed (the operand of
-the pointer-high increment, `$01` to `$02`) differed in 385 of 2000 scripts,
+(1.7 s and 30 s); at `629ef618`, 20 000 identical. A scratch copy with one byte of the program changed differed in 385 of 2000 scripts,
 the first at a page crossing (`ram 25017 0002 01` against the oracle's
 `ram 25017 0001 f3`). Over 1000 fuzz scripts, 767 reach at least one stub
 (1279 entries, 373 scripts with two or more), 493 start from random RAM.

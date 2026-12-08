@@ -509,4 +509,6 @@ under the licence it was published with.
 8. **The SPC700 IPL ROM** ([snes-audio](snes-audio.md)): 64 bytes of
    Sony/Nintendo firmware under no licence. Decided 2026-12-07: replaced by
    a clean-room program with the same behaviour at the SPC700's boundary;
-   the original stays until that lands.
+   the original stays until that lands. The clean-room program came out
+   identical to the original; the user chose to ship it as written
+   (2026-12-07).

@@ -27,7 +27,8 @@ use super::*;
 /// Written in a clean room from that specification's step tables: each
 /// table row is one instruction whose length (the core's cycle table, with
 /// a taken branch +2) and sampling instant (its start) the row fixes. The
-/// rows leave no free byte: the code fills `$FFC0-$FFFD` exactly. Every
+/// rows force 58 bytes; `$FFC0-$FFC4` and `$FFD4` are free (24 programs), and
+/// the program equals the original firmware byte for byte. Every
 /// cycle figure is oracle only (no test ROM exercises the boot program); a
 /// CPU-side program timing the acknowledgements against a known SPC700
 /// clock, or a capture of the port bus, would settle them.

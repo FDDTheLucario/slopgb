@@ -10,8 +10,8 @@ license compels a word.
 
 No third-party source file, ROM image or asset is vendored here. What is
 committed that came from others is named below: code ported from SameBoy,
-gambatte and Shay Green's `snes_spc`, SPC700 corner cases that cite bsnes, the
-SPC700's 64-byte IPL boot ROM, and two tables and a volume formula from the
+gambatte, the SPC700's 64-byte IPL boot program (equal to the firmware),
+and two tables and a volume formula from the
 Super Game Boy's N-SPC sound engine. Test ROMs are fetched separately by
 `test-roms/download.sh`.
 
@@ -81,87 +81,32 @@ about the parts of the hardware nobody documented.
 harness written here against the documented `testrunner.cpp` protocol; no
 gambatte source files are vendored.
 
-### snes_spc — Shay Green (blargg)
+### snes_spc and bsnes: no longer used
 
-The S-DSP in `crates/slopgb-snes-apu/src/dsp/` is a Rust port of `SPC_DSP.cpp`
-from snes_spc 0.9.0: the BRR decode, the 512-entry Gaussian table and the
-interpolation, the envelope rate tables and ADSR/GAIN steps, the pitch counter
-and end/loop handling, the key-on re-arm. `crates/slopgb-sf2` holds a second
-copy of the BRR decode and the rate table (`src/brr.rs`,
-`src/mapping/adsr.rs`). The echo unit (`dsp/echo.rs`) cites "bsnes `dsp`"
-instead; see bsnes below. The [snes-audio](docs/rederivation/snes-audio.md)
-plan replaces all of it.
-
-Verified on 2026-12-07 from the distribution, `snes_spc-0.9.0.zip` (sha256
-`dbad8273973a26f1b0c2a07b61b68855b2d96526fbc2cdd237f9d4fb91083aed`), the
-archive <http://slack.net/~ant/libs/audio.html> links as
-`http://blargg.parodius.com/libs/snes_spc-0.9.0.zip`; that host is gone and the
-copy is the Internet Archive's
-(<https://web.archive.org/web/2011/http://blargg.parodius.com/libs/snes_spc-0.9.0.zip>).
-Its `readme.txt` says "License: GNU Lesser General Public License (LGPL)",
-`license.txt` is the LGPL version 2.1, and `SPC_DSP.cpp` carries:
-
-> Copyright (C) 2007 Shay Green. This module is free software; you can
-> redistribute it and/or modify it under the terms of the GNU Lesser General
-> Public License as published by the Free Software Foundation; either version
-> 2.1 of the License, or (at your option) any later version. This module is
-> distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-> without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
-> PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
-> details. You should have received a copy of the GNU Lesser General Public
-> License along with this module; if not, write to the Free Software
-> Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
-
-So: LGPL-2.1-or-later. Section 3 of the LGPL 2.1 lets a copy be placed under
-the GNU GPL version 2, or a later version, instead; the port is used here under
-GPL-2.0 by that section. It is **compatible with GPL-2.0-only and with
-GPL-3.0**. The copyright notice has to travel with it: each ported file names
-it, and this section reproduces it.
-
-### bsnes and higan — byuu (Near)
-
-Cited, not ported file-wide: the SPC700 corner cases in
-`crates/slopgb-snes-apu/src/spc700/` (ADDW/SUBW flags after bsnes
-`algorithmADW`/`algorithmSBW`, `DIV` "faithful to bsnes `instructionDivide`",
-DAA/DAS, BRK, the reset state, and the IPL bytes "verified against" bsnes), and
-the echo FIR and feedback in `dsp/echo.rs` ("bsnes `dsp`").
-
-Verified on 2026-12-07 from each repository's `LICENSE.txt`: bsnes
-(<https://github.com/bsnes-emu/bsnes> at `4412031b`, "Copyright © 2004-2020
-byuu et al") and higan (<https://github.com/higan-emu/higan> at `8f4df010`,
-"Copyright © 2004-2020 Near et al") are both under the GNU GPL "either version 3
-of the License, or (at your option) any later version": **GPL-3.0-or-later**,
-not GPL-3.0-only as the rederivation plans first assumed. Their libco, nall,
-ruby and hiro libraries are ISC; none of those is cited. The SPC700 routines
-named above are in bsnes's `bsnes/processor/spc700/` and `bsnes/sfc/smp/`,
-under GPL-3.0-or-later. bsnes's `bsnes/sfc/dsp/` is snes_spc 0.9.0's
-`SPC_DSP.cpp` with Shay Green's LGPL notice, wrapped by GPL-3.0-or-later glue;
-higan's `higan/sfc/dsp/` is a separate GPL-3.0-or-later implementation. ares
-(<https://github.com/ares-emulator/ares> at `99a40a48`, ISC) has routines of
-the same names in `ares/component/processor/spc700/`; that is a fact for a
-licence decision, not a grant this project uses.
-
-GPL-3.0-or-later is **compatible with GPL-3.0 and not with GPL-2.0-only**. To
-the extent the SPC700 corners are derived from bsnes, they conflict with
-slopgb's licence today, independent of the relicense. The echo unit is in the
-same position unless it came from the snes_spc file inside bsnes (LGPL, above),
-which its citation does not say. The SPC700 corners are pinned by the
-SingleStepTests vectors, and the snes-audio plan (tasks 5 and 6) rewrites both
-from documents and vectors.
+The S-DSP (`crates/slopgb-snes-apu/src/dsp/`), the SPC700 corner opcodes (ADDW,
+SUBW, DIV, DAA, DAS, BRK) and the BRR/ADSR codec in `crates/slopgb-sf2` were
+rewritten on 2026-12-07 in an enforced clean room, from documents (fullsnes,
+anomie's S-DSP document), measured oracle behaviour and the SingleStepTests
+vectors. No code of Shay Green's `snes_spc` (LGPL-2.1-or-later) or of bsnes or
+higan (GPL-3.0-or-later) remains; no source file carries their notices. The
+audit and the clean-room records are in
+[snes-audio](docs/rederivation/snes-audio.md).
 
 ### Nintendo and Sony data: the SPC700 boot ROM and two N-SPC tables
 
-- `IPL_ROM` in `crates/slopgb-snes-apu/src/spc700/ram.rs` is the 64-byte boot
-  ROM of the SNES sound CPU (Sony/Nintendo firmware), mapped at `$FFC0-$FFFF`.
-  It is under no licence: this project cannot grant GPL-2.0 or GPL-3.0 terms
-  for it, and its own licence does not cover it, under either version. It is
-  a functional interface (a sound driver uploads itself through it, and
-  programs jump into it), and fullsnes prints it as a disassembly. bsnes (at
-  `4412031b`) does not embed it: `SMP` reads it from a system file. By the
-  user's decision of 2026-12-07 it is being replaced by a clean-room program
-  that behaves the same at the sound CPU's boundary (the comm ports, RAM and
-  the state handed to uploaded code; the snes-audio plan's IPL task). Until
-  that lands, the original 64 bytes remain in the tree under this note.
+- `ipl_rom` in `crates/slopgb-snes-apu/src/spc700/ram.rs` is the 64-byte boot
+  program of the SNES sound CPU, mapped at `$FFC0-$FFFF`. The original is
+  Sony/Nintendo firmware under no licence, and fullsnes prints it as a
+  disassembly. By the user's decision of 2026-12-07 this project's program was
+  written in a clean room from a behavioural specification, without the
+  original in view. It came out equal to the original 64 bytes, byte for byte:
+  the boundary behaviour (the comm ports, RAM and the state handed to uploaded
+  code) forces 58 of them, and the other six landed on the same plain choices.
+  The user decided to ship it as written. The bytes are therefore the
+  firmware's, whatever the route to them; this project cannot grant GPL-2.0 or
+  GPL-3.0 terms for them, and its own licence does not cover them. The record
+  is "IPL clean-room record" in
+  [snes-audio](docs/rederivation/snes-audio.md).
 - `veltab` and `quanttab` in `crates/slopgb-sgb-coprocessor/nspc/engine.asm`
   (24 bytes) are equal to the tables the Super Game Boy system ROM's N-SPC
   engine keeps at APU `$4C10`/`$4C18`, and the per-voice volume chain in

@@ -142,8 +142,9 @@ milestones, smallest-first:
 
 ## Sources
 
-The S-DSP is defined by the rederivation
-([`docs/rederivation/snes-audio.md`](../rederivation/snes-audio.md)) from nocash
+The S-DSP was rederived in a clean room (the frozen save layout keeps old
+states loading); see
+[`docs/rederivation/snes-audio.md`](../rederivation/snes-audio.md). Sources: nocash
 **fullsnes** ("SNES APU DSP …": register map, BRR block layout, Gauss table,
 ADSR/GAIN, echo) and anomie's S-DSP document. The SGB command packet formats are
 from fullsnes.
