@@ -18,7 +18,6 @@ crates/slopgb-core/src/apu/tests/output.rs gambatte apu
 crates/slopgb-core/src/apu/tests/timing.rs SameBoy apu
 crates/slopgb-core/src/cartridge.rs SameBoy small-items
 crates/slopgb-core/src/cartridge/banking.rs SameBoy small-items
-crates/slopgb-core/src/cartridge/header.rs SameBoy sgb-hle
 crates/slopgb-core/src/cartridge_tests.rs SameBoy small-items
 crates/slopgb-core/src/cpu/execute.rs SameBoy,mooneye-gb interrupts-halt-stop,small-items
 crates/slopgb-core/src/cpu/execute_tests/interrupts.rs SameBoy interrupts-halt-stop
@@ -36,9 +35,6 @@ crates/slopgb-core/src/interconnect_tests/irq.rs SameBoy,gambatte interrupts-hal
 crates/slopgb-core/src/interconnect_tests/memory.rs SameBoy small-items
 crates/slopgb-core/src/interconnect_tests/oam_bug.rs SameBoy small-items
 crates/slopgb-core/src/interconnect_tests/speed.rs SameBoy,gambatte interrupts-halt-stop
-crates/slopgb-core/src/joypad.rs SameBoy sgb-hle
-crates/slopgb-core/src/joypad_tests.rs SameBoy sgb-hle
-crates/slopgb-core/src/lib_tests/sgb.rs SameBoy sgb-hle
 crates/slopgb-core/src/ppu/access.rs SameBoy,gambatte vram-dma
 crates/slopgb-core/src/ppu/engine.rs SameBoy ppu-window,stat-irq
 crates/slopgb-core/src/ppu/line_setup.rs SameBoy,gambatte ppu-window
@@ -62,9 +58,6 @@ crates/slopgb-core/src/ppu/render_tests/cgb_fetch.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/obj_enable.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/sprite.rs SameBoy ppu-pipeline
 crates/slopgb-core/src/ppu/render_tests/window.rs SameBoy,gambatte ppu-window
-crates/slopgb-core/src/ppu/sgb.rs SameBoy sgb-hle
-crates/slopgb-core/src/ppu/sgb/transfer.rs SameBoy sgb-hle
-crates/slopgb-core/src/ppu/sgb_tests.rs SameBoy sgb-hle
 crates/slopgb-core/src/ppu/stat_irq/ff0f.rs SameBoy stat-irq
 crates/slopgb-core/src/ppu/stat_irq/reclock.rs SameBoy stat-irq
 crates/slopgb-core/src/ppu/stat_write.rs SameBoy stat-irq
@@ -80,5 +73,4 @@ docs/game-accuracy-targets.md SameBoy apu
 docs/hardware-state/floor-history.md SameBoy interrupts-halt-stop,ppu-pipeline,ppu-window,stat-irq
 docs/hardware-state/ppu-render.md SameBoy ppu-pipeline,ppu-window
 docs/hardware-state/ppu-window-wy.md SameBoy ppu-window
-docs/hardware-state/sgb.md SameBoy sgb-hle
 docs/ui-state/save-states-and-link.md SameBoy stat-irq,ppu-window

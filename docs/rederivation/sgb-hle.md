@@ -513,7 +513,7 @@ Specification (f681dbfc) and implementation (dcdf785a) ran as separate sandboxed
 
 A second sandboxed implementation session (5c5ee161) made both changes. The receiver now holds a latch that takes one level per pulse and releases at Space, derived from the oracle's saved states after each of 1050 writes (probe rows R32, R33); 250 new fuzz ROMs and 330 loaded states match the oracle on sgb and sgb2. The BIOS border cross-fade cannot be observed through the oracle (no BIOS load, no border surface in the trace), so the session followed the kept `docs/hardware-state/sgb.md`, which describes the replaced code's behaviour: a recorded exposure, limited to that one flag.
 
-Task 1 (SGB observables in the oracle trace) and task 6 (making this the default and deleting the port) are open, so this plan is not yet marked replaced.
+Task 6 is done (the port was deleted by the enforced clean room; the remaining comments, `docs/hardware-state/sgb.md` and the two capture ROM specs are written). Task 1 (SGB observables in the oracle trace, sgb_fuzz_matches_oracle) is open, so this plan is not yet marked replaced.
 
 ## Tasks
 
@@ -544,7 +544,7 @@ Task 1 (SGB observables in the oracle trace) and task 6 (making this the default
     <test>border tests from the border-format page (flips, palette select, transparency)</test>
     <done>differential clean on the bordered frame; open behaviours asserted against the oracle and tagged</done>
   </task>
-  <task id="6" model="sonnet" deps="5">
+  <task id="6" model="sonnet" deps="5" status="done: the port and switch were deleted by the enforced clean room; comments and docs/hardware-state/sgb.md rewritten; capture ROM specs in sgb-hle/capture-rom-receiver.md and capture-rom-border.md">
     <do>flip the default, delete the port and the switch, rewrite upstream-quoting comments and tests; update docs/hardware-state/sgb.md; write the two capture ROM specs for the gaps</do>
     <test>the full gate; the provenance check finds no upstream identifier under ppu/sgb or joypad.rs</test>
     <done>gate green</done>

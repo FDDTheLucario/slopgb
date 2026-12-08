@@ -6,12 +6,23 @@ packets, and the ICD2 command-packet receiver in `joypad.rs`. Only
 (`Cartridge::supports_sgb`: header 0x146 == 0x03 and 0x14B == 0x33) activate
 the receiver.
 
-**Being re-derived** (`docs/rederivation/sgb-hle.md`): the packet receiver and
-multiplayer ID, the command handling (palettes, attributes, mask, the
-`*_TRN` capture routing), the screen-shade capture and the border composite
-are removed from this tree; their entry points are `todo!` stubs with
-contracts in `joypad.rs` (`Sgb`) and `ppu/sgb/hle.rs`. This file keeps what
-stays.
+**Built from Pan Docs, fullsnes and oracle runs** (`docs/rederivation/sgb-hle.md`,
+"Specification" and "Implementation (as built)"), in two halves that follow
+the hardware split. The ICD2's side is `joypad.rs`: `Receiver` (a pulse
+sampler on P14/P15 that takes one level per pulse and is held until the lines
+return to Space), `SgbPort` (the 16-byte packet, the multi-packet command
+assembly with the count taken from the header byte, the player select and
+MLT_REQ ID, the mailbox of raw packets for an installed coprocessor). The
+SNES BIOS's side is `ppu/sgb/hle.rs` and `hle/`: `palettes.rs` (PAL01-12,
+PAL_SET, PAL_TRN and the title-table seam), `attributes.rs` (ATTR_BLK,
+LIN, DIV, CHR, SET, ATTR_TRN), `capture.rs` (the `*_TRN` capture of the
+shades as 2bpp tiles) and `composite.rs` (the 32x28 border map walk, SNES
+4bpp tiles, flips, palettes 4-7, colour-0 transparency). Behaviour Pan Docs
+leaves open is oracle-only and tagged so in the plan; two gaps (the receiver's
+malformed packets, the border's reserved map bits) are specified for a
+hardware capture in
+`docs/rederivation/sgb-hle/capture-rom-receiver.md` and
+`capture-rom-border.md`.
 
 ## Wiring
 
@@ -30,10 +41,12 @@ from `GameBoy::step` through `Ppu::sgb_tick_trn` on the machine clock whatever
 the GB LCD is doing), the recomposited `border_fb`, the boot-intro/cross-fade
 state (`fade`, `fade_from`, `fade_pending`), the ICD2 `char_rows` queue and
 `data_trn_seq` counter the coprocessor drains, and the sound/flag/JUMP/payload
-state. The command-driven state sits behind the opaque `SgbHle` placeholder.
-Files: `ppu/sgb.rs` (struct, wrappers, frame boundary), `ppu/sgb/hle.rs` (the
-removed mechanism's entry points), `transfer.rs` (capture clock, queues),
-`fade.rs`, `defaults.rs`.
+state. The command-driven state is `SgbHle` (four palettes with a shared
+colour 0, the 20x18 attribute map, the mask, the last rendered shades, the
+pending `Transfer`, the system palettes, the attribute files, the border
+tiles and map). Files: `ppu/sgb.rs` (struct, wrappers, frame boundary),
+`ppu/sgb/hle.rs` and `hle/` (the commands and the composite),
+`transfer.rs` (capture clock, queues), `fade.rs`, `defaults.rs`.
 
 ## Default border (original — no BIOS needed)
 
@@ -93,8 +106,8 @@ chip. Every SNES-side capability arrives as a wasm plugin: with no
 `spc700.wasm` + `w65c816.wasm` in the `--plugins` dir (or either disabled in
 Options→Plugins) the coprocessor slot stays empty and an SGB machine plays no
 SGB music. The Game-Boy-side SGB presentation (border, palettes, MASK_EN,
-ATTR/PAL, MLT_REQ) is being re-derived (`docs/rederivation/sgb-hle.md`; its
-entry points are stubs) and does not depend on the coprocessor slot. Pinned by
+ATTR/PAL, MLT_REQ) is `joypad.rs` and `ppu/sgb/hle.rs` above and does not
+depend on the coprocessor slot. Pinned by
 `sgb_commands_are_consumed_cleanly_with_no_coprocessor` and
 `gb_audio_plays_and_sgb_sound_commands_add_nothing_with_no_coprocessor`. The
 plugin side is [sgb-audio.md](sgb-audio.md); the ICD2 crossing is
@@ -118,9 +131,14 @@ edge).
 
 ## Save-states
 
-The view's portion of the PPU stream and the port's portion of the joypad
-stream are `todo!` pairs (`SgbView::write_view_state` / `read_view_state`,
-`Sgb::write_sgb_state` / `read_sgb_state`). The border surface and the fade
+The view's portion of the PPU stream is `SgbView::write_view_state` /
+`read_view_state` (palettes, attribute map, mask, shades, pending transfer
+tag, capture window, system palettes, attribute files, border tiles and map,
+the OBJ / SOU / DATA seams, the DATA_SND and SOUND queues, the flags, JUMP);
+the port's portion of the joypad stream is `Sgb::write_sgb_state` /
+`read_sgb_state` (the command buffer, bit index, receiver latch, players,
+mailbox). Both keep the layout of the v4, v7, v9 and v10 SGB fixtures, which
+load and run on. The border surface and the fade
 are derived, not saved (the surface is recomposited after a load, a loaded
 state resolves to a settled border); the SNES-fed pad bytes are transient;
 `char_rows` and `data_trn_seq` are transient too (a live coprocessor
