@@ -74,12 +74,17 @@ impl Ppu {
     /// Docs' write-corruption formula `((a ^ c) & (b ^ c)) ^ c` with a =
     /// row 0's first word, b = the written row's first word and c = the
     /// word just written; its other three words copied from the written
-    /// row. Pinned by age `oam-write-dmgC` on [Dmg], which fails without
-    /// it (verified on DMG-CPU C); the formula's operands are oracle
-    /// probes over pseudo-random OAM (row 0 rewritten for writes at
-    /// $FE0C/$FE40/$FE45/$FE9A on lines 0, 1, 2 and 143; untouched on line
-    /// 144, on the LCD-enable line and on CGB-family models), settled on
-    /// hardware by a DMG ROM that dumps OAM after such a write.
+    /// row. Pinned by age `oam-write-dmgC` on [Dmg] (verified on DMG-CPU
+    /// C), whose line-start writes to $FE08 and $FE0A rewrite row 0: it
+    /// fails without the glitch, with row 0 taking the whole written row,
+    /// without the copy of words 1-3, or with the written row's third word
+    /// as c. In its writes the formula's result equals the written word, so
+    /// the choice of the formula over "row 0's first word takes the written
+    /// word" is oracle only (probes over pseudo-random OAM: row 0
+    /// rewritten for writes at $FE0C/$FE40/$FE45/$FE9A on lines 0, 1, 2
+    /// and 143; untouched on line 144, on the LCD-enable line and on
+    /// CGB-family models), settled by a DMG ROM that dumps OAM after such a
+    /// write.
     pub(super) fn oam_write_line_start_glitch(&mut self, addr: usize) {
         if self.model.is_cgb() || !self.scan_running() || self.dot >= 4 {
             return;
@@ -107,9 +112,9 @@ impl Ppu {
     /// row's third word) and the preceding row is copied over the accessed
     /// row and the one two back; then, on every row, the read pattern.
     /// blargg `oam_bug/8-instr_effect` checks LD A,(HL+)/(HL-) and POP's
-    /// OAM CRCs; the row bounds are Pan Docs' and oracle only (no row moves
-    /// without them), settled by a ROM reading OAM after the access on
-    /// rows 1-4 and 18-19.
+    /// OAM CRCs; the row bounds are Pan Docs' alone (no row moves without
+    /// them), settled by a ROM reading OAM after the access on rows 1-4
+    /// and 18-19.
     fn oam_bug_read_increase(&mut self, row: usize) {
         if (0x20..=0x90).contains(&row) {
             let prev = row - 8;

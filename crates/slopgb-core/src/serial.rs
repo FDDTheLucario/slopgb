@@ -38,8 +38,9 @@ const TAP_FAST: u16 = 1 << 2;
 /// The internal shift clock and the transfer in flight.
 #[derive(Clone, Default)]
 struct SerialClock {
-    /// Bits shifted since the last FF02 write or completion, 0..8: the
-    /// bit counter, whose eighth count ends the transfer.
+    /// Shift edges counted since the last FF02 write or completion, 0..8:
+    /// the bit counter, whose eighth count ends the transfer (an FF02
+    /// write's own edge shifts SB uncounted, [`Serial::write_sc`]).
     shifts: u8,
     /// The toggle flip-flop halving the tap. Free-running: it toggles on
     /// every falling edge of the tap, transfer or not, and only an FF02
@@ -155,8 +156,9 @@ impl Serial {
     /// The DIV-counter bit the toggle divides: [`TAP_FAST`] in CGB mode with
     /// SC bit 1 set, else [`TAP_NORMAL`]: a DMG has no bit 1 (gambatte
     /// `serial/nopx*_start83_wait_read_if_*` complete at the slow rate on
-    /// dmg08, at the fast one on cgb04c); a CGB in DMG mode ignoring it is
-    /// oracle only (serial-probes.tsv E8).
+    /// dmg08, at the fast one on cgb04c); a CGB in DMG mode ignores it too
+    /// (Pan Docs "Internal Clock": 8192 Hz only in Non-CGB Mode), which no
+    /// row runs.
     fn tap(&self) -> u16 {
         if self.cgb && self.sc & 0x02 != 0 {
             TAP_FAST
@@ -180,28 +182,41 @@ impl Serial {
     /// while SC selects the internal clock and bit 7 enables the gate. A
     /// lockstep stall holds the transfer where it is.
     fn internal_clock_edge(&mut self) -> u8 {
-        if self.sc & 0x81 != 0x81 || self.link_master_waiting {
+        if !self.internal_clock_open() {
             return 0;
         }
         self.shift()
     }
 
-    /// Shift one bit: SB's top bit goes out, the incoming bit comes in at
-    /// the bottom (Pan Docs "FF01 — SB"). The eighth shift completes the
+    /// Whether SC passes the internal clock on to the shift register and
+    /// the bit counter: bit 7 set, bit 0 selecting the internal clock, and
+    /// no lockstep stall.
+    fn internal_clock_open(&self) -> bool {
+        self.sc & 0x81 == 0x81 && !self.link_master_waiting
+    }
+
+    /// Shift one bit and count it. The eighth shift completes the
     /// transfer.
     fn shift(&mut self) -> u8 {
+        self.shift_register();
         let n = self.clock.shifts;
-        // A queued peer byte supplies the incoming bits MSB-first; with
-        // none the open line reads 1.
-        let incoming = self.link_in.front().map_or(1, |&b| b >> (7 - n) & 1);
-        self.clock.sent = self.clock.sent << 1 | self.sb >> 7;
-        self.sb = self.sb << 1 | incoming;
         if n < 7 {
             self.clock.shifts = n + 1;
             return 0;
         }
         self.clock.shifts = 0;
         self.complete()
+    }
+
+    /// SB's top bit goes out, the incoming bit comes in at the bottom (Pan
+    /// Docs "FF01 — SB"). The bit counter is not touched.
+    fn shift_register(&mut self) {
+        let n = self.clock.shifts;
+        // A queued peer byte supplies the incoming bits MSB-first; with
+        // none the open line reads 1.
+        let incoming = self.link_in.front().map_or(1, |&b| b >> (7 - n) & 1);
+        self.clock.sent = self.clock.sent << 1 | self.sb >> 7;
+        self.sb = self.sb << 1 | incoming;
     }
 
     /// The eighth shift: capture the byte sent, then clear SC bit 7 and
@@ -240,23 +255,27 @@ impl Serial {
     /// `link_master_waiting`: a fresh SC write redefines the transfer, so
     /// a lockstep stall must not freeze it.
     ///
-    /// The write's strobe holds the toggle and the bit counter in reset
-    /// (die trace: COTY's and the counter's reset inputs both come from
-    /// the FF02 write decode) while SC still holds its old value. A toggle
-    /// that was high falls, which is a shift edge for a transfer running on
-    /// the internal clock: one bit shifts, and counts toward the restarted
-    /// transfer's eight. No row discriminates this shift (gambatte
-    /// `serial/start_wait_restart_*` restarts with the toggle low, and the
-    /// `sc80`/`stop` rows read IF only); it is oracle only, settled by an
-    /// SB read after an FF02 write in the toggle's high half
-    /// (docs/rederivation/small-items/serial-probes.tsv E1-E5).
+    /// The write's strobe (UWAM, the FF02 write decode) holds the toggle
+    /// and the bit counter in reset for its whole length (die trace: it
+    /// drives COTY's reset, and the counter flip-flops' reset through
+    /// CARO), while SC still holds its old value (ETAF and CULY latch at
+    /// the strobe's end). A toggle that was high falls, which is a shift
+    /// edge for a transfer running on the internal clock: SB shifts one
+    /// bit, but the counter, held in reset, does not count it, so the
+    /// transfer the write starts still takes eight shifts. gambatte
+    /// `serial/start_wait_stop_read_if_1` and `start_wait_sc80_read_if_1`
+    /// write in the toggle's high half one M-cycle before the 16th tap fall
+    /// and read IF clear: the edge does not complete the old transfer. No
+    /// row reads SB after such a write or times the restarted transfer
+    /// (`start_wait_restart_*` restarts with the toggle low); an SB read
+    /// and an IF wait after an FF02 write in the toggle's high half would
+    /// settle the uncounted shift.
     fn write_sc(&mut self, value: u8) {
         let toggle_fell = self.clock.toggle;
         self.clock.toggle = false;
         self.clock.shifts = 0;
-        if toggle_fell {
-            // Cannot complete: the counter was just reset.
-            self.internal_clock_edge();
+        if toggle_fell && self.internal_clock_open() {
+            self.shift_register();
         }
         self.sc = value & if self.cgb { 0x83 } else { 0x81 };
         self.link_master_waiting = false;

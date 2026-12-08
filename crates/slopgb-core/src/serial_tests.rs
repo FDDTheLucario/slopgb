@@ -278,9 +278,11 @@ fn sc_rewrite_mid_transfer_restarts_bit_counter() {
     assert_eq!(s.read(0xFF02), 0x7F); // bit 7 cleared on completion
 }
 
-/// An SC rewrite at div = 800, between shifts, shifts SB once immediately
-/// and that shift counts toward the restarted transfer's 8, so completion
-/// lands 7 shifts later. The immediate shift never raises IF.
+/// An SC rewrite at div = 800, between shifts with the toggle high, shifts
+/// SB once immediately (the toggle's reset edge), but the FF02 strobe holds
+/// the bit counter in reset across that edge, so the shift does not count:
+/// the restarted transfer still takes 8 shifts, the 16th tap fall after the
+/// write. The immediate shift never raises IF.
 #[test]
 fn sc_rewrite_between_shifts_shifts_immediately() {
     let mut s = Serial::new(false);
@@ -293,12 +295,36 @@ fn sc_rewrite_between_shifts_shifts_immediately() {
     assert_eq!(s.read(0xFF01), 0x01);
     s.write(0xFF02, 0x81); // immediate second shift
     assert_eq!(s.read(0xFF01), 0x03);
-    // 7 more shifts at 1280..1280+6*512.
+    // 8 more shifts at 1280..1280+7*512.
     assert_eq!(
         run_until_irq(&mut s, &mut div, 20_000),
-        Some(1280 + 6 * 512)
+        Some(1280 + 7 * 512)
     );
     assert_eq!(s.read(0xFF01), 0xFF);
+}
+
+/// An SC rewrite in the toggle's high half just before the eighth shift
+/// (gambatte `serial/start_wait_stop_read_if_1` and `_sc80_read_if_1`
+/// write there and read IF clear): the reset edge shifts the last bit into
+/// SB, but the counter is held in reset, so the old transfer never
+/// completes and the restarted one needs its full 8 shifts.
+#[test]
+fn sc_rewrite_before_the_last_shift_does_not_complete() {
+    let mut s = Serial::new(false);
+    let mut div = 0u16;
+    s.write(0xFF01, 0x00);
+    s.write(0xFF02, 0x81);
+    while div < 15 * 256 + 4 {
+        assert_eq!(step(&mut s, &mut div), 0); // 7 shifts, toggle high
+    }
+    assert_eq!(s.read(0xFF01), 0x7F);
+    s.write(0xFF02, 0x81);
+    assert_eq!(s.read(0xFF01), 0xFF, "the reset edge shifts the 8th bit");
+    assert_eq!(s.read(0xFF02), 0xFF, "no completion");
+    assert_eq!(
+        run_until_irq(&mut s, &mut div, 20_000),
+        Some(16 * 256 + 15 * 256)
+    );
 }
 
 /// Aborting (bit 7 clear) at div = 800, between shifts, shifts one last

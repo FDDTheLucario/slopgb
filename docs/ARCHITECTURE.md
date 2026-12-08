@@ -221,7 +221,7 @@ are in [`rederivation/README.md`](rederivation/README.md).
 | C000-DFFF | WRAM (CGB: D000 banked via SVBK, banks 1-7) |
 | E000-FDFF | echo of C000-DDFF |
 | FE00-FE9F | `Ppu` OAM (mode + DMA blocking) |
-| FEA0-FEFF | prohibited area (DMG: 00/FF; CGB-C: 24 B extra OAM RAM, 4× mirrored; AGB: nibble echo — Pan Docs) |
+| FEA0-FEFF | prohibited area ($FF while OAM is locked; otherwise DMG: 00; CGB-C: 24 B extra OAM RAM, 4× mirrored; CGB-E/AGB: nibble echo — Pan Docs) |
 | FF00 | `Joypad` |
 | FF01-FF02 | `Serial` |
 | FF04-FF07 | `Timer` |
@@ -329,7 +329,8 @@ speculative per-revision behavior tables for unbaselined behaviors.
 
 Ported (SameBoy 1.0.2 branch named): every APU split (table in
 docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
-writes, no extra OAM RAM; FF56 RP bit 4 reads 0; CGB palette writes take
+writes, no extra OAM RAM (the area now reads $FF while OAM is locked, after
+Pan Docs); FF56 RP bit 4 reads 0; CGB palette writes take
 the write-conflict class of CGB D and later (`Bus::write` does not consume
 the class yet).
 

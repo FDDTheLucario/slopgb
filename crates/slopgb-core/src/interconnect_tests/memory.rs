@@ -167,6 +167,21 @@ fn prohibited_area_agb_and_cgb_e_echo_high_nibble() {
     }
 }
 
+/// While the PPU has OAM locked the area reads $FF on AGB and CPU CGB E
+/// too: Pan Docs "FEA0-FEFF range" says it "returns $FF when OAM is
+/// blocked, and otherwise the behavior depends on the hardware revision".
+#[test]
+fn prohibited_area_agb_and_cgb_e_read_ff_while_oam_blocked() {
+    for model in [Model::Agb, Model::CgbE] {
+        let mut b = ic(model);
+        b.write(0xFF40, 0x91);
+        // Mode 3 of line 1, as in `prohibited_area_dmg`.
+        ticks(&mut b, (452 + 120) / 4);
+        assert!(b.ppu.oam_read_blocked(), "{model:?}");
+        assert_eq!(b.read(0xFEA3), 0xFF, "{model:?}");
+    }
+}
+
 #[test]
 fn cgb_dmg_compat_mode_disables_cgb_only_registers() {
     let mut b = ic(Model::Cgb); // DMG cart on CGB hardware

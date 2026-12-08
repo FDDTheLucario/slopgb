@@ -82,8 +82,11 @@ impl Interconnect {
     ///   bus accesses on hardware, keeping the discarded halt prefetch
     ///   (see `cpu::execute::step`) phantom-free, and
     /// * while the OAM DMA takes the access ([`Self::oam_dma_claims`]) —
-    ///   the interplay is untested on hardware, so the conservative gate
-    ///   wins.
+    ///   the scan does not touch OAM then: on the DMG-CPU-B die trace
+    ///   (furrtek, DMG-CPU-Inside "OAM" page) ACYL, which enables the
+    ///   scan's OAM address and its share of the OAM clock, is BESU AND NOT
+    ///   DMA_RUN, so a CPU address in $FExx meets no scan access. No row
+    ///   runs the bug during a transfer.
     pub(super) fn maybe_oam_bug(&mut self, addr: u16, kind: OamBugKind) {
         if !(0xFE00..=0xFEFF).contains(&addr)
             || self.model.is_cgb()
@@ -106,17 +109,16 @@ impl Interconnect {
     /// * AGB and CPU CGB E ([`Model::CgbE`]): the high nibble of the low
     ///   address byte twice (Pan Docs "FEA0-FEFF range", by revision;
     ///   `docs/rederivation/small-items/fexx-reads.tsv`).
+    ///
+    /// On the CGB family the area reads $FF while the PPU has OAM locked,
+    /// the "returns $FF when OAM is blocked" that Pan Docs states for
+    /// every revision. The CPU CGB C extra RAM is pinned by gambatte
+    /// `oamdma_src*_busypush{FEA1,FF01}` cgb04c; no row reads the area on
+    /// AGB or CPU CGB E.
     fn prohibited_read(&self, addr: u16) -> u8 {
         match self.model {
-            Model::Cgb => {
-                // The CGB FEA0-FEFF extra OAM RAM mirrors OAM read
-                // blocking.
-                if self.ppu.oam_read_blocked() {
-                    0xFF
-                } else {
-                    self.cgb_extra_oam_read(addr)
-                }
-            }
+            Model::Cgb | Model::CgbE | Model::Agb if self.ppu.oam_read_blocked() => 0xFF,
+            Model::Cgb => self.cgb_extra_oam_read(addr),
             Model::CgbE | Model::Agb => {
                 let lo = addr as u8;
                 (lo & 0xF0) | (lo >> 4)
