@@ -208,9 +208,11 @@ counter `L` and a stopped bit `S`.
 | HBlank transfer active | 1 | `L` = written, stays active, no request | `hdma_late_length_1` (`$81` rewritten to `$80` before the first block: one block, not two); "no request": oracle only |
 
 The carry stop sets `S` too: the oracle reads `$80` OR `L`, `L` counted down
-once per copied block, after an HBlank block and after a general-purpose
-transfer alike (oracle only, probe `overflow`; a transfer whose last block
-carries reads `$FF` as any complete one).
+once per copied block, after an HBlank block (LCD on or off) and after a
+general-purpose transfer with the LCD on (oracle only, probe `carry`). A
+general-purpose transfer that carries with the LCD off reads `$FF` (oracle
+only, probe `overflow`, which runs with the LCD off). A transfer whose last
+block carries reads `$FF` as any complete one.
 
 **3. Source bus.** Source bytes are read through the cartridge bus and WRAM,
 with the banks current at the read (`hdma_late_wrambank_{1,2}`: an SVBK
@@ -388,7 +390,8 @@ state.
 | invalid sources other than HRAM | `$FF` for `8000-9FFF`, `E000-FFFF`; the last cartridge-bus byte for a RAM-less `A000` (probe `sources`) | a CGB run of the probe: one-block transfers from echo RAM, `FEA0`, `FF00`, VRAM, OAM, read back |
 | cancel with non-zero low bits | `$80` OR the written bits (probe `cancel`) | a CGB read of FF55 after cancelling with `$05` |
 | bit-7 rewrite of an active transfer inside `H` | no request | a CGB rewrite inside the HBlank whose block was taken, VRAM read back |
-| destination carry: stall and FF55 | stall stops after the carrying block; FF55 `$80` OR `L` for both kinds (probes `overflow`, `carry`) | a DIV-timed carry and an FF55 read, as mealybug `hdma_timing-C` does for whole blocks |
+| destination carry: stall and FF55 | stall stops after the carrying block; FF55 `$80` OR `L` after an HBlank block and after a general-purpose transfer with the LCD on (probe `carry`) | a DIV-timed carry and an FF55 read, as mealybug `hdma_timing-C` does for whole blocks |
+| destination carry of a general-purpose transfer with the LCD off: FF55 | `$FF`, as a complete transfer (probe `overflow`, LCD off) | a CGB read of FF55 after such a carry with the LCD off |
 | the block's place in a dispatch | after the dispatch's first M-cycle | a dispatch row whose pushed PC or a bus read depends on it |
 | `T` on object and window lines | one dot after that line's mode-0 interrupt rise | an `hdma_start`-style ladder with objects |
 | LCD back on, and the LCD-off freeze (section 7) | three cases, probes `lcdon`, `lcdoff_armed`, `hblank_lcdoff` | the two small ROMs of the README's open-evidence row: arm with the LCD off / on, LCD off, LCD on, read FF55 and VRAM a few lines later; plus the LCD off inside a served HBlank |
@@ -631,9 +634,9 @@ switch speed (KEY1 armed, IE = 0).
 
 The latch needs nothing new here: `Q` is held through the pause as through a
 halt, `f` and `op` tick, and the first cycle after the pause ticks at its
-start. (The timeline's implementation table says the first M-cycle after a
+start. (The timeline's implementation table said the first M-cycle after a
 pause takes no request; `hdma_m3speedchange_late_m0wakeup_1` is served after
-exactly that cycle.)
+exactly that cycle, and the table is corrected.)
 
 The request in the operand cycle is the STOP form of the prefetch case: the
 operand cycle is the fetch that loads the next byte, the request freezes the
@@ -746,7 +749,8 @@ Still oracle only, with what would settle each:
 | entering double speed with the request in the operand cycle: bytes 1-15, and when the copy runs | all 16 copied; time not observable | the row's ROM reading the other bytes; a bus capture across the switch |
 | STOP without a switch, STOP with an interrupt pending, a general-purpose request at a STOP | not characterised | rows in the style of `hdma_late_m3speedchange_*` without KEY1 armed, on a CGB |
 | a rise during the trailing cycle of an ordinary block | not reachable by the rows' programs (a block starts inside the level) | none needed unless the fuzzer reaches it |
-| FF55 after a destination carry | `$80 OR L`, `L` counted once per copied block, for both kinds (probes `overflow`, `carry`) | a CGB read of FF55 after a carry |
+| FF55 after a destination carry | `$80 OR L`, `L` counted once per copied block, after an HBlank block and after a general-purpose transfer with the LCD on (probe `carry`) | a CGB read of FF55 after a carry |
+| FF55 after a general-purpose transfer's carry with the LCD off | `$FF` (probe `overflow`, LCD off) | a CGB read of FF55 after such a carry with the LCD off |
 
 #### 8. Corrections to the sections above
 
@@ -758,12 +762,15 @@ Still oracle only, with what would settle each:
   here. The rise is the mode-0 reading, not one dot after the interrupt
   rise; both edges are one instant at both speeds.
 - Section 2 and the constants table, "`$FF` after a general-purpose
-  transfer" stopped by the carry: the oracle reads `$80 OR L`. Probes:
-  length `$01` to `FFF0` reads `$80` (this is `dma_dst_wrap_2`), `$03` to
-  `FFF0` `$82`, `$03` to `FFE0` `$81`, `$7F` to `FFD0` `$FC`; `$01` to
-  `FFE0` and `$00` to `FFF0` complete with the carry and read `$FF`. The
-  `overflow` row of [oracle-probes.tsv](vram-dma/oracle-probes.tsv) is
-  corrected.
+  transfer" stopped by the carry: with the LCD on the oracle reads `$80 OR
+  L`. Probes (`carry`, LCD on, in VBlank): length `$01` to `FFF0` reads
+  `$80` (this is `dma_dst_wrap_2`), `$03` to `FFF0` `$82`, `$03` to `FFE0`
+  `$81`, `$7F` to `FFD0` `$FC`; `$01` to `FFE0` and `$00` to `FFF0` complete
+  with the carry and read `$FF`. With the LCD off it reads `$FF` after every
+  one of them, as the `overflow` probe (LCD off, `$03` to `FFE0`) does; an
+  HBlank transfer carrying with the LCD off still reads `$80 OR L` (`$83` to
+  `FFF0`: `$82`, re-armed `$02`). The `overflow` row of
+  [oracle-probes.tsv](vram-dma/oracle-probes.tsv) reads `$FF`.
 - Section 2's table, "HBlank transfer active": the row applies to `A = 1`.
   With `A = 0` and `S = 0` (after the LCD-off write's block) FF55 reads bit 7
   clear and a write is treated as "no HBlank transfer active".
@@ -851,8 +858,8 @@ has a unit test):
 
 | behaviour | oracle | what would settle it |
 |---|---|---|
-| a pause that carries a kept block runs its 17 M-cycles even if IE & IF would end it (`vram_dma_pause_copying`, read by the pause loop in `stop_impl`) | the pause lasts the copy, FF55 `$80 \| L` after it | `hdma_late_m3speedchange_hdma5_scx1_2` with an interrupt pending at the STOP, DIV read after it, on a CGB |
-| the operand M-cycle's tick out of double speed does not see the level on the next line's dot 0 | a STOP fetch on dot 454 of the line whose block was taken leaves the latch at 0; one on dot 452 at 1 | a CGB row timing the STOP fetch across the line end, as the `_ds_{1,2}` rows do across the rise |
+| a pause that carries a kept block runs its 17 M-cycles even if IE & IF would end it (`vram_dma_pause_copying`, read by the pause loop in `stop_impl`) | the pause lasts the copy, FF55 `$80 \| L` after it | `hdma_late_m3speedchange_hdma5_scx1_2` with an interrupt raised during the pause's first 17 M-cycles (a timer overflow timed there), DIV read after it, on a CGB. One already pending at the STOP does not reach this rule: the switch then has no pause (the oracle: a KEY1 STOP with IE & IF set reads KEY1 five M-cycles after its fetch, against 32773 without) |
+| the operand M-cycle's tick out of double speed does not see the level on the next line's dot 0 | a STOP fetch on dot 454 of the line whose block was taken leaves the latch at 0; one on dot 452 at 1. A positional exception, not a mechanism: delete it if hardware disagrees | a CGB row timing the STOP fetch across the line end, as the `_ds_{1,2}` rows do across the rise |
 
 Still differing from the oracle (oracle-only territory, no row; the same
 programs differ on the HEAD build before this task, 215 of 240 fuzz cases

@@ -259,13 +259,15 @@ impl Interconnect {
     pub(super) fn vram_dma_hblank_level(&mut self, cc: u8) {
         if self.vram_dma.early_tick == cc {
             self.vram_dma.early_tick = u8::MAX;
-            // Oracle only: this tick does not see the level on the next
-            // line's first dot (the VRAM DMA fuzz programs of
+            // Oracle only, and a positional exception, not a mechanism: this
+            // tick does not see the level on the next line's first dot, where
+            // every other tick does (the VRAM DMA fuzz programs of
             // docs/rederivation/vram-dma.md, task 4: a fetch on dot 454 of the
             // line whose block was taken leaves the latch at 0, one on dot 452
-            // at 1); a CGB row timing the fetch across the line end, as
-            // `hdma_late_m3speedchange_hdma5_scx1_ds_{1,2}` do across the
-            // rise, would settle it.
+            // at 1). No hardware evidence gives it a cause; delete it if
+            // hardware disagrees. A CGB row timing the fetch across the line
+            // end, as `hdma_late_m3speedchange_hdma5_scx1_ds_{1,2}` do across
+            // the rise, would settle it.
             let first_dot = self.ppu.lcd_enabled() && self.ppu.scan_pos().1 == 0;
             let level = self.vram_dma_level_now() && !first_dot;
             self.vram_dma_take_tick(level);
@@ -465,12 +467,16 @@ impl Interconnect {
     /// inside it, 2 a request HALT's prefetch latched (read from the oracle's
     /// states inside the halts of `hdma_late_m0halt_{1,2}`,
     /// `hdma_m0halt_late_m3unhalt_scx1_2`, `hdma_late_m3halt_m0unhalt_scx1_{2,3}`
-    /// and `hdma_transition_oamdma_2`). The other three (the level, then two
-    /// always 0 there) are dropped: the level is the PPU's. Outside a halt the
-    /// latch holds `hblank` AND the level at the last M-cycle's tick, which is
-    /// where the PPU stands at a step boundary. The unheld-HALT countdown came
-    /// in the HALT latch group ([`Self::read_vram_dma_halt_byte_v38`]) and is
-    /// kept.
+    /// and `hdma_transition_oamdma_2`). A halt with the LCD off, where the
+    /// level is high throughout, holds 0 too and its wake serves no block, so
+    /// the latch takes the level there (the oracle's states inside the halts
+    /// of a program that arms with the LCD off and HALTs on the timer trace
+    /// on identically; a latch left clear copies a block at the wake). The
+    /// other three (the level, then two always 0 there) are dropped: the level
+    /// is the PPU's. Outside a halt the latch holds `hblank` AND the level at
+    /// the last M-cycle's tick, which is where the PPU stands at a step
+    /// boundary. The unheld-HALT countdown came in the HALT latch group
+    /// ([`Self::read_vram_dma_halt_byte_v38`]) and is kept.
     fn read_vram_dma_state_v38(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let src = r.u16()?;
         let dst = r.u16()?;
@@ -487,7 +493,7 @@ impl Interconnect {
             request = Request::Block;
         }
         let seen = match halt_view {
-            0 if self.cpu_halted => false,
+            0 if self.cpu_halted => hblank && !self.ppu.lcd_enabled(),
             0 => hblank && self.vram_dma_level_now(),
             _ => true,
         };
@@ -514,7 +520,12 @@ impl Interconnect {
     /// `read_halt_latches` ahead of [`Self::read_vram_dma_state`]: the
     /// unheld-HALT countdown, 2 at the step boundary after a HALT that did
     /// not hold (read from the oracle's states around
-    /// `hdma_late_if_and_ie_halt_{1,2}`'s HALT), 0 otherwise.
+    /// `hdma_late_if_and_ie_halt_{1,2}`'s HALT), 1 at the step boundary after
+    /// every speed-switch pause, into double speed or out of it (the oracle's
+    /// states right after a program's two KEY1 STOPs), 0 otherwise. A load at
+    /// 1 takes no request at its first tick; the oracle's states at the pause
+    /// ends of the `gambatte/dma` speedchange ROMs, loaded so, trace on as the
+    /// oracle does.
     pub(super) fn read_vram_dma_halt_byte_v38(&mut self, byte: u8) {
         self.vram_dma.unheld_halt = byte.min(2);
     }
@@ -580,10 +591,11 @@ impl Interconnect {
     /// Whether a block kept for the speed-switch pause still has M-cycles to
     /// run, copy or trailing: the pause does not end before they have, even
     /// with IE & IF set (oracle only: the VRAM DMA fuzz programs of
-    /// docs/rederivation/vram-dma.md, task 4, where an interrupt pending at
-    /// the switch still lets the pause run the block's 17 M-cycles; a CGB
-    /// run of `hdma_late_m3speedchange_hdma5_scx1_2` with an interrupt
-    /// pending at the STOP, reading DIV after it, would settle it).
+    /// docs/rederivation/vram-dma.md, task 4, where an interrupt raised in
+    /// the pause's first 17 M-cycles still lets it run the block's 17; one
+    /// pending at the STOP gives no pause at all; a CGB run of
+    /// `hdma_late_m3speedchange_hdma5_scx1_2` with an interrupt raised there,
+    /// reading DIV after it, would settle it).
     pub(super) fn vram_dma_pause_copying(&self) -> bool {
         self.vram_dma
             .pause_copy

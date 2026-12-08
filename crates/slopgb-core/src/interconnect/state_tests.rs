@@ -188,7 +188,9 @@ fn vram_dma_v37(ff55: u8, arming: u8, request: Option<u8>) -> Interconnect {
     vram_dma_v37_halt(ff55, arming, request, 1, false)
 }
 
-/// [`vram_dma_v37`] with the halt's view of the latch and the clock gate.
+/// [`vram_dma_v37`] with the halt's view of the latch and the clock gate. The
+/// LCD is on for arming 2 (armed with it on) and off otherwise: old states
+/// hold arming 2 only with the LCD on.
 fn vram_dma_v37_halt(
     ff55: u8,
     arming: u8,
@@ -207,6 +209,9 @@ fn vram_dma_v37_halt(
     let mut r = Reader::new(&bytes);
     r.set_version(37);
     let mut ic = machine();
+    if arming == 2 {
+        ic.write(0xFF40, 0x91);
+    }
     ic.engage_halt_gate(halted);
     ic.read_vram_dma_state(&mut r).unwrap();
     assert_eq!(r.remaining(), 0, "the whole v37 portion is read");
@@ -239,8 +244,8 @@ fn vram_dma_v37_portion_translates() {
 /// halts: 2 is a request HALT's prefetch latched (`hdma_transition_oamdma_2`,
 /// `hdma_late_m3halt_m0unhalt_scx1_3`), served without a trailing M-cycle on
 /// the wake; 1 a halt begun inside the level (`hdma_late_m0halt_1`), 0 one
-/// begun outside it (`hdma_late_m0halt_2`). The LCD is off here, so the
-/// level is high whichever.
+/// begun outside it (`hdma_late_m0halt_2`). Armed with the LCD on (arming
+/// 2), as those rows are; old states hold arming 1 whenever the LCD is off.
 #[test]
 fn vram_dma_v37_halt_view_translates() {
     let mut ic = vram_dma_v37_halt(0x00, 2, None, 2, true);
@@ -255,8 +260,21 @@ fn vram_dma_v37_halt_view_translates() {
     assert!(ic.vram_dma.seen && ic.vram_dma.request == Request::None);
     let ic = vram_dma_v37_halt(0x00, 2, None, 0, true);
     assert!(!ic.vram_dma.seen && ic.vram_dma.request == Request::None);
-    let ic = vram_dma_v37_halt(0x00, 2, None, 0, false);
-    assert!(ic.vram_dma.seen, "running: the level at the last tick");
+    let ic = vram_dma_v37_halt(0x00, 1, None, 0, false);
+    assert!(ic.vram_dma.seen, "running, the LCD off: the level is high");
+}
+
+/// A halt with an HBlank transfer armed while the LCD is off (arming 1) and
+/// the halt's view 0: the old engine's wake serves no block, and the level is
+/// high all through the halt, so the latch loads it and the wake's tick sees
+/// no rise.
+#[test]
+fn vram_dma_v37_lcd_off_halt_wakes_without_a_block() {
+    let mut ic = vram_dma_v37_halt(0x05, 1, None, 0, true);
+    ic.set_cpu_halted(false);
+    ic.service_vram_dma();
+    assert_eq!(ic.vram_dma_read_ff55(), 0x05, "no block at the wake");
+    assert_eq!(ic.vram_dma.dst, 0x8340);
 }
 
 /// The v26-v38 HALT latch group's VRAM DMA byte is the unheld-HALT countdown
