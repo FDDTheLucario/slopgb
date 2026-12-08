@@ -107,13 +107,11 @@ m0_access_edge
 m0_halt_hold
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
-# the theme loader refuses, the deleted port tooling, the STAT engine's
-# renamed per-dot step)
+# the theme loader refuses, the deleted port tooling)
 bevel_dark
 bevel_light
 docs/sameboy-port/tools
 needs_more
-stat_update_tick
 
 # Other external names (a boot-ROM disassembly label, a bgb.ini key, a macOS
 # Info.plist key, a rejected crate, an external program, a placeholder)
@@ -180,19 +178,15 @@ m3_lcdc_win_en_change_multiple
 wxA6_weoff_at_xposA6
 wxA6_wy01_weoff_ly02_weon_ly60
 
-# Names the stat-irq plan cites as removed (the FF0F read arm and the tests
-# that pinned it)
+# Names the stat-irq plan's docs cite
 an_ff0f_read_sees_a_rise_a_window_cut_lead_delays
 eager_ff0f_read_peek_passes
 eager_window_m0irq_deliver_passes
 ff0f_stat_peek
-
-# Names the stat-irq plan cites from code the interrupts and window
-# rederivations removed (its implementation records), and a test ROM no code
-# names any more
 intr_2_timing
 m0_stat_flip_reached
 stat_halt_late
 stat_m0_rise_within
+stat_update_tick
 win_aborted
 win_stalled
