@@ -120,16 +120,18 @@ their respective owners; none of the projects below are bundled here.
 the per-subsystem split is in `docs/ARCHITECTURE.md`, Provenance):
 
 - [**SameBoy**](https://github.com/LIJI32/SameBoy) (Lior Halphon, MIT) — the
-  primary cross-check. The STAT interrupt engine, parts of the APU, the
-  window-Y latch are ported from it (`display.c`, `sm83_cpu.c`,
-  `apu.c`); the SGB packet, border and palette handling is being
-  re-derived (`docs/rederivation/sgb-hle.md`); the line-start timeline
-  and the FF41 read are derived from hardware captures instead.
+  primary cross-check. The APU (`apu.c`) is still partly a port of it; its
+  clean-room replacement is on branch `rederive-int/apu`, not merged yet.
+  The STAT interrupt engine, the PPU pipeline and window, the SGB packet,
+  border and palette handling, boot / power-on data and the interrupt / HALT /
+  STOP engine were re-derived clean-room (`docs/rederivation/`); the
+  line-start timeline and the FF41 read come from hardware captures.
 - [**gambatte**](https://github.com/sinamas/gambatte) (Sindre Aamås, GPL-2.0) —
   a cross-check for undocumented-corner timing and the source of the gambatte
   hardware tests. The OAM DMA and CGB VRAM DMA engines, the interrupt
-  acknowledge windows and the STOP / speed switch are **derived from** its
-  source; this is why slopgb is GPL-2.0.
+  acknowledge windows and the STOP / speed switch were once derived from its
+  source and have since been re-derived clean-room; the gambatte suite
+  harness is written here against the documented protocol.
 - [**mooneye-gb**](https://github.com/Gekkio/mooneye-gb) (Joonas Javanainen /
   Gekkio, MIT) — reference emulator and test methodology.
 

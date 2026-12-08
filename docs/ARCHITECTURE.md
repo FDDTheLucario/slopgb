@@ -74,16 +74,25 @@ source.
 | VRAM / OAM / palette access locks | `ppu/access_lock.rs` |
 | Power-on RAM | `ram_init.rs` (`docs/hardware-state/power-on-ram.md`) |
 
-| Ported | From | Where |
+| Re-derived clean-room, merged on `rederive` | Where |
+|---|---|
+| OAM DMA and its bus conflicts | `interconnect/oam_dma.rs` |
+| CGB VRAM DMA (HDMA / GDMA) | `interconnect/hdma.rs` |
+| Interrupt acknowledge, HALT wake and entry, STOP and the speed switch | `interconnect/speed.rs` |
+| PPU pixel pipeline, window (Y latch and compare instants) and the STAT IRQ engine | `ppu/render/`, `ppu/stat_engine.rs` |
+| Boot / power-on data and small items | `interconnect/boot.rs`, `docs/rederivation/boot-and-power-on-data.md`, `docs/rederivation/small-items.md` |
+| SGB command packets, screen composite and MLT_REQ joypad | `ppu/sgb.rs`, `joypad.rs` |
+| SNES audio (S-DSP, SPC700 corners, BRR / ADSR) | `crates/slopgb-snes-apu/`, `crates/slopgb-sf2/` |
+| The gambatte suite harness | `tests/gbtr/gambatte*` |
+
+Each has a plan with its clean-room record and audit under
+`docs/rederivation/`.
+
+| Still a port, replacement pending | From | Where |
 |---|---|---|
-| STAT IRQ engine: one level line, IF on its rising edge | SameBoy `GB_STAT_update` | `ppu/stat_engine.rs` (boundary only) |
 | APU: noise LFSR, channel-1 sweep, envelope write glitch, power-on DIV-event skip | SameBoy `apu.c` | `apu/noise.rs`, `apu/pulse.rs`, `apu/envelope.rs`, `apu/mod.rs` |
-| Window-Y latch (its compare instants are derived: `line_clock::wy_compare_dot`) | SameBoy | `ppu/render/window.rs` |
-| SGB command packets and screen composite (HLE) | SameBoy `Core/sgb.c` | `ppu/sgb.rs` |
-| SGB multiplayer joypad (MLT_REQ) | SameBoy | `joypad.rs` |
-| OAM DMA engine and its bus conflicts | gambatte `memory.cpp` `oamDma*` | `interconnect/oam_dma.rs` |
-| CGB VRAM DMA engine (entry points only, being re-derived) | gambatte `memory.cpp` `dma()` | `interconnect/hdma.rs` |
-| Interrupt acknowledge, HALT wake and entry, STOP and the speed switch (being re-derived) | the boundary only | `interconnect/speed.rs` |
+
+The clean-room APU is on branch `rederive-int/apu` and is not merged yet.
 
 The full inventory and the per-subsystem plans to replace the ported pieces
 are in [`rederivation/README.md`](rederivation/README.md).

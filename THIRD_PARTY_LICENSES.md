@@ -9,15 +9,17 @@ licenses it is obliged to reproduce, and the projects it leaned on even where no
 license compels a word.
 
 No third-party source file, ROM image or asset is vendored here. What is
-committed that came from others is named below: code ported from SameBoy,
-gambatte, the SPC700's 64-byte IPL boot program (equal to the firmware),
+committed that came from others is named below: the APU code still ported
+from SameBoy, the SPC700's 64-byte IPL boot program (equal to the firmware),
 and two tables and a volume formula from the
 Super Game Boy's N-SPC sound engine. Test ROMs are fetched separately by
 `test-roms/download.sh`.
 
 slopgb is licensed under the GNU General Public License, version 2 (see
-[`LICENSE`](LICENSE)) — because parts of the core are derived from gambatte,
-which is GPL-2.0. The gambatte section below explains where and why.
+[`LICENSE`](LICENSE)). It was chosen because parts of the core were derived
+from gambatte, which is GPL-2.0; those parts have since been re-derived in a
+clean room (the gambatte section below), and the licence stays as it is until
+the maintainer changes it.
 
 ---
 
@@ -25,13 +27,15 @@ which is GPL-2.0. The gambatte section below explains where and why.
 
 ### SameBoy — Lior Halphon
 
-The core's cycle-exact timing is a Rust port of SameBoy's model: the sub-dot PPU
-and SM83 implementation (`Core/display.c`, `Core/sm83_cpu.c`) and the SGB HLE
-layer (`Core/sgb.c`), with behaviour from `Core/memory.c`, `Core/timing.c`,
-`Core/mbc.c` and `Core/apu.c` ported or cited file by file in the comments. When
-this emulator disagrees with hardware, the usual cause is that the port drifted
-from SameBoy rather than that SameBoy was wrong. It is the reference the rest of
-the core is measured against.
+The APU (`Core/apu.c`: the noise LFSR, channel-1 sweep, envelope write glitch
+and power-on DIV-event skip, in `crates/slopgb-core/src/apu/`) is still a port
+of SameBoy's, pending the clean-room replacement on branch `rederive-int/apu`,
+which is not merged. The rest of the core was ported from SameBoy
+(`Core/display.c`, `Core/sm83_cpu.c`, `Core/sgb.c`) and has since been
+re-derived clean-room and merged: the STAT engine, PPU pipeline and window, the
+interrupt / HALT / STOP engine, boot and power-on data, and the SGB HLE
+(`docs/rederivation/`). SameBoy remains a cross-check for verdicts, and tests
+and comments still name its behaviour as a comparison.
 
 SameBoy's Core is under the Expat License, which asks that its copyright and
 permission notice travel with the work:
@@ -62,19 +66,18 @@ and those are under the grant above.
 
 ### gambatte — Sindre Aamås
 
-The HDMA and OAM-DMA engine, the STAT interrupt and mode-event model, and
-several corners of the PPU fetch and window machinery were written with
-gambatte's source open. The comments say so throughout, and they quote it:
-`ioamhram_[0x155] = halted() ? ioamhram_[0x155] | 0x80` sits in
-`interconnect/hdma.rs`, and names like `haltHdmaState_`, `dmaSource_`,
-`eventTimes_` and `flagGdmaReq` appear across the interconnect. Those are
-gambatte's private internals. No amount of running test ROMs would have revealed
-them — that understanding came from reading Sindre's code, and the honest word
-for the result is derived.
+The HDMA and OAM-DMA engine, the STAT interrupt and mode-event model, the
+interrupt acknowledge / HALT / STOP engine and several corners of the PPU fetch
+and window machinery were written with gambatte's source open. Each of those
+has since been re-derived in a clean room from hardware evidence and the
+oracle's observable behaviour, and merged (plans and audits in
+`docs/rederivation/`); no gambatte-derived emulator code is known to remain on
+`rederive`, apart from the colour-conversion formulae the test harness uses as
+data. The history keeps the old code.
 
 gambatte is under the GNU General Public License, version 2, which asks that
-work built from it stay free on the same terms. That is why slopgb is GPL-2.0,
-and it seems a small thing to give back for what the source taught this project
+work built from it stay free on the same terms. That is why slopgb
+was put under GPL-2.0, and it seems a small thing to give back for what the source taught this project
 about the parts of the hardware nobody documented.
 
 <https://github.com/sinamas/gambatte> — GPL-2.0. Its test ROMs are run through a
@@ -149,6 +152,28 @@ latter collecting work by blargg (Shay Green), mealybug-tearoom-tests and
 dmg-acid2 (Matt Currie), SameSuite (Lior Halphon), AGE (Christoph Sprenger),
 gbmicrotest (Austin Appleby), gambatte (Sindre Aamås) and wilbertpol. Links are
 in the README.
+
+Blargg's Game Boy test ROMs (cpu_instrs, instr_timing, mem_timing, dmg_sound
+and the rest) are fetched by `test-roms/download.sh` for testing only. They are
+never vendored or distributed with slopgb, so they do not bear on its licence.
+
+---
+
+## Fonts
+
+### DejaVu Sans Mono
+
+`crates/slopgb/src/ui/font.rs` is generated by `font_gen.py` from DejaVu Sans
+Mono: it holds 8-bit coverage maps rasterised from the font's glyphs, so a
+derivative of the font is embedded in every binary. The font is under the
+Bitstream Vera licence (Copyright (c) 2003 Bitstream, Inc., "Bitstream Vera" a
+trademark of Bitstream, Inc.), with DejaVu's own changes in the public domain.
+The licence permits use, copying, modification and redistribution (the font may
+not be sold by itself, and a modified font may not carry the names "Bitstream"
+or "Vera"), provided the copyright and permission notice is kept with copies of
+the font typefaces. It imposes no condition on the program around the font,
+and is GPL-compatible. Text: `LICENSE` in DejaVu's distribution,
+<https://dejavu-fonts.github.io/License.html>.
 
 ---
 

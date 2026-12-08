@@ -497,3 +497,62 @@ fn an_old_sgb_state_loads_only_into_an_sgb_machine() {
         );
     }
 }
+
+/// A 32 KiB ROM: `EI`, `IE = STAT|VBlank`, `pad` NOPs, then an IF write, 8
+/// NOPs, an FF41 write, 8 NOPs and a spin. Every NOP is one M-cycle, so a step
+/// is one M-cycle after each write.
+fn write_rom(pad: usize) -> Vec<u8> {
+    let mut rom = vec![0u8; 0x8000];
+    rom[0x40..0x42].copy_from_slice(&[0x04, 0xD9]); // INC B; RETI
+    rom[0x48..0x4A].copy_from_slice(&[0x04, 0xD9]);
+    let mut code = vec![0xFB, 0x3E, 0x03, 0xE0, 0xFF]; // EI; LD A,3; LDH (FF),A
+    code.extend(std::iter::repeat_n(0x00, pad));
+    code.extend([0x3E, 0x02, 0xE0, 0x0F]); // LD A,2; LDH (FF0F),A
+    code.extend(std::iter::repeat_n(0x00, 8));
+    code.extend([0x3E, 0x68, 0xE0, 0x41]); // LD A,$68; LDH (FF41),A
+    code.extend(std::iter::repeat_n(0x00, 8));
+    code.extend([0x18, 0xFE]); // JR $
+    rom[0x100..0x100 + code.len()].copy_from_slice(&code);
+    rom
+}
+
+/// A write to FF0F or FF41 that has not landed yet when the state is saved
+/// must land the same way after the load: save after every step from the
+/// first write to the end of the program's NOPs, load into a fresh machine
+/// and run both on a frame.
+#[test]
+fn a_pending_ff0f_or_ff41_write_survives_save_and_load() {
+    for model in [Model::Dmg, Model::Cgb] {
+        for pad in [0, 1, 2, 3, 37, 101] {
+            let rom = write_rom(pad);
+            // EI, LD, LDH, pad NOPs, LD A, LDH: the first write has run.
+            let first = 5 + pad;
+            let last = first + 2 + 8 + 2 + 8;
+            let mut gb = GameBoy::new(model, rom.clone()).unwrap();
+            for _ in 0..first {
+                gb.step();
+            }
+            for step in first..=last {
+                let mut resumed = GameBoy::new(model, rom.clone()).unwrap();
+                resumed.load_state(&gb.save_state()).unwrap();
+                let mut straight = GameBoy::new(model, rom.clone()).unwrap();
+                for _ in 0..step {
+                    straight.step();
+                }
+                for _ in 0..2 {
+                    straight.run_frame();
+                    resumed.run_frame();
+                }
+                let at = format!("{model:?} pad {pad} step {step}");
+                assert_eq!(
+                    straight.debug_read(0xFF0F),
+                    resumed.debug_read(0xFF0F),
+                    "{at}: IF"
+                );
+                assert!(straight.frame() == resumed.frame(), "{at}: framebuffer");
+                assert!(straight.save_state() == resumed.save_state(), "{at}: state");
+                gb.step();
+            }
+        }
+    }
+}
