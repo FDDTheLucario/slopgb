@@ -713,10 +713,10 @@ read now, by version (bytes; `opt(n)` is a tag byte and, when set, an
 |---|---|---|
 | 39 | enables; write `opt(1)` | level, LYC register, mode-0 source |
 | 36-38 | enables; write `opt(1 + 1)`; mode | mode, level (dropped), LYC register |
-| 29-35 | enables; write `opt(1 + 4)`; `opt(?)`; mode; `opt(?)`; 7 | 2; level (dropped); LYC register, kept with the LCD off |
+| 29-35 | enables; write `opt(1 + 4)`; line-153 write `opt(2)`; mode; drop marker `opt(3)`; 7 | 2; level (dropped); LYC register, kept with the LCD off |
 | 6-28 | as 29-35 | 4, dropped |
 | 5 | as 29-35 | 6, dropped |
-| 2-4 | enables; write `opt(1 + 4)`; mode; `opt(?)`; 7 | 6, dropped |
+| 2-4 | enables; write `opt(1 + 4)`; mode; drop marker `opt(3)`; 7 | 6, dropped |
 | 1 | — | — |
 
 Sources: the v2-v35 field order is the audit's statement (a write `(tag,
@@ -726,9 +726,9 @@ optional slot, seven bytes); the widths are fixed by every v2-v35 fixture
 fixture ROM's STAT); reading the four retired bytes as the write's payload
 is the only reading under which the audit's widths add up to those lengths,
 and v36's `opt(1 + 1)` is that payload with three bytes retired. The two
-`opt(?)` payload widths are in no evidence this session could read: a set
-tag is rejected (`StateError::Truncated`) instead of read shifted. The
-frozen layout section the preparation role writes settles them.
+optional slots' payloads are [Frozen save-state layouts](#frozen-save-state-layouts-old-versions)'s
+`opt<2>` and `opt<3>`; [Old slots set](#old-slots-set-the-line-153-write-and-the-drop-marker)
+reads them.
 
 - **S1** (`Ppu::read_stat_enables_state`): v2-v35 keep a CGB write on its
   way, landing on the next dot as v36's does, and with it the stored
@@ -789,10 +789,9 @@ Merged onto `rederive-int/stat-irq` (2026-12-08, default profile,
 gbtr 232 pass, 2 ignored, its census (7199 rows, demo excluded) identical
 to the merge base's; clippy `-D warnings` and fmt clean.
 
-Open: the two `opt(?)` payloads, which the frozen layout below gives
-(`opt<2>` the line-153 DMG write from v5, `opt<3>` the double-speed drop
-marker; set only by v2-v25's earlier clock): the reader still rejects a set
-tag. The `stat/` fixtures and the v37 fixture were added on merge.
+The two optional slots, rejected when set in this pass, are read since:
+[Old slots set](#old-slots-set-the-line-153-write-and-the-drop-marker).
+The `stat/` fixtures and the v37 fixture were added on merge.
 
 **Tests rewritten (G6).**
 
@@ -985,13 +984,12 @@ before. The save-state comparisons have no exemption; none needed one.
 | Test | Result |
 |---|---|
 | `oracle_stat_irq` (1377 ROMs × 8 models) | identical but `window/m2int_wxA5_m0irq_{1,2}` on all 8 models: exempt, nothing else differs (the FF0F reads already agreed: the arm returned the bit on the same reads) |
-| `oracle_stat_fuzz` (seeds 0-7) | 8 of 64 cases identical (seed 0 on the DMG family, seed 7 on the CGB family); 56 exempt, each with the CPU seeing the rise (IE has STAT, so the dispatch moves), compared to frame 0..9 of 60 |
+| `oracle_stat_fuzz` (seeds 0-7) | 8 of 64 cases identical (seed 0 on the DMG family, seed 7 on the CGB family); 56 exempt, each with the CPU seeing the rise (IE has STAT, so the dispatch moves), compared to frame 0..9 of 60 (before the resync: [The STAT fuzz resynchronised](#the-stat-fuzz-resynchronised)) |
 | `oracle_corpus`, `oracle_fuzz`, `oracle_save_state`, `oracle_oam_dma` (451 ROMs), `oracle_oam_dma_save_state`, `oracle_oam_dma_fuzz`, `oracle_stat_irq_save_state`, `small_items::{oracle_small_items_corpus, oracle_serial_fuzz, oracle_oam_bug_fuzz}` | identical, no exemption used |
 
-Open: the STAT fuzzer now compares 56 of its 64 cases only up to the first
-window-line rise. Keeping it comparing would need a resynchronisation (the
-oracle's state saved after each exempt rise, loaded here) or a fuzz variant
-that keeps the HBlank source off on window lines.
+The STAT fuzzer compared 56 of its 64 cases only up to the first window-line
+rise the CPU saw; it is resynchronised since and compares every frame:
+[The STAT fuzz resynchronised](#the-stat-fuzz-resynchronised).
 
 **Tests (G6).**
 
@@ -1027,6 +1025,119 @@ dir `target/ff0f`):
 - Not run here: `doc_symbols` (a read-denied doc; the four removed names
   these docs cite are in `tests/doc_symbols.allow`), `/rust-diff-review`
   (git is denied).
+
+### Old slots set: the line-153 write and the drop marker
+
+Implementation role, 2026-12-08 (uncommitted in the clone). Span A of a
+v2-v35 stream ([Frozen save-state layouts](#frozen-save-state-layouts-old-versions))
+is now walked tag by tag; `Ppu::read_stat_enables_state` rejects nothing.
+
+- **`opt<2>`, a DMG write on line 153 on its way** (v5-v35; value, half-dots
+  left). A DMG FF41 write lands on its own sample in this engine, so the
+  write lands at load: `stat_en` and the enables take its value (bits 3-6),
+  and the half-dot delay is dropped. No all-enabled instant is replayed: the
+  rest of the PPU, which says what is up, is read after this slot, and the
+  line's level is derived from the sources and the new enables
+  (`Ppu::stat_state_from_older`).
+- **`opt<3>`, the double-speed drop marker** (v2-v35; line, dot of the last
+  double-speed write that dropped the LYC enable): dropped. It records where
+  a past write was; this engine's line is a function of the enables, a
+  write on its way and the sources, none of which it changes.
+- **The write on its way** (`opt<5>`): v2-v25, whose earlier clock landed the
+  mode-source bits first and the LYC enable with the final value, now give
+  it the final value (one landing here); v26-v35 keep the first, which that
+  clock stored equal to the final one.
+
+Tests: `stat_engine_tests::a_line_153_dmg_write_lands_and_the_drop_marker_is_dropped`
+(v35, v18, v5 with both slots set, v4 with the marker: the enables and FF41
+read `48`), `a_v2_to_v25_write_on_its_way_lands_its_final_value` (v18: final;
+v30: first); `tests/savestate_migration.rs`
+`a_v5_to_v35_stream_with_its_optional_slots_set_loads_and_lines_up`: five
+`stat/` fixtures (v18, v27, v30, v35 ×2) with the tags patched in at 24 and
+22 bytes before the palette RAM. With the marker set the loaded machine's
+`save_state` is byte-identical to the unpatched fixture's; with the line-153
+write holding FF41's own enables it is identical too, and with another value
+FF41 reads it while FF40, FF42-FF4B line up. Red first: `Truncated` on both
+slots, and v18 landed `08` where its final value was `48`.
+
+### The STAT fuzz resynchronised
+
+Implementation role, 2026-12-08 (uncommitted in the clone). `tests/oracle.rs`
+`compare_frames` no longer stops at a window-line rise the CPU saw
+(`Rise::Diverged`). It resumes from the oracle's state at that instant: the
+end of the exempt record's step, or of the first later step that writes
+neither FF0F nor FF41 (`resume_after`; their write-commit borrow is not in a
+save state), saved by `obs_trace --save-at`, loaded here, and compared with
+the oracle tracing on from the same instant; again at each later such rise,
+to the case's last frame (`compare_stretch`). Every test that uses
+`compare_frames` gets it; only the STAT fuzz has such rises.
+
+- **Dumps after a save.** `obs_trace` refuses `--dump` with `--save-at`.
+  Saving does not change its run, so a stretch's frame is cut out of dumps
+  of the run without a save: the steps ending inside that frame's T-cycles,
+  from every frame of that run the range overlaps (`Saved::dump`, the last
+  two kept in `Dumps`).
+- **Cost.** The oracle cannot load a state, so each resync replays the
+  oracle from power-on to the instant. A stretch from a saved state first
+  looks one frame ahead (where rises are dense the next one is there), one
+  local run gives its frame line, its dump and each step's window flag
+  (`trace::trace_with`), and the fuzz's cases run on
+  `SLOPGB_ORACLE_JOBS` threads (`check_all_parallel`). Seed 5 needs about
+  1 810 resyncs on each DMG-family model and 4 350 on each CGB-family one,
+  about 3.7 CPU-hours in all here (at a host load average of 30-200); the
+  other seven seeds take about a minute together. `SLOPGB_ORACLE_MODEL=<name>` keeps one model and
+  `SLOPGB_STAT_FUZZ_FROM=<T-cycle>` starts each case from the oracle's state
+  there, so a long case can run in pieces.
+- **A second exempt shape.** Resynced, seed 2's DMG family reached a line
+  where the oracle's rise comes ahead of this tree's: line 115, WX `4F`, the
+  window starts at dot 176, WX is written `CA` at dot 200; the oracle raises
+  IF bit 1 at the bare line's dot, ahead of its own FF41 flip (which still
+  waits out the stall), and this tree keeps the rise one dot after the flip,
+  the stall running its six dots whatever WX does next
+  ([The mechanism on the die](#the-mechanism-on-the-die), items 3 and 4).
+  It is the same decision as task 5's (the rise follows the pixel counter,
+  not the oracle's window terms), so `exempt_record` takes it: IF set in the
+  oracle and clear here, set here within the next three records (six dots,
+  two to a record in double speed), with the other conditions as before.
+  The same two records differ with the oracle's state loaded at 563 636 and
+  at three later instants up to 60 dots before the rise, so it is not a
+  load artefact. Seed 2 is where it first failed; whether other seeds pass
+  through it was not counted.
+
+Coverage (frames compared per case of 60; "before": to the first rise the
+CPU saw):
+
+| Seed | DMG family (5 models) | CGB family (3 models) |
+|---|---|---|
+| 0 | 60 → 60, no exempt rise | 1 → 60, 3 resyncs |
+| 1 | 0 → 60, 16 resyncs | 1 → 60, 34 |
+| 2 | 2 → 60, 48 | 2 → 60, 21 |
+| 3 | 6 → 60, 26 | 4 → 60, 4 |
+| 4 | 9 → 60, 1 | 9 → 60, 1 |
+| 5 | 5 → 60, about 1 810 | 4 → 60, about 4 350 |
+| 6 | 3 → 60, 1 | 3 → 60, 2 |
+| 7 | 3 → 60, 1 | 60 → 60, no exempt rise |
+
+In all, 692 of 3 840 case-frames before, 3 840 after. Seeds 0-4, 6 and 7 ran
+as one test process each (`SLOPGB_STAT_FUZZ_FIRST`); seed 5 ran per model in
+pieces of 0.1-0.2 M T-cycles (from the oracle's frame boundaries and the
+resync instants of earlier pieces), each piece run until it passed the next
+piece's start; no piece differed.
+
+Results (2026-12-08, default profile, `SLOPGB_REQUIRE_ROMS=1`, target dir
+`target/statimpl`): core lib 1145 pass; gbtr 232 pass, 2 ignored, golden
+included, census 7199 rows pass (+5 demo), none baselined; mooneye 94;
+`savestate_migration` 9; every other core test target passes but
+`provenance_allowlist_is_exact` (this clone's sandbox, as before). Oracle:
+`oracle_stat_fuzz` seeds 0-7 as above; `oracle_stat_irq` (1377 ROMs) and
+`oracle_oam_dma` (451 ROMs) one process per ROM, all pass;
+`oracle_corpus`, `oracle_fuzz`, `oracle_save_state`,
+`oracle_oam_dma_save_state`, `oracle_oam_dma_fuzz`,
+`oracle_stat_irq_save_state` (per ROM), `oracle_stat_irq_save_state_line_start`
+and the three `small_items` tests pass. clippy `--all-targets -D warnings`
+and fmt clean; frontend 793 pass, 1 fails as before (the developer's
+RAM-init setting). Not run: `doc_symbols` (read-denied doc),
+`/rust-diff-review` (git is denied).
 
 ## Tasks
 

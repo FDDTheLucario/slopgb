@@ -29,7 +29,7 @@ mod sgb_hle;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use slopgb_core::CYCLES_PER_FRAME;
+use slopgb_core::{CYCLES_PER_FRAME, GameBoy};
 
 /// The corpus: both acid tests and one gambatte ROM per ported subsystem,
 /// relative to the game-boy-test-roms collection.
@@ -316,13 +316,17 @@ const STAT_FUZZ_FRAMES: u32 = 60;
 
 /// The STAT interrupt plan's fuzzer (docs/rederivation/stat-irq.md
 /// §Acceptance): [`stat_fuzz_rom`] programs on every model, against the
-/// oracle. `SLOPGB_STAT_FUZZ_FIRST=<seed>` starts the seeds there.
+/// oracle, each resynced at every window-line rise the CPU saw
+/// ([`compare_frames`]). `SLOPGB_STAT_FUZZ_FIRST=<seed>` starts the seeds
+/// there; `SLOPGB_STAT_FUZZ_FROM=<T-cycle>` starts each case from the
+/// oracle's state there (a resync instant a run printed, to go on from it).
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_stat_fuzz() {
     let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok());
     let n = env("SLOPGB_STAT_FUZZ").unwrap_or(STAT_FUZZ_PROGRAMS);
     let first = env("SLOPGB_STAT_FUZZ_FIRST").unwrap_or(0);
+    let from = env("SLOPGB_STAT_FUZZ_FROM");
     let dir = std::env::temp_dir().join(format!("slopgb-stat-fuzz-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the fuzz ROM dir");
     let roms: Vec<PathBuf> = (first..first + n)
@@ -332,10 +336,51 @@ fn oracle_stat_fuzz() {
             path
         })
         .collect();
-    check_all(roms.iter(), |rom, model| {
-        compare_frames(rom, model, STAT_FUZZ_FRAMES)
+    check_all_parallel(&roms, |rom, model| {
+        compare_frames_from(rom, model, STAT_FUZZ_FRAMES, from)
     });
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// [`check_all`] with the cases spread over `SLOPGB_ORACLE_JOBS` threads
+/// (default: the host's parallelism), for checks that keep no state between
+/// cases: a STAT fuzz case resyncs hundreds of times, each an oracle run.
+/// `SLOPGB_ORACLE_MODEL=<name>` keeps one model.
+fn check_all_parallel(roms: &[PathBuf], check: impl Fn(&Path, &str) -> Result<(), String> + Sync) {
+    let only = std::env::var("SLOPGB_ORACLE_MODEL").ok();
+    let cases: Vec<(&Path, &str)> = roms
+        .iter()
+        .flat_map(|r| trace::MODELS.map(|(m, _)| (r.as_path(), m)))
+        .filter(|(_, m)| only.as_deref().is_none_or(|o| o == *m))
+        .collect();
+    let jobs = std::env::var("SLOPGB_ORACLE_JOBS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(4, usize::from));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failed = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..jobs.clamp(1, cases.len().max(1)) {
+            s.spawn(|| {
+                while let Some(&(rom, model)) =
+                    cases.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    if let Err(e) = check(rom, model) {
+                        let line = format!("{} [{model}]: {e}", rom.display());
+                        failed.lock().unwrap().push(line);
+                    }
+                }
+            });
+        }
+    });
+    let mut failed = failed.into_inner().unwrap();
+    failed.sort();
+    assert!(
+        failed.is_empty(),
+        "{} case(s) differ from the oracle:\n{}",
+        failed.len(),
+        failed.join("\n")
+    );
 }
 
 /// A program that puts random objects in OAM, switches a CGB to double speed
@@ -529,42 +574,6 @@ fn oracle_window() {
     });
 }
 
-/// [`check_all`] on as many threads as the machine has: every ROM × model
-/// case is independent (its own oracle process and its own machine).
-fn check_all_parallel(roms: &[PathBuf], check: impl Fn(&Path, &str) -> Result<(), String> + Sync) {
-    let cases: Vec<(&PathBuf, &str)> = roms
-        .iter()
-        .flat_map(|rom| trace::MODELS.iter().map(move |(model, _)| (rom, *model)))
-        .collect();
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let failed = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|s| {
-        for _ in 0..threads {
-            s.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&(rom, model)) = cases.get(i) else {
-                        break;
-                    };
-                    if let Err(e) = check(rom, model) {
-                        let line = format!("{} [{model}]: {e}", rom.display());
-                        failed.lock().expect("no poisoned lock").push(line);
-                    }
-                }
-            });
-        }
-    });
-    let mut failed = failed.into_inner().expect("no poisoned lock");
-    failed.sort();
-    assert!(
-        failed.is_empty(),
-        "{} case(s) differ from the oracle:\n{}",
-        failed.len(),
-        failed.join("\n")
-    );
-}
-
 /// One CPU step of a local run: its closing T-cycle, whether it wrote FF46,
 /// whether it wrote FF0F or FF41, and whether FF41 or FF45.
 struct Step {
@@ -701,13 +710,18 @@ fn local_trace(
     run: trace::Run,
     state: Option<&[u8]>,
 ) -> Result<trace::Trace, String> {
+    Ok(trace::trace(&mut local_machine(rom, model, state)?, run))
+}
+
+/// A machine for `rom` on `model`, with `state` loaded if given.
+fn local_machine(rom: &Path, model: &str, state: Option<&[u8]>) -> Result<GameBoy, String> {
     let bytes = std::fs::read(rom).map_err(|e| e.to_string())?;
     let mut gb = trace::machine(bytes, trace::model(model).expect("a model name"))?;
     if let Some(state) = state {
         gb.load_state(state)
             .map_err(|e| format!("loading the oracle's state: {e:?}"))?;
     }
-    Ok(trace::trace(&mut gb, run))
+    Ok(gb)
 }
 
 /// The two traces agree; on a difference, dump the first differing frame on
@@ -717,18 +731,97 @@ fn compare(rom: &Path, model: &str) -> Result<(), String> {
 }
 
 /// [`compare`] over `frames` frames, with the window line's mode-0 rise
-/// exempt ([`window_rise`]): a frame whose only differences are exempt
-/// records is passed over, and a case whose CPU takes another path after one
-/// is compared up to that rise.
+/// exempt ([`window_rise`]). A frame whose only differences are exempt
+/// records is passed over. Where the CPU takes another path after one (a
+/// dispatch, a HALT wake or an FF0F read saw the earlier rise), the oracle's
+/// state saved just after that rise ([`resume_after`]) is loaded here and
+/// the comparison goes on against the oracle continuing from the same
+/// instant, again at each later such rise, to the case's last frame.
 fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
-    let run = trace::Run {
+    compare_frames_from(rom, model, frames, None)
+}
+
+/// [`compare_frames`], from the oracle's state saved at T-cycle `from` if
+/// given, to the end of the case's frame `frames - 1`.
+fn compare_frames_from(
+    rom: &Path,
+    model: &str,
+    frames: u32,
+    from: Option<u64>,
+) -> Result<(), String> {
+    let mut done = 0;
+    if let Some(t) = from {
+        done = oracle_from(rom, model, t, 1)?.before - 1;
+        if done >= frames {
+            return Ok(());
+        }
+    }
+    let (mut at, mut resyncs, start) = (from, 0, done);
+    let mut dumps = Dumps::default();
+    while let Some((frame, resume)) = compare_stretch(rom, model, at, frames - done, &mut dumps)? {
+        if resyncs == 0 {
+            eprintln!(
+                "{} [{model}]: without a resync compared to frame {} of {frames}",
+                rom.display(),
+                done + frame
+            );
+        }
+        (at, done, resyncs) = (Some(resume), done + frame, resyncs + 1);
+    }
+    if resyncs > 0 {
+        eprintln!(
+            "{} [{model}]: frames {start} to {} compared, {resyncs} resyncs",
+            rom.display(),
+            frames - 1
+        );
+    }
+    Ok(())
+}
+
+fn run_of(frames: u32, dump: Option<u32>) -> trace::Run {
+    trace::Run {
         frames,
-        dump: None,
+        dump,
         save_at: None,
         sgb: false,
+    }
+}
+
+/// One stretch of [`compare_frames`]: `frames` frames from power-on (`at`
+/// `None`), or from the oracle's state saved at T-cycle `at`, loaded here.
+/// `Some((frame, resume))` when the CPU took another path after an exempt
+/// rise in the stretch's frame `frame`: the next stretch starts at `resume`.
+/// A stretch from a saved state looks at its first frame alone first: where
+/// exempt rises are dense the next one is there, and the oracle's run is then
+/// one frame past the save instead of the case's remaining frames.
+fn compare_stretch(
+    rom: &Path,
+    model: &str,
+    at: Option<u64>,
+    frames: u32,
+    dumps: &mut Dumps,
+) -> Result<Option<(u32, u64)>, String> {
+    if at.is_some() && frames > 1 {
+        let ahead = compare_stretch(rom, model, at, 1, dumps)?;
+        if ahead.is_some() {
+            return Ok(ahead);
+        }
+    }
+    let saved = at.map(|t| oracle_from(rom, model, t, frames)).transpose()?;
+    let state = saved.as_ref().map(|s| &s.state[..]);
+    let theirs = match &saved {
+        None => oracle_trace(rom, model, frames, &[])?,
+        Some(s) => s.lines.clone(),
     };
-    let ours = local_trace(rom, model, run, None)?.lines;
-    let theirs = oracle_trace(rom, model, frames, &[])?;
+    // A one-frame stretch dumps that frame on its one run.
+    let dump_first = (frames == 1).then_some(0);
+    let (first_run, first_windows) = local_windows(rom, model, run_of(frames, dump_first), state)?;
+    let ours: Vec<String> = first_run
+        .iter()
+        .filter(|l| !l.starts_with("S ") && !l.starts_with("M "))
+        .cloned()
+        .collect();
+    let loaded = at.map_or(String::new(), |t| format!("from the state at {t}: "));
     let mut from = 0;
     while let Some(i) = first_diff(&ours[from..], &theirs[from..]).map(|i| i + from) {
         let first = describe(&ours, &theirs, i);
@@ -736,23 +829,25 @@ fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
             return Err(first);
         }
         let frame = ours[..i].iter().filter(|l| l.starts_with("F ")).count() as u32;
-        let dump = frame.to_string();
-        let ours = local_trace(
-            rom,
-            model,
-            trace::Run {
-                dump: Some(frame),
-                ..run
-            },
-            None,
-        )?
-        .lines;
-        let theirs = oracle_trace(rom, model, frames, &["--dump", &dump])?;
+        let (ours, windows) = if dump_first == Some(frame) {
+            (first_run.clone(), first_windows.clone())
+        } else {
+            local_windows(rom, model, run_of(frame + 1, Some(frame)), state)?
+        };
+        let theirs = match &saved {
+            None => {
+                let run = dumps.natural(rom, model, frame)?;
+                let f_lines = run.iter().enumerate().filter(|(_, l)| l.starts_with("F "));
+                let last = f_lines.map(|(i, _)| i).nth(frame as usize);
+                run[..=last.unwrap_or(run.len() - 1)].to_vec()
+            }
+            Some(s) => s.dump(rom, model, frame, dumps)?,
+        };
         let (rise, lines) = window_rise(&ours, &theirs);
-        if rise == Rise::Other || !window_lines(rom, model, &lines)? {
+        if rise == Rise::Other || !window_lines(&windows, &lines) {
             return Err(match first_diff(&ours, &theirs) {
-                Some(j) => format!("frame {frame}: {}", describe(&ours, &theirs, j)),
-                None => format!("frame {frame}: {first} (the dumped runs agree)"),
+                Some(j) => format!("{loaded}frame {frame}: {}", describe(&ours, &theirs, j)),
+                None => format!("{loaded}frame {frame}: {first} (the dumped runs agree)"),
             });
         }
         let how = if rise == Rise::Diverged {
@@ -761,15 +856,32 @@ fn compare_frames(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
             "nothing else differs"
         };
         eprintln!(
-            "{} [{model}]: frame {frame}: window-line mode-0 rise exempt ({how})",
+            "{} [{model}]: {loaded}frame {frame}: window-line mode-0 rise exempt ({how})",
             rom.display()
         );
         if rise == Rise::Diverged {
-            return Ok(());
+            return Ok(Some((frame, resume_after(&theirs, lines[0].0))));
         }
         from = i + 1;
     }
-    Ok(())
+    Ok(None)
+}
+
+/// Where the comparison resumes after an exempt rise that the CPU saw, in
+/// the step ending at T-cycle `cycles`: the end of that step in the oracle's
+/// dump `theirs`, or of the first later step that writes neither FF0F nor
+/// FF41 (their one-dot write-commit borrow is not in a save state:
+/// [`oracle_oam_dma_save_state`]).
+fn resume_after(theirs: &[String], cycles: u64) -> u64 {
+    let writes = |m: &[&str]| {
+        m.iter()
+            .any(|l| l.contains(" w FF0F ") || l.contains(" w FF41 "))
+    };
+    steps_of(theirs)
+        .iter()
+        .map(|(s, m)| (step_cycles(s), m))
+        .find(|(end, m)| *end >= cycles && !writes(m))
+        .map_or(cycles, |(end, _)| end)
 }
 
 /// Where the two traces of `run` first differ: the frame (counting `F`
@@ -833,17 +945,25 @@ enum Rise {
 /// (`window/m2int_wxA5_m0irq_{1,2}` [dmg08, cgb04c] bracket it to dots
 /// 257..260 with plain reads). On a DMG line whose started window an LCDC.5
 /// clear aborted, the rise is two dots ahead of the oracle's (no row reads
-/// it; `Ppu::rise_projection`). A record is exempt when it is that rise: IF
-/// differs only in bit 1, set here and clear in the oracle, which sets it on
-/// its next record; FF41 has the mode-0 source enabled (bit 3); LY is a
-/// visible line; an FF0F read in it differs only in that bit; and the window
-/// started on that line ([`window_lines`] checks the `(cycles, LY)` of each
-/// exempt record's step, returned here).
+/// it; `Ppu::rise_projection`). Where WX is written past the line's end after
+/// the window started (STAT fuzz seed 2, DMG family, line 115: WX `4F` then
+/// `CA` in mode 3), the oracle's rise comes at the bare line's dot, ahead of
+/// its own FF41 flip, which still waits out the stall; here it stays with
+/// the flip (the stall, once started, runs its six dots whatever WX does
+/// next: the Analysis, "The mechanism on the die", items 3 and 4). A record
+/// is exempt when it is that rise: IF differs only in bit 1; set here and
+/// clear in the oracle, which sets it on its next record, or set in the
+/// oracle and clear here, set here within the next three records (six dots
+/// at two dots a record in double speed); FF41 has the mode-0 source enabled
+/// (bit 3); LY is a visible line; an FF0F read in it differs only in that
+/// bit; and the window started on that line ([`window_lines`] checks the
+/// `(cycles, LY)` of each exempt record's step, returned here).
 ///
 /// Lines are grouped by step, each step's M-cycles before its CPU state (the
 /// dump prints the state first).
 fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64, u8)>) {
     let (a, b) = (steps_of(ours), steps_of(theirs));
+    let ours_m: Vec<&str> = a.iter().flat_map(|s| s.1.iter().copied()).collect();
     let oracle_m: Vec<&str> = b.iter().flat_map(|s| s.1.iter().copied()).collect();
     let mut lines = Vec::new();
     let mut m_index = 0;
@@ -853,7 +973,7 @@ fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64, u8)>) {
             if ma == mb {
                 continue;
             }
-            match exempt_record(ma, mb, oracle_m.get(m_index).copied()) {
+            match exempt_record(&ours_m, &oracle_m, m_index - 1) {
                 Some(ly) => lines.push((step_cycles(sa.0), ly)),
                 None => return (rise_after(&lines), lines),
             }
@@ -920,8 +1040,8 @@ fn step_cycles(s: &str) -> u64 {
     u64::from_le_bytes(std::array::from_fn(|k| byte(17 + k)))
 }
 
-/// The LY of an exempt record (see [`window_rise`]), or `None`.
-fn exempt_record(ours: &str, theirs: &str, oracle_next: Option<&str>) -> Option<u8> {
+/// The LY of record `i` when it is exempt (see [`window_rise`]), or `None`.
+fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<u8> {
     let parse = |l: &str| -> Option<(Vec<u8>, String, u8)> {
         let mut f = l.split(' ').skip(1);
         let reads = f.next()?;
@@ -934,67 +1054,196 @@ fn exempt_record(ours: &str, theirs: &str, oracle_next: Option<&str>) -> Option<
     };
     // MCYCLE_READS: DIV, TIMA, IF, STAT, LY, ...
     let (if_, stat, ly) = (2, 3, 4);
-    let (ra, aa, va) = parse(ours)?;
-    let (rb, ab, vb) = parse(theirs)?;
-    let (rn, ..) = parse(oracle_next?)?;
-    let others_agree = (0..ra.len()).all(|i| i == if_ || ra[i] == rb[i]);
+    let (ra, aa, va) = parse(ours[i])?;
+    let (rb, ab, vb) = parse(theirs[i])?;
+    let set_in = |l: Option<&&str>| {
+        l.and_then(|l| parse(l))
+            .is_some_and(|(r, ..)| r[if_] & 0x02 != 0)
+    };
+    let others_agree = (0..ra.len()).all(|k| k == if_ || ra[k] == rb[k]);
     let ff0f_read = aa == "r FF0F";
-    let access_agrees = aa == ab && (va == vb || (ff0f_read && va ^ vb == 0x02 && va & 0x02 != 0));
-    let rise = ra[if_] ^ rb[if_] == 0x02 && ra[if_] & 0x02 != 0 && rn[if_] & 0x02 != 0;
+    let access_agrees = aa == ab && (va == vb || (ff0f_read && va ^ vb == 0x02));
+    let rise = ra[if_] ^ rb[if_] == 0x02
+        && if ra[if_] & 0x02 != 0 {
+            set_in(theirs.get(i + 1))
+        } else {
+            (i + 1..=i + 3).any(|k| set_in(ours.get(k)))
+        };
     (others_agree && access_agrees && rise && ra[stat] & 0x08 != 0 && ra[ly] <= 143)
         .then_some(ra[ly])
 }
 
 /// Whether, at the end of each step `(cycles, LY)`, the PPU is still on that
 /// line and a window started on it (`GameBoy::ppu_window_started`): one run
-/// of `rom` on `model` in process.
-fn window_lines(rom: &Path, model: &str, at: &[(u64, u8)]) -> Result<bool, String> {
-    let bytes = std::fs::read(rom).map_err(|e| e.to_string())?;
-    let mut gb = trace::machine(bytes, trace::model(model).expect("a model name"))?;
-    for &(cycles, ly) in at {
-        while gb.cycles() < cycles {
-            gb.step();
-        }
-        if gb.cycles() != cycles || gb.ppu_scan_pos().0 != ly || !gb.ppu_window_started() {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+/// of `rom` on `model` in process, from `state` if given.
+fn window_lines(windows: &[Window], at: &[(u64, u8)]) -> bool {
+    at.iter().all(|&(cycles, ly)| {
+        windows
+            .binary_search_by_key(&cycles, |w| w.0)
+            .is_ok_and(|i| windows[i].1 == ly && windows[i].2)
+    })
+}
+
+/// After a step: its closing T-cycle, LY and whether a window started on
+/// that line (`GameBoy::ppu_window_started`).
+type Window = (u64, u8, bool);
+
+/// [`local_trace`]'s lines with each step's [`Window`].
+fn local_windows(
+    rom: &Path,
+    model: &str,
+    run: trace::Run,
+    state: Option<&[u8]>,
+) -> Result<(Vec<String>, Vec<Window>), String> {
+    let mut gb = local_machine(rom, model, state)?;
+    let mut windows = Vec::new();
+    let lines = trace::trace_with(&mut gb, run, |gb| {
+        windows.push((gb.cycles(), gb.ppu_scan_pos().0, gb.ppu_window_started()));
+    })
+    .lines;
+    Ok((lines, windows))
 }
 
 /// The oracle saves at T-cycle `at`; the state loaded here must then trace
 /// like the oracle continuing from the same instant.
 fn compare_after_load(rom: &Path, model: &str, at: u64, frames: u32) -> Result<(), String> {
+    let saved = oracle_from(rom, model, at, frames)?;
+    let after = saved.lines;
+    let ours = local_trace(rom, model, run_of(frames, None), Some(&saved.state))?.lines;
+    match first_diff(&ours, &after) {
+        None => Ok(()),
+        Some(i) => Err(format!(
+            "save {} after loading at {at}: {}",
+            saved.at,
+            describe(&ours, &after, i)
+        )),
+    }
+}
+
+/// The oracle's run on from a state it saved.
+struct Saved {
+    /// The header, then the lines after the `save` line.
+    lines: Vec<String>,
+    state: Vec<u8>,
+    /// The T-cycle it saved at.
+    at: u64,
+    /// The `F` lines before the save.
+    before: u32,
+}
+
+/// The oracle saving its state at the first step boundary at or past T-cycle
+/// `at`, and tracing `frames` frames on.
+fn oracle_from(rom: &Path, model: &str, at: u64, frames: u32) -> Result<Saved, String> {
     let file = std::env::temp_dir().join(format!(
-        "slopgb-oracle-{}-{model}-{at}.state",
-        std::process::id()
+        "slopgb-oracle-{}-{}-{model}-{at}.state",
+        std::process::id(),
+        rom.file_stem().unwrap_or_default().to_string_lossy()
     ));
     let file_arg = file.to_string_lossy().into_owned();
     let at_arg = at.to_string();
     let theirs = oracle_trace(rom, model, frames, &["--save-at", &at_arg, &file_arg])?;
     let state = std::fs::read(&file).map_err(|e| format!("{file_arg}: {e}"));
     let _ = std::fs::remove_file(&file);
-    let state = state?;
     let saved = theirs
         .iter()
         .position(|l| l.starts_with("save "))
         .ok_or("the oracle printed no save line")?;
-    let mut after = vec![theirs[0].clone()];
-    after.extend_from_slice(&theirs[saved + 1..]);
-    let run = trace::Run {
-        frames,
-        dump: None,
-        save_at: None,
-        sgb: false,
-    };
-    let ours = local_trace(rom, model, run, Some(&state))?.lines;
-    match first_diff(&ours, &after) {
-        None => Ok(()),
-        Some(i) => Err(format!(
-            "{} after loading at {at}: {}",
-            theirs[saved],
-            describe(&ours, &after, i)
-        )),
+    let mut lines = vec![theirs[0].clone()];
+    lines.extend_from_slice(&theirs[saved + 1..]);
+    Ok(Saved {
+        lines,
+        state: state?,
+        at: theirs[saved][5..].parse().map_err(|_| "a bad save line")?,
+        before: theirs[..saved]
+            .iter()
+            .filter(|l| l.starts_with("F "))
+            .count() as u32,
+    })
+}
+
+/// The T-cycle count an `F` line ends its frame on.
+fn frame_cycles(f: &str) -> u64 {
+    f.split(' ')
+        .nth(2)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0)
+}
+
+impl Saved {
+    /// Frame `frame` after the save, dumped as `--dump` prints it. The oracle
+    /// takes no `--dump` with `--save-at`, and saving does not change its run,
+    /// so the steps come from dumps of its run without a save: those ending
+    /// inside the frame's T-cycles, out of each frame of that run the range
+    /// overlaps (with the LCD on, the frame `before - 1 + frame` alone: a
+    /// save cuts one frame in two and the rest keep their ends).
+    fn dump(
+        &self,
+        rom: &Path,
+        model: &str,
+        frame: u32,
+        dumps: &mut Dumps,
+    ) -> Result<Vec<String>, String> {
+        let f_lines: Vec<&String> = self.lines.iter().filter(|l| l.starts_with("F ")).collect();
+        let end = frame_cycles(f_lines[frame as usize]);
+        let start = frame
+            .checked_sub(1)
+            .map_or(self.at, |f| frame_cycles(f_lines[f as usize]));
+        let guess = self.before - 1 + frame;
+        let whole = frame_ends(dumps.natural(rom, model, guess)?);
+        if whole.last().is_none_or(|&e| e < end) {
+            return Err(format!("the oracle's frames end before T-cycle {end}"));
+        }
+        let mut out = vec![trace::header()];
+        for (k, &e) in whole.iter().enumerate() {
+            let s = k.checked_sub(1).map_or(0, |p| whole[p]);
+            if e <= start || s >= end {
+                continue;
+            }
+            let mut keep = false;
+            for l in dumps.natural(rom, model, k as u32)? {
+                if l.starts_with("S ") {
+                    keep = (start + 1..=end).contains(&step_cycles(l));
+                }
+                if keep && (l.starts_with("S ") || l.starts_with("M ")) {
+                    out.push(l.clone());
+                }
+            }
+        }
+        out.push(f_lines[frame as usize].clone());
+        Ok(out)
+    }
+}
+
+/// The T-cycle each `F` line of `lines` ends its frame on.
+fn frame_ends(lines: &[String]) -> Vec<u64> {
+    lines
+        .iter()
+        .filter(|l| l.starts_with("F "))
+        .map(|l| frame_cycles(l))
+        .collect()
+}
+
+/// The oracle's dumps of frames of its run from power-on, the last two kept:
+/// a case's stretches move forward through them.
+#[derive(Default)]
+struct Dumps(Vec<(u32, Vec<String>)>);
+
+impl Dumps {
+    /// Frame `k` dumped, with the frames up to `k + 1` (their ends place a
+    /// saved stretch's frame: [`Saved::dump`]).
+    fn natural(&mut self, rom: &Path, model: &str, k: u32) -> Result<&[String], String> {
+        let i = match self.0.iter().position(|(f, _)| *f == k) {
+            Some(i) => i,
+            None => {
+                let run = oracle_trace(rom, model, k + 2, &["--dump", &k.to_string()])?;
+                if self.0.len() == 2 {
+                    self.0.remove(0);
+                }
+                self.0.push((k, run));
+                self.0.len() - 1
+            }
+        };
+        Ok(&self.0[i].1)
     }
 }
 

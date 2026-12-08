@@ -86,6 +86,12 @@ pub fn header() -> String {
 
 /// Trace `gb` as `run` says.
 pub fn trace(gb: &mut GameBoy, run: Run) -> Trace {
+    trace_with(gb, run, |_| {})
+}
+
+/// [`trace`], showing `after_step` the machine after each step (the trace
+/// itself is the same).
+pub fn trace_with(gb: &mut GameBoy, run: Run, mut after_step: impl FnMut(&GameBoy)) -> Trace {
     gb.set_mcycle_trace(Some(MCYCLE_READS.to_vec()));
     let mut lines = vec![header()];
     if run.sgb {
@@ -103,6 +109,7 @@ pub fn trace(gb: &mut GameBoy, run: Run) -> Trace {
         let mut cut = false;
         while gb.frame_count() != target && gb.cycles() < deadline && !cut {
             gb.step();
+            after_step(gb);
             let mc = gb.take_mcycle_trace();
             let st = step_record(gb);
             steps.write(st);

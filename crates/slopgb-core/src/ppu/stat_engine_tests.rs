@@ -266,6 +266,48 @@ fn a_v2_to_v35_write_on_its_way_is_read() {
 }
 
 #[test]
+fn a_v2_to_v25_write_on_its_way_lands_its_final_value() {
+    // Frozen layout, span A: v2-v25's earlier clock landed a write first
+    // with its old LYC enable, then whole; one landing takes the final
+    // value. From v26 both bytes hold the written value: the first is read.
+    for (version, first, last, want) in [(18, 0x08, 0x48, 0x48), (30, 0x48, 0x08, 0x48)] {
+        let mut p = on(Model::Cgb, false);
+        run_to(&mut p, 5, 100);
+        let mut bytes = vec![0x00, 0x01, first, last, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00];
+        bytes.extend_from_slice(&[0; 7 + 4]);
+        load_old(&mut p, version, &bytes);
+        p.tick();
+        assert_eq!(p.stat_enables(), want, "v{version}");
+    }
+}
+
+#[test]
+fn a_line_153_dmg_write_lands_and_the_drop_marker_is_dropped() {
+    // Frozen layout, span A: from v5, after the write on its way, `opt<2>` a
+    // DMG write on line 153 the earlier clock landed two half-dots late
+    // (value, half-dots left); after the mode byte, `opt<3>` the line and
+    // dot of the last double-speed write that dropped the LYC enable (v2-v35).
+    for (version, line_153, line_hole) in
+        [(35, true, 4), (18, true, 4), (5, true, 6), (4, false, 6)]
+    {
+        let mut p = on(Model::Dmg, false);
+        p.write(0xFF41, 0x08);
+        run_to(&mut p, 153, 100);
+        let mut bytes = vec![0x08, 0x00];
+        if line_153 {
+            bytes.extend_from_slice(&[0x01, 0x48, 0x02]);
+        }
+        bytes.extend_from_slice(&[0x03, 0x01, 0x99, 0x23, 0x01]);
+        bytes.extend_from_slice(&[0; 7]);
+        bytes.extend(std::iter::repeat_n(0, line_hole));
+        load_old(&mut p, version, &bytes);
+        let want = if line_153 { 0x48 } else { 0x08 };
+        assert_eq!(p.stat_enables(), want, "v{version}: the line's enables");
+        assert_eq!(p.read(0xFF41) & 0x78, want, "v{version}: FF41");
+    }
+}
+
+#[test]
 fn a_v29_to_v35_lcd_off_state_keeps_its_lyc_register() {
     // v29-v35 with the LCD off: the line hole's third and fourth bytes hold
     // the level and the stopped register, which FF41 bit 2 reads. With no

@@ -334,6 +334,73 @@ fn stat_engine_fixtures_load_as_their_old_builds_did() {
     assert!(checked > 0, "no fixtures in {}", dir.display());
 }
 
+/// `state` with the option whose tag byte is at `tag` set, `payload` after it.
+fn set_option(state: &[u8], tag: usize, payload: &[u8]) -> Vec<u8> {
+    assert_eq!(state[tag], 0, "the fixture's tag at {tag} is clear");
+    let mut s = state.to_vec();
+    s[tag] = 1;
+    s.splice(tag + 1..tag + 1, payload.iter().copied());
+    s
+}
+
+#[test]
+fn a_v5_to_v35_stream_with_its_optional_slots_set_loads_and_lines_up() {
+    // Span A of v5-v35 ends with: the CGB write on its way, `opt<2>` a DMG
+    // write on line 153 (value, half-dots left), the mode byte, `opt<3>` the
+    // line and dot of a double-speed write that dropped the LYC enable, seven
+    // bytes, then SCY to OCPS and the palette RAM (`docs/rederivation/
+    // stat-irq.md`, frozen layouts). The tags sit 24 and 22 bytes before the
+    // palettes; these builds wrote both clear, so they are set here.
+    let dir = Path::new(FIXTURES).join("stat");
+    let scenarios = stat::scenarios();
+    for name in [
+        "v18-ff41_pending",
+        "v27-lcdoff_nomatch",
+        "v30-lcdoff_match",
+        "v35-lcdoff_nomatch",
+        "v35-hblank_ds",
+    ] {
+        let path = dir.join(format!("{name}.slz"));
+        let txt = std::fs::read_to_string(path.with_extension("txt")).unwrap();
+        let sc = scenarios
+            .iter()
+            .find(|s| s.name == value(&txt, "scenario"))
+            .unwrap();
+        let state = unpack(&std::fs::read(&path).unwrap());
+        let pal: usize = value(&txt, "pal_at").parse().unwrap();
+        let io = value(&txt, "io_ff00");
+        let io = |port: usize| u8::from_str_radix(&io[port * 2..port * 2 + 2], 16).unwrap();
+        assert_eq!(state[pal - 14], io(0x42), "{name}: SCY 14 bytes before");
+        let load = |bytes: &[u8]| {
+            let mut gb = GameBoy::new(sc.model, (sc.rom)()).unwrap();
+            gb.load_state(bytes)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            gb
+        };
+        let base = load(&state).save_state();
+        // The drop marker: nothing of it is kept.
+        let marked = set_option(&state, pal - 22, &[0x99, 0x23, 0x01]);
+        assert!(load(&marked).save_state() == base, "{name}: opt<3>");
+        if value(&txt, "scenario") == "ff41_pending" {
+            continue; // a DMG write and a CGB write on its way never meet
+        }
+        // The line-153 DMG write lands at once: FF41 and the line take it.
+        let stat_en = io(0x41) & 0x78;
+        let same = set_option(&marked, pal - 24, &[stat_en, 2]);
+        assert!(
+            load(&same).save_state() == base,
+            "{name}: opt<2>, same value"
+        );
+        let other = set_option(&marked, pal - 24, &[stat_en ^ 0x40, 2]);
+        let gb = load(&other);
+        assert_eq!(gb.debug_read(0xFF41) & 0x78, stat_en ^ 0x40, "{name}");
+        for port in [0x40, 0x42, 0x43, 0x45, 0x47, 0x48, 0x49, 0x4A, 0x4B] {
+            let read = gb.debug_read(0xFF00 | port as u16);
+            assert_eq!(read, io(port), "{name}: opt<2>, FF{port:02X}");
+        }
+    }
+}
+
 #[test]
 fn fixtures_cover_every_older_version() {
     let have: Vec<(u16, Model)> = fixtures().iter().map(|f| (f.version, f.model)).collect();

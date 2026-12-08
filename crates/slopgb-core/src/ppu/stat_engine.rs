@@ -316,13 +316,16 @@ impl Ppu {
     }
 
     /// Reads what [`Self::write_stat_enables_state`] wrote, for every stream
-    /// version the loader accepts, retired slots of older versions included.
+    /// version the loader accepts, retired slots of older versions included
+    /// (`docs/rederivation/stat-irq.md`, "Frozen save-state layouts", span A).
     ///
-    /// v2-v38 hold the same enables and write, the write followed by retired
-    /// bytes (one from v36, four before; 0 in every state seen: it lands on
-    /// the next dot). After it, v36-v38 hold a retired mode byte; v2-v35
-    /// retired slots: from v5 an optional one, a mode byte, another optional
-    /// one and seven bytes. v1 has no slot: nothing is on its way. With
+    /// v2-v38 hold the same enables and write. The write's payload: v39 the
+    /// value; v36-v38 the value and the dots elapsed (0 at every instruction
+    /// boundary: it lands on the next dot); v2-v35 the value it lands first,
+    /// the final value, the level and mode source at the write and the dots
+    /// elapsed. After it, v36-v38 hold a retired mode byte; v2-v35 from v5 a
+    /// DMG write on line 153, a mode byte, a double-speed drop marker and
+    /// seven retired bytes. v1 has no slot: nothing is on its way. With
     /// nothing on its way the enables are `stat_en`, as here, whatever an
     /// older stream stored.
     pub(super) fn read_stat_enables_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -334,15 +337,21 @@ impl Ppu {
             return Ok(());
         }
         e.enables = r.u8()?;
-        let retired = match version {
-            39.. => 0,
-            36..=38 => 1,
-            _ => 4,
-        };
         e.landing = r.read_opt(|r| {
-            let v = r.u8()?;
-            r.skip(retired)?;
-            Ok(v)
+            let first = r.u8()?;
+            match version {
+                39.. => Ok(first),
+                36..=38 => r.skip(1).map(|()| first),
+                // The derived clock (v26-v35) stored the written value twice.
+                26..=35 => r.skip(4).map(|()| first),
+                // The earlier clock (v2-v25) landed the mode-source bits
+                // first with the old LYC enable, then the whole value; one
+                // landing here takes the whole value.
+                _ => {
+                    let last = r.u8()?;
+                    r.skip(3).map(|()| last)
+                }
+            }
         })?;
         if version < 39 && e.landing.is_none() {
             e.enables = self.stat_en;
@@ -352,10 +361,26 @@ impl Ppu {
             36..=38 => r.skip(1)?,
             _ => {
                 if version >= 5 {
-                    skip_empty_slot(r)?;
+                    // A DMG write on line 153 that the earlier clock landed
+                    // two half-dots late (value, half-dots left). A DMG write
+                    // lands on its own sample here, so FF41 and the line take
+                    // it now and the delay has no counterpart.
+                    let line_153 = r.read_opt(|r| {
+                        let v = r.u8()?;
+                        r.skip(1).map(|()| v & STAT_SRC_ALL)
+                    })?;
+                    if let Some(v) = line_153 {
+                        self.stat_en = v;
+                        self.stat_engine.enables = v;
+                    }
                 }
                 r.skip(1)?;
-                skip_empty_slot(r)?;
+                // The line (`u8`) and dot (`u16`) of the last double-speed
+                // write that dropped the LYC enable: a record of a past write
+                // for the earlier clock. This engine's line depends only on
+                // the enables, a write on its way and the sources, so it is
+                // dropped.
+                r.read_opt(|r| r.skip(3))?;
                 r.skip(7)?;
             }
         }
@@ -430,16 +455,6 @@ impl Ppu {
         }
         self.stat_engine.high = self.stat_sources_now() & self.stat_engine.enables != 0;
     }
-}
-
-/// A retired optional slot of a v2-v35 stream, empty in every state seen.
-/// Its payload's width is not in this reader's evidence, so a set tag is
-/// rejected rather than read shifted.
-fn skip_empty_slot(r: &mut Reader<'_>) -> Result<(), StateError> {
-    if r.bool()? {
-        return Err(StateError::Truncated);
-    }
-    Ok(())
 }
 
 #[cfg(test)]
