@@ -146,8 +146,10 @@ sources (gambatte `test/hwtests/dma/`, SameSuite `dma/`, mealybug
 `src/dma/`), [line-start-timeline.md](../hardware-state/line-start-timeline.md)
 and oracle runs. It covers the registers, the copy, where a block takes the
 bus, and the HBlank request with the CPU running and with the LCD off. The
-request rule under HALT and STOP is task 2 (fable recommended) and is left
-open: [Open: HALT and STOP](#open-halt-and-stop).
+request rule under HALT and STOP, the clock the request latch runs on and
+the LCD-off decision are in [Analysis: task 2](#analysis-task-2), written
+after the rest; where the two differ the analysis holds
+([its corrections](#8-corrections-to-the-sections-above)).
 
 **Conventions.** Instants are the line clock `p` of the timeline: dots from
 the LY change, each M-cycle placed at its read sample (aligned single speed
@@ -161,9 +163,11 @@ M-cycle reading a changed LY after an odd LY (that M-cycle samples at the
 grid's phase). The rows, with every arm, cancel, block and result read placed
 on that clock: [rows.tsv](vram-dma/rows.tsv) (235 rows),
 [mealybug-hdma_timing.tsv](vram-dma/mealybug-hdma_timing.tsv) (the 48
-sub-tests of the one ROM verified on CGB and AGB hardware), and
-[oracle-probes.tsv](vram-dma/oracle-probes.tsv) (six probe programs for the
-oracle-only cells).
+sub-tests of the one ROM verified on CGB and AGB hardware),
+[oracle-probes.tsv](vram-dma/oracle-probes.tsv) (probe programs for the
+oracle-only cells; the last six are task 2's), and
+[halt-stop-rows.tsv](vram-dma/halt-stop-rows.tsv) (the 126 HALT and STOP
+rows, task 2).
 
 ### Mechanism
 
@@ -203,9 +207,10 @@ counter `L` and a stopped bit `S`.
 | HBlank transfer active | 0 | cancel: inactive, `S = 1`, `L` = written low 7 bits; a request already latched is still served; no general-purpose transfer starts | `hdma_late_disable_{1,2}` (the cancel at `_1` copies nothing, the one at `_2` lets the latched block land); SameSuite `hdma_lcd_off`, `hdma_mode0` (`$80` after writing `$00` with three blocks left); non-zero low bits: oracle only (`$05` reads back `$85`) |
 | HBlank transfer active | 1 | `L` = written, stays active, no request | `hdma_late_length_1` (`$81` rewritten to `$80` before the first block: one block, not two); "no request": oracle only |
 
-The carry stop sets `S` too: the oracle reads `$80` OR `L` after an HBlank
-block (`L` already decremented) and `$FF` after a general-purpose transfer
-(oracle only, probe `overflow`).
+The carry stop sets `S` too: the oracle reads `$80` OR `L`, `L` counted down
+once per copied block, after an HBlank block and after a general-purpose
+transfer alike (oracle only, probe `overflow`; a transfer whose last block
+carries reads `$FF` as any complete one).
 
 **3. Source bus.** Source bytes are read through the cartridge bus and WRAM,
 with the banks current at the read (`hdma_late_wrambank_{1,2}`: an SVBK
@@ -278,9 +283,10 @@ of `A AND H`:
 - `T`: SS `p (256, 257] + SCX&7`, DS `(255, 256] + SCX&7` (bare lines).
 - `E`: the last sample that still sees `H` is `p = 454` SS and `455` DS;
   `H` falls in `(454, 455]` SS, `(455, 456]` DS.
-- The edge is taken at each M-cycle's sample, once before that M-cycle's
-  FF55 write takes effect and once after it. A latched request stays latched
-  until a block serves it; a cancel does not remove it.
+- The edge is taken once per M-cycle, at its start, after an FF55 write
+  that committed there ([Analysis: task 2](#analysis-task-2), section 2). A
+  latched request stays latched until a block serves it; a cancel does not
+  remove it.
 
 What follows, row by row: an arming write between `T` and `E` is served at
 the next fetch (`hdma_late_enable{,_ds}{,_lcdoffset*}_1`, SameSuite
@@ -302,21 +308,15 @@ read. Past the result read three rows go on with the LCD back on
 (`hdma_disable_display_2`, `hdma_disabled_display_2`, SameSuite
 `gdma_addr_mask`), where the oracle does what section 7 lists.
 
-**Hardware reading of `T` and `E`.** `T` is one dot after the mode-0 STAT
-interrupt rise at both speeds (the timeline: SS `(255, 256] + SCX`, DS
-`(254, 255] + SCX`), so it is one PPU dot at both: in the interrupt-rise
-class, not the class of the visible mode-0 flip: two dots after FF41 first
-reads mode 0 in single speed, one in double speed. `E` in sample terms is not one PPU dot at both
-speeds. If the FF55 write and the fetch's bus grant act half an M-cycle after
-the sample, where the timeline's D3 lands CGB writes (SS `(1, 2]`, DS
-`(0, 1]`), both are: `E` becomes `p (455, 457]` at both speeds, the line
-boundary, and `T` the PPU dot `(255, 256]`. The rows bracket only the
-sample-gauge constants above. Of the two gauges, that one fits the
-structure better (a level that ends with the line and starts at a fixed PPU
-dot); the implementation needs only the sample comparisons. On lines whose
+**Hardware reading of `T` and `E`.** `T` and `E` are sample comparisons:
+`T` is a fetch's sample, `E` a write's. Taken at the M-cycle boundary the
+latch is clocked on, they are one instant each at both speeds: the level
+rises at `p (254, 255] + SCX`, where FF41 starts reading mode 0, and falls
+at `p (0, 1]` of the next line
+([Analysis: task 2](#analysis-task-2), section 1, with the rows on both
+sides). The implementation needs only the sample comparisons. On lines whose
 mode 3 objects or the window lengthen, no row has a transfer. The hypothesis
-is that `T` stays one dot after that line's mode-0 interrupt rise (oracle
-only).
+is that the rise stays on that line's mode-0 reading (oracle only).
 
 **7. Where the edge rule and the oracle part (oracle only, LCD off).** The
 rows stop before the LCD comes back on, and the oracle keeps more state than
@@ -329,11 +329,12 @@ section 6:
 | block taken inside `H`, then LCD off inside the same HBlank | no edge (`H` stays 1): no block | one more block at once | `hblank_lcdoff` |
 
 The last two are a state that section 6's single edge does not have: an
-active transfer armed with the LCD on that the LCD-off write serves once,
-unconditionally, then freezes. G8 runs the fuzzer over FF40 and FF55 and
-will meet both. Either the implementation keeps that state, or the
-difference is recorded as a finding (README, Acceptance gate). No hardware
-row decides between the two. Deciding is task 2's.
+active transfer that the LCD-off write serves once, unconditionally, then
+freezes. G8 runs the fuzzer over FF40 and FF55 and will meet both. No
+hardware row decides between the two. Decided in
+[Analysis: task 2](#analysis-task-2), section 5: the implementation
+reproduces the oracle with one rule on the LCD-off write and no extra
+state.
 
 ### Constants
 
@@ -387,7 +388,7 @@ row decides between the two. Deciding is task 2's.
 | invalid sources other than HRAM | `$FF` for `8000-9FFF`, `E000-FFFF`; the last cartridge-bus byte for a RAM-less `A000` (probe `sources`) | a CGB run of the probe: one-block transfers from echo RAM, `FEA0`, `FF00`, VRAM, OAM, read back |
 | cancel with non-zero low bits | `$80` OR the written bits (probe `cancel`) | a CGB read of FF55 after cancelling with `$05` |
 | bit-7 rewrite of an active transfer inside `H` | no request | a CGB rewrite inside the HBlank whose block was taken, VRAM read back |
-| destination carry: stall and FF55 | stall stops after the carrying block; FF55 `$80` OR `L` (HBlank), `$FF` (general purpose) (probe `overflow`) | a DIV-timed carry and an FF55 read, as mealybug `hdma_timing-C` does for whole blocks |
+| destination carry: stall and FF55 | stall stops after the carrying block; FF55 `$80` OR `L` for both kinds (probes `overflow`, `carry`) | a DIV-timed carry and an FF55 read, as mealybug `hdma_timing-C` does for whole blocks |
 | the block's place in a dispatch | after the dispatch's first M-cycle | a dispatch row whose pushed PC or a bus read depends on it |
 | `T` on object and window lines | one dot after that line's mode-0 interrupt rise | an `hdma_start`-style ladder with objects |
 | LCD back on, and the LCD-off freeze (section 7) | three cases, probes `lcdon`, `lcdoff_armed`, `hblank_lcdoff` | the two small ROMs of the README's open-evidence row: arm with the LCD off / on, LCD off, LCD on, read FF55 and VRAM a few lines later; plus the LCD off inside a served HBlank |
@@ -405,7 +406,7 @@ row decides between the two. Deciding is task 2's.
 | `hdma_disable_display` (2), `hdma_disabled_display` (2) | all, to the result read | past it, section 7 |
 | SameSuite `dma` (4) | all | `gdma_addr_mask` past its result: section 7 |
 | mealybug `hdma_timing-C` (48 sub-tests) | all | none |
-| the 126 HALT / STOP rows and mealybug `hdma_during_halt-C` | not attempted | task 2 |
+| the 126 HALT / STOP rows and mealybug `hdma_during_halt-C` | all ([Analysis: task 2](#analysis-task-2)) | one boundary after a HALT that does not hold; the order inside a prefetch-latched block (oracle only) |
 
 Corrections to the [evidence map](#evidence-map): `gdma_weird` is a one-block
 general-purpose transfer to `FFF0` with the display on (the carry at its
@@ -416,9 +417,9 @@ live rewrite, and `hdma_late_wrambank` the bank at copy time;
 
 ### Open: HALT and STOP
 
-Task 2, not attempted here: place each of these rows on the line clock and
-decide whether sampling `A AND H` only while the CPU clock runs reproduces
-them, or what extra state they need.
+Left open by the first specification session; done in
+[Analysis: task 2](#analysis-task-2), which places each of these rows on the
+line clock.
 
 | family | rows |
 |---|---|
@@ -438,6 +439,364 @@ sees the ending HBlank to `p (2, 3]`; `hdma_late_if_and_ie_halt_{1,2}`; the
 held-prefetch rows in its Interrupts table); FF55 reading `$80` after the
 switch in `hdma_late_m3speedchange_hdma5_scx{1,2}_2` (stopped, `L`
 unchanged). Sections 1-3 already give the data path these rows read back.
+
+### Analysis: task 2
+
+Written in the specification role on 2026-12-07, from the same evidence as
+the sections above plus gbctr (its instruction model: every instruction's last
+M-cycle is the next opcode's fetch; "HALT: Halt system clock", "STOP: Stop
+system and main clocks") and the two Pan Docs captures read again. Method:
+every HALT and STOP row placed on the line clock from oracle dumps
+([halt-stop-rows.tsv](vram-dma/halt-stop-rows.tsv), 126 rows), then the rule
+below replayed over the oracle's M-cycle stream for all 229 `gambatte/dma`
+rows, the four SameSuite rows and both mealybug ROMs (the 56 blocks of
+`hdma_timing-C` among them): every block and every STOP outcome lands where
+the oracle has it, with the one exception rule of section 3.
+[Open](#open-after-task-2) lists what is left.
+
+**Result.** One latch reproduces the halt, wake, arm, cancel and STOP rows.
+It needs no halt enum and no second latch for the speed switch. It is clocked
+once per M-cycle by the CPU's system clock, the clock HALT and STOP stop. Two
+behaviours are outside it and only the oracle has them: the LCD-off write
+(section 5 below) and one M-cycle after a HALT that does not hold (section 3).
+
+#### 1. The latch's clock and the level
+
+The sample-gauge constants of section 6 (`T`, `E`) are right as comparisons
+but are not one instant each. They become one instant each, the same at both
+speeds, when the latch is clocked at the **M-cycle boundary**: the start of
+each M-cycle, half an M-cycle before that M-cycle's read sample (`b = s - 2`
+single speed, `s - 1` double speed, `s` the sample `p`).
+
+- That boundary is where the timeline's D3 puts a CGB register write: it
+  commits `(1, 2]` dots after its own M-cycle's sample in single speed and
+  `(0, 1]` in double speed, the start of the next M-cycle. D3 comes from STAT
+  and IF rows only, so the two derivations are independent.
+- The capture shows the clock: PHI has one period per M-cycle and runs
+  through a block. gbctr names it as what HALT halts.
+
+On that clock the HBlank level `H` is:
+
+| edge | instant, both speeds | lower side (a tick here does not see the new level) | upper side (a tick here sees it) |
+|---|---|---|---|
+| rises | `p (254, 255] + SCX&7`, bare line: the instant FF41 starts reading mode 0 and VRAM and OAM open (timeline, access locks) | SS: mealybug 14 and `hdma_late_m3halt_m2unhalt_scx2_1` (SCX 2, cycle sampled 258, tick 256); `hdma_late_m3speedchange_hdma5_scx2_1`. DS: mealybug 38 (SCX 2, sampled 257, tick 256); `hdma_late_m3speedchange_hdma5_scx2_ds_1` | SS: mealybug 6 and `hdma_late_m3halt_m2unhalt_scx1_2` (SCX 1, sampled 258, tick 256); `hdma_late_m3speedchange_hdma5_scx1_2`. DS: mealybug 30 (SCX 1, sampled 257, tick 256); `hdma_late_m3speedchange_hdma5_scx1_ds_2` |
+| falls | `p (0, 1]` of the next line | tick at 0: `hdma_late_enable_1` (write sampled 454, commits at the boundary 0), `hdma_late_m0halt_1` (prefetch sampled 2), `hdma_late_m0unhalt_2` (first cycle sampled 2); DS `hdma_late_enable_ds_1`, `hdma_late_m0halt_ds_1`, `hdma_late_m0unhalt_ds_2` (sampled 1). Tick at 455: `hdma_late_enable_ds_lcdoffset1_1`, `hdma_late_m0halt_ds_lcdoffset1_1` | tick at 1: `hdma_late_enable_lcdoffset3_2` (write sampled 455), `hdma_late_m0halt_lcdoffset3_2` (prefetch sampled 3); DS `hdma_late_enable_ds_lcdoffset1_2`, `hdma_late_m0halt_ds_lcdoffset1_2` (sampled 2) |
+
+Both edges are pinned two-sided at both speeds, the rise through SCX (one dot
+per step) and the fall through the `lcdoffset` grids. The rise is in the
+timeline's LY class (same `p` at both speeds), where section 6 had it in the
+interrupt-rise class: that was the sample gauge. The fall is one dot after the
+LY change.
+
+What is derived and what is gauge: the rows fix `b = s - d` only up to
+`d(SS) - d(DS) = 1`. Both edges require that same relation, which is the
+finding: one latch on one clock sees one level. `d = 2, 1` is chosen because it
+is half an M-cycle at either speed, it is D3's write instant, and it puts the
+rise on the VRAM release. `d = 3, 2` would put the fall on the LY change and
+the rise a dot before the release; no row tells the two apart. The
+implementation compares samples (`s >= 257 + SCX` single speed, `256 + SCX`
+double speed for the rise; `s <= 2` and `s <= 1` for the fall) and needs no
+gauge.
+
+The halt view of the timeline ("a halt sees the ending hblank to `p (2, 3]`")
+and the arm window ("sampled before `p (-2, -1]`") are this one fall, read at
+the prefetch's sample and at the write's sample. They are one M-cycle apart
+because a write commits at the boundary the next M-cycle starts on.
+
+#### 2. The rule
+
+State: `A` (an HBlank transfer is active), `Q` (the latch), `R` (a block is
+requested), besides the counters and `S` of section 1.
+
+1. **Tick.** At each M-cycle boundary at which the system clock runs:
+   `level = A AND H`; if `level` and not `Q` and no block is being copied,
+   `R` is set; then `Q = level`.
+2. **Writes** commit at the boundary that ends their M-cycle, before that
+   boundary's tick. Arming inside `H` therefore requests at once
+   (`hdma_late_enable*`), a cancel committing at the boundary the level rises
+   on leaves nothing (`hdma_late_disable*_1`), and one committing a boundary
+   later leaves `R` set (`_2`).
+3. **Service.** A block starts after the first opcode-fetch M-cycle whose own
+   boundary has `R` set (section 5). The fetch M-cycles are: an instruction's
+   opcode fetch, the first M-cycle of an interrupt dispatch, the M-cycle
+   after HALT's opcode (HALT's prefetch) and the M-cycle after STOP's opcode
+   (its operand read). In gbctr's model those two are fetches like any other:
+   HALT and STOP are one-M-cycle instructions whose M-cycle loads the next
+   byte into the instruction register.
+4. **The clock runs** in every M-cycle of a running CPU, in HALT's prefetch,
+   in STOP's operand cycle and through a block (copy and trailing cycles). It
+   does not run in a halted M-cycle or in the speed-switch pause. The first
+   M-cycle after a wake or a pause ticks at its own start.
+5. **A level that rises while a block copies requests nothing** and still
+   sets `Q`.
+
+Why the latch is on `A AND H` and not on `H`: arming inside the HBlank and
+arming with the LCD off both copy one block, and with `Q` on `H` alone
+neither would. Why rule 5 is a row and not a guess:
+`hdma_transition_halt_late_unhalt_scx1_{1,2}` and
+`hdma_transition_ei_halt_late_unhalt_scx1_{1,2}` put a resumed block's copy
+around the boundary the level rises on (256, SCX 1). In `_2` the copy ends
+at that boundary, the tick there belongs to the next fetch and the fetch is
+served (`FF`); in `_1` the last copy cycle starts on it and nothing is
+served on that line (`00`).
+
+Checked against the Design section's four consequences: arming inside an
+HBlank requests at once; arming with the LCD off requests one block; a HALT
+that began outside the HBlank and wakes inside one requests on wake
+(`hdma_late_m0halt*_2`, `hdma_m{1,2}halt_m0unhalt_hdma5`,
+`hdma_late_m3halt_m0unhalt_scx1_{1,2}`), one that began inside does not
+(`hdma_late_m0halt*_1`); nothing is requested while halted (mealybug
+`hdma_during_halt-C`, verified on CGB and AGB: FF55 reads `$01` after three
+halted lines). All hold.
+
+#### 3. HALT
+
+`f` is the M-cycle that fetches the HALT opcode, `pf` the prefetch after it;
+samples are `p`.
+
+| case | rows (sample of `pf` or of the first cycle after the wake) | what the latch does | pinned |
+|---|---|---|---|
+| halt across the HBlank's end | `hdma_late_m0halt_{1,2}` (`pf` 2 / 6), `_lcdoffset3_{1,2}` (455 / 3), `_ds_{1,2}` (1 / 3), `_ds_lcdoffset1_{1,2}` (0 / 2) | `pf` still ticks: level seen there, `Q` stays 1 and the wake inside a later HBlank requests nothing (`00`); level gone, `Q = 0` and the wake requests (`FF`) | two-sided, both speeds |
+| wake across the HBlank's end, `Q = 0` | `hdma_late_m0unhalt_{2,1}` (first cycle 2 / 6), `_ds_{2,1}` (1 / 3) | the first cycle's own tick: level still up, request, block after that cycle (`FF`); gone, none (`00`) | two-sided, both speeds |
+| wake across the HBlank's start, `Q = 1` | `hdma_m0halt_late_m3unhalt_scx1_{1,2}` (first cycle 254 / 258; boundary 256) | first tick before the rise clears `Q` and the next one requests (`FF`); first tick on the level finds `Q = 1`: nothing on that line (`00`) | two-sided |
+| halt across the HBlank's start, `Q = 0` | `hdma_late_m3halt_m2unhalt_scx1_{1,2}` (`pf` 254 / 258), `_scx2_{1,2}` (258 / 262); `_inc_*`, `_ly_*`, `hdma_late_ei_m3halt_m2unhalt_{ly,pc}_*` | the rise seen by `f`: block after `f`, then the HALT (9 M-cycles). Seen first by `pf`: `R` is set and the clock stops under it | two-sided per SCX |
+| HALT that does not hold | `hdma_late_if_and_ie_halt_{1,2}` (`pf` 254 / 258) | `pf` is a fetch: a rise at its boundary is served after it (`02`). One M-cycle later the cycle is the operand read, so nothing is served before the read at 266 (`00`) | two-sided |
+
+**A request the prefetch latched.** The clock stops with `R` set, and the
+block cannot be copied until it runs again (`hdma_during_halt-C`). On the
+wake the rows give:
+
+- nine M-cycles more than a wake without a request, with `IME` clear and
+  set: `hdma_late_m3halt_m2unhalt_ly_scx{1,2}_{3,4}` and
+  `hdma_late_ei_m3halt_m2unhalt_ly_scx1_{3,4}` read LY on the same two rungs
+  as `_{1,2}`, whose nine M-cycles are an ordinary HBlank block;
+- the prefetched instruction runs with PC not advanced: a one-byte one runs
+  twice (`hdma_late_m3halt_m2unhalt_inc_scx{1,2}_2`: `A = 02`), `ld a,(nn)`
+  reads its own opcode as the low address byte
+  (`hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_1`,
+  `hdma_transition_halt_m0unhalt_ldaaimm_scx1_cgb04c_out02`: the byte at
+  `80FA`);
+- what runs is the opcode latched by `pf`, not a byte read on the wake:
+  `hdma_transition_7fffhalt_inc_m3unhalt_cgb04c_out01` halts at `7FFF`, `pf`
+  reads `inc a` from VRAM while it is open, the wake comes in mode 3 where
+  `8000` reads `$FF`, and `A` is `01`: `inc a` ran once, then `rst 38` from
+  the locked read. `hdma_transition_halt_hdmadst_unhalt_cgb04c_out01` is the
+  same with the block overwriting the byte: the new byte runs second;
+- with `IME` set the dispatch pushes the address of the prefetched byte
+  (`hdma_late_ei_m3halt_m2unhalt_pc_scx1_{1,2,3}`: `AC`, `AD`, `AE`);
+- the cycle after the block is a fetch again when the instruction is one
+  M-cycle long, and is served if the level rose
+  (`hdma_transition_halt_late_unhalt_ldaaimm_hdma_scx1_2` and
+  `hdma_transition_halt_late_unhalt_scx1_2`, where a `nop` is prefetched:
+  second block on the same line); with `ld a,(nn)` prefetched it is an
+  operand read and is not (`..._ldaaimm_hdma_scx1_1`: `80FA` still `00`).
+
+Hardware reading: this is the block of section 4 taken at a fetch whose PC
+did not advance. A block freezes the CPU after a fetch with the opcode in
+the instruction register and resumes it there. HALT's prefetch does not
+advance PC (the same fact as the HALT that does not hold: timeline, HALT
+entry). So after the block the CPU is where a HALT that did not hold would
+be, and by then the interrupt flag has released the halt. Nine M-cycles is
+the eight of the copy and one more. The oracle's order is: the first cycle
+after the wake reads the prefetched address and its byte is discarded, eight
+copy cycles, no trailing cycle, then the latched opcode executes. Eight copy
+cycles then the trailing cycle fits every row equally; only the oracle
+chooses, and a bus capture of a wake with the request pending would settle
+it.
+
+**Oracle only: the M-cycle after a prefetch that did not hold.** In
+`hdma_late_if_and_ie_halt_1` the level rises at the boundary of the operand
+read after `pf`. The row ends at the read (`00`), which the rule gives. Past
+it the rule serves the next opcode fetch (sampled 270); the oracle copies
+nothing on that line and takes line 2's block: at that one boundary it sets
+`Q` without `R`. Probes (the row's ROM with the HALT moved one, two and
+three bytes earlier): a rise two or more M-cycles after `pf` is served at
+the next fetch. No row sees the difference. To pass G8 the implementation
+drops a request at that one boundary; a hardware run of the row with a
+second read of `80FA` two M-cycles later would settle it.
+
+#### 4. STOP with a speed switch
+
+`f` fetches the STOP opcode, `op` is the operand cycle after it. All 51 rows
+switch speed (KEY1 armed, IE = 0).
+
+| case | rows | outcome | pinned |
+|---|---|---|---|
+| no request by `op` | `hdma_late_m3speedchange_hdma5_scx1_1`, `_scx2_1`, `_ds_1` rungs | nothing during the pause; FF55 unchanged after it (`00`) | yes |
+| pause held with `Q = 0`, first cycle after it on the level | `hdma_m3speedchange_late_m0wakeup_{1,2}` (first cycle sampled 455 / 3, double speed) | tick at 454 requests, block after that cycle (`FF`); at 2 the level is gone (`00`) | two-sided |
+| pause held with `Q = 1` | `hdma_m0speedchange_late_m3wakeup_scx1_{1,2}` (first cycle 255 / 259), `_scx2_{1,2}` | first tick before the rise, a later one requests (`FF`); first tick on the level: `Q` was 1, nothing (`00`) | two-sided |
+| the rise seen by `f` | `hdma_late_m3speedchange_hdma5_scx{1,2}_3`, `_inc_scx1_3`, `_ly_scx1_{5,6}`; `_tima_scx1_ds_{5,6}`, `hdma_late_speedchange_inc_scx1_ds_3` | ordinary block after `f` (9 / 17 M-cycles), then the switch | yes |
+| the rise seen first by `op`, entering double speed | `hdma_late_m3speedchange_hdma5_scx{1,2}_2` (`80`), `hdma_transition_speedchange_hdmalen{00,01,7f}_hdma5_scx1*` (`80`, `81`, `FF`), `_read_hdmadst00_scx{1,2}_2` (`9F`), `hdmalen{01,7f}_hdmadst10_scx1*` (`00`), `_inc_scx1_2` (`02`), `_ly_scx1_{3,4}`, `hdma_transition_speedchange_7fffstop_inc_cgb04c_out02`, `hdma_transition_speedchange_ldaaimm_scx1_cgb04c_outFF` | the transfer ends: `S = 1`, `L` unchanged, no later block; the block's first byte is in VRAM after the pause; the switch is one double-speed M-cycle longer and the operand byte runs once as an instruction | yes, except bytes 1-15 |
+| the rise seen first by `op`, leaving double speed | `hdma_late_m3speedchange_hdma5_scx{1,2}_ds_2` (`FF`), `_read_hdmadst00_scx{1,2}_ds_2` (`9F`), `_tima_scx1_ds_{3,4}`, `hdma_late_speedchange_inc_scx1_ds_2` (`02`), `hdma_transition_speedchange_ldaaimm_scx1_ds_cgb04c_out03` | a whole block with its ordinary bookkeeping (`L` decremented, `$FF` when it was the last); the switch is 36 dots longer; the operand byte runs once, after the copy (it reads the copied byte) | yes |
+
+The latch needs nothing new here: `Q` is held through the pause as through a
+halt, `f` and `op` tick, and the first cycle after the pause ticks at its
+start. (The timeline's implementation table says the first M-cycle after a
+pause takes no request; `hdma_m3speedchange_late_m0wakeup_1` is served after
+exactly that cycle.)
+
+The request in the operand cycle is the STOP form of the prefetch case: the
+operand cycle is the fetch that loads the next byte, the request freezes the
+CPU there, and the byte runs afterwards (once, PC having advanced). What the
+two directions do with the copy is pinned and asymmetric: entering double
+speed, it costs the CPU no time and ends the transfer without counting the
+block; leaving, it costs its 32 dots and counts. The dots add up in both:
+the extra time is the copy (0 or 32 dots) plus the operand instruction at
+the new speed (2 or 4 dots for one M-cycle; `ld a,(nn)` three M-cycles
+more). No evidence in reach explains the asymmetry (there is no CGB
+netlist); the specification states the two outcomes as observed. Oracle
+only: entering, all 16 bytes are copied (probe: the row's ROM reading
+`8001`, `8007`, `8008`, `800F`: the source bytes; `8010` untouched).
+
+Not covered by any row: a STOP that does not switch speed, a STOP with an
+interrupt pending (no pause), a general-purpose request meeting a STOP. The
+preparation base has entries for them
+(`vram_dma_stop_unswitched`, `vram_dma_stop_no_pause`); they are oracle
+only and not characterised here.
+
+#### 5. LCD off and on
+
+Decision for section 7: the implementation reproduces the oracle, as the
+gate requires for oracle-only behaviour, and it can do so without a new
+mode. The oracle's behaviour is one rule on the LCD-off write, on top of the
+latch with `H = 1` while the LCD is off:
+
+- **LCD-off write with `A = 1`:** `R` is set whatever `Q` holds; when that
+  block has been copied `A` is cleared and `S` is not set.
+
+The state it leaves, `A = 0` and `S = 0` with `L` counted down once, is the
+state of section 2's first table row read with bit 7 clear. Every probe
+follows from that with no further rule:
+
+| probe (arm `$83` unless noted) | oracle | by the rule |
+|---|---|---|
+| armed LCD on outside `H`; LCD off; LCD on | one block at the LCD-off write; none on any later line; FF55 `$02` | block; `A = 0`, so no level; `S = 0` reads `$02` |
+| the same, then FF55 = `$83` (LCD on) | `$03`, then a block on that line's HBlank and each line after | `A = 0`: the write arms |
+| the same, then FF55 = `$00` | a general-purpose transfer of one block, `$FF` | `A = 0`: bit 7 clear starts a general-purpose transfer |
+| the same, FF55 = `$05` with the LCD still off | six blocks, `$FF` | the same |
+| the same, FF55 = `$83` with the LCD still off | one block at once; LCD on: one per line | arms; level already up |
+| the same, LCD off and on again | nothing | `A = 0` |
+| block taken inside `H` (arming, or the line's own request), LCD off inside that HBlank | one more block at the LCD-off write, then as the first row | `R` set although `Q = 1` |
+| LCD off in mode 3 after two lines' blocks | one block, then as the first row | the same |
+| armed with the LCD off (`$85`); LCD on; LCD off on line 1 | one block on arming, one on the LCD-on line, one at the LCD-off write; then none | arming under LCD off is the plain latch; the LCD-off write rule applies whenever `A = 1` |
+| armed with the LCD off; LCD on | one block on arming, then one after the first fetch sampled `W + 256` or later, then one per line | plain latch: the LCD-on write drops the level, the LCD-on line's HBlank raises it |
+| armed with the LCD off; FF55 = `$85`; FF55 = `$02` | `$05`, no block; `$82` | section 2: rewrite keeps `A`, no edge; cancel |
+
+Hardware rows cover only the first row's first clause
+(`hdma_disable_display_{1,2}`) and arming under LCD off
+(`hdma_disabled_display_{1,2}`, SameSuite `hdma_lcd_off`). The plain latch
+agrees with them and differs from the oracle exactly in what the rule adds:
+it would request at the LCD-off write only when `Q = 0`, and it would leave
+`A` set so that blocks resume when the LCD comes back. Which of the two a CGB
+does is open; the two small ROMs of the README's open-evidence row decide the
+`A` clause, and an LCD-off inside a served HBlank decides the `Q` clause.
+
+The LCD-on line: the level rises two dots later than on other lines, with
+its mode-0 reading (timeline: FF41 reads mode 0 from `251 + SCX` dots after
+the enabling M-cycle starts, `252 + SCX` in double speed). The probes bracket
+it only to four dots (a fetch sampled `W + 252` is not served, one at
+`W + 256` is).
+
+#### 6. Per family
+
+All 126 rows are in [halt-stop-rows.tsv](vram-dma/halt-stop-rows.tsv) with
+the gate's two samples, the latch before and after the resume, each block
+and what decides the row. Summary:
+
+| family | rows | decided by |
+|---|---|---|
+| `hdma_late_m0halt*` | 8 | the fall seen or not by the prefetch's tick |
+| `hdma_late_m0unhalt*` | 4 | the fall seen or not by the first cycle after the wake |
+| `hdma_m0halt_late_m3unhalt*` | 2 | `Q = 1` held through the halt against the rise |
+| `hdma_m{1,2}halt_m0unhalt_hdma5`, `hdma_m3halt_m1unhalt_hdma5` | 3 | wake inside the HBlank with `Q = 0` requests; wake in VBlank does not |
+| `hdma_late_m3halt_m0unhalt*`, `hdma_m3halt_m0unhalt_ly*`, `hdma_ei_m3halt_m0unhalt_ly*` | 8, 2, 2 | the same; rungs 3 (SCX 1) and 3 (SCX 2) are a prefetch-latched request resumed inside the HBlank |
+| `hdma_late_m3halt_m2unhalt*` (plain, `_ly`, `_inc`), `hdma_late_ei_m3halt_m2unhalt_{ly,pc}*` | 4, 12, 6, 9 | the rise seen by the HALT fetch, by the prefetch, or by neither |
+| `hdma_late_if_and_ie_halt*` | 2 | the prefetch of a HALT that does not hold is a fetch; the cycle after it is not |
+| `hdma_transition_*halt*` | 11 | the prefetch-latched block: latched opcode runs, PC not advanced, a rise during the copy lost |
+| `hdma_transition_oamdma_{1,2}` | 2 | the same block under a running OAM DMA (bytes: [oam-dma](oam-dma.md)) |
+| `hdma_late_m3speedchange_*`, `hdma_late_speedchange_inc*` | 33, 3 | the rise seen by the STOP fetch, by the operand cycle, or by neither |
+| `hdma_m0speedchange_late_m3wakeup*`, `hdma_m3speedchange_late_m0wakeup*` | 4, 2 | `Q` held through the pause |
+| `hdma_transition_speedchange_*` | 9 | the operand-cycle request, entering and leaving |
+| mealybug `hdma_during_halt-C` | 1 | no tick while halted |
+
+#### 7. Oracle only, after this task
+
+Moved to derived (rows cited above): the request rule under HALT and under
+a switching STOP; the halt view and the arm window as one fall instant; the
+"3-dot margin before the line end" of the evidence map, which is the fall at
+`p (0, 1]` seen through a sample gauge (the five probe rows are
+`hdma_late_enable_lcdoffset3_2`, whose write commits at the boundary 1, and
+`hdma_late_m3speedchange_hdma5_scx1_ds_1`,
+`hdma_late_m3speedchange_read_hdmadst00_scx1_ds_1` and
+`hdma_late_m3speedchange_tima_scx1_ds_{1,2}`, which leave double speed with
+`Q = 0` and whose first cycle after the pause is sampled at 5, boundary 3:
+the level is gone and nothing is requested).
+
+"No request on a bit-7 rewrite of an active transfer inside `H`" follows from
+the latch being on `A AND H` (no edge), but has no row of its own: it stays
+oracle only as listed above.
+
+Still oracle only, with what would settle each:
+
+| behaviour | oracle | what would settle it |
+|---|---|---|
+| the LCD-off write's rule (section 5) | block whatever `Q`; `A` cleared without `S` | the README's two ROMs; an LCD-off inside a served HBlank, VRAM and FF55 read back |
+| the M-cycle after a prefetch that did not hold | a rise at its boundary sets `Q` without `R` | `hdma_late_if_and_ie_halt_1` with a second read two M-cycles later, on a CGB |
+| order inside the nine M-cycles of a prefetch-latched block | lead cycle, eight copy cycles, no trailing cycle | a bus capture of a HALT wake with the request pending |
+| entering double speed with the request in the operand cycle: bytes 1-15, and when the copy runs | all 16 copied; time not observable | the row's ROM reading the other bytes; a bus capture across the switch |
+| STOP without a switch, STOP with an interrupt pending, a general-purpose request at a STOP | not characterised | rows in the style of `hdma_late_m3speedchange_*` without KEY1 armed, on a CGB |
+| a rise during the trailing cycle of an ordinary block | not reachable by the rows' programs (a block starts inside the level) | none needed unless the fuzzer reaches it |
+| FF55 after a destination carry | `$80 OR L`, `L` counted once per copied block, for both kinds (probes `overflow`, `carry`) | a CGB read of FF55 after a carry |
+
+#### 8. Corrections to the sections above
+
+- Section 6, "the edge is taken at each M-cycle's sample, once before that
+  M-cycle's FF55 write takes effect and once after it": one tick per
+  M-cycle, at its start, after the write that committed there. The sample
+  constants `T` and `E` stand.
+- Section 6, "Hardware reading of `T` and `E`": superseded by section 1
+  here. The rise is the mode-0 reading, not one dot after the interrupt
+  rise; both edges are one instant at both speeds.
+- Section 2 and the constants table, "`$FF` after a general-purpose
+  transfer" stopped by the carry: the oracle reads `$80 OR L`. Probes:
+  length `$01` to `FFF0` reads `$80` (this is `dma_dst_wrap_2`), `$03` to
+  `FFF0` `$82`, `$03` to `FFE0` `$81`, `$7F` to `FFD0` `$FC`; `$01` to
+  `FFE0` and `$00` to `FFF0` complete with the carry and read `$FF`. The
+  `overflow` row of [oracle-probes.tsv](vram-dma/oracle-probes.tsv) is
+  corrected.
+- Section 2's table, "HBlank transfer active": the row applies to `A = 1`.
+  With `A = 0` and `S = 0` (after the LCD-off write's block) FF55 reads bit 7
+  clear and a write is treated as "no HBlank transfer active".
+- Section 4, "an HBlank transfer copies one block per request, each with its
+  trailing M-cycle": not the prefetch-latched block (eight or sixteen copy
+  cycles and the re-run of section 3) nor the operand-cycle request of a
+  STOP (section 4).
+- Section 5, "no other M-cycle starts a block": the fetch M-cycles include
+  HALT's prefetch and STOP's operand cycle.
+- Section 7's three cases are confirmed and are the one rule of section 5
+  here.
+- Design, "a request that met the cycle after HALT or STOP has no trailing
+  cycle": the rows pin the total (nine M-cycles for HALT; none or 32 dots
+  plus the operand instruction for STOP), not which cycle is missing.
+- Risks, "the edge model may need a second latch for the speed-switch
+  pause": it does not.
+
+#### Open after task 2
+
+- CPU CGB E and AGB: the rows are `cgb04c` captures, so nothing here is
+  hardware evidence for them. The oracle's `CgbE` and `Agb` follow the same
+  rule on the 68 rows that bracket the two edges and the HALT cases
+  (`hdma_start*`, `hdma_late_enable*`, `hdma_late_disable*`,
+  `hdma_late_m0halt*`, `hdma_late_m0unhalt*`, `hdma_m0halt_late_m3unhalt*`,
+  `hdma_late_m3halt_m2unhalt_scx*`, `hdma_late_if_and_ie_halt*`, the
+  `hdma_transition_*halt*` rows and the three `hdma5` halt rows): replayed, no
+  difference. The oracle's AGB leaves the boot ROM four dots earlier on the
+  line; the STOP rows were not replayed on either.
+- Objects and the window on a transfer's line: unchanged from section 6
+  (the rise is taken to follow that line's mode-0 reading).
+- The STOP forms without a row (section 4, last paragraph).
+- Save states: the mapping of the Migration section (latch, request) is not
+  checked against oracle states here; that is task 5's.
 
 ## Tasks
 
