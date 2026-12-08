@@ -703,6 +703,14 @@ fn oracle_trace(
         .collect())
 }
 
+/// VRAM tile $19 as the oracle's DMG0 boot leaves it: the ® tile, low
+/// bitplane only. This tree's DMG0 leaves it clear, the one difference the
+/// 2026-12-08 decision exempts (docs/rederivation/boot-and-power-on-data.md,
+/// de-bias item 16): [`local_machine`] gives a DMG0 these bytes at power-on.
+const ORACLE_DMG0_TILE_19: [u8; 16] = [
+    0x3C, 0, 0x42, 0, 0xB9, 0, 0xA5, 0, 0xB9, 0, 0xA5, 0, 0x42, 0, 0x3C, 0,
+];
+
 /// Trace `rom` in process, after loading `state` if given.
 fn local_trace(
     rom: &Path,
@@ -717,6 +725,16 @@ fn local_trace(
 fn local_machine(rom: &Path, model: &str, state: Option<&[u8]>) -> Result<GameBoy, String> {
     let bytes = std::fs::read(rom).map_err(|e| e.to_string())?;
     let mut gb = trace::machine(bytes, trace::model(model).expect("a model name"))?;
+    if model == "dmg0" {
+        if gb.vram()[0x190..0x1A0] != [0; 16] {
+            return Err("the DMG0 boot no longer leaves tile $19 clear: \
+                 drop ORACLE_DMG0_TILE_19"
+                .to_owned());
+        }
+        for (addr, b) in (0x8190..).zip(ORACLE_DMG0_TILE_19) {
+            gb.debug_write_banked(0, addr, b);
+        }
+    }
     if let Some(state) = state {
         gb.load_state(state)
             .map_err(|e| format!("loading the oracle's state: {e:?}"))?;

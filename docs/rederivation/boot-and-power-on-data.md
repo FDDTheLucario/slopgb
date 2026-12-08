@@ -722,7 +722,12 @@ symbol next to the Nintendo logo." The port installed the same tile data on
 every DMG-family model. Now the DMG0 leaves tile `$19` clear
 (`dmg0_boot_rom_leaves_no_trademark_tile`); the census is unchanged and the
 golden has no `[Dmg0]` line. The oracle differential differs on `dmg0` in
-VRAM `$8190-$819F` and wherever a ROM shows tile `$19` there.
+VRAM `$8190-$819F` and wherever a ROM shows tile `$19` there. The 2026-12-08
+decision ("follow evidence": exempt exactly the documented difference when the
+census is unchanged) exempts it in `tests/oracle.rs` alone: `local_machine` pokes
+the oracle's tile (`ORACLE_DMG0_TILE_19`) into this tree's DMG0 at power-on,
+through the raw debug VRAM write, and fails the case if the tile there is not
+clear, so the exemption ends when the difference does.
 
 **17.** The 14 rows are `gambatte/scx_during_m3/old/{,offset_3/,revoffset_3/}scx_during_m3_{1..5}` [Dmg].
 `scx_during_m3_1.asm` writes tile 1 and map columns 0-11 of rows 0-17 only,
