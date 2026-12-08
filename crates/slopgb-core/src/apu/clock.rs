@@ -34,8 +34,8 @@ impl Apu {
     /// A write to DIV (FF04), or STOP's reset of it, at the end of the
     /// current machine cycle in single or double speed. Called from the I/O
     /// write dispatch inside the write's own M-cycle, before the timer
-    /// applies the reset, and by STOP's resets (`stop_div_reset`,
-    /// `stop_div_reset_step`).
+    /// applies the reset, and by STOP's resets (`stop_div_clear`,
+    /// `stop_div_clear_late`).
     ///
     /// The clear is a fall of the sequencer bit like a counted one (Q2,
     /// gambatte `ch{1..4}_late_div_write_nr52_{1,2}{a,b}`): sampled at the
@@ -58,8 +58,8 @@ impl Apu {
         }
     }
 
-    /// STOP's DIV reset after a switch out of double speed (`stop_div_reset`,
-    /// `stop_div_reset_step`): the sampler takes the cleared bit without an
+    /// STOP's DIV reset after a switch out of double speed (`stop_div_clear`,
+    /// `stop_div_clear_late`): the sampler takes the cleared bit without an
     /// event (oracle only: a leave with the divider's bits 13 and 12 at any
     /// of their four values adds no event, `speedchange_ch2_nr52_ds_1{a,b}`
     /// among them; the event `_ds_2{a,b}` need is bit 12's fall in the
@@ -190,17 +190,17 @@ impl Apu {
     }
 
     /// The APU side of a switching STOP that leaves double speed. Called
-    /// by `stop_impl` right after it switches the PPU to single speed,
-    /// before the STOP's skipped-byte read cycle: that cycle is a dot short
-    /// of real time (`LEAVE_EXTRA_DOTS`).
+    /// by `switch_at_once` right after the switch and by `switch_with_pause`
+    /// before the pause: the next machine cycle is a dot short of real time
+    /// (`LEAVE_EXTRA_DOTS`).
     pub fn leave_double_speed(&mut self) {
         self.units.adjust = LEAVE_EXTRA_DOTS;
     }
 
     /// The pause of a switching STOP that enters double speed: called by
-    /// `stop_impl` with `true` before its first machine cycle, which runs
-    /// two dots beyond its own (`ENTER_EXTRA_DOTS`), and with `false` when
-    /// the pause ends.
+    /// `run_pause` with `true` before its first double-speed machine cycle,
+    /// which runs two dots beyond its own (`ENTER_EXTRA_DOTS`), and with
+    /// `false` after each cycle.
     pub fn set_double_speed_lag(&mut self, lag: bool) {
         if lag {
             self.units.adjust = ENTER_EXTRA_DOTS;

@@ -936,17 +936,17 @@ seeds all but seed 168), CPU CGB C differs in 15, the DMG in 9 (from 36,
 ### Save states
 
 Implementation role, 2026-12-07; revised 2026-12-08. The channel block is
-`STATE_VERSION` 37's (`apu/state.rs`): the units' fields, the clock
+`STATE_VERSION` 43's (`apu/state.rs`): the units' fields, the clock
 (`clock`, `released`, `grid2`, `grid1`, `adjust`), the sampler's input and
-last divider, and the sweep's die pieces. Every older block (v1-v36) is
-converted (`read_old_channels`): first rewritten into the v31-v36 form as
+last divider, and the sweep's die pieces. Every older block (v1-v42) is
+converted (`read_old_channels`): first rewritten into the v31-v42 form as
 §Frozen save-state layout says (v<31: a restart hold of 0 after each pulse's
 start delay and a rise-history byte before the tag; v<22: a start delay of 0
 and the noise realignment in place of four flags; v<18: a carried dot and
 an edge tag of 0, the post-boot values of an oracle state saved at T = 0 on
 every model), the edge tag's i8 offset read when the tag is not 0 (v18 on),
 then mapped as below (`old_pulse`, `old_noise`, `old_sweep`,
-`old_envelope`, `read_v31_channels`). The v31-v36 mapping was decoded from
+`old_envelope`, `read_v31_channels`). The v31-v42 mapping was decoded from
 the oracle's `--save-at` files alone: register writes of known values, then
 about 8000 states saved at random instants of the sound ROMs and of register
 fuzz programs, each set beside this tree's state at the same instant.
@@ -978,7 +978,7 @@ Not exact, and dropped or approximated:
 - **The power-on window.** A state saved in the machine cycle right after
   the NR52 power-on write, before the sequencer's first sample, loads as
   settled: that sample's event is lost.
-- **Round 3 state** (v37 block, not in the old ones): the sweep's
+- **Round 3 state** (v43 block, not in the old ones): the sweep's
   write-back arming is taken from channel 1's "loaded by a trigger" flag and
   its latched overflow as clear; a noise shift waiting for the next 2 MHz
   edge (CPU CGB C, double speed) and an envelope step's PCM12 mask (the
@@ -986,8 +986,7 @@ Not exact, and dropped or approximated:
 
 Checked by `tests/oracle.rs` `oracle_save_state` (the corpus) and
 `oracle_apu_state_runs_on` (200 instants in sound ROMs, all agree), by the
-v1-v36 fixtures (`tests/savestate_migration.rs`; the v36 ones saved by the
-oracle's `obs_trace` at the fixture point), by
+v1-v42 fixtures (`tests/savestate_migration.rs`), by
 `apu/state_tests.rs` `every_v1_to_v30_fixture_reads_back_its_channel_block`
 (each v1-v30 block consumed to its layout's length, the registers and wave
 RAM reading what it holds) and
@@ -1214,7 +1213,7 @@ specification's vocabulary. Integers little-endian; a bool is one byte (0/1).
 The APU channel block sits right after the component's 1-byte CGB flag and
 before the output stage (f64 + 6×u32; in v1–v2 the two output queues follow).
 Order: bool power (NR52 bit 7), P (channel 1), P (channel 2), W, N, T. Sizes:
-v1–17 159 bytes, v18–21 161, v22–30 162, v31–36 165; each one byte longer when
+v1–17 159 bytes, v18–21 161, v22–30 162, v31–42 165; each one byte longer when
 T's edge tag is not 0.
 
 - L, length (5): u16 maximum (64; 256 for the wave channel), u16 steps left,
@@ -1251,13 +1250,13 @@ T's edge tag is not 0.
   double speed subtracts 1; the next machine cycle settles it mod 2; v18–30
   count it in CPU cycles: carry it verbatim). Then u8 edge tag (0 none, 1
   fall, 2 rise), followed by an i8 offset ONLY when the tag is not 0 (this
-  also holds for v31–v36). v31 inserts the PCM12 rise history before the tag.
+  also holds for v31–v42). v31 inserts the PCM12 rise history before the tag.
 
 Conversion is exact relative to the oracle: rewrite an old block into the
-v31–v36 form (v<31: insert hold = 0 after each pulse's start delay and a
+v31–v42 form (v<31: insert hold = 0 after each pulse's start delay and a
 rise-history byte before the tag; v<22: insert start delay = 0 at pulse +25
 and replace noise +22..+25 with realignment = 0; v<18: append the fresh
 carried dot and tag 0; confirm fill values against an oracle state saved at
-T = 0 on each model), then run the v31–v36 converter, and apply a pending
+T = 0 on each model), then run the v31–v42 converter, and apply a pending
 edge at load before the next 2 MHz cycle's channel clocks. The v36 trailer
 byte +9 is the speed-switch carried dot.

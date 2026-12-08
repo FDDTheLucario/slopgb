@@ -12,7 +12,7 @@ use super::*;
 use crate::state::{Reader, StateError, Writer};
 
 /// The first stream version with this layout of the channel block.
-const CHANNELS_V: u16 = 37;
+const CHANNELS_V: u16 = 43;
 
 impl Apu {
     /// The channel and sequencer portion of the stream. Written right after
@@ -122,11 +122,11 @@ impl Apu {
     }
 }
 
-/// The v1-v36 channel block (`docs/rederivation/apu.md` §Frozen save-state
+/// The v1-v42 channel block (`docs/rederivation/apu.md` §Frozen save-state
 /// layout and §Save states): power, the two pulse channels, the wave
 /// channel, the noise channel and a trailer, 159 bytes to v17, 161 to v21,
-/// 162 to v30 and 165 to v36, one more from v18 when the trailer's
-/// sequencer edge tag is not 0. Each is first rewritten into the v31-v36
+/// 162 to v30 and 165 to v42, one more from v18 when the trailer's
+/// sequencer edge tag is not 0. Each is first rewritten into the v31-v42
 /// form, then converted: its counters are this tree's units seen from
 /// another clocking, so most map one to one.
 impl Apu {
@@ -166,7 +166,7 @@ impl Apu {
         Ok(())
     }
 
-    /// The v31-v36 block's fields: power, the pulse channels (43 bytes
+    /// The v31-v42 block's fields: power, the pulse channels (43 bytes
     /// each), the noise channel (29) and the trailer (12).
     fn read_v31_channels(
         &mut self,

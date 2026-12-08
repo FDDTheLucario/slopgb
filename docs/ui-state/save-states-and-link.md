@@ -318,7 +318,7 @@ the one `regen.sh` builds. Components: CPU, cart, PPU (`ppu/state.rs`), render
 | 39 | `340ab322` | IC: the VRAM DMA portion is the rederived engine's (source and destination counters, FF55, the HBlank arming, the latched request, the request latch, the unheld-HALT countdown). The PPU's VRAM DMA byte and the HALT group's VRAM DMA byte are no longer written. |
 | 40 | `3da35975` | IC: the acknowledge / HALT / STOP block becomes the rederived state (a write commit's run-ahead clock steps and their IF rises, the first-gated-M-cycle flag, the deferred divider clear; 4 bytes for the 6 of v39, 7 of v36-v38, 39-42 of v19-v27, 40-43 of v2-v18 and v28-v35, 8-11 of v1, the older lengths by their three optional fields; the HBlank-DMA gate is the VRAM DMA portion's from v39). PPU: the LCD half-dot count takes the span after `dhalf` (1 byte, the same field since v2); the two retired bytes after `pending_if` and `lyc_interrupt_line` (every version below 40, v1 included) are gone. |
 | 41 | `e7716774` | PPU: the window machine's state is one block after `pal_open_dot` (`ppu/render/window/state.rs`); the render block no longer holds window fields, `scx_write_dot` (the pipeline's) alone following `sp_fifo`. |
-| 42 | `c5d1c85a` | PPU: the STAT interrupt engine (`ppu/stat_engine.rs`): after `stat_en`, the enables the line sees and a CGB FF41 write on its way (one byte); after `m0_src`, the line's level, the LYC register and the mode-0 source. The two mode-source bytes v36-v41 carried there are no longer written. |
+| 42 | `21035f8a` | PPU: the STAT interrupt engine (`ppu/stat_engine.rs`): after `stat_en`, the enables the line sees and a CGB FF41 write on its way (one byte); after `m0_src`, the line's level, the LYC register and the mode-0 source. The two mode-source bytes v36-v41 carried there are no longer written. |
 | 43 | current | APU: the channel block re-laid for the derived channel units (`apu/state.rs`): the units' own counters (pulse start delay and period countdown, tick history, envelope hold, the noise divider's realignment and rise age), the clock (real-time dot count, power-on instant, the 2 MHz and 1 MHz grid anchors, the dots a switch's pause adds), the sequencer's input, divider, events and power-on window, and the sweep's timer, shift register, latches and calculation instant; the wave channel's block, NR50, NR51 and the mute mask move behind them. |
 
 **Migrations that are not a plain default** (everything else absent takes the
@@ -353,9 +353,8 @@ one, whose old SNES tail is dropped unchecked, may load wrong.
 **Fixtures:** `crates/slopgb-core/tests/savestate_fixtures/` holds a real state
 recorded by each version's own code (`regen.sh` extracts each commit above with
 `git archive`, builds `mkstate.rs` against it and runs the fixture ROM in
-`fixture.rs` to a mid-line save point) for v1-v36, both v2 layouts, DMG and CGB,
-plus SGB for v4, v7, v9 and v10: 78 states (v36's saved by the `rederive-oracle`
-build's `obs_trace --save-at`, whose power-on RAM is the suites' pinned seed), packed by `mkstate.rs` to ~240 KB in
+`fixture.rs` to a mid-line save point) for v1-v42, both v2 layouts, DMG and CGB,
+plus SGB for v4, v7, v9 and v10: 90 states, packed by `mkstate.rs` to ~290 KB in
 all. `tests/savestate_migration.rs` loads each, checks it restores the recorded
 machine (counters, registers, frame, every RAM, the plain IO registers) and runs
 it 30 frames to the same frame, registers and cycle count as the newest

@@ -694,7 +694,7 @@ fn oracle_apu_state_runs_on() {
         let rom = root.join(SOUND[rng_below(&mut rng, SOUND.len() as u64) as usize]);
         let (model, _) = trace::MODELS[rng_below(&mut rng, trace::MODELS.len() as u64) as usize];
         let at = 1 + rng_below(&mut rng, 40 * u64::from(CYCLES_PER_FRAME));
-        if let Err(e) = compare_after_load(&rom, model, at) {
+        if let Err(e) = compare_after_load(&rom, model, at, FRAMES_AFTER_LOAD) {
             failed.push(format!("{} [{model}]: {e}", rom.display()));
         }
     }
