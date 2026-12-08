@@ -571,3 +571,314 @@ fn sgb_boot_header_handshake_decodes() {
     assert_eq!(p3[0], 0xF7);
     assert_eq!(p3[15], 140, "checksum = 14 * 10");
 }
+
+// ---- Packet receiver: which P1 writes are events ----
+
+/// A one-packet command with `body` after the header byte.
+fn sgb_cmd(header: u8, body: &[u8]) -> [u8; 16] {
+    let mut p = [0u8; 16];
+    p[0] = header;
+    p[1..=body.len()].copy_from_slice(body);
+    p
+}
+
+/// Bits `bits` of `data`, each a pulse ($10 a 1, $20 a 0) then Space.
+fn sgb_bit_range(j: &mut Joypad, data: &[u8; 16], bits: std::ops::Range<usize>) {
+    for n in bits {
+        let one = data[n / 8] >> (n % 8) & 1 != 0;
+        j.write(if one { 0x10 } else { 0x20 });
+        j.write(0x30);
+    }
+}
+
+/// The data bits of `data` from bit `from` on.
+fn sgb_bits(j: &mut Joypad, data: &[u8; 16], from: usize) {
+    sgb_bit_range(j, data, from..128);
+}
+
+/// A packet whose start, bits `0..k` and Space are sent; the rest is the
+/// caller's.
+fn sgb_head(j: &mut Joypad, data: &[u8; 16], k: usize) {
+    j.write(0x00);
+    j.write(0x30);
+    sgb_bit_range(j, data, 0..k);
+}
+
+/// Only leaving Space takes a level: Data1 straight to Data0 adds no bit
+/// (probe R14), and leaving Start for a data level adds none (R17, R18).
+#[test]
+fn sgb_a_level_is_sampled_only_when_the_lines_leave_space() {
+    let p = sgb_cmd(0xD1, &[0x5A, 0xC3, 0xFF, 0x00, 0x81]);
+    let mut j = sgb_joypad();
+    j.write(0x00);
+    j.write(0x10); // Start -> Data1: no bit
+    j.write(0x30);
+    for n in 0..128 {
+        if p[n / 8] >> (n % 8) & 1 != 0 {
+            j.write(0x10);
+            j.write(0x20); // Data1 -> Data0: no bit
+        } else {
+            j.write(0x20);
+        }
+        j.write(0x30);
+    }
+    j.write(0x20);
+    j.write(0x30);
+    assert_eq!(j.take_sgb_packet(), Some(p));
+}
+
+/// The stop slot is taken when the lines leave Space for Data0; they need
+/// not come back (R16).
+#[test]
+fn sgb_a_stop_slot_held_low_delivers() {
+    let p = sgb_cmd(0xD1, &[1, 2, 3]);
+    let mut j = sgb_joypad();
+    sgb_head(&mut j, &p, 128);
+    j.write(0x20);
+    assert_eq!(j.take_sgb_packet(), Some(p));
+}
+
+/// While receiving, Data -> Start is no restart (R19, R20): the data level
+/// was the event and Start is reached without passing Space.
+#[test]
+fn sgb_data_to_start_during_reception_is_not_a_start() {
+    let p = sgb_cmd(0xD1, &[0xFF, 0x7E]);
+    let mut j = sgb_joypad();
+    sgb_head(&mut j, &p, 10); // bits 0-9 of $D1 $FF
+    j.write(0x10); // bit 10 = 1
+    j.write(0x00);
+    j.write(0x30);
+    sgb_bits(&mut j, &p, 11);
+    j.write(0x20);
+    j.write(0x30);
+    assert_eq!(j.take_sgb_packet(), Some(p));
+}
+
+/// While waiting for a start, any write that leaves both lines low is one,
+/// from a data level too (R23, R24); a data level alone is not (R25).
+#[test]
+fn sgb_waiting_starts_on_both_lines_low_from_any_level() {
+    let p = sgb_cmd(0xD1, &[9]);
+    let mut j = sgb_joypad();
+    j.write(0x20);
+    j.write(0x00);
+    j.write(0x30);
+    sgb_bits(&mut j, &p, 0);
+    j.write(0x20);
+    j.write(0x30);
+    assert_eq!(j.take_sgb_packet(), Some(p), "Data0 -> Start starts");
+
+    j.write(0x20);
+    j.write(0x30);
+    sgb_bits(&mut j, &p, 0);
+    j.write(0x20);
+    j.write(0x30);
+    assert_eq!(j.take_sgb_packet(), None, "no start, no packet");
+}
+
+/// 127 bits and a 0 are 128 bits with no stop slot yet: nothing delivered
+/// (R31); a start in the stop slot restarts (R21).
+#[test]
+fn sgb_the_stop_slot_follows_exactly_128_bits() {
+    let p = sgb_cmd(0xD1, &[0x44]);
+    let mut j = sgb_joypad();
+    sgb_head(&mut j, &p, 127);
+    j.write(0x20); // bit 127
+    j.write(0x30);
+    assert_eq!(j.take_sgb_packet(), None);
+    j.write(0x00); // start in the stop slot
+    j.write(0x30);
+    sgb_bits(&mut j, &p, 0);
+    j.write(0x20);
+    j.write(0x30);
+    assert_eq!(j.take_sgb_packet(), Some(p));
+}
+
+// ---- Command assembly (the BIOS side of the ICD2's 16-byte mailbox) ----
+
+/// A two-packet ATTR_BLK header.
+fn attr_blk_two() -> [u8; 16] {
+    sgb_cmd(0x22, &[3, 7, 0x15, 1, 2, 3, 4])
+}
+
+/// The header's length counts packets: the second packet completes the
+/// command whatever its byte 0 is, and the command carries both packets
+/// (A01, A02, A07).
+#[test]
+fn sgb_a_command_runs_when_its_last_packet_arrives() {
+    let mut j = sgb_joypad();
+    let first = attr_blk_two();
+    let second = sgb_cmd(0xF1, &[0xAA]); // not read as a header
+    send_packet(&mut j, &first);
+    assert_eq!(j.take_sgb_command(), None, "one of two packets");
+    send_packet(&mut j, &second);
+    let cmd = j.take_sgb_command().expect("complete");
+    assert_eq!(&cmd[..16], &first[..]);
+    assert_eq!(&cmd[16..], &second[..]);
+}
+
+/// Length 0 counts as one packet (A04).
+#[test]
+fn sgb_length_zero_is_one_packet() {
+    let mut j = sgb_joypad();
+    let p = sgb_cmd(0x00, &[0x1F]);
+    send_packet(&mut j, &p);
+    assert_eq!(j.take_sgb_command().as_deref(), Some(&p[..]));
+}
+
+/// A first packet whose header has bits $F1 all set is a whole command
+/// (the boot ROM's six header packets, Pan Docs "Power Up Sequence"; A05);
+/// other headers count by their length (A06).
+#[test]
+fn sgb_headers_with_f1_set_are_single_packets() {
+    for h in [0xF1u8, 0xF3, 0xFB, 0xFD, 0xFF] {
+        let mut j = sgb_joypad();
+        send_packet(&mut j, &sgb_cmd(h, &[]));
+        assert!(j.take_sgb_command().is_some(), "${h:02X} is one packet");
+    }
+    for h in [0xF2u8, 0xFA, 0xE3, 0xD2] {
+        let mut j = sgb_joypad();
+        send_packet(&mut j, &sgb_cmd(h, &[]));
+        assert!(j.take_sgb_command().is_none(), "${h:02X} waits for more");
+    }
+}
+
+/// A packet cut by a start after one or more bits, or ended by a 1 in the
+/// stop slot, drops the command being assembled; a start after no bit does
+/// not (A09, A10, A12, A14).
+#[test]
+fn sgb_a_malformed_packet_drops_the_pending_command() {
+    let pal = sgb_cmd(0x01, &[0x1F]);
+    let cut_after = |bits: usize| {
+        let mut j = sgb_joypad();
+        send_packet(&mut j, &attr_blk_two());
+        sgb_head(&mut j, &pal, bits);
+        send_packet(&mut j, &pal);
+        j.take_sgb_command()
+    };
+    assert_eq!(cut_after(1).as_deref(), Some(&pal[..]), "1 bit drops it");
+    assert_eq!(cut_after(64).as_deref(), Some(&pal[..]), "64 bits drop it");
+    let kept = cut_after(0).expect("the PAL01 completes the ATTR_BLK");
+    assert_eq!(kept.len(), 32, "0 bits keep it");
+
+    let mut j = sgb_joypad();
+    send_packet(&mut j, &attr_blk_two());
+    sgb_head(&mut j, &pal, 128);
+    j.write(0x10); // 1 in the stop slot
+    j.write(0x30);
+    send_packet(&mut j, &pal);
+    assert_eq!(j.take_sgb_command().as_deref(), Some(&pal[..]));
+}
+
+/// The player-count field is byte 1 AND 3 (M10-M13), and an MLT_REQ of
+/// length 2 waits for its second packet (M14).
+#[test]
+fn sgb_mlt_req_mode_is_byte_1_and_3() {
+    let mut j = sgb_joypad();
+    send_packet(&mut j, &mlt_req(0x07));
+    assert_eq!(j.read(), 0xFF);
+    sgb_increment(&mut j);
+    assert_eq!(j.read(), 0xFE, "7 AND 3 = four players");
+    sgb_increment(&mut j);
+    assert_eq!(j.read(), 0xFD);
+
+    let mut j = sgb_joypad();
+    send_packet(&mut j, &sgb_cmd(0x8A, &[1]));
+    sgb_increment(&mut j);
+    assert_eq!(j.read(), 0xFF, "still one player");
+}
+
+/// The debugger's "SGB transfer start" edge: the start of a command's
+/// first packet, not of its later packets.
+#[test]
+fn sgb_transfer_start_is_a_commands_first_start() {
+    let mut j = sgb_joypad();
+    assert!(j.write(0x00), "first packet's start");
+    j.write(0x30);
+    sgb_bits(&mut j, &attr_blk_two(), 0);
+    j.write(0x20);
+    j.write(0x30);
+    assert!(!j.write(0x00), "second packet's start");
+}
+
+// ---- Save state: the port's stream layout ----
+
+fn round_trip(j: &Joypad, version: u16) -> Joypad {
+    let mut w = crate::state::Writer::new();
+    j.write_state(&mut w);
+    let bytes = w.into_vec();
+    let mut t = Joypad::new(false);
+    let mut r = crate::state::Reader::new(&bytes);
+    r.set_version(version);
+    t.read_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0, "the whole portion read");
+    t
+}
+
+/// A command half assembled, a packet half received and the player state
+/// survive a save state.
+#[test]
+fn sgb_port_state_round_trips_mid_command_and_mid_packet() {
+    let mut j = sgb_joypad();
+    send_packet(&mut j, &mlt_req(3));
+    sgb_increment(&mut j);
+    while j.take_sgb_packet().is_some() {}
+    let first = attr_blk_two();
+    let second = sgb_cmd(0x0B, &[0x5A, 0x77]);
+    send_packet(&mut j, &first);
+    sgb_head(&mut j, &second, 37);
+    let mut t = round_trip(&j, u16::MAX);
+    assert_eq!(t.read(), j.read(), "same player in four-player mode");
+    sgb_bits(&mut t, &second, 37);
+    t.write(0x20);
+    t.write(0x30);
+    let cmd = t.take_sgb_command().expect("completed after the load");
+    assert_eq!((&cmd[..16], &cmd[16..]), (&first[..], &second[..]));
+}
+
+/// The stream layout, written by hand: a 112-byte command buffer holding
+/// the assembled packets and then the packet being received, its bit index
+/// (u16), three bytes the receiver does not need, receiving, waiting for the
+/// stop slot, the player count (1-4), the player, then (from v8) the
+/// mailbox count and packets.
+#[test]
+fn sgb_port_reads_the_stream_layout() {
+    let first = attr_blk_two();
+    let mut s = vec![0u8; 112];
+    s[..16].copy_from_slice(&first);
+    s[16] = 0b101; // three bits of the second packet
+    s.extend_from_slice(&(128u16 + 3).to_le_bytes());
+    s.extend_from_slice(&[0, 0, 1, 1, 0, 3, 2]); // receiving; mode 2, player 2
+    let mut bytes = vec![0x30, 0x0F, 0x0F, 0, 1]; // select, matrix, irq, port present
+    bytes.extend_from_slice(&s);
+    let mut j = Joypad::new(false);
+    let mut r = crate::state::Reader::new(&bytes);
+    r.set_version(7);
+    j.read_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    assert_eq!(j.read(), 0xFD, "mode 2, player 2: ID $D");
+    let second = sgb_cmd(0x05, &[0x11]);
+    sgb_bits(&mut j, &second, 3);
+    j.write(0x20);
+    j.write(0x30);
+    let cmd = j.take_sgb_command().expect("completed");
+    assert_eq!(&cmd[..16], &first[..]);
+    assert_eq!(&cmd[16..], &second[..]);
+}
+
+/// A stream whose counts cannot be a port's is an error, not a panic.
+#[test]
+fn sgb_port_rejects_a_corrupt_stream() {
+    for (index, count) in [(7u16 * 128, 1u8), (0, 0), (0, 5)] {
+        let mut bytes = vec![0x30, 0x0F, 0x0F, 0, 1];
+        bytes.extend_from_slice(&[0; 112]);
+        bytes.extend_from_slice(&index.to_le_bytes());
+        bytes.extend_from_slice(&[0, 0, 1, 0, 0, count, 0, 0]);
+        let mut j = Joypad::new(false);
+        let mut r = crate::state::Reader::new(&bytes);
+        assert!(
+            j.read_state(&mut r).is_err(),
+            "index {index}, count {count}"
+        );
+    }
+}

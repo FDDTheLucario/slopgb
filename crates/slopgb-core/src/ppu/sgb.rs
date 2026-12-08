@@ -6,9 +6,8 @@
 //! submodule of [`Ppu`] (a second `impl` block via `use super::*`).
 //!
 //! The command handling, the `*_TRN` screen capture routing and the border
-//! composite are being re-derived (docs/rederivation/sgb-hle.md): `hle.rs`
-//! holds their entry points, each saying when it is called. What remains
-//! here is the view's frame, the `*_TRN` capture-window clock and the
+//! composite are `hle.rs` (docs/rederivation/sgb-hle.md, Specification).
+//! Here are the view's frame, the `*_TRN` capture-window clock and the
 //! SNES-side queues (`transfer.rs`), the boot fade (`fade.rs`) and the
 //! built-in default border (`defaults.rs`).
 //!
@@ -37,10 +36,6 @@ pub(super) const INSET_Y: usize = 40;
 /// `*_TRN` capture-window length: the capture happens on the SNES side
 /// during the frame after the command (Pan Docs "SGB Functions - VRAM
 /// Transfer" wants the screen visible then), so one GB frame of cycles.
-#[expect(
-    dead_code,
-    reason = "rederive: sgb-hle, read once the entry points are implemented"
-)]
 pub(super) const TRN_CAPTURE_DELAY: u32 = 70_224;
 
 /// Border boot-intro / cross-fade length, in frames (~0.4 s at 60 Hz). The
@@ -59,10 +54,6 @@ pub(crate) type BorderSnapshot = (Box<[u8; 8192]>, Box<[u8; 2176]>);
 #[derive(Clone)]
 pub(super) struct SgbView {
     /// The state the SGB commands drive.
-    #[expect(
-        dead_code,
-        reason = "rederive: sgb-hle, read once the entry points are implemented"
-    )]
     hle: SgbHle,
     /// Cycles left in the open `*_TRN` capture window (0 = no window). Runs
     /// on the machine clock, the SNES side's capture timing, so a GB

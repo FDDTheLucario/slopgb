@@ -442,6 +442,50 @@ picture, line-granular colouring and the per-frame mask. The Design
 section's receiver ("packet count taken from the first packet's header
 byte") moves the count to the command processor, as above.
 
+## Implementation (as built)
+
+Written by the implementation role on 2026-12-07 from the specification,
+Pan Docs and oracle runs; no port text read. Tasks 3-5 in one change:
+`joypad.rs` (`Receiver`, `SgbPort`: receiver, player select, command
+assembly, mailbox) and `ppu/sgb/hle.rs` with `hle/{palettes, attributes,
+capture, composite}.rs`; tests in `joypad_tests.rs` and `ppu/sgb/hle_tests.rs`.
+
+Choices the specification left open, all unobservable in the oracle's
+picture or settled by oracle state files:
+
+| Item | Choice | Status |
+|---|---|---|
+| A start clears the 16-byte buffer | Pan Docs: a start "will reset" the receiver | the oracle's saved buffers agree byte for byte |
+| Power-on screen palettes | `POWER_ON_PALETTE`, the grey ramp | oracle only (its saved palettes) |
+| Only a `_TRN` command runs a pending capture early | a PAL_SET straight after a PAL_TRN reads the old system palettes | oracle only |
+| SOUND / DATA_SND queues | `SNES_QUEUE` = 64, oldest dropped (100 commands keep the newest 64) | oracle only |
+| Character rows kept with no reader | `CHAR_ROW_BUFFERS` = 4, the ICD2's row buffers | fullsnes; unobservable |
+| Border | over the picture (Pan Docs "will cover the Game Boy window"); backdrop = shared colour 0 ("Color 0 Restriction"); tiles past $FF draw nothing; palette number AND 3 (4-7 are the uploaded four; `enhanced_game_border_loads_and_renders_end_to_end` draws with 0) | unobservable here |
+| The game's border shows and snapshots | once both CHR_TRN and PCT_TRN have landed | unobservable here |
+
+Save state: the stream keeps its v36 layout, recovered from oracle
+`--save-at` files (probe ROMs diffed field by field). Joypad port: a
+112-byte command buffer (assembled packets, then the packet being
+received), its `u16` bit index, three bytes this port does not need (0, 0,
+and a flag taken here from the select lines), receiving, waiting for the
+stop slot, the player count 1-4, the player, then from v8 a `u8` mailbox
+count and its packets. View: 16 `u32` palette colours, the 360-byte
+attribute map, the mask, 23 040 shades, the pending capture as an optional
+`u8` (`Transfer`'s tags 0-7), the `u32` capture window (v9 on), system
+palettes, attribute files, border tiles, the 2176-byte map, the two landed
+flags, the OBJ / SOU / DATA seams as optional 4 KiB blocks, DATA_SND
+(`u32` count, each `u32` length + bytes), SOUND (`u32` count, 4 bytes each),
+the four flags, JUMP as an optional `u32`. The v4, v7, v9 and v10 SGB
+fixtures load and run on.
+
+Differential (the trace carries the picture, P1 reads and state files, not
+the border surface): 161 fuzz ROMs of random valid, cut and malformed
+packets, multi-packet commands, `_TRN` transfers with BGP flips, raw P1
+writes and reads, each on `sgb` and `sgb2`, trace-identical to the oracle
+and state-identical apart from port bytes the reader ignores; 122 oracle
+states saved at random instants of 61 of them load and trace on
+identically for 20 frames.
+
 ## Tasks
 
 ```xml
