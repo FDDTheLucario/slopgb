@@ -879,6 +879,10 @@ then, 63 now):
 - A rise one M-cycle earlier in the oracle on a line with SCX written during
   mode 3 (the fetch that sees it still reads mode 3).
 
+### Clean-room record
+
+Specification (fbe3cb67; task 2 on Fable, 648849b5) and implementation (63b450f8, then 60c278c0 for HALT, STOP and the LCD) ran as separate sandboxed sessions with no access to the ported engine, its history or any emulator source tree; outside their clones they ran the oracle and read only test-ROM sources, Pan Docs, gbctr and the schematics index. The implementer's base still carried port behaviour in kept tests of `interconnect_tests/hdma.rs`: `gdma_terminates_at_dest_0x10000_crossing` asserted the port's `$FF` after a carried general-purpose transfer with the LCD off, under the port's own comment, and two tests stated its LCD-off disarm and LCD-on resume. All three are what the oracle does (the first specification's `overflow` probe read `$FF`; `lcdoff_armed` and `lcdon` give the rest), so nothing entered that the differential would not have forced. The audit (2026-12-08) found no copied expression against the replaced engine, gambatte's `dma()` and FF55 handler, or SameBoy's HDMA loop: the request is one CPU-clocked edge latch where both keep a halt-state enum and LCD-mode arming, and the shapes shared with the port (the FF55 branch order, the carry room, the two-byte copy handed to the OAM DMA capture, the source-read arms) are fixed by the specification's tables, the base's entry contracts and the clean OAM DMA's source read. The unheld-HALT countdown has the port's gate shape; its values were read off the oracle's v37 states. The remaining pause-end difference is the port's one-M-cycle gate after every switching pause, whose rows the latch passes. Verdict PASS-WITH-CHANGES, the changes being this record, the v37 conversion of a halt under an LCD-off arming, the LCD-off case of the carry rule restored to the oracle-only tables, the pause rule's settling row, and the timeline's row on the first M-cycle after a pause.
+
 ## Tasks
 
 ```xml
