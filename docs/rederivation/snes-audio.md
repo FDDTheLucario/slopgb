@@ -458,6 +458,123 @@ or a digital capture of the output.
 | SF2 vs DSP decoder | none yet | all, by construction |
 | gbtr, mooneye (the README gate) | 7199 + 559 | untouched: no row drives these crates |
 
+### Frozen save-state layout
+
+User rule (2026-12-07): every old save state keeps loading and the
+frontend does not change. Every Game Boy save state from format v10 on
+that carries an SGB coprocessor tail holds the S-DSP as the 828-byte block
+below, written by the ported DSP (the same layout from the plugin's first
+save state, `a2345bb7`, to `40b8931f^`; the oracle's S-DSP is that one).
+The block has no version and no length of its own, so it is a file format:
+`SDsp::write_state` writes exactly these 828 bytes and `SDsp::read_state`
+reads them, whatever the implementation keeps inside. Written by the
+preparation role from the port's serializer at `40b8931f^`; sizes are
+counted from it, not measured.
+
+**Where it sits.**
+
+| Layer | Layout | Version or length |
+|---|---|---|
+| Game Boy state | magic, u16 format version, …, one byte "coprocessor tail follows", the tail | the version stays in the core; the tail never sees it |
+| SGB coprocessor tail | u32 length L, then the SPC700 plugin's blob (L bytes); then the 65C816 plugin's blob and the host's fields | L is the only length around the DSP |
+| SPC700 plugin blob (`crates/slopgb-spc700-plugin/src/lib.rs`) | SPC700 state, 65 717 bytes (the 64 KiB RAM first); **the DSP block, bytes 65 717 to 66 544**; the host's cycle and sample counters, 20 bytes | L = 66 565 in every old state |
+
+The plugin receives the blob alone and loads it best-effort: a short or
+shifted blob restores part of the chip and reports nothing. L is the only
+thing that tells two layouts apart today; a later layout change needs a
+version inside the blob.
+
+**Encoding.** Little-endian. Signed values are two's complement; a 32-bit
+field holds its value sign-extended. A flag is one byte, 0 or 1 (a reader
+takes non-zero as set). "×2" marks a decoded sample (the 15-bit value of
+BRR decode above) stored doubled, so its low bit is 0: a reader halves it
+(arithmetic shift), a writer doubles it.
+
+**Global part** (offsets in the block).
+
+| Offset | Width | Field | Range; power-on | Reader / writer |
+|---|---|---|---|---|
+| 0 | 128 | register file: byte i is register $i as last written through the port | power-on 0, FLG ($6C) `$E0`. The ENVX and OUTX bytes ($x8, $x9) hold written values, not live ones; $7C is always 0 (an ENDX write stores 0 there) | read all 128 as the register file; write 0 at $7C |
+| 128 | 4 | global counter (Mechanism 1), the value the most recent sample used | 0 … `$77FF`; 0 | as is |
+| 132 | 4 | noise register (Mechanism 2) | 0 … `$7FFF`; `$4000` | as is |
+| 136 | 1 | KON bits written since the most recent sample (writes OR together); they key on at the start of the sample after next | 0 | as is |
+| 137 | 1 | KON bits written before the most recent sample; they key on at the start of the next sample (Mechanism 4) | 0 | as is |
+| 138 | 1 | the last value written to KON | 0 | redundant, equals register byte $4C: read ignores it, write copies $4C |
+| 139 | 1 | ENDX (the live end flags) | 0 | as is; ENDX reads come from here, not from $7C |
+| 140 + 77·x | 77 | voice x, x = 0 … 7 in order | | table below |
+| 756 | 72 | echo | | table below |
+
+**Voice record** (offsets in the record). The record keeps the block read
+last (at the key-on, or when its first sample became the newest tap,
+Mechanism 5.2), "the buffer" here, and how far into it the position is.
+
+| Offset | Width | Field | Range; power-on | Reader / writer |
+|---|---|---|---|---|
+| 0 | 2 | address the buffer's block was read from | 0 | the next read, when one more sample is needed with b = 16: this + 9 (end flag clear), the loop address (end and loop set), this same address (end set, loop clear: 5.2's re-read, then the voice stops) |
+| 2 | 2 | loop address, read from the directory at the key-on | 0 | as is |
+| 4 | 32 | the buffer: the block's 16 decoded samples, first to last, ×2, 16 bits each | 0 | as is |
+| 36 | 1 | b: how many buffer samples have entered the interpolator taps | 0 … 16; 16 | 0 only from a key-on until the first sample enters, then 1 … 16: the position's integer part, counted from the key-on, is 16·(blocks read since the key-on − 1) + b. Read clamps to 16 |
+| 37 | 1 | end flag (header bit 0) of the buffer's block | 0 | the other header bits are neither kept nor needed |
+| 38 | 1 | loop flag (header bit 1) | 0 | as is |
+| 39 | 4 | filter history, newest: the last sample decoded, ×2 | 0 | redundant: buffer sample 15 |
+| 43 | 4 | filter history, older, ×2 | 0 | redundant: buffer sample 14 |
+| 47 | 16 | the four interpolator taps, oldest first, ×2, 32 bits each: d[j−4] … d[j−1] in 5.2's terms, 0 before the first decoded sample | 0 | with b ≥ 4 they equal buffer samples b−4 … b−1; with b < 4 the first 4 − b are the previous block's last samples, kept only here |
+| 63 | 2 | position fraction: the position's low 12 bits | 0 … `$FFF`; 0 | the Gaussian index is fraction >> 4 |
+| 65 | 4 | envelope level | 0 … `$7FF`; 0 | no separate ENVX is kept: until the next sample a reader's ENVX is level >> 4 |
+| 69 | 1 | envelope phase: 0 attack, 1 decay, 2 sustain, 3 release | 3 | read takes any other value as release |
+| 70 | 1 | key-on wait: samples still to come with source 0 and no position step | 0 … 4 between samples (the key-on's own sample takes 5 to 4); 0 | as is |
+| 71 | 1 | stopped: never keyed on since power-on, or stopped by an end-without-loop block (5.7) | 1 | the format does not tell the two apart and nothing observable does. When set, level and wait are 0; the phase byte may hold 0-2 (the phase at the stop, kept unless a key-off or soft reset followed): read it as release, write 3. Buffer, b, taps and fraction are frozen at the stop and unused until the next key-on |
+| 72 | 1 | OUTX: out >> 8 as a signed byte | 0 | redundant: from the next field |
+| 73 | 4 | out (5.6), the voice's output in the most recent sample | −32 768 … 32 767; 0 | needed only for OUTX reads before the next sample (PMON reads the same sample's out) |
+
+A voice never keyed on is all zero but b = 16, phase 3, stopped 1.
+
+**Echo** (offsets in the block).
+
+| Offset | Width | Field | Range; power-on | Reader / writer |
+|---|---|---|---|---|
+| 756 + 8·n | 4 + 4 | FIR history entry n, n = 0 (oldest, C0) … 7 (newest, C7): the left, then the right 16-bit word read from the echo buffer | each −32 768 … 32 767; 0 | Mechanism 6's per-side history, interleaved |
+| 820 | 4 | echo offset: bytes from ESA·`$100` to the entry the next sample reads and writes | a multiple of 4 below the latched length; 0 | as is |
+| 824 | 4 | latched echo length in bytes (Mechanism 9) | EDL·`$800` for EDL 1-15, 4 for EDL 0, 0 before the first sample | used only while the offset is non-zero (at offset 0 the next sample latches it again); write 4 for an EDL-0 latch |
+
+**Not in the block.** A soft reset (FLG bit 7) written since the last
+sample: the port applied it at the write, so the block's voices already
+show it. A writer with a reset pending writes every voice in phase 3 at
+level 0; a reader starts with none pending. Steps 1-2 of the next sample
+do not touch the voices, so that sample comes out the same. Anything else
+an implementation keeps (a latched ENVX or OUTX, the whole header byte, a
+separate "keyed" flag, the next block's address) is derived on read from
+the fields above.
+
+**Fixtures.** None exist yet: `dsp_trace` prints samples and hashes
+(`--voices`, `--hash`, `--aram`, `--fuzz`), never state. Generator design,
+for a role that may read the port, outside the clean room (described, not
+built):
+
+1. A worktree at the oracle's commit `64ca78d8` (its S-DSP is
+   `40b8931f^`'s but for comments) and a throwaway example beside
+   `dsp_trace` that runs one stream the same way and stops at cut n: after
+   the stream's items for sample n, before sample n, so bytes 136 and 137
+   and a just-written FLG bit 7 are caught. It prints `SDsp::write_state`
+   in hex (828 bytes, else it fails) and the FNV-1a 64 of the RAM at the
+   cut.
+2. Cuts: every stream of oracle-traces/streams and fuzz seeds 0-19 at
+   samples 1, 3, 6, 7, 100 and 2049, plus streams written for the cases
+   those may miss: KON written for the cut sample and for the one before;
+   a voice in sustain playing an end-without-loop block (stopped with
+   phase ≠ 3); pitch `$3FFF` across a block boundary (b = 1-3); EDL 0 and
+   EDL 15 cut at a non-zero offset; FLG `$80` written for the cut sample.
+3. Output: docs/rederivation/snes-audio/state-fixtures/, one line per cut:
+   stream, n, RAM hash, 1 656 hex digits. Port output, data like the
+   oracle traces, so the clean room may read it.
+
+The clean-room test over them runs the stream on the new `SDsp` to the
+cut (RAM hash equal), then checks (a) its `SDsp::write_state` equals the
+fixture byte for byte, except the phase byte of a stopped voice; (b) a
+fresh `SDsp` given the fixture by `SDsp::read_state` and the same RAM,
+run to the stream's end, gives every later sample, ENVX, OUTX, ENDX and the
+final RAM that `dsp_trace --voices` gives for the whole stream.
+
 ### Open
 
 - No task in the plan is marked "fable recommended"; none was skipped.
@@ -465,10 +582,9 @@ or a digital capture of the output.
   contract: `SDsp::read` between a write and the next sample (ENVX/OUTX
   after a CPU write, KON read-back), and `SDsp::regs` for ENVX, OUTX, ENDX
   and KON. A trace that reads registers between writes would settle them.
-- Save-state layout: `SDsp::write_state` / `SDsp::read_state` carry the
-  state above; the field order is the implementation's (the preparation
-  branch removed the old order), and the coprocessor tail stays unversioned
-  as the Migration section says.
+- Save-state layout: frozen as the port wrote it (Frozen save-state layout,
+  above); the coprocessor tail stays unversioned as the Migration section
+  says.
 - Hardware truth where the oracle and the documents disagree (O1-O4,
   O6-O11; O5 agrees with anomie): no hardware capture exists in this tree.
   Until one does, the oracle is the bar and these stay "oracle only".
