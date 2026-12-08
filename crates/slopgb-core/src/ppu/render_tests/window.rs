@@ -5,13 +5,23 @@
 
 use super::*;
 
+/// A window start lengthens mode 3 by its 6-dot restart (Pan Docs
+/// "Rendering", mode 3 length) and moves the mode-0 flip by exactly that,
+/// also when LCDC.5 is cleared after the restart: the mode-0 interrupt is the
+/// pixel counter reaching the line's end with no object fetch pending
+/// (furrtek's DMG-CPU B schematics, sheet 21: INT_HBL from WODU = `H == 167`
+/// and not FEPO), which no window signal enters. The bare line flips on 254
+/// (`window_disabled_by_lcdc5`).
 #[test]
 fn window_costs_6_dots() {
     let mut p = dmg_on(0xB1); // window on, map 0x9800 for both
     p.write(0xFF4A, 0); // WY=0
     p.write(0xFF4B, 87); // WX: window from pixel 80
     let v0 = render_line(&mut p, 2);
-    assert_eq!(v0, 261);
+    assert_eq!(v0, 254 + 6);
+    run_to(&mut p, 3, 200); // window drawing since pixel 80
+    mcycle_write(&mut p, 0xFF40, 0x91);
+    assert_eq!(finish_line(&mut p), 254 + 6, "LCDC.5 cleared in the window");
 }
 
 #[test]
@@ -120,7 +130,7 @@ fn win_en_disable_mid_line_finishes_window_tile_then_bg_resumes() {
     assert_eq!(px(&p, 2, 39), BLACK);
     assert_eq!(px(&p, 2, 40), DARK, "BG col 5 follows: columns 0-4 skipped");
     assert_eq!(px(&p, 2, 48), LIGHT, "then col 6");
-    assert_eq!(v0, 262, "the 6-dot window penalty is not refunded");
+    assert_eq!(v0, 260, "the 6-dot window penalty is not refunded");
 }
 
 /// After a mid-line disable, re-enabling WIN_EN with WX pointing at a
@@ -153,7 +163,7 @@ fn win_en_reenable_same_line_draws_next_window_row() {
         "second segment retriggers at the new WX with the next row (3)"
     );
     assert_eq!(px(&p, 2, 108), DARK, "window column advances normally");
-    assert_eq!(v0, 268, "two window starts");
+    assert_eq!(v0, 266, "two window starts");
 }
 
 /// A CGB WX=166 start stalls the line end 6 dots, even though at most the
@@ -165,7 +175,7 @@ fn cgb_wx_166_start_stalls_the_line_end() {
     p.write(0xFF4B, 166);
     render_line(&mut p, 0);
     let v0 = render_line(&mut p, 1);
-    assert_eq!(v0, 261, "CGB: the WX=166 start stalls the line end 6 dots");
+    assert_eq!(v0, 260, "CGB: the WX=166 start stalls the line end 6 dots");
     p.write(0xFF4B, 15); // normal WX on line 2
     render_line(&mut p, 2);
 }
@@ -219,7 +229,7 @@ fn mid_line_wy_write_arms_the_frame_latch_at_the_next_compare() {
     run_to(&mut p, 5, 0);
     p.write(0xFF4A, 200);
     let v0 = render_line(&mut p, 6);
-    assert_eq!(v0, 261, "the next compare armed the frame latch");
+    assert_eq!(v0, 260, "the next compare armed the frame latch");
 }
 
 /// The compare has to land before the window's WX match to catch
@@ -243,7 +253,7 @@ fn wy_write_past_the_wx_match_misses_its_own_line() {
     run_to(&mut p, 3, 168);
     p.write(0xFF4A, 3);
     let v0 = finish_line(&mut p);
-    assert_eq!(v0, 261, "the compare landed before the WX match");
+    assert_eq!(v0, 260, "the compare landed before the WX match");
 }
 
 /// WX reaches the pipeline one dot later than the palette strobe
@@ -259,9 +269,9 @@ fn wx_commit_is_one_dot_later_than_palettes() {
         mcycle_write(&mut p, 0xFF4B, 200);
         let v0 = finish_line(&mut p);
         if hits {
-            assert_eq!(v0, 261, "wx=5 matched before the rewrite");
+            assert_eq!(v0, 260, "wx=5 matched before the rewrite");
         } else {
-            assert_eq!(v0, 261, "wx=6's match already saw the rewrite");
+            assert_eq!(v0, 260, "wx=6's match already saw the rewrite");
         }
     }
 }
@@ -290,7 +300,7 @@ fn window_reactivation_zero_pixel_on_tile_boundary() {
     assert_eq!(px(&p, 2, 15), BLACK, "window before the reactivation");
     assert_eq!(px(&p, 2, 16), BLACK, "the inserted zero pixel");
     assert_eq!(px(&p, 2, 17), BLACK, "window resumes, shifted one dot");
-    assert_eq!(v0, 261, "zero pixel does not extend mode 3");
+    assert_eq!(v0, 260, "zero pixel does not extend mode 3");
 }
 
 /// LCDC.0 does not gate the window *machine* on DMG: with BG/window
@@ -302,7 +312,7 @@ fn dmg_lcdc0_off_window_still_stalls() {
     p.write(0xFF4A, 0);
     p.write(0xFF4B, 87); // window from pixel 80
     let v0 = render_line(&mut p, 2);
-    assert_eq!(v0, 261, "window penalty applies with LCDC.0 clear");
+    assert_eq!(v0, 260, "window penalty applies with LCDC.0 clear");
     assert_eq!(px(&p, 2, 80), WHITE, "pixels blank through LCDC.0");
 }
 
@@ -317,7 +327,7 @@ fn cgb_dmg_compat_lcdc0_gates_window() {
     p.write(0xFF4A, 0); // WY = 0
     p.write(0xFF4B, 87); // WX: window from pixel 80
     let v0 = render_line(&mut p, 2);
-    assert_eq!(v0, 261, "window stall applies in compat mode, LCDC.0=0");
+    assert_eq!(v0, 260, "window stall applies in compat mode, LCDC.0=0");
     assert_eq!(px(&p, 2, 80), CGB_WHITE, "pixels blank through LCDC.0");
 
     // Native CGB mode: LCDC.0 is only priority — window unaffected.
@@ -325,7 +335,7 @@ fn cgb_dmg_compat_lcdc0_gates_window() {
     p.write(0xFF4A, 0);
     p.write(0xFF4B, 87);
     let v0 = render_line(&mut p, 2);
-    assert_eq!(v0, 261, "native CGB: window triggers despite LCDC.0=0");
+    assert_eq!(v0, 260, "native CGB: window triggers despite LCDC.0=0");
 }
 
 #[test]
@@ -689,5 +699,119 @@ fn a_late_lcdc5_set_does_not_reach_later_lines() {
                 );
             }
         }
+    }
+}
+
+/// One comparator takes WX at one instant for every WX: a `$FF` write
+/// cancels a WX 15 start until eight dots after it cancels a WX 7 one (the
+/// match is eight pixels later), on both models; WX 7 matches before the
+/// first output pixel, WX 15 after it. Gambatte
+/// `late_wx_wx03_{1,2}`, `late_wx_scx3_{2,3}` (WX 7) and `late_wx_wx0f_{1,2}`,
+/// `late_wx_ff_0f_{1,2}` (WX 15) bracket both on both models four dots apart;
+/// sheet 27 (PUKY/NOGY into PYCO) has no term that depends on WX.
+#[test]
+fn a_wx_write_reaches_the_match_at_one_offset_for_every_wx() {
+    fn cut(model: Model, wx: u8) -> u16 {
+        (60..160)
+            .find(|&d| {
+                let mut p = if model.is_cgb() {
+                    cgb_on(0xB1)
+                } else {
+                    dmg_on(0xB1)
+                };
+                p.write(0xFF4A, 0);
+                p.write(0xFF4B, wx);
+                run_to(&mut p, 2, d);
+                mcycle_write(&mut p, 0xFF4B, 0xFF);
+                finish_line(&mut p) >= 258
+            })
+            .expect("a write late enough leaves the start")
+    }
+    for model in [Model::Dmg, Model::Cgb] {
+        assert_eq!(cut(model, 15), cut(model, 7) + 8, "{model:?}");
+    }
+}
+
+/// The object alignment wait on a WX = 0 window is measured on the window's
+/// tiles: the tile under the object's first pixel (Pan Docs "OBJ penalty
+/// algorithm", step 1, "the tile (background or window) that The Pixel is
+/// within"), window pixel `7` at x 0, `8 + SCX & 7` under a fine scroll
+/// (mealybug `m3_window_timing_wx_0`). OAM X 17 puts that pixel at x 9.
+#[test]
+fn a_wx0_window_aligns_objects_on_its_own_tiles() {
+    fn obj_cost(scx: u8, x: u8) -> u16 {
+        let line = |obj: bool| {
+            let mut p = dmg_on(0xB3); // window, OBJ, BG on; tiles at $8000
+            p.write(0xFF4A, 0);
+            p.write(0xFF4B, 0);
+            p.write(0xFF43, scx);
+            if obj {
+                sprite(&mut p, 0, 18, x, 2, 0);
+            }
+            render_line(&mut p, 2)
+        };
+        line(true) - line(false)
+    }
+    // SCX 0: x 9 is window pixel 16, a tile's first: a wait of 7 - 2. SCX
+    // 4: window pixel 12 at x 0, x 9 is pixel 21, two pixels from its
+    // tile's right edge: no wait.
+    assert_eq!(obj_cost(0, 17), obj_cost(4, 17) + 5);
+}
+
+/// A CGB LCDC.5 clear landing in a started restart calls it off on the dot
+/// it lands, whatever WX: the line is `min(L - T, 6)` dots over bare for a
+/// WX 15 start as for a WX 7 one (gambatte `late_disable_early_scx03_wx0f_1`
+/// +0, `late_disable_early_scx03_wx12_2` at least +1,
+/// `late_disable_late_scx03_wx12_2` at least +5, `late_disable_scx2_1` at
+/// most +5 [cgb04c]).
+#[test]
+fn a_cgb_clear_calls_the_restart_off_where_it_lands_for_every_wx() {
+    fn extra(wx: u8, d: u16) -> u16 {
+        let mut p = cgb_on(0xB1);
+        p.write(0xFF4A, 0);
+        p.write(0xFF4B, wx);
+        run_to(&mut p, 2, d);
+        mcycle_write(&mut p, 0xFF40, 0x91);
+        finish_line(&mut p)
+    }
+    let wx7: Vec<u16> = (86..112).map(|d| extra(7, d)).collect();
+    let wx15: Vec<u16> = (94..120).map(|d| extra(15, d)).collect();
+    assert_eq!(wx7, wx15);
+}
+
+/// The CGB samples LCDC.5 with the WX match: a set landing while an object
+/// fetch on the pixel after the match holds the pipeline starts no window,
+/// as it starts none without the object (a CGB set must land by the match:
+/// gambatte `late_reenable_1`, `late_reenable_scx3_2` [cgb04c]). Window from
+/// pixel 8 (WX 15), object at pixel 8.
+#[test]
+fn a_cgb_late_set_during_an_object_fetch_starts_no_window() {
+    fn window_drawn(obj: bool, d: u16) -> bool {
+        let mut p = cgb_on(0xF3); // window on, map 9C00, OBJ on, tiles at $8000
+        p.write(0xFF4A, 0);
+        p.write(0xFF4B, 15);
+        for r in 0..8 {
+            set_tile_row(&mut p, 0, 2, r, 0xFF, 0xFF); // tile 2: colour 3
+        }
+        for col in 0..32 {
+            set_map(&mut p, 0x1C00, 0, col, 2);
+        }
+        if obj {
+            sprite(&mut p, 0, 18, 16, 3, 0); // tile 3: transparent
+        }
+        run_to(&mut p, 2, 40); // the window-Y latch set on line 0
+        mcycle_write(&mut p, 0xFF40, 0xD3);
+        run_to(&mut p, 2, d);
+        mcycle_write(&mut p, 0xFF40, 0xF3);
+        finish_line(&mut p);
+        let bg = px(&p, 2, 0);
+        (16..150).any(|x| px(&p, 2, x) != bg)
+    }
+    for d in 80..130 {
+        assert_eq!(
+            window_drawn(true, d),
+            window_drawn(false, d),
+            "set from dot {d}"
+        );
     }
 }

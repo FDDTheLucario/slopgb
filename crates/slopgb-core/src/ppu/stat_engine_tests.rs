@@ -306,24 +306,6 @@ fn objects_on_the_last_position_hold_the_dmg_mode_0_source_down() {
 }
 
 #[test]
-fn the_window_terms_shorten_the_flips_lead_not_the_rises() {
-    // `Ppu::rise_projection`: the rise keeps FF41's relation to the pipe end,
-    // which has no window term, on a line whose window started or an LCDC.5
-    // clear ended after its first tile loaded; the visible flip waits for
-    // the pipe end there.
-    let mut p = on(Model::Dmg, false);
-    run_to(&mut p, 5, 250);
-    p.set_pipe_left(2);
-    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 2)));
-    p.set_window_started(false);
-    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 1)));
-    p.set_window_started(true);
-    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 0)));
-    p.set_pipe_left(3);
-    assert_eq!(p.rise_projection(), 1);
-}
-
-#[test]
 fn a_v36_write_on_its_way_lands_on_the_next_dot() {
     // v36-v41: enables 00, the write `Some(08, 00)`, a mode byte; then a
     // mode byte, the level and the LYC register.

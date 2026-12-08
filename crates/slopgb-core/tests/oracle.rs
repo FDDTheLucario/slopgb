@@ -8,8 +8,9 @@
 //! both sides run again with that frame dumped, and the failure names the
 //! first differing step or M-cycle. Exempt, each on purpose and each failing
 //! once it stops differing: the mode-0 interrupt's rise on a line where the
-//! window started (`window_rise`); the 46 `oracle_window` cases of
-//! `WINDOW_DECISION_EXEMPT`; the four STAT fuzz instants of
+//! window started (`window_rise`); the 52 `oracle_window` cases of
+//! `WINDOW_DECISION_EXEMPT`; the `oracle_fuzz` seed-7 DMG-family case
+//! (`FUZZ_DECISION_EXEMPT`); the four STAT fuzz instants of
 //! `STAT_FUZZ_WINDOW_EXEMPT` (two on the DMG family, two on the CGB family);
 //! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
@@ -565,6 +566,13 @@ fn oracle_fuzz() {
     check_all(roms.iter(), |rom, model| {
         if vram_dma_exempt(rom, model) {
             exempt_case(rom, model, FRAMES, vram_dma_signature)
+        } else if fuzz_decision_exempt(rom, model) {
+            match compare(rom, model) {
+                Ok(()) => Err("exempt but matches the oracle: drop it from \
+                     FUZZ_DECISION_EXEMPT"
+                    .to_owned()),
+                Err(_) => Ok(()),
+            }
         } else {
             compare(rom, model)
         }

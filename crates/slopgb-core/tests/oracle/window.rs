@@ -66,6 +66,16 @@ pub(super) const WINDOW_DECISION_EXEMPT: &[(&str, &[&str])] = &[
     ),
     // E, finding 2: the WX 1-7 start decision instant.
     ("mealybug-tearoom-tests/ppu/m3_wx_6_change.gb", CGB_FAMILY),
+    // F, de-bias D6 ("De-bias: ROM-source analysis"): a CGB clear calls the
+    // restart off where it lands for every WX.
+    (
+        "gambatte/window/late_disable_late_scx00_wx0f_ds_1_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    (
+        "gambatte/window/late_disable_late_scx00_wx10_ds_1_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
 ];
 
 /// Whether [`WINDOW_DECISION_EXEMPT`] lists `rom` on `model`.
@@ -73,6 +83,21 @@ pub(super) fn window_decision_exempt(rom: &Path, model: &str) -> bool {
     WINDOW_DECISION_EXEMPT
         .iter()
         .any(|(path, models)| rom.ends_with(path) && models.contains(&model))
+}
+
+/// The `oracle_fuzz` cases where the window machine follows the evidence
+/// against the oracle (docs/rederivation/ppu-window.md, "De-bias: ROM-source
+/// analysis", the item on each line). An exempt case must still differ.
+pub(super) const FUZZ_DECISION_EXEMPT: &[(&str, &[&str])] = &[
+    // D4: a WX = 0 window aligns objects on its own tiles.
+    ("io_seed7.gbc", DMG_FAMILY),
+];
+
+/// Whether [`FUZZ_DECISION_EXEMPT`] lists `rom` on `model`.
+pub(super) fn fuzz_decision_exempt(rom: &Path, model: &str) -> bool {
+    FUZZ_DECISION_EXEMPT
+        .iter()
+        .any(|(name, models)| rom.ends_with(name) && models.contains(&model))
 }
 
 /// How a dumped frame differs from the oracle's, read by [`window_rise`].

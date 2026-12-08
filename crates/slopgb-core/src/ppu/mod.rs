@@ -303,9 +303,8 @@ pub struct Ppu {
     line_render_done: bool,
     /// The IRQ-side companion of [`Self::line_render_done`]: the mode-0
     /// interrupt's rise has happened (`Ppu::rise_projection`). It is set
-    /// before the flip on a line with a window, with objects on X 167, in
-    /// double speed and on a line whose window renders nothing
-    /// ([`Self::window_draws_nothing`]).
+    /// before the flip with objects on X 167, in double speed and on a line
+    /// whose window renders nothing ([`Self::window_draws_nothing`]).
     irq_done: bool,
     /// The dot `line_render_done` fired on this line (0 =
     /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths
@@ -315,8 +314,7 @@ pub struct Ppu {
     /// The visible flip's level (the STAT engine's mode-0 source is
     /// [`Self::irq_done`]): rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
-    /// speed and on lines with a window
-    /// (see `m0_flip_events` in render/mode0.rs) — taking over the OAM
+    /// speed (see `m0_flip_events` in render/mode0.rs) — taking over the OAM
     /// blocking level gaplessly, and drops at dot 4 of the next line
     /// when the mode-2 window becomes visible.
     m0_src: bool,

@@ -39,46 +39,22 @@ impl Ppu {
         }
     }
 
-    /// The window-mode latch is held clear (LCDC.5 off, a line start). A CGB
-    /// restart still running is called off.
+    /// The window-mode latch is held clear (LCDC.5 off, a line start). On a
+    /// CGB the restart ends with window mode: one still running is called
+    /// off where the clear lands, the line as many dots longer as it ran,
+    /// whatever WX (`min(L - T, 6)`: gambatte `late_disable_scx2_1` at most
+    /// +5, `late_disable_late_scx03_wx12_2` at least +5,
+    /// `late_disable_early_scx03_wx12_2` at least +1,
+    /// `late_disable_early_scx03_wx0f_1` +0 [cgb04c]). The DMG's restart
+    /// latch has no LCDC.5 input (sheet 27, RYDY) and runs its six dots.
     pub(super) fn window_mode_clear(&mut self) {
         if !self.window.active {
             return;
         }
-        let loading = !self.window.restarting || self.render.phase == FetchPhase::Hi;
-        if self.window.started && loading && self.render.active && !self.model.is_cgb() {
-            // The restart's tile loads on this dot or has loaded.
-            self.window.cut_after_load = true;
-        }
-        if self.model.is_cgb() && self.window.restarting && self.window.start_lx == 0 {
-            // A start ahead of the first output pixel is called off where
-            // the clear lands, the line as many dots longer as the restart
-            // ran (`late_disable_scx2_1`, `late_disable_scx5_ds_1`
-            // [cgb04c]: `min(L - T, 6)`).
+        if self.model.is_cgb() && self.window.restarting {
             self.window_call_off();
         }
         self.window_episode_end();
-    }
-
-    /// CGB, a start past the first output pixel: on the restart's third
-    /// dot, an LCDC.5 clear that has landed or lands within the next two
-    /// calls the restart off; the pipeline takes
-    /// the BG up again from where the start set it aside, two dots late
-    /// (`late_disable_early_scx03_wx12_2` [cgb04c] reads it at least a dot
-    /// over bare; oracle probes put every clear landing one to four dots
-    /// after the start at two, one landing on the restart's load at six).
-    pub(super) fn window_call_off_due(&self) -> bool {
-        if !self.model.is_cgb() || !self.window.restarting || self.window.start_lx == 0 {
-            return false;
-        }
-        if self.render.mode3_dot != self.window.start_m3 + 2 {
-            return false;
-        }
-        let landing = matches!(
-            self.render_lcdc_pending,
-            Some((value, left)) if value & WIN_EN == 0 && left <= 2
-        );
-        !self.window.enable || landing
     }
 
     /// The window-mode latch falls.
@@ -96,7 +72,7 @@ impl Ppu {
         w.row = w.row.wrapping_add(1);
     }
 
-    /// CGB: the restart is called off (`Self::window_call_off_due`).
+    /// CGB: the restart is called off (`Self::window_mode_clear`).
     pub(super) fn window_call_off(&mut self) {
         let Some(mut bg) = self.window.set_aside.take() else {
             return;
@@ -121,15 +97,15 @@ impl Ppu {
 
     /// Clock the last pixel-clock edge's sample into the request flip-flop.
     /// The comparator reads WX as it stands when the request is taken, on
-    /// the dot after the match, except a single-speed CGB match ahead of the
-    /// first output pixel (WX 0-7), which reads it on the match's own dot
-    /// (`late_wx*`: the CGB single-speed write to a WX 7 window reaches the
-    /// match a dot later than the DMG's, the double-speed one as the DMG's;
-    /// for WX above 7 the CGB cut-off is the DMG's, oracle only: a CGB row
-    /// rewriting WX 8-166 on the dot of its start would settle it).
+    /// the dot after the match, except on a single-speed CGB, which reads it
+    /// on the match's own dot, for every WX (`late_wx*`: the CGB
+    /// single-speed write to a WX 7 window reaches the match a dot later
+    /// than the DMG's, the double-speed one as the DMG's; one comparator,
+    /// sheet 27 PUKY/NOGY, whatever WX: `late_wx_wx0f_{1,2}` and
+    /// `late_wx_ff_0f_{1,2}` bracket WX 15 four dots apart).
     pub(super) fn window_clock_sample(&mut self) -> Option<Sample> {
         let s = self.window.sample.take()?;
-        let wx = if self.model.is_cgb() && !self.ds && s.h < 8 {
+        let wx = if self.model.is_cgb() && !self.ds {
             s.wx
         } else {
             self.eff.wx
@@ -141,16 +117,12 @@ impl Ppu {
     /// Whether the window-mode latch sets on this dot. The DMG takes LCDC.5
     /// on the start's own dot, and a set landing inside it still starts the
     /// window a dot late (`m3_lcdc_win_en_change_multiple_wx`, the DMG-blob
-    /// photograph, lines 16 and 44); a CGB decides with the match.
+    /// photograph, lines 16 and 44); a CGB's request took LCDC.5 with the
+    /// match ([`Self::window_edge`]).
     pub(super) fn window_start_fires(&self) -> bool {
         let w = &self.window;
         if self.model.is_cgb() {
-            let enable = if w.enable_dot == self.dot {
-                w.enable_before
-            } else {
-                w.enable
-            };
-            w.request && enable
+            w.request
         } else {
             w.enable && (w.request || (w.request_before && w.enable_dot == self.dot))
         }
@@ -177,8 +149,10 @@ impl Ppu {
     /// scroll, which puts every later pixel a dot later (mealybug
     /// `m3_window_timing_wx_0`, the DMG-blob and CPU CGB C photographs: "the
     /// window activating one T-cycle later when WX = 0 and SCX > 0";
-    /// gbmicrotest `win0_scx3_{a,b}`'s picture, oracle compared, fixes it as
-    /// a pixel rather than a later start). From a late window-Y latch the
+    /// gbmicrotest `win0_scx3_{a,b}`, STAT reads a M-cycle apart around the
+    /// line's end checked on DMG-CPU-08, give the line its length; the
+    /// photographs place the extra dot as a pixel, not a later start). From
+    /// a late window-Y latch the
     /// start waits for the latch (`late_scx_late_wy_FFto4_ly4_wx00_*`).
     pub(super) fn window_wx0_due(&self) -> bool {
         let Some(rise) = self.window.wx0_rise else {
@@ -187,8 +161,9 @@ impl Ppu {
         self.render.pos_dot >= rise
     }
 
-    /// LCDC.5 as a WX = 0 start reads it: the DMG on the dot, a CGB a dot
-    /// earlier (`Self::window_start_fires`).
+    /// LCDC.5 as a WX = 0 start reads it: the DMG on the dot, a CGB as it
+    /// stood a dot earlier, where its request takes LCDC.5 with the match
+    /// (`Self::window_edge`).
     pub(super) fn window_wx0_enabled(&self) -> bool {
         let w = &self.window;
         if self.model.is_cgb() && w.enable_dot == self.dot {
@@ -212,18 +187,21 @@ impl Ppu {
     /// window column 0; the pixel clock holds until that fetch loads its
     /// tile. The pipeline's other counters run on through the restart
     /// (`pos_dot` equals `mode3_dot` on a window line, and a prefill object
-    /// is fetched during it): the oracle's v36 states.
+    /// is fetched during it). Oracle only (its v36 states): no row moves when
+    /// that object waits for the restart's end; a STAT row or photograph with
+    /// an object at OAM X 0-7 over a WX 0-7 window would settle it.
     pub(super) fn window_restart(&mut self) {
         let h = self.window.h;
         let wx0 = self.window.wx0_rise.is_some();
         let fine = self.window_fine();
         let (drop, grid) = if wx0 {
             // A WX = 0 start: window pixel `7 + SCX & 7` at output position
-            // 0, one more under a fine scroll; the object alignment on window
-            // pixel 7's grid (oracle only: a WX = 0 line under SCX 4 aligns an
-            // object at X 17 on a tile boundary; a photograph of objects over
-            // such a window would settle it).
-            (7 + fine + u8::from(fine > 0), 7)
+            // 0, one more under a fine scroll; objects align on the window's
+            // tiles from that pixel (Pan Docs "OBJ penalty algorithm", step
+            // 1: the tile, background or window, under the object's first
+            // pixel).
+            let drop = 7 + fine + u8::from(fine > 0);
+            (drop, i16::from(drop))
         } else {
             (8u8.saturating_sub(h), 8 - i16::from(h))
         };
@@ -243,7 +221,6 @@ impl Ppu {
         w.started = true;
         w.restarting = true;
         w.start_lx = self.render.lx;
-        w.start_m3 = self.render.mode3_dot;
         w.grid = grid;
         if wx0 {
             // The counter reads `x + 8` on the output pixels from here on:
@@ -257,9 +234,13 @@ impl Ppu {
 
     /// A pixel-clock edge: record the comparator's inputs for the request
     /// flip-flop and step the pixel counter (held at 0 until the fine-scroll
-    /// discard is over).
+    /// discard is over). A CGB's request takes LCDC.5 with the match: a set
+    /// must land by the match (`late_reenable_1`, `late_reenable_scx3_2`
+    /// [cgb04c]), also when an object fetch holds the pixel clock after it,
+    /// and a match with LCDC.5 clear neither starts the window nor holds a
+    /// tile load (`cgb-acid2`'s footer, below its chin).
     pub(super) fn window_edge(&mut self, tile_end: bool) {
-        let latch = self.window_latch_seen();
+        let latch = self.window_latch_seen() && (!self.model.is_cgb() || self.window.enable);
         let locked = self.fine_scroll_locked();
         let w = &mut self.window;
         w.sample = Some(Sample {
@@ -316,13 +297,13 @@ impl Ppu {
     /// colour-0 pixel shows and the rest of the line moves a pixel right
     /// (`m3_lcdc_win_en_change_multiple_wx`, DMG-blob photograph lines 15
     /// and 39). Taken for WX above 7 only: below it the match falls among
-    /// the pixels the pipe drops before output position 0. A CGB holds only
-    /// for a match inside a window already drawing (mealybug
-    /// `m3_wx_{4,5}_change` [Cgb], oracle compared; `cgb-acid2` keeps its
-    /// tile grid under a match with LCDC.5 clear).
+    /// the pixels the pipe drops before output position 0. A CGB's request
+    /// carries LCDC.5, so it holds only for a re-match inside a window
+    /// already drawing (mealybug `m3_wx_4_change_sprites` [Cgb]: the
+    /// colour-0 pixels at `x = LY - 7` on the lines `LY & 7 = 4`; `cgb-acid2`
+    /// keeps its tile grid under a match with LCDC.5 clear).
     pub(super) fn window_holds_tile_load(&self, s: Sample) -> bool {
-        let w = &self.window;
-        w.request && s.tile_end && s.h > 7 && (w.active || !self.model.is_cgb())
+        self.window.request && s.tile_end && s.h > 7
     }
 
     /// Output the held load's colour-0 pixel: a pixel-clock edge with the
@@ -342,7 +323,10 @@ impl Ppu {
     /// is the BG tile under the output position its first pixel will take,
     /// the pixels still queued in the pipe included (none after a restart the
     /// clear cut off), plus the pipeline's one-dot DMG lag that `bg_map_col`'s
-    /// position form also carries (anchor 7 against the CGB's 6). Oracle only:
+    /// position form also carries (anchor 7 against the CGB's 6): the DMG
+    /// forms the address on the tile-number read's dot, a CGB on the step's
+    /// first dot, as for every BG fetch. No row moves with the two lags
+    /// swapped; the oracle agrees:
     /// probes clearing LCDC.5 at `p` 130 and 146 under SCX 0-15 and WX 8-40
     /// (`docs/rederivation/ppu-window/fix_probes.py`, `perline`) put every
     /// line's column on this sum, `+ 1` on the DMG and `+ 0` on the CGB;

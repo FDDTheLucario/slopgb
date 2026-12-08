@@ -7978,9 +7978,9 @@ gbmicrotest/ppu_sprite_testbench.gb [Cgb] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/ppu_sprite_testbench.gb [Dmg] | 00e9c7f1d1b2b325 | b6b0632d997517d6
 gbmicrotest/ppu_spritex_vs_scx.gb [Cgb] | 45d1d6d03e58c925 | b6b0632d997517d6
 gbmicrotest/ppu_spritex_vs_scx.gb [Dmg] | a95f46fb19bda525 | b6b0632d997517d6
-gbmicrotest/ppu_win_vs_wx.gb [Cgb] | 87fa046c911f4925 | b6b0632d997517d6
+gbmicrotest/ppu_win_vs_wx.gb [Cgb] | 9ff35486a80f46e5 | b6b0632d997517d6
 gbmicrotest/ppu_win_vs_wx.gb [Dmg] | 6d97882fe8e84165 | b6b0632d997517d6
-gbmicrotest/ppu_wx_early.gb [Cgb] | a204a5461775b0e5 | b6b0632d997517d6
+gbmicrotest/ppu_wx_early.gb [Cgb] | 695a0ed82b6379c1 | b6b0632d997517d6
 gbmicrotest/ppu_wx_early.gb [Dmg] | 8c98519f9f747165 | b6b0632d997517d6
 gbmicrotest/sprite4_0_a.gb [Cgb] | c41d57f08f4b9325 | b6b0632d997517d6
 gbmicrotest/sprite4_0_a.gb [Dmg] | a02df1171e8f7325 | b6b0632d997517d6
@@ -8334,7 +8334,7 @@ mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Cgb] | ee12a1b9264e8
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Dmg] | 6850c4e30aa0c3e2 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Cgb] | 023d73f9e5c6528d | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Dmg] | dc635bce8a413ead | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Cgb] | f03469ff5eeb3572 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Cgb] | 52767502a7089b22 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg] | 6e18ee2ef17ab77f | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Cgb] | 239d845b85c960c5 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Dmg] | 8bf4244a34610345 | b6b0632d997517d6

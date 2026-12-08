@@ -48,7 +48,12 @@ const RESTART_DOTS: u16 = 6;
 /// edge: the dot after a prefill object's fetch included (the walk then
 /// runs a step ahead of `pos_dot`), and on the LCD-on line, whose walk
 /// starts four dots before `pos_dot` does, from the same count
-/// (`on_screen/wxA6_wy00` [dmg08]: no window on that line).
+/// (`on_screen/wxA6_wy00` [dmg08]: no window on that line). Bracketed: 4
+/// fails age `stat-mode-window` (all four variants: WX 0-9 and 162-167, SCX =
+/// LY, STAT read a M-cycle step apart; verified on DMG-CPU C and CGB B, C, E)
+/// and mealybug `m3_window_timing{,_wx_0}`; 6 fails 60 gambatte rows
+/// (`on_screen/wxA6_*`, `m2int_wxA6_*`, `late_reenable_2`, `late_wx_ds_2`,
+/// `sprites/space/10spritesPrLine_wx*_m3stat_ds_2`).
 const FIRST_SAMPLE_DOT: u16 = 5;
 
 /// The H value on which the line's last pixel leaves the pipe.
@@ -59,7 +64,8 @@ const LAST_H: u8 = 167;
 struct Sample {
     /// The pixel counter on the sampled dot.
     h: u8,
-    /// The window-Y latch as the comparator saw it.
+    /// The comparator's enabling inputs: the window-Y latch, and on a CGB
+    /// LCDC.5 too ([`Ppu::window_edge`]).
     latch: bool,
     /// The pipeline's WX on the sampled dot.
     wx: u8,
@@ -113,18 +119,14 @@ pub(in crate::ppu) struct Window {
     started: bool,
     /// The start's restart is still running.
     restarting: bool,
-    /// The output position and mode-3 dot the start happened at.
+    /// The output position the start happened at.
     start_lx: u8,
-    start_m3: u16,
     /// Window pixel index shown at output position 0, as the start set the
     /// tile grid (negative: the window starts right of the left edge).
     grid: i16,
     /// CGB: the BG pipeline a start set aside, restored when an LCDC.5 clear
     /// calls the restart off.
     set_aside: Option<Box<Render>>,
-    /// An LCDC.5 clear ended a window on this line after its restart had
-    /// loaded the first tile.
-    cut_after_load: bool,
     /// A WX = 0 match seen while the pixel counter held 0: the pipeline dot
     /// (`pos_dot`) the request rose on, its start still to come.
     wx0_rise: Option<u16>,
@@ -158,10 +160,8 @@ impl Default for Window {
             started: false,
             restarting: false,
             start_lx: 0,
-            start_m3: 0,
             grid: 0,
             set_aside: None,
-            cut_after_load: false,
             wx0_rise: None,
             enable_unread: false,
         }
@@ -229,8 +229,9 @@ impl Ppu {
     /// `wy` is the register the CPU reads back and the window-Y compare
     /// samples: on the DMG it takes the value at once, on a CGB with the LCD
     /// on after the write lag (`line_clock::cgb_write_lag_hd`), FF4A reading
-    /// the old value until then (oracle only below an M-cycle: a debugger
-    /// snapshot taken on the write's own M-cycle end).
+    /// the old value until then: one register, read and compared (the DMG's
+    /// comparator takes FF4A_D0-7 from the register, sheet 27). No row reads
+    /// FF4A inside the lag (a read of the written value at once moves none).
     pub(in crate::ppu) fn window_wy_write(&mut self, value: u8) {
         if self.model.is_cgb() && self.enabled {
             self.window.wy_due = Some((value, line_clock::cgb_write_lag_hd(self.ds)));
@@ -329,10 +330,8 @@ impl Ppu {
         w.started = false;
         w.restarting = false;
         w.start_lx = 0;
-        w.start_m3 = 0;
         w.grid = 0;
         w.set_aside = None;
-        w.cut_after_load = false;
         w.wx0_rise = None;
         w.leaving = false;
         w.fetching = w.active;
@@ -347,9 +346,6 @@ impl Ppu {
     /// Returns true when the dot is consumed.
     pub(in crate::ppu) fn window_trigger_step(&mut self) -> bool {
         let dot = self.dot;
-        if self.window_call_off_due() {
-            self.window_call_off();
-        }
         let clocked = self.window_clock_sample();
         let held_zero = clocked.is_some_and(|s| s.h == 0) && self.window.request;
         if !self.window.active
@@ -470,21 +466,6 @@ impl Ppu {
         }
     }
 
-    /// Dots a window start on this line takes off the mode-0 flip lead over
-    /// the pipe end: one (`window_costs_6_dots`: the single-speed window line
-    /// flips a dot before its pipe end), two once an LCDC.5 clear has ended a
-    /// window after its first tile loaded, for the rest of the line. Oracle
-    /// only: the rows read FF41 a whole M-cycle apart around these flips; a
-    /// read on the flip's own dot (the `offset` grids) would settle it.
-    pub(in crate::ppu) fn window_flip_lead_cut(&self) -> u16 {
-        let w = &self.window;
-        if w.cut_after_load {
-            2
-        } else {
-            u16::from(w.started || self.window_start_ahead())
-        }
-    }
-
     /// Whether the line's window starts on the last pixel position (CGB, WX
     /// 166): the mode-0 interrupt is the pixel position reaching the line's
     /// end and does not wait for the restart, while FF41 and the locks do
@@ -504,14 +485,6 @@ impl Ppu {
     /// pixel counter (`Ppu::rise_projection`). Pure accessor.
     pub(crate) fn window_started(&self) -> bool {
         self.window.started
-    }
-
-    /// Test set-up: a window started on this line; with `cut_after_load` an
-    /// LCDC.5 clear then ended it after its first tile loaded.
-    #[cfg(test)]
-    pub(in crate::ppu) fn set_window_started(&mut self, cut_after_load: bool) {
-        self.window.started = true;
-        self.window.cut_after_load = cut_after_load;
     }
 
     /// Whether the window is armed, for `stage_write_dots`'s SCX commit
