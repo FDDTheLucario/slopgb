@@ -8,10 +8,7 @@
 # on purpose (cross-check citations; no code or comment of the tree repeats them)
 bus_for_addr
 CGB_D
-GB_CONFLICT_DMG_LCDC
-GB_CONFLICT_SGB_LCDC
-fetcher_y
-pending_cycles
+pixel_to_bits
 reset_ram
 write_high_memory
 CGB_C
@@ -44,7 +41,6 @@ screen_buffer
 set_envelope_clock
 transfer_dest
 write_oam
-pixel_to_bits
 
 # gambatte source symbols
 dmgBgPaletteChange
@@ -114,20 +110,7 @@ SGB_VRAM_Transfer.md
 STAT.md
 Scrolling.md
 Serial_Data_Transfer_(Link_Cable).md
-Window.md
 halt.md
-pixel_fifo.md
-
-# Notation, netlist cell names and untracked scripts of the rederivation
-# specifications (docs/rederivation/*.md): the end instants `E_irq` and
-# `E_mode`, the DMG-CPU-B schematics' signal names, the specification role's
-# scratchpad scripts
-E_irq
-E_mode
-INT_HBL
-extract.py
-make_tsv.py
-model.py
 
 # Save-state fields of retired format versions (the version table in
 # docs/ui-state/save-states-and-link.md records what each version held)
@@ -167,3 +150,14 @@ load_attribute_file
 ppu/sgb/bios.rs
 ppu/sgb/border.rs
 ppu/sgb/commands.rs
+
+# Names the ppu-pipeline plan's docs cite
+E_irq
+E_mode
+INT_HBL
+Window.md
+extract.py
+fetcher_y
+make_tsv.py
+model.py
+pixel_fifo.md
