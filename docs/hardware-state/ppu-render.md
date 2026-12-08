@@ -149,8 +149,8 @@ The photos behind each cut-off are tabulated in
 
 ## Post-boot VRAM (boot logo)
 
-- Post-boot VRAM holds the boot logo *tile data* (incl. the (R) tile `$19`; `install_boot_logo_vram`), decompressed from the logo the boot ROM accepts (`Interconnect::boot_logo`: the standard one for a cart without it).
-- Do: leave the DMG logo tile-**map** rows uninstalled — the pinned gambatte reference PNGs predate initial-VRAM modelling (see the doc comment), and gambatte's `_blank` halt ROMs are judged on the top tile row only.
+- Post-boot VRAM holds the boot logo *tile data* (incl. the (R) tile `$19`, except on the DMG0, whose boot ROM has no ® (Pan Docs, Power Up Sequence); `install_boot_logo_vram`), decompressed from the logo the boot ROM accepts (`Interconnect::boot_logo`: the standard one for a cart without it).
+- Do: leave the DMG logo tile-**map** rows uninstalled — the pinned gambatte reference PNGs predate initial-VRAM modelling (see the doc comment; installing them fails the 14 `scx_during_m3/old` [Dmg] rows, `docs/rederivation/boot-and-power-on-data.md` de-bias item 17), and gambatte's `_blank` halt ROMs are judged on the top tile row only.
 
 ## Frame skip and CGB boot palettes
 

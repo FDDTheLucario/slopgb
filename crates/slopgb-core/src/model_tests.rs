@@ -238,13 +238,19 @@ fn cgb_cart_handoff_is_line_144_dot_164() {
     assert_eq!(at(agb - 0x7DC), (144, 174), "AGB, CGB cart");
     inside(at(agb), 148, &ags_dmg_cart_rows);
 
-    // CPU CGB C, DMG cart: the AGS reading less the `inc b`. Rows bound it
-    // on one side only: mooneye `acceptance/ppu/stat_irq_blocking` [Cgb]
-    // polls FF41 every 32 dots and fails if a poll lands on line 0's `p` 2,
-    // which a hand-off at `p` 354 does; 358 and 362 pass.
+    // CPU CGB C, DMG cart: the AGS reading less the `inc b`. Two builds of
+    // `stat_irq_blocking` [Cgb] poll FF41 on a 32-dot grid and each fails on
+    // one grid phase of the hand-off: mooneye `acceptance/ppu` at `p` ≡ 354,
+    // wilbertpol `acceptance/gpu`, which starts two M-cycles sooner (`di`
+    // where the other has `ld sp`), at ≡ 362 (mod 32). 358 passes both; 362,
+    // where the CGB would sit if the AGB's `inc b` moved only the divider,
+    // fails the second.
     let cgb_dmg_cart = at(Model::Cgb.post_boot_state().lcd_phase_dots);
     assert_eq!(cgb_dmg_cart, (148, 358));
-    assert_ne!(cgb_dmg_cart.1 % 32, 354 % 32);
+    for failing in [354, 362] {
+        assert_ne!(cgb_dmg_cart.1 % 32, failing % 32);
+    }
+    assert_ne!(cgb_dmg_cart, at(agb), "the `inc b` moves the AGB's PPU");
 }
 
 /// The post-boot beep is the boot ROM's *second* chime note, so the frequency

@@ -219,17 +219,25 @@ const CGB_CART_HANDOFF_DOT: u32 = 144 * 456 + 164;
 /// after the AGB's CGB-cart hand-off (line 144 `p` 174: CPU CGB C's plus
 /// [`AGB_INC_B_DOTS`]). The divider agrees:
 /// gambatte `div/start_inc_{1,2}_cgb04c` (CGB cart) and mooneye
-/// `misc/boot_div-cgbABCDE` (DMG cart, licensee `$33`) differ by 2008, and
-/// licensee `$33` steps one M-cycle less before the LCD wait than `$00`
-/// (oracle only; gbmicrotest `004-tima_boot_phase` pins it mod 4 M-cycles).
+/// `misc/boot_div-cgbABCDE` (DMG cart, licensee `$33`) differ by 2008. The
+/// licensee check runs for every cart before the boot ROM switches the LCD
+/// on, so it moves the divider and not the PPU, and licensee `$00` takes one
+/// M-cycle more than `$33`: without that M-cycle the licensee-`$00`
+/// CGB-flagged rows `div/start_inc_2`, `tima/tc00_start_2` and ten
+/// `sound/*_counter_timing_*` [cgb04c] fail; gbmicrotest
+/// `004-tima_boot_phase` (AGS, a DMG cart) agrees mod 4 M-cycles.
 const DMG_CART_TAIL_DOTS: u32 = 2012;
 
 /// The AGB boot ROM's one extra instruction after the last LCD wait: an
-/// `inc b` that marks the AGB in B (Pan Docs, Power Up Sequence), one
-/// M-cycle. mooneye `misc/boot_div-A` reads the divider 4 T-cycles ahead of
-/// `misc/boot_div-cgbABCDE`'s ladder on the same header. No row compares
-/// the two PPU positions directly (oracle agrees): the `display_startstate`
-/// `stat*` ROMs on an AGB would, reading 84 for every `_1` ROM.
+/// `inc b` that marks the AGB in B, one M-cycle. Pan Docs (Power Up
+/// Sequence) calls it "the last operation to touch the flags", so it follows
+/// every polling wait. mooneye `misc/boot_div-A` reads the divider 4
+/// T-cycles ahead of `misc/boot_div-cgbABCDE`'s ladder on the same header.
+/// The PPU moves with it for a DMG cart: the AGS notes above put the AGB at
+/// `p` 362, and the wilbertpol `acceptance/gpu/stat_irq_blocking` [Cgb]
+/// fails a CPU CGB C there (`model_tests`). No row compares the CGB-cart
+/// positions: the `display_startstate` `stat*` ROMs on an AGB would, reading
+/// 84 for every `_1` ROM.
 const AGB_INC_B_DOTS: u32 = 4;
 
 impl Model {

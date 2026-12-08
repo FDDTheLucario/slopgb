@@ -185,9 +185,10 @@ impl Interconnect {
 
     /// VRAM tile data as the boot ROM leaves it: the Nintendo logo
     /// decompressed into tiles $01-$18 and the (R) trademark tile at $19
-    /// — even (low-bitplane) bytes only, the boot routine writes one
-    /// bitplane (DMG boot ROM "Graphic routine"). mealybug m3_scx_low_3_bits
-    /// renders the leftover (R) tile straight out of this data.
+    /// (not on the DMG0) — even (low-bitplane) bytes only, the boot routine
+    /// writes one bitplane (DMG boot ROM "Graphic routine"). mealybug
+    /// m3_scx_low_3_bits renders the leftover (R) tile straight out of this
+    /// data.
     ///
     /// The boot ROM decompresses the logo from the cartridge header
     /// ([`Self::boot_logo`]): the standard image for every cart the DMG
@@ -198,10 +199,10 @@ impl Interconnect {
     /// Deliberately NOT modelled: the DMG boot also leaves the logo's two
     /// tile-map rows at $9904/$9924 (+ the (R) entry at $9910). The
     /// pinned reference PNGs are emulator frames, not photographs of
-    /// hardware — they encode a cleared map, and
-    /// several otherwise-passing screens (scx_during_m3/old,
-    /// bgtilemap/bgtiledata) show the logo rows if the entries are
-    /// installed, while no test in the corpus needs them.
+    /// hardware — they encode a cleared map, and the
+    /// 14 `scx_during_m3/old` [Dmg] screens, whose SCX writes scroll map
+    /// columns 12-16 of rows 8-9 into view, show the logo's end if the
+    /// entries are installed, while no test in the corpus needs them.
     fn install_boot_logo_vram(&mut self) {
         // Each logo nibble is bit-doubled into one tile-row byte, written
         // twice (two consecutive tile rows).
@@ -222,7 +223,12 @@ impl Interconnect {
                 self.ppu.vram_write_raw(base + 4 * j as u16 + 2, row);
             }
         }
-        // The (R) trademark tile data lives in the boot ROM itself.
+        // The (R) trademark tile data lives in the boot ROM itself. The
+        // DMG0's has none (Pan Docs, Power Up Sequence: "The DMG0 boot ROM
+        // also lacks the ® symbol"), so tile $19 stays clear there.
+        if self.model == Model::Dmg0 {
+            return;
+        }
         const TRADEMARK: [u8; 8] = [0x3C, 0x42, 0xB9, 0xA5, 0xB9, 0xA5, 0x42, 0x3C];
         for (i, b) in TRADEMARK.into_iter().enumerate() {
             self.ppu.vram_write_raw(0x8190 + 2 * i as u16, b);

@@ -160,9 +160,10 @@ leaves it:
   contents: WRAM, the rest of HRAM, DMG OAM, CGB OBJ palette RAM).
 
 **Structure adopted: a base hand-off per boot ROM plus path increments.**
-Boot paths differ by instruction counts. An increment always adds to the
-divider, and adds to the PPU position only when it lies after the last LCD
-wait. What the evidence shows, read through that rule:
+Boot paths differ by instruction counts. An increment after the last LCD
+wait adds to both counters; one before the LCD is switched on adds to the
+divider only; one in between is absorbed by the wait (whole frames aside).
+What the evidence shows, read through that rule:
 
 1. **AGB = CGB + one M-cycle, in both counters.** The AGB boot ROM
    increments B to identify itself (Pan Docs table "AGB0: Increments B
@@ -176,8 +177,9 @@ wait. What the evidence shows, read through that rule:
    both the PPU position and the divider by 2012 for a non-Nintendo header
    (oracle; on the PPU side the CPU CGB C CGB-cart rows and the AGS DMG-cart
    readings of S2 are 2012 + 4 dots apart, the 4 being the `inc b`).
-3. **The licensee check and the title-checksum search precede the last LCD
-   wait.** In the oracle they move the divider only: with old licensee `$33`
+3. **The licensee check and the title-checksum search precede the LCD
+   switch-on** (de-bias item 13: work between the switch-on and a wait on
+   the PPU is absorbed by the wait). In the oracle they move the divider only: with old licensee `$33`
    the DIV step is one M-cycle later than with `$00`, the counter 4 lower
    (consistent with gbmicrotest `004-tima_boot_phase`, S3), and an
    unmatched Nintendo title sum moves DIV but not the PPU. A matched title changes the PPU position in 32-dot
@@ -218,7 +220,7 @@ read of M-cycle `n` after the hand-off samples `p + 4n`.
 | CPU CGB E, CGB cart | 144 | 170 | 164 | 65828 | none; same boot ROM (Pan Docs lists one CGB boot ROM after CGB0), and the aligned-grid mode-0 readings are CPU CGB C's on E (timeline "CGB E and the AGB") | derived; oracle agrees |
 | AGB, CGB cart | 144 | 174 | 168 | 65832 | none; CGB + `inc b` | derived; oracle agrees |
 | AGB (AGS), DMG cart, licensee not Nintendo | 148 | 362 | 356 | 67844 | gbmicrotest `002-vram_locked.s` AGS note "474" (LY `$99` at line 153 `p` 6, E/AGB reset `(6, 7]`: `p ≤ 362`) and `000-oam_lock.s` AGS note "586" (OAM locked at line 0 `p` 2: `p ≥ 362`); nine more notes inside | pinned two-sided, by readings recorded in source comments (not built rows) |
-| CPU CGB C and E, DMG cart, licensee not Nintendo | 148 | 358 | 352 | 67840 | the AGS value less the `inc b`; mooneye `acceptance/ppu/stat_irq_blocking` [Cgb] excludes 354 (timeline, "Line 0's dot before mode 2 on CGB") and allows 358 and 362 | derived (one-sided by rows); oracle agrees |
+| CPU CGB C and E, DMG cart, licensee not Nintendo | 148 | 358 | 352 | 67840 | the AGS value less the `inc b`; mooneye `acceptance/ppu/stat_irq_blocking` [Cgb] excludes 354 (timeline, "Line 0's dot before mode 2 on CGB"); wilbertpol `acceptance/gpu/stat_irq_blocking` [Cgb] excludes 362 (de-bias, item 2) | pinned two-sided given the AGS value; oracle agrees |
 | DMG (DMG-CPU-08), MGB | 153 | 402 | 396 | 70164 | gbmicrotest `poweron_stat_006`, `_120`, `_234` (mode 0 at a line start's `p` 2: `p = 402` each); upper `poweron_stat_026/069/140/183`, lower `_007/027/070/121/141/184`; `display_startstate/stat_{1,2}_dmg08`, `ly_dmg08_out00`; mooneye `boot_hwio-dmgABCmgb` (STAT `$80` at M-cycle 1138, LY `$0A` at 1189: `(262, 466]`) inside | pinned two-sided |
 | SGB, SGB2 | 153 | 402 | 396 | 70164 | none (`boot_hwio-S` masks LY and STAT); the same for every header probed (`sgb-header-probe.tsv`) | oracle only |
 | DMG0 | 145 | 178 | 172 | 66292 | Pan Docs table: LY `$91`, STAT `$81` at `$0100` (the line); mooneye `boot_hwio-dmg0` STAT `$83` at M-cycle 1138 (line 1 `p` 170: mode 3 needs `p > 90`) and LY `$01` at 1189 (line 1 `p` 374: `p ≤ 260`) | pinned two-sided to `(90, 260]` (42 grid positions); 178 oracle only |
@@ -338,7 +340,7 @@ and is listed with the reason.
   and `$9924-$992F` clear (25 bytes) where the capture holds tiles `$01-$0C`,
   `$19` and `$0D-$18`. That is the README's open-evidence item, kept. The
   oracle also writes the ® tile on DMG0, whose boot ROM lacks the ® (Pan
-  Docs): oracle only.
+  Docs): oracle only. The tree now leaves it clear (de-bias, item 16).
 - **Palette RAM (oracle).** CGB cart: BG all `$7FFF` (Pan Docs: the boot ROM
   fades the BG palettes to white), OBJ untouched (power-on contents). DMG
   cart: BG0, OBJ0, OBJ1 hold the compatibility palettes, the other BG
@@ -435,7 +437,7 @@ boundary.
 | CGB cart, CPU CGB E: the same | same boot ROM; oracle `cgbe` | derived |
 | CGB cart, AGB: dot 168 | `inc b` (Pan Docs); `boot_div-A` vs `boot_div-cgbABCDE` (4 T-cycles); oracle `agb` | derived |
 | DMG cart, AGS: line 148, dot 356 | gbmicrotest `002-vram_locked.s` AGS notes 474 / 475 / 476 / 587 / 588 and `000-oam_lock.s` 585 / 586 / 649 / 650; LY 148 at DELAY 0 | pinned two-sided |
-| DMG cart, CPU CGB C/E: dot 352 | AGS less `inc b`; `stat_irq_blocking` [Cgb] excludes 354 | derived, one-sided |
+| DMG cart, CPU CGB C/E: dot 352 | AGS less `inc b`; mooneye `stat_irq_blocking` [Cgb] excludes 354, wilbertpol's 362 | pinned two-sided given the AGS |
 | DMG, MGB: line 153, dot 396 | gbmicrotest `poweron_stat_*` (17), `poweron_ly_*` (5), `poweron_oam_*` (13); `display_startstate` dmg08 rows; `boot_hwio-dmgABCmgb` STAT and LY | pinned two-sided |
 | SGB, SGB2: line 153, dot 396, for every header | `obs_trace <rom> sgb 1 --dump 0`; `sgb-header-probe.tsv` (98 runs) | oracle only |
 | DMG0: line 145, `p` in `(90, 260]` | Pan Docs LY `$91`, STAT `$81`; `boot_hwio-dmg0` STAT `$83` at 1138, LY `$01` at 1189 | pinned two-sided, 42 grid positions wide |
@@ -464,7 +466,7 @@ boundary.
 | Behaviour | What settles it |
 |---|---|
 | AGB CGB-cart hand-off 4 dots after CPU CGB C | the `display_startstate` `stat*` ROMs on an AGB: predicted 84 for every `_1` ROM (samples at `p` 258 / 262), where CPU CGB C reads 87 |
-| CPU CGB C DMG-cart hand-off 4 dots before the AGS | gbmicrotest `002-vram_locked` built with DELAY 588 on a CPU CGB C: predicted 84 (line 0 `p` 2, CPU CGB C's dot of mode 0) where the AGS reads 86; 86 there would put the `inc b` before the last LCD wait and the CGB value at 362 |
+| CPU CGB C DMG-cart hand-off 4 dots before the AGS (settled by wilbertpol `stat_irq_blocking` [Cgb], de-bias item 2) | gbmicrotest `002-vram_locked` built with DELAY 588 on a CPU CGB C: predicted 84 (line 0 `p` 2, CPU CGB C's dot of mode 0) where the AGS reads 86; 86 there would put the `inc b` before the last LCD wait and the CGB value at 362 |
 | CPU CGB E equal to CPU CGB C | the `display_startstate` `stat*` ROMs on a CPU CGB E |
 | SGB, SGB2 position | the `poweron_stat_005/006/007` ladder on an SGB |
 | SGB, SGB2 counter as a function of the header | the official SGB boot ROM run as a black box over the headers of `sgb-header-probe.tsv` (`examples/probe_handoff.rs` on `sgb`); or `boot_div-S`-style ladders on an SGB built with three or four of them (`$140 = $FF`; `$140-$141 = $FF $FF`; `$104 = $01`) |
@@ -472,12 +474,12 @@ boundary.
 | CGB-cart CPU registers (D `$FF`, E `$56`, L `$0D`; B `$01` on AGB) | a `boot_regs`-style ROM with the CGB flag set, on a CPU CGB C, E and an AGB |
 | CGB-cart I/O page on CPU CGB E and AGB (RP `$2E` on E) | `fexx_ffxx_dumper` on a CPU CGB E and an AGB |
 | DMG0 DMA, OBP0, OBP1 `$FF` | `boot_hwio-dmg0` with the wilbertpol masks (DMA, OBP0, OBP1 checked) on a DMG0 |
-| IE `$00` with a DMG cart on the colour models | a `boot_hwio-C` build with the IE read the DMG variants have, on a CGB |
+| IE `$00` with a DMG cart on the colour models (bit 0 settled, de-bias item 10) | a `boot_hwio-C` build with the IE read the DMG variants have, on a CGB |
 | DMG and SGB wave RAM bytes | per-unit power-on contents: more `fexx_ffxx_dumper` runs (DMG units, an SGB) could pin a statistic, never the bytes |
 | Nintendo-licensee DMG carts (DIV and PPU per header) | the official CGB boot ROM run as a black box over the same headers (`examples/probe_handoff.rs`), or hardware reads of a few sums |
-| DIV of the `$00`-licensee DMG cart on CPU CGB C (step 33) | a `boot_div`-style ladder with old licensee `$00` on a CPU CGB C |
+| DIV of the `$00`-licensee DMG cart on CPU CGB C (step 33; the licensee cost settled through the CGB-flagged rows, de-bias item 13) | a `boot_div`-style ladder with old licensee `$00` on a CPU CGB C |
 | AGB WRAM and OBJ palette densities | option 2: `wram_dumper` on an AGB, `cgb_objp_dumper` on a CPU CGB C |
-| DMG0 ® tile in VRAM | a `vram_dumper` run on a DMG0 |
+| DMG0 ® tile in VRAM (now left clear per Pan Docs, de-bias item 16) | a `vram_dumper` run on a DMG0 |
 
 ### Families: rows predicted and not
 
@@ -595,6 +597,147 @@ when they were first written; the power-on-stats example is not added.
 Task 3 rewrote the provenance comments as measurement citations (unit, what
 was dumped), task 5 added the dumper ROM sources and the capture checklist
 under `roms/capture/power-on-dump/`, and task 4 is optional and not done.
+
+### De-bias: ROM-source analysis
+
+Done 2026-12-08 by the implementation role, in the clean room. Each
+oracle-only item of this plan (the table "Oracle-only behaviours", the
+oracle-only cells of S2-S6 and the code comments marked so), plus the
+README's open item on the DMG logo tile map, was switched off or moved in a
+scratch copy (`DEBIAS=<key>=<value>` switches in `target/debias-src`,
+never in the tree) and run through the gbtr census
+(`SLOPGB_REQUIRE_ROMS=1`, default profile), against an unmodified census of
+this tree (7199 rows pass, plus the 5 `demo` rows). Mutations that touch
+disjoint models ran together and were told apart by the census key's model
+and, on the colour models, by the failing ROM's header (CGB flag, licensee).
+The golden fingerprint covers `[Dmg]` and `[Cgb]` only; its changed lines
+were taken with `SLOPGB_GOLDEN=capture` in the scratch copy. The `mooneye`
+test family is inside the census (`mooneye2022`, `wilbertpol`).
+
+| # | Item | Mutation | Census rows that fail | Verdict | Change |
+|---|---|---|---|---|---|
+| 1 | AGB hand-off 4 dots after CPU CGB C | AGB PPU 4 dots earlier, both carts | 0; `tests/bootrom.rs` `agb_hand_off_of_a_dmg_cart_matches_the_ags_notes` fails (LY 153 at 475 `nop`s, the AGS note says 0) | hardware (DMG cart, AGS notes); CGB cart derived | comment |
+| 2 | CPU CGB C DMG-cart hand-off 4 dots before the AGS | CPU CGB C / E DMG cart 4 dots later, AGB CGB cart 4 earlier (the `inc b` moving the divider only) | 1: wilbertpol `acceptance/gpu/stat_irq_blocking` [Cgb]; golden 13 `[Cgb]` lines | hardware, now two-sided | test, comment |
+| 3 | CPU CGB E equal to CPU CGB C | CgbE 4 dots later; 4 earlier (two runs) | 0 of 170 `[CgbE]` | hardware by document; rows undecided | none |
+| 4 | SGB, SGB2 position | 4 dots later; 4 earlier | 0 of 320 | artefact (the DMG value reused); undecided | none |
+| 5 | SGB counter as a function of the header | zero-bit count fixed at `boot_div-S`'s 443 | 2: `boot_div2-S` [Sgb], [Sgb2] | hardware for the two headers; the per-bit law from the boot ROM's loop | none |
+| 6 | DMG0 position 178 in `(90, 260]` | 4 dots later; 4 earlier | 0 of 64 `[Dmg0]` | artefact (the window's midpoint); undecided | none |
+| 7 | CGB-cart CPU registers | DMG-cart DE, HL kept | 0 | hardware by document; no row | none |
+| 8 | CGB-cart I/O page on CPU CGB E, AGB (RP) | RP bit 4 read as on CPU CGB C | 0 | undecided ([small-items](small-items.md)'s register) | none |
+| 9 | DMG0 DMA, OBP0, OBP1 `$FF` | `$00` | 0 | DMA by document; OBP undecided | none |
+| 10 | IE `$00` with a DMG cart on the colour models | IE `$FF`; then IE `$FE` | `$FF`: 15 (below); `$FE`: 0 | hardware for bit 0; bits 1-7 undecided | none |
+| 11 | DMG and SGB wave RAM bytes | all `$00` on DMG, MGB, SGB, SGB2 | 0; golden: `utils/dump_boot_hwio` [Dmg] only | power-on contents; undecided by nature | none |
+| 12 | Nintendo-licensee DMG carts (DIV, PPU per header) | no palette-set or logo-map tail; unmatched-sum search cost | 0: no ROM in either bundle has a Nintendo licensee | undecided by rows | none |
+| 13 | Licensee `$00` one M-cycle longer than `$33` | `$00` check as short as `$33`'s | 12 `[Cgb]` (below); golden 41 `[Cgb]` lines | hardware | comment |
+| 14 | AGB WRAM densities | unbiased noise | 0; `[Agb]` is not in the golden | undecided (option 1/2) | none |
+| 15 | OBJ palette RAM densities | unbiased noise | 0; golden 3 lines (`scx_during_m3_spx2*` [Cgb]) | undecided (option 1/2) | none |
+| 16 | DMG0 ® tile in VRAM | tile `$19` left clear on DMG0 | 0; `[Dmg0]` is not in the golden | artefact | **changed** |
+| 17 | DMG logo tile map left clear (README) | map rows written: DMG; MGB; DMG0 | DMG 14 (below), golden 3858 `[Dmg]` lines; MGB 0; DMG0 0 | artefact pinned by emulator-drawn references | none |
+
+**1, 2. The `inc b` and the PPU.** gbmicrotest `000-oam_lock.s` and
+`002-vram_locked.s` carry AGS readings ("`<nops>` - `<value>`") of LY, STAT and
+an OAM read after a DMG cart's hand-off; `tests/bootrom.rs` builds the same
+kernel and asserts them on `Model::Agb`, so moving the AGB's PPU fails it while
+no census row moves (the gbmicrotest matrix runs `[Dmg]` only). For the CPU CGB
+C the two `stat_irq_blocking` builds decide. Round 2 enables every STAT source,
+keeps LYC = LY from mode 2 through mode 3 and polls STAT in 8-M-cycle loops, so
+a poll grid 32 dots wide meets the line starts at a phase fixed by the
+hand-off; one phase lets the internal line drop and a second interrupt fire
+(the failure dump has B = `$02`). Swept on `[Cgb]` from `p` 342 to 386 in the
+scratch copy (`run_mooneye`, `SLOPGB_WILBERT=1` for the 2016 build): the mooneye
+build fails at `p` 354 and 386 only, the wilbertpol build at 362 only. Both
+enter through `nop; jp $150`; the wilbertpol one starts with `di` (1 M-cycle),
+the mooneye one with `ld sp, DEFAULT_SP` (3), so its grid runs 8 dots earlier,
+which is the 8-dot offset between the two failing phases. Both headers list
+CGB as passing on hardware. The AGS notes put the AGB at 362; an `inc b` that
+moved only the divider would put the CPU CGB C there as well, which the
+wilbertpol row refuses; 358 passes both. Pan Docs' footnote ("an `inc b` is
+the last operation to touch the flags") places it after every polling wait on
+its own. How the port got there: one constant per model fitted to the same
+rows; the 4 dots now follow from rows on both sides. The AGB CGB-cart position
+(+4) still has no row of its own.
+
+**3.** Pan Docs lists nine official boot ROMs, one CGB ROM after CGB0, so CPU
+CGB E runs CPU CGB C's program; no census row sees a 4-dot move either way.
+
+**4.** `boot_hwio-S` skips LCDC, STAT, LY (its `$FF40` mask `%00110101`), DIV
+and wave RAM, so no SGB row reads the PPU position. The port copied the DMG
+value ("SGB masks the LCD registers out and reuses the DMG value"). Pan Docs:
+the SGB boot ROM waits four VBlanks after each packet, a tail synchronised to
+the PPU and so the same for every header, as the oracle has it; its length is
+not in evidence.
+
+**5.** `boot_div2-S` differs from `boot_div-S` only in the global checksum
+(`$14E-$14F`), "to expose hard-coded boot ROM durations"; both pass on SGB and
+SGB2. A count fixed at `boot_div-S`'s fails `boot_div2-S` on both. The 4 T-cycles
+per zero bit come from the SGB boot ROM's send loop (`sgb_header_zero_bits`)
+and Pan Docs ("transferring a set bit one cycle faster"); the packets' checksum
+byte makes the effect non-additive in the header bytes, which is what S3's
+probe saw.
+
+**6.** `boot_hwio-dmg0` reads STAT `$83` at M-cycle 1138 and LY `$01` at 1189;
+nothing narrower exists. The port took the window's midpoint (66292).
+
+**7, 9.** Pan Docs' CGB / AGB register columns give D `$FF`, E `$56`, H `$00`,
+L `$0D` and B `$01` on the AGB (from the boot ROM disassemblies), and its I/O
+table DMA `$FF` on the DMG0; OBP0 and OBP1 it calls uninitialised. No ROM
+asserts them.
+
+**10.** IE `$FF` fails mooneye `acceptance/halt_ime1_timing`,
+`acceptance/reti_timing` and `acceptance/ppu/stat_irq_blocking` on `[Cgb]`,
+`[CgbE]` and `[Agb]`, and the wilbertpol builds of the same three on `[Cgb]`
+and `[Agb]` (each hangs). `acceptance/halt_ime1_timing` executes `ei` as its
+first instruction and writes IE after it; `stat_irq_blocking` writes STAT,
+`ei`, then IE; `acceptance/reti_timing` returns with `reti`. IF is `$E1` at the hand-off (`misc/boot_hwio-C`), so a set IE bit 0
+dispatches the VBlank interrupt before the test has written IE. The headers
+list CGB, AGB and AGS as passing: IE bit 0 is clear on hardware. IE `$FE`
+moves no row, so bits 1-7 rest on Pan Docs (`$00`).
+
+**11.** `WAVE_RAM_DMG` in `model.rs` is overwritten on every path: the DMG
+family's wave RAM is not boot-written (`ram_init::boot_writes`), so
+`GameBoy::init_ram` refills it from the power-on generator. The bytes are the
+generator's draw at the pinned seed.
+
+**12.** `palettes.rs` counts the colour boot ROM's own instructions for the
+checksum search, the palette-set offset loop and the logo map; with the boot
+ROMs present `tests/bootrom.rs` `cgb_boot_rom_hands_off_like_the_direct_install`
+runs every palette ID against it (not here: `bootroms/` is outside the clean
+room). No test ROM reaches these paths.
+
+**13.** The licensee check runs for every cart, CGB-flagged ones included,
+before the boot ROM switches the LCD on, so it moves the divider and not the
+PPU. The 12 rows are the licensee-`$00` CGB-flagged gambatte ROMs
+`div/start_inc_2` (DIV read 24 M-cycles in wants `$1F`, reads `$1E`),
+`tima/tc00_start_2` and ten `sound/ch{1,2}_*_counter_timing_*` rows, whose
+frame-sequencer phase follows DIV. gbmicrotest `004-tima_boot_phase` (AGS note,
+a DMG cart, licensee `$00`) agrees mod 4 M-cycles. S1's wording ("precede the
+last LCD wait") is loose: work done after the LCD is on and before a wait on
+the PPU is absorbed by the wait and moves neither counter (whole frames
+aside); only work before the LCD is switched on moves the divider alone.
+
+**14, 15.** No capture in reach; the plan's option 1 or 2 decides.
+
+**16.** Pan Docs, Power Up Sequence: "The DMG0 boot ROM also lacks the ®
+symbol next to the Nintendo logo." The port installed the same tile data on
+every DMG-family model. Now the DMG0 leaves tile `$19` clear
+(`dmg0_boot_rom_leaves_no_trademark_tile`); the census is unchanged and the
+golden has no `[Dmg0]` line. The oracle differential differs on `dmg0` in
+VRAM `$8190-$819F` and wherever a ROM shows tile `$19` there.
+
+**17.** The 14 rows are `gambatte/scx_during_m3/old/{,offset_3/,revoffset_3/}scx_during_m3_{1..5}` [Dmg].
+`scx_during_m3_1.asm` writes tile 1 and map columns 0-11 of rows 0-17 only,
+then sets SCX to `$60` and `$C0` mid-line, which brings map columns 12-16 of
+rows 8 and 9 (the logo's right end and the ® entry at `$9910`) on screen. The
+reference PNGs are gambatte's frames (the bundle's howto: exact DMG shades,
+gambatte's colour formula) drawn with no boot VRAM, while
+`vram_dumper_dmg08.bin` holds the rows. The map stays clear on the whole
+DMG family: writing it on the MGB or DMG0 alone, where no row looks, would be
+a model predicate fitted to where the rows are.
+
+Commands: `target/run_mut.sh <name> [libtest filter]` and
+`target/run_golden.sh <name>` in the clone (gbtr binary of the scratch build,
+census to `target/census/<name>.tsv`); the hand-off sweep
+`DEBIAS=ppu_dmgcart_cgb=<d> [SLOPGB_WILBERT=1] run_mooneye <rom> cgb`.
 
 ## Tasks
 
