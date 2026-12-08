@@ -52,7 +52,6 @@ channel_4_align
 channel_4_freq_change
 halt_op_dupe
 hblank_ly_scx_timing_nops
-hdma_late_disable
 int_lyc_halt
 int_lyc_incs
 int_oam_halt
