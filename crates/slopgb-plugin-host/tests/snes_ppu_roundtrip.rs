@@ -4,15 +4,15 @@
 //! End-to-end proof that the SNES PPU coprocessor plugin
 //! (`slopgb-snes-ppu-plugin`), compiled to wasm32, renders across the host
 //! boundary: B-bus port writes build a scene, a host-window write renders a
-//! line, and the framebuffer bytes cross back out. Skips if wasm32 is
-//! unavailable.
+//! line, and the framebuffer bytes cross back out. A failed wasm32
+//! build fails the test.
 
 use std::path::PathBuf;
 use std::process::Command;
 
 use slopgb_plugin_host::LoadedCoprocessor;
 
-fn build_plugin() -> Option<Vec<u8>> {
+fn build_plugin() -> Vec<u8> {
     let manifest = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../slopgb-snes-ppu-plugin/Cargo.toml"
@@ -29,13 +29,14 @@ fn build_plugin() -> Option<Vec<u8>> {
         ])
         .env("CARGO_TARGET_DIR", &target_dir)
         .status()
-        .ok()?
+        .expect("cargo runs")
         .success();
-    if !ok {
-        return None;
-    }
+    assert!(
+        ok,
+        "the wasm32 build failed (install the wasm32-unknown-unknown target)"
+    );
     let wasm = target_dir.join("wasm32-unknown-unknown/release/slopgb_snes_ppu_plugin.wasm");
-    std::fs::read(wasm).ok()
+    std::fs::read(wasm).expect("the built wasm is where cargo puts it")
 }
 
 /// The plugin's host window (`slopgb-snes-ppu-plugin` consts — wasm-loaded,
@@ -45,10 +46,7 @@ const HW_FB: u32 = 0x0100_1000;
 
 #[test]
 fn snes_ppu_round_trip() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping snes_ppu_round_trip: wasm32 build unavailable");
-        return;
-    };
+    let bytes = build_plugin();
 
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();
@@ -84,10 +82,7 @@ const FB_BYTES: usize = 256 * 224 * 2;
 /// the two must agree everywhere on a frame with distinct content per row.
 #[test]
 fn whole_frame_pull_matches_the_byte_by_byte_path() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping whole_frame_pull_matches_the_byte_by_byte_path: no wasm32");
-        return;
-    };
+    let bytes = build_plugin();
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();
 

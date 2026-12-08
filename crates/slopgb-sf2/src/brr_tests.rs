@@ -6,8 +6,9 @@ use super::*;
 /// The clean-room coprocessor's built-in square-wave BRR block
 /// (`crates/slopgb-sgb-coprocessor/src/lib.rs`, `spc_firmware`): header
 /// `0x93` = shift 9, filter 0, loop + end set; eight `+7` nibbles then eight
-/// `-8` nibbles. Expected PCM: eight samples of `3584` then eight of `-4096`,
-/// with the loop flag reported.
+/// `-8` nibbles. Expected PCM: eight samples of `3584` then eight of `-4096`
+/// (`nibble << shift` for filter 0, 7 << 9 and -8 << 9, fullsnes "BRR
+/// Samples"), with the loop flag reported.
 #[test]
 fn decodes_known_square_block() {
     let brr = [0x93u8, 0x77, 0x77, 0x77, 0x77, 0x88, 0x88, 0x88, 0x88];

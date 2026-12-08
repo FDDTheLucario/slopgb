@@ -11,7 +11,7 @@
 //! 2. **Polled mailbox** — a game-written play-request (`set_mailbox`, served via
 //!    `host_recv`) starts playback with no register writes.
 //!
-//! Skips if a wasm32 toolchain is unavailable.
+//! A failed wasm32 build fails the test.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -19,7 +19,7 @@ use std::process::Command;
 use slopgb_msu1_plugin::{DATA_FILE_KEY, PCM_MAGIC};
 use slopgb_plugin_host::{FlagContribution, LoadedCoprocessor};
 
-fn build_plugin() -> Option<Vec<u8>> {
+fn build_plugin() -> Vec<u8> {
     let manifest = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../slopgb-msu1-plugin/Cargo.toml"
@@ -36,13 +36,14 @@ fn build_plugin() -> Option<Vec<u8>> {
         ])
         .env("CARGO_TARGET_DIR", &target_dir)
         .status()
-        .ok()?
+        .expect("cargo runs")
         .success();
-    if !ok {
-        return None;
-    }
+    assert!(
+        ok,
+        "the wasm32 build failed (install the wasm32-unknown-unknown target)"
+    );
     let wasm = target_dir.join("wasm32-unknown-unknown/release/slopgb_msu1_plugin.wasm");
-    std::fs::read(wasm).ok()
+    std::fs::read(wasm).expect("the built wasm is where cargo puts it")
 }
 
 /// Build a fixture `.pcm`: the `"MSU1"` magic, a loop point, then the samples.
@@ -67,10 +68,7 @@ const ST_AUDIO_PLAYING: u8 = 1 << 4;
 
 #[test]
 fn manifest_self_describes_the_chip_and_its_flag() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping manifest_self_describes_the_chip_and_its_flag: wasm32 unavailable");
-        return;
-    };
+    let bytes = build_plugin();
     // The v6 manifest export is read from the real wasm and parsed host-side: the
     // chip self-describes its id/name and contributes its `--msu1` CLI flag, so a
     // caller binds it by declared identity instead of by filename.
@@ -92,10 +90,7 @@ fn manifest_self_describes_the_chip_and_its_flag() {
 
 #[test]
 fn register_interface_selects_seeks_and_plays() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping register_interface_selects_seeks_and_plays: wasm32 unavailable");
-        return;
-    };
+    let bytes = build_plugin();
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();
 
@@ -145,10 +140,7 @@ fn register_interface_selects_seeks_and_plays() {
 
 #[test]
 fn data_port_walks_the_msu_rom_by_seek() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping data_port_walks_the_msu_rom_by_seek: wasm32 unavailable");
-        return;
-    };
+    let bytes = build_plugin();
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();
 
@@ -174,12 +166,7 @@ fn data_port_walks_the_msu_rom_by_seek() {
 
 #[test]
 fn missing_track_sets_the_status_bit_and_will_not_play() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!(
-            "skipping missing_track_sets_the_status_bit_and_will_not_play: wasm32 unavailable"
-        );
-        return;
-    };
+    let bytes = build_plugin();
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();
 
@@ -198,10 +185,7 @@ fn missing_track_sets_the_status_bit_and_will_not_play() {
 
 #[test]
 fn polled_mailbox_starts_playback_from_a_game_write() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping polled_mailbox_starts_playback_from_a_game_write: wasm32 unavailable");
-        return;
-    };
+    let bytes = build_plugin();
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();
 
@@ -227,10 +211,7 @@ fn polled_mailbox_starts_playback_from_a_game_write() {
 
 #[test]
 fn looping_track_repeats_from_the_loop_point() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping looping_track_repeats_from_the_loop_point: wasm32 unavailable");
-        return;
-    };
+    let bytes = build_plugin();
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();
 

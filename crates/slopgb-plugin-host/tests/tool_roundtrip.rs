@@ -4,7 +4,7 @@
 //! End-to-end proof of the tool-plugin request/response path: a real Rust tool
 //! plugin (built with slopgb_tools!, compiled to wasm32) receives an argument
 //! string, reads the machine through its view, and returns text the host reads
-//! back. Skips if wasm32 is unavailable.
+//! back. A failed wasm32 build fails the test.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -43,7 +43,7 @@ impl ToolContext for TestCtx {
     }
 }
 
-fn build_fixture() -> Option<Vec<u8>> {
+fn build_fixture() -> Vec<u8> {
     let manifest = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/echo-tool/Cargo.toml"
@@ -60,21 +60,19 @@ fn build_fixture() -> Option<Vec<u8>> {
         ])
         .env("CARGO_TARGET_DIR", &target_dir)
         .status()
-        .ok()?
+        .expect("cargo runs")
         .success();
-    if !ok {
-        return None;
-    }
+    assert!(
+        ok,
+        "the wasm32 build failed (install the wasm32-unknown-unknown target)"
+    );
     let wasm = target_dir.join("wasm32-unknown-unknown/release/echo_tool.wasm");
-    std::fs::read(wasm).ok()
+    std::fs::read(wasm).expect("the built wasm is where cargo puts it")
 }
 
 #[test]
 fn tool_plugin_round_trip() {
-    let Some(bytes) = build_fixture() else {
-        eprintln!("skipping tool_plugin_round_trip: wasm32 build unavailable");
-        return;
-    };
+    let bytes = build_fixture();
 
     let gb = GameBoy::new(Model::Dmg, vec![0u8; 0x8000]).unwrap();
     let pc = gb.cpu_regs().pc;

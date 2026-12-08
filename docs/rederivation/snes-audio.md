@@ -6,6 +6,12 @@ because the user's bar is no ports at all, and because the README and
 `THIRD_PARTY_LICENSES.md` call these cores clean-room while their own
 comments say otherwise. Shared rules: [README](README.md).
 
+## Status (2026-12-08): replaced
+
+No ported file or feature switch remains; the wasm round-trip tests fail on a
+build error; the DSP tests assert values from the specification tables
+(`gauss-table.tsv`, `envelope-rates.tsv`) and the documented formulas.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |
@@ -1095,7 +1101,7 @@ Specification (624137b9) and implementation (6e977d09) ran as separate sandboxed
     <test>the SingleStepTests sweep, plus named vector subsets as non-ignored unit tests for ADDW, SUBW, DIV, DAA, DAS, BRK; DIV equal to the specification's nine-step divider on all 65 536 × 256 inputs</test>
     <done>256000/256000; no emulator name under src/spc700</done>
   </task>
-  <task id="7" model="sonnet" deps="5,6">
+  <task id="7" model="sonnet" deps="5,6" status="done">
     <do>delete the ported files and the feature; regenerate hand-computed DSP test values from the documents; make the wasm round-trip tests fail on a build error</do>
     <test>all four crates' tests; the provenance check finds no emulator name in slopgb-snes-apu or slopgb-sf2</test>
     <done>green</done>

@@ -4,14 +4,14 @@
 //! End-to-end proof that the SF2-to-`.smpl` converter plugin
 //! (`slopgb-sf2-plugin`) produces byte-identical output in wasm, driven
 //! through the host, as calling `slopgb_sf2::import_sf2` natively on the same
-//! SF2 bytes. Skips if wasm32 is unavailable.
+//! SF2 bytes. A failed wasm32 build fails the test.
 
 use std::path::PathBuf;
 use std::process::Command;
 
 use slopgb_plugin_host::LoadedCoprocessor;
 
-fn build_plugin() -> Option<Vec<u8>> {
+fn build_plugin() -> Vec<u8> {
     let manifest = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../slopgb-sf2-plugin/Cargo.toml"
@@ -28,13 +28,14 @@ fn build_plugin() -> Option<Vec<u8>> {
         ])
         .env("CARGO_TARGET_DIR", &target_dir)
         .status()
-        .ok()?
+        .expect("cargo runs")
         .success();
-    if !ok {
-        return None;
-    }
+    assert!(
+        ok,
+        "the wasm32 build failed (install the wasm32-unknown-unknown target)"
+    );
     let wasm = target_dir.join("wasm32-unknown-unknown/release/slopgb_sf2_plugin.wasm");
-    std::fs::read(wasm).ok()
+    std::fs::read(wasm).expect("the built wasm is where cargo puts it")
 }
 
 /// A minimal synthetic APU RAM image (one dir entry, one instrument, one
@@ -62,10 +63,7 @@ fn synthetic_apu_ram() -> [u8; 0x1_0000] {
 
 #[test]
 fn sf2_converts_in_wasm_identically_to_native() {
-    let Some(wasm) = build_plugin() else {
-        eprintln!("skipping sf2_converts_in_wasm_identically_to_native: wasm32 build unavailable");
-        return;
-    };
+    let wasm = build_plugin();
 
     let sf2 = slopgb_sf2::export_sf2(
         &synthetic_apu_ram(),
