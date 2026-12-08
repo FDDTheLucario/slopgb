@@ -2,7 +2,7 @@
 
 States saved by old builds at moments where the STAT engine's fields of their
 streams are not at their resting values, with what the same old build does
-after loading each one. The layouts these fields sit in, and what the v39
+after loading each one. The layouts these fields sit in, and what the v42
 reader sets from each, are in `docs/rederivation/stat-irq.md` § Frozen
 save-state layouts (old versions). The fixtures one directory up are taken
 mid-mode-3 with no FF41 write on its way and the LCD on, so they do not test

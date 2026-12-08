@@ -691,28 +691,34 @@ tail patches and the line-144 compare/bridge helpers are gone from
 - The halt tag `stat_halt_late` marks any rise of the line-start pulse
   (dot 0, the M-cycle's second half), line 144 included on every model; the
   interconnect reads it on the DMG family only.
+  Merged onto `rederive`, the rederived interrupts take no halt tag from
+  the PPU (`docs/rederivation/interrupts-halt-stop.md`): the engine sets
+  none, and HALT's entry peek (`Ppu::m0_irq_rise_within`) reads its enables
+  and level.
 - The FF0F read arm stayed in this pass as a compensation with its row;
   task 5 below deleted it.
 
-**Save states.** `STATE_VERSION` 39 (38 in the session; renumbered when
-merged onto `rederive`, where 38 is the pixel pipeline's layout): the
+**Save states.** `STATE_VERSION` 42 (38 in the session; renumbered when
+merged onto `rederive`, where 38 is the pixel pipeline's layout, then again
+when v39-v41 went to the VRAM DMA, interrupt and window layouts): the
 enables and the write on its way after `stat_en`; the level, the LYC
-register and the mode-0 source after `m0_src`. Older streams (v36-v38 the
+register and the mode-0 source after `m0_src`. Older streams (v36-v41 the
 v36-v37 form): [Save-state fixes](#save-state-fixes-audit-s1-s3). Recorded
-in `docs/ui-state/save-states-and-link.md`. The v37 and v38 fixtures are
-`regen.sh`'s `cd4beeb4` and `200f0d3b` lines.
+in `docs/ui-state/save-states-and-link.md`. The v37 to v41 fixtures are
+`regen.sh`'s `cd4beeb4`, `92718864`, `340ab322`, `3da35975` and `e7716774`
+lines (the v38 fixtures are byte for byte the ones `200f0d3b` writes).
 
 #### Save-state fixes (audit S1-S3)
 
 Implementation role, 2026-12-08, written against `STATE_VERSION` 38;
-renumbered on merge (layout 39, v36-v38 the old form). The two holes as
+renumbered on merge (layout 39, then 42; v36-v41 the old form). The two holes as
 read now, by version (bytes; `opt(n)` is a tag byte and, when set, an
 `n`-byte payload):
 
 | Versions | After `stat_en` | After `m0_src` |
 |---|---|---|
-| 39 | enables; write `opt(1)` | level, LYC register, mode-0 source |
-| 36-38 | enables; write `opt(1 + 1)`; mode | mode, level (dropped), LYC register |
+| 42 | enables; write `opt(1)` | level, LYC register, mode-0 source |
+| 36-41 | enables; write `opt(1 + 1)`; mode | mode, level (dropped), LYC register |
 | 29-35 | enables; write `opt(1 + 4)`; line-153 write `opt(2)`; mode; drop marker `opt(3)`; 7 | 2; level (dropped); LYC register, kept with the LCD off |
 | 6-28 | as 29-35 | 4, dropped |
 | 5 | as 29-35 | 6, dropped |
@@ -732,10 +738,10 @@ reads them.
 
 - **S1** (`Ppu::read_stat_enables_state`): v2-v35 keep a CGB write on its
   way, landing on the next dot as v36's does, and with it the stored
-  enables (the field v36-v38 keep, "the STAT engine's enable view" from v2
+  enables (the field v36-v41 keep, "the STAT engine's enable view" from v2
   in `docs/ui-state/save-states-and-link.md`); with `stat_en` there the
   write would land on enables that already hold it. With nothing on its way
-  every version below 39 takes `stat_en`: here the enables differ from
+  every version below 42 takes `stat_en`: here the enables differ from
   `stat_en` only while a CGB write is on its way, so a stored view that
   differs otherwise would never be corrected. Tests:
   `stat_engine_tests::a_v2_to_v35_write_on_its_way_is_read` (v4, v5, v35;
@@ -747,9 +753,9 @@ reads them.
   it off keep the `cmp` conversion. Test:
   `a_v29_to_v35_lcd_off_state_keeps_its_lyc_register`.
 - **S3** (`Ppu::stat_state_from_older`): the level is derived from the
-  sources and the enables for every version below 39. Tests:
+  sources and the enables for every version below 42. Tests:
   `a_v36_level_is_derived_so_loading_raises_nothing` (lines 5 dots 0-1 with
-  HBlank alone, line 144 dot 0 with OAM alone, v36-v38) and
+  HBlank alone, line 144 dot 0 with OAM alone, v36-v41) and
   `tests/oracle.rs` `oracle_stat_irq_save_state_line_start`
   (`m0int_m0irq_{1,2}`, the oracle's states saved 98-106 M-cycles after the
   FF41 write, across the line 0 to 1 change): identical on all eight models;
@@ -833,15 +839,15 @@ speed; it catches the mode-0 fall moved by one dot: 8 of 16 cases) and
 
 Parent-side record (2026-12-08), read off the writers of the last commit of
 each version (`docs/ui-state/save-states-and-link.md` § Format versions; v2's
-BGB-UI-line variant has v1's layout; v38, `200f0d3b`, writes these spans
-as v37 does). This plan's state sits in four places of the PPU block of an
+BGB-UI-line variant has v1's layout; v38-v41 (`92718864`, `340ab322`,
+`3da35975`, `e7716774`) write these spans as v37 does). This plan's state sits in four places of the PPU block of an
 older stream: span A right after the enables byte
 (FF41 bits 3-6) and before SCY; the comparator byte after the frame-skip
 flag (v1-v35); span B right after the mode-0 source flag and before the
 mode-0 halt flag; the FF45 write on its way, an `opt<u8 u8>` after the
 retired FF45 event bytes. Encodings: `u8`; `bool` one byte, 0 or 1; `u16`
 little-endian; `opt<…>` a tag byte, 0 (absent, nothing follows) or 1
-followed by the payload. The v39 state named below: the four enables, the
+followed by the payload. The v42 state named below: the four enables, the
 FF41 value on its way, the LYC register, the mode-0 source, the line's level
 and `LYC'` (the FF45 value not yet seen).
 
@@ -852,7 +858,7 @@ and `LYC'` (the FF45 value not yet seen).
 | v1 | 0 | nothing |
 | v2-v4 | 11 + 0/5/3 | `u8` the engine's enables; `opt<5>` the FF41 write on its way: `u8` the value it lands first (v2-v25: the mode-source bits new, the LYC enable old; from v26 the written value), `u8` the final value, `bool` the line level before the write, `u8` the selected mode source at the write, `u8` dots elapsed since the write; `u8` the previous dot's selected mode source; `opt<3>` `u8` line, `u16` dot of the last double-speed write that dropped the LYC enable; `u8` dots left of an FF0F-race squash of a STAT rise; `u8`, `u8` a PPU-side acknowledge mask and window (never set); `u8` line-0 OAM pulse age; `u8` + `u16` a mode-0 read-shadow age and dot |
 | v5-v35 | 12 + 0-10 | as v2-v4 with, right after the write on its way, `opt<2>` a DMG write on line 153 landing two half-dots late: `u8` value, `u8` half-dots left. The last v35 writer writes that write and the drop marker absent, the squash and shadow bytes 0, and the final value equal to the first |
-| v36-v38 | 3 or 5 | `u8` the engine's enables; `opt<2>` the FF41 write on its way: `u8` the written value, `u8` dots elapsed (0 at every instruction boundary); `u8` the previous dot's selected mode source |
+| v36-v41 | 3 or 5 | `u8` the engine's enables; `opt<2>` the FF41 write on its way: `u8` the written value, `u8` dots elapsed (0 at every instruction boundary); `u8` the previous dot's selected mode source |
 
 The three options make span A's length depend on its content: a reader walks
 the tags, it never skips a fixed count. Only the derived line clock (the
@@ -872,7 +878,7 @@ at the end of its M-cycle.
 | v2-v4 | `bool` retired mode-0 dot flag; `u8` the selected mode source; `bool` its previous-dot copy; `bool` the line level; `bool` the LYC latch; `bool` ×2 clock-mode flags |
 | v5 | as v2-v4, the two flags a clock-mode flag and the eager-value flag |
 | v6-v35 | the first five of v2-v4 (5 bytes) |
-| v36-v38 | `u8` the selected mode source; `bool` the line level; `bool` the LYC latch |
+| v36-v41 | `u8` the selected mode source; `bool` the line level; `bool` the LYC latch |
 
 **The comparator byte** (v1-v35, a `bool` after the frame-skip flag, then a
 retired line-level byte): the LY = LYC comparator; with the LCD off in
@@ -880,14 +886,14 @@ v1-v28 it holds the stopped comparator (the latch and the level were held
 low). From v29 the latch and the level of span B hold the stopped
 comparator; the last v35 writer writes the comparator byte 0.
 
-**The FF45 write on its way** (every version): v26-v38 (derived clock):
+**The FF45 write on its way** (every version): v26-v41 (derived clock):
 `(value, dots)` until it lands as FF45 (a CGB write with the LCD on). v1-v25:
 FF45 already holds `value`; the dots delayed an event copy of the earlier
 engine only.
 
-What the v39 reader sets:
+What the v42 reader sets:
 
-| v39 state | v36-v38 | v29-v35 | v26-v28 | v2-v25 | v1 |
+| v42 state | v36-v41 | v29-v35 | v26-v28 | v2-v25 | v1 |
 |---|---|---|---|---|---|
 | enables | A byte 0 | A byte 0 | A byte 0 | A byte 0, or the line-153 DMG write's value when present (a DMG write lands at once here) | the FF41 byte |
 | FF41 value on its way | A's option present: its value | present: the first value | present: the first value | present: the final value (the earlier clock's split landing has no exact match) | none |

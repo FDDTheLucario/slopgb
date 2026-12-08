@@ -319,7 +319,7 @@ impl Ppu {
             // the LYC latch and STAT line held low; they now hold it.
             self.derived_lcd_off(cmp);
         }
-        if r.version() < 39 {
+        if r.version() < 42 {
             self.stat_state_from_older(r.version());
         }
         // The border surface is derived (not serialized); recomposite it from

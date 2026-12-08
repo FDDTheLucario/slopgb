@@ -63,8 +63,6 @@ impl Ppu {
         line_clock::lyc_compare(self.line, self.dot)
     }
 
-    }
-
     /// The FF41 LYC flag with the LCD on.
     fn derived_lyc_flag(&self) -> bool {
         if self.glitch_line {

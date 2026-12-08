@@ -31,7 +31,7 @@
 //!
 //! Callers: `Ppu::tick` (the per-dot driver), `ppu/stat_write.rs` (FF41 / FF45 / LCD on-off
 //! writes placed on the line), `ppu/line_clock.rs` (the LYC register with the
-//! LCD off), `ppu/stat_irq.rs` (the halt-wake peeks) and `ppu/state.rs`
+//! LCD off), `ppu/stat_irq.rs` (HALT's entry peek) and `ppu/state.rs`
 //! (save states).
 
 use super::*;
@@ -119,8 +119,8 @@ impl Ppu {
     }
 
     /// Bring the line to the level the sources `up` give under the enables;
-    /// a 0 to 1 change raises `IF_STAT`. Returns whether it did.
-    fn stat_line_to(&mut self, up: u8) -> bool {
+    /// a 0 to 1 change raises `IF_STAT`.
+    fn stat_line_to(&mut self, up: u8) {
         let e = &mut self.stat_engine;
         let high = up & e.enables != 0;
         let edge = high && !e.high;
@@ -128,7 +128,6 @@ impl Ppu {
         if edge {
             self.pending_if |= IF_STAT;
         }
-        edge
     }
 
     /// The LYC register takes `LY == LYC` on this dot: dots `2 mod 4` in
@@ -173,17 +172,11 @@ impl Ppu {
     /// (`m2enable/late_m1disable_ly0_2`, `disable_ly0_1` [cgb04c]); constant 6
     /// the double-speed one after it
     /// (`miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_2`).
-    ///
-    /// Sets the halt tags `stat_halt_late` (the line-start pulse raised the
-    /// flag) and `m0_rise` (the mode-0 rise did) that `stat_irq.rs` and the
-    /// interconnect drain.
     pub(super) fn stat_dot_events(&mut self) {
         let cgb = self.model.is_cgb();
         let before_edge = self.vblank_latch(false);
         // 1. The line clock.
-        if self.stat_line_to(self.stat_sources(before_edge)) && self.dot == 0 {
-            self.stat_halt_late = true;
-        }
+        self.stat_line_to(self.stat_sources(before_edge));
         if (1..=143).contains(&self.line) && self.dot == self.mode0_fall_dot() {
             self.stat_engine.mode0 = false;
             self.stat_line_to(self.stat_sources(before_edge));
@@ -194,10 +187,8 @@ impl Ppu {
         // 2. The mode-0 rise (and a stall re-armed after it, its fall).
         if self.line <= 143 && (self.line == 0 || self.dot >= self.mode0_fall_dot()) {
             let m0 = self.irq_done;
-            if std::mem::replace(&mut self.stat_engine.mode0, m0) != m0
-                && self.stat_line_to(self.stat_sources(before_edge))
-            {
-                self.m0_rise = true;
+            if std::mem::replace(&mut self.stat_engine.mode0, m0) != m0 {
+                self.stat_line_to(self.stat_sources(before_edge));
             }
         }
         // 3. The CGB LYC register.
@@ -297,7 +288,6 @@ impl Ppu {
     }
 
     /// The level of the STAT line now.
-    #[cfg(test)]
     pub(super) fn stat_line_high(&self) -> bool {
         self.stat_engine.high
     }
@@ -319,11 +309,11 @@ impl Ppu {
     /// version the loader accepts, retired slots of older versions included
     /// (`docs/rederivation/stat-irq.md`, "Frozen save-state layouts", span A).
     ///
-    /// v2-v38 hold the same enables and write. The write's payload: v39 the
-    /// value; v36-v38 the value and the dots elapsed (0 at every instruction
+    /// v2-v41 hold the same enables and write. The write's payload: v42 the
+    /// value; v36-v41 the value and the dots elapsed (0 at every instruction
     /// boundary: it lands on the next dot); v2-v35 the value it lands first,
     /// the final value, the level and mode source at the write and the dots
-    /// elapsed. After it, v36-v38 hold a retired mode byte; v2-v35 from v5 a
+    /// elapsed. After it, v36-v41 hold a retired mode byte; v2-v35 from v5 a
     /// DMG write on line 153, a mode byte, a double-speed drop marker and
     /// seven retired bytes. v1 has no slot: nothing is on its way. With
     /// nothing on its way the enables are `stat_en`, as here, whatever an
@@ -340,8 +330,8 @@ impl Ppu {
         e.landing = r.read_opt(|r| {
             let first = r.u8()?;
             match version {
-                39.. => Ok(first),
-                36..=38 => r.skip(1).map(|()| first),
+                42.. => Ok(first),
+                36..=41 => r.skip(1).map(|()| first),
                 // The derived clock (v26-v35) stored the written value twice.
                 26..=35 => r.skip(4).map(|()| first),
                 // The earlier clock (v2-v25) landed the mode-source bits
@@ -353,12 +343,12 @@ impl Ppu {
                 }
             }
         })?;
-        if version < 39 && e.landing.is_none() {
+        if version < 42 && e.landing.is_none() {
             e.enables = self.stat_en;
         }
         match version {
-            39.. => {}
-            36..=38 => r.skip(1)?,
+            42.. => {}
+            36..=41 => r.skip(1)?,
             _ => {
                 if version >= 5 {
                     // A DMG write on line 153 that the earlier clock landed
@@ -399,7 +389,7 @@ impl Ppu {
     /// version the loader accepts, retired slots of older versions between
     /// `m0_src` and `m0_rise` included.
     ///
-    /// v36-v38: a retired mode byte, the earlier engine's level (dropped)
+    /// v36-v41: a retired mode byte, the earlier engine's level (dropped)
     /// and the LYC register. v2-v35: two retired bytes, the level and the
     /// LYC register (v2-v5: two more retired bytes); the register is kept
     /// only from a v29-v35 stream saved with the LCD off, where it is the
@@ -409,12 +399,12 @@ impl Ppu {
     pub(super) fn read_stat_line_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let e = &mut self.stat_engine;
         match r.version() {
-            39.. => {
+            42.. => {
                 e.high = r.bool()?;
                 e.lyc = r.bool()?;
                 e.mode0 = r.bool()?;
             }
-            36..=38 => {
+            36..=41 => {
                 r.skip(2)?;
                 e.lyc = r.bool()?;
             }
@@ -432,11 +422,11 @@ impl Ppu {
         Ok(())
     }
 
-    /// The engine state a stream older than v39 lacks, from the PPU it
+    /// The engine state a stream older than v42 lacks, from the PPU it
     /// loaded: the mode-0 source from the line clock and the render's
     /// IRQ-side flag; before v36, with the LCD on, the LYC register as
     /// FF41's flag; and the level, a function of the sources and the
-    /// enables. The stored level of v36-v38 is the earlier engine's, low
+    /// enables. The stored level of v36-v41 is the earlier engine's, low
     /// where the sources here are up and enabled: dots 0-1 of lines 1-143
     /// with HBlank alone (the mode-0 source held into the line), line 144's
     /// dots 0-1 with OAM alone, and the end of line 0 with HBlank alone

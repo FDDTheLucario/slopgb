@@ -91,9 +91,8 @@ impl Ppu {
     /// [`Self::m0_flip_events`] evaluates it each mode-3 dot: the dispatch
     /// fires when `proj <= lead`, so the PROJECTED dispatch dot from any
     /// mid-render read position is `dot + proj - lead`. Split out so the
-    /// FF41 mode bits and the locks (`Ppu::m3_over`) and the halt-wake
-    /// HBlank-DMA peek (`Ppu::projected_flip_dot`) can see the render's own flip BEFORE
-    /// it fires — which tracks mid-line SCX writes while the discard is open
+    /// FF41 mode bits and the locks (`Ppu::m3_over`) can see the render's own
+    /// flip BEFORE it fires — which tracks mid-line SCX writes while the discard is open
     /// (late_scx4 / scx_m3_extend) where a live-`scx` closed form cannot.
     /// Pure (`&self`).
     pub(in crate::ppu) fn flip_projection(&self) -> (u16, u16) {
@@ -179,11 +178,7 @@ impl Ppu {
         // photographs move the pixels, the IRQ grids hold the flip).
         // A window on the line shortens the visible flip's lead, not the
         // interrupt's ([`Self::rise_projection`]).
-        let window = if irq {
-            0
-        } else {
-            self.window_flip_lead_cut()
-        };
+        let window = if irq { 0 } else { self.window_flip_lead_cut() };
         let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds)).saturating_sub(window);
         (proj, lead)
     }

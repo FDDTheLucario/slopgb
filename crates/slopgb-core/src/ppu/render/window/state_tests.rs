@@ -78,9 +78,10 @@ fn earlier_render(ppu: &Ppu, version: u16, render: [&[u8]; 3]) -> Vec<u8> {
 }
 
 /// `ppu`'s block as `version` wrote it: the current block with the window
-/// block taken out and the earlier bytes put in at their five places, and
-/// below v40 the retired bytes after `pending_if`, `lyc_interrupt_line` and
-/// (below v39) `render_finished` put back.
+/// block taken out and the earlier bytes put in at their five places, below
+/// v40 the retired bytes after `pending_if`, the STAT line and (below v39)
+/// `render_finished` put back, and below v42 the earlier STAT engine's mode
+/// byte after the enables and their write slot.
 fn earlier_block(
     ppu: &Ppu,
     version: u16,
@@ -108,8 +109,12 @@ fn earlier_block(
         out.insert(offset_of(|p| p.render_finished = false) + 1, 0);
     }
     if version < 40 {
-        out.insert(offset_of(|p| p.lyc_interrupt_line = true) + 1, 0);
+        // The STAT line's three bytes end two past the LYC register's.
+        out.insert(offset_of(|p| p.set_lyc_latch(true)) + 2, 0);
         out.insert(offset_of(|p| p.pending_if = 0xA5) + 1, 0);
+    }
+    if version < 42 {
+        out.insert(offset_of(|p| p.set_stat_enables(0xA5)) + 2, 0);
     }
     out
 }

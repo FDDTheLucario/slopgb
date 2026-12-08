@@ -186,3 +186,13 @@ an_ff0f_read_sees_a_rise_a_window_cut_lead_delays
 eager_ff0f_read_peek_passes
 eager_window_m0irq_deliver_passes
 ff0f_stat_peek
+
+# Names the stat-irq plan cites from code the interrupts and window
+# rederivations removed (its implementation records), and a test ROM no code
+# names any more
+intr_2_timing
+m0_stat_flip_reached
+stat_halt_late
+stat_m0_rise_within
+win_aborted
+win_stalled

@@ -211,7 +211,7 @@ fn the_window_terms_shorten_the_flips_lead_not_the_rises() {
 
 #[test]
 fn a_v36_write_on_its_way_lands_on_the_next_dot() {
-    // v36-v38: enables 00, the write `Some(08, 00)`, a mode byte; then a
+    // v36-v41: enables 00, the write `Some(08, 00)`, a mode byte; then a
     // mode byte, the level and the LYC register.
     let mut p = on(Model::Cgb, false);
     run_to(&mut p, 5, 100);
@@ -327,10 +327,10 @@ fn a_v29_to_v35_lcd_off_state_keeps_its_lyc_register() {
 
 #[test]
 fn a_v36_level_is_derived_so_loading_raises_nothing() {
-    // v36-v38 kept a level the earlier engine computed: low on dots 0-1 of a
+    // v36-v41 kept a level the earlier engine computed: low on dots 0-1 of a
     // visible line with HBlank alone enabled (the mode-0 source held into
     // the line) and on line 144's dots 0-1 with OAM alone (the 2-dot pulse).
-    for version in [36, 37, 38] {
+    for version in 36..=41 {
         for (stat, line, dot) in [(0x08, 5, 0), (0x08, 5, 1), (0x20, 144, 0)] {
             let mut p = on(Model::Cgb, false);
             p.write(0xFF41, stat);
