@@ -180,3 +180,5 @@ hdma_m3halt_m1unhalt_hdma5
 hdma_start
 hdma_vs_m0int_pc
 lcdoff_armed
+read_vram_dma_halt_state
+write_vram_dma_halt_state
