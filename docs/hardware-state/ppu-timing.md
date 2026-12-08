@@ -86,7 +86,10 @@ mode 2, and still fires. Both models pass. Pin
 
 The scan position when the cart's first instruction starts
 (`PostBootState::lcd_phase_dots`, less `0x7DC` for a CGB-flagged cart, plus
-the palette choice's tail for a DMG cart — "The palette choice" below):
+the palette choice's tail for a DMG cart — "The palette choice" below). On
+CGB-family models it is built in `Model::cgb_lcd_phase_dots` from
+`CGB_CART_HANDOFF_DOT`, `DMG_CART_TAIL_DOTS` and `AGB_INC_B_DOTS`
+(`model.rs`, each with the rows that pin it):
 
 | Model, cart | Position | Pinned by |
 |---|---|---|

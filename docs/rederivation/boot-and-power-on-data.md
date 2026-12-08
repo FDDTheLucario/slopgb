@@ -124,7 +124,7 @@ beside this file:
 
 | File | Rows | What |
 |---|---|---|
-| `boot-and-power-on-data/handoff-rows.tsv` | 62 | every hand-off row: read M-cycle, wanted value, its sample (line, `p`) at the specified hand-off, the hand-off interval the row allows on its own (bounds as `(low, high]` on the hand-off line's `p`) |
+| `boot-and-power-on-data/handoff-rows.tsv` | 62 | every hand-off row: read M-cycle, wanted value, its sample (line, `p`) at the specified hand-off, the hand-off interval the row allows on its own (bounds as `[low, high]` on the hand-off line's `p`, both inclusive) |
 | `boot-and-power-on-data/handoff-oracle.tsv` | 24 | the oracle's hand-off on all eight models for a CGB-flagged cart and two non-Nintendo DMG carts: position, DIV, registers |
 | `boot-and-power-on-data/capture-stats.tsv` | 84 | the counts behind every power-on statistic, per capture, region, rule and bit |
 | `boot-and-power-on-data/dmg-cart-header-sweep.tsv` | 282 | oracle only: a DMG cart with old licensee `$01` per title sum (and per fourth letter where the sum is shared): palettes, B, HL, hand-off position, DIV |
@@ -574,6 +574,19 @@ The bracket arithmetic (`handoff-rows.tsv`), the capture statistics
 (`capture-stats.tsv`), the I/O comparison (`io-handoff.tsv`) and the SGB
 probe (`sgb-header-probe.tsv`) were computed by short scripts over these
 outputs and the capture files; each TSV's header names its columns.
+
+
+### Clean-room record
+
+Specification (15a0f244) and implementation (afbf59d2) ran as separate sandboxed sessions with no access to the ported `Model::cgb_lcd_phase_dots` body, its history or any emulator source tree; the specification session read nothing under `crates/`. The preparation commit (fc42a278) deleted the two hand-off literals and the quoted `initstate.cpp` expression, but the implementer's base kept the port's expected values in `model_tests.rs` (`144 * 456 + 164 + 0x7DC`, and `+ 4` on the AGB: the upstream expression's shape plus this project's DMG-cart tail) with a comment giving the same decomposition, a contract comment ("less `0x7DC` dots for a CGB-flagged cart; the AGB lands a few dots after the CGB"), and the derived positions, without upstream attribution, in `docs/hardware-state/ppu-timing.md` ("Post-boot LCD phase"), `tests/bootrom.rs`, `interconnect_tests/boot.rs` and `hardware-pass-plan.md`. The session replaced those expected values with tests on the bracketing rows. The audit (2026-12-07) compared the new code with the port and with gambatte `initstate.cpp` `setPostBiosState` and SameBoy's colour boot ROM source. The CGB-cart position `144 * 456 + 164` and the AGB's 4 dots coincide with gambatte's video-position expression: the first is forced from both sides by the `display_startstate` cgb04c rows, the second derived from Pan Docs' `inc b` and mooneye `boot_div-A` (no PPU row compares the AGB with the CGB directly). The 2012-dot DMG-cart tail has no upstream counterpart. The sum-of-increments structure follows specification S1, which derived it and named its alternatives; no expression, name or comment text was copied. Verdict PASS-WITH-CHANGES, the changes being this record and the bound convention of `handoff-rows.tsv` in the row-table list (its lower bounds are inclusive).
+
+**Task 1, not applied.** The `ram_init.rs` constants are rounded figures, not
+exact ratios of the capture counts (recomputed: `DMG_WEAK_FLIP` 2425 against
+2448, `CGB_FALL` 1087/1091, `CGB_RISE` 89/85, `CGB_HRAM_EVEN` 19595/19757,
+`CGB_HRAM_ODD` 44958/44932). Making them exact moves the golden, which the
+accuracy bar forbids, so they stay as they are, measured statistics rounded
+when they were first written. Tasks 3-5 are open, so this plan is not yet
+marked replaced; only `Model::cgb_lcd_phase_dots` is rewritten.
 
 ## Tasks
 
