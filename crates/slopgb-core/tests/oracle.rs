@@ -146,6 +146,223 @@ fn oracle_oam_dma_save_state() {
     });
 }
 
+/// Frames per STAT corpus case: every ROM there prints its verdict within a
+/// few frames.
+const STAT_FRAMES: u32 = 20;
+
+/// The STAT interrupt plan's corpus (docs/rederivation/stat-irq.md
+/// §Acceptance): the gambatte families that time IF bit 1, the window lines'
+/// mode-0 interrupt rows, mooneye `acceptance/ppu`, wilbertpol
+/// `acceptance/gpu` and the gbmicrotest interrupt, STAT and LYC files, on
+/// every model. `SLOPGB_ORACLE_FILTER=<substring>` keeps the ROMs whose path
+/// contains it.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_stat_irq() {
+    let Some(root) = corpus_root() else { return };
+    let filter = std::env::var("SLOPGB_ORACLE_FILTER").unwrap_or_default();
+    let mut roms = Vec::new();
+    for dir in [
+        "miscmstatirq",
+        "lycEnable",
+        "m1",
+        "m0enable",
+        "m2enable",
+        "ly0",
+        "m2int_m0irq",
+        "lcdirq_precedence",
+        "lyc153int_m2irq",
+        "lycm2int",
+        "m0int_m0irq",
+        "m0int_m0stat",
+        "m0int_m3stat",
+        "lycint_ly",
+        "lycint_lycflag",
+        "lycint_lycirq",
+        "lycint_m0stat",
+        "lyc0int_m0irq",
+        "enable_display",
+        "lcd_offset",
+        "m2int_m0stat",
+        "m2int_m2irq",
+        "m2int_m2stat",
+        "m2int_m3stat",
+    ] {
+        roms.extend(list_dir(&root, &format!("gambatte/{dir}"), |n| {
+            n.ends_with(".gbc")
+        }));
+    }
+    roms.extend(list_dir(&root, "gambatte/window", |n| {
+        n.starts_with("m2int_wx") && n.ends_with(".gbc")
+    }));
+    roms.extend(list_dir(&root, "mooneye-test-suite/acceptance/ppu", |n| {
+        n.ends_with(".gb")
+    }));
+    roms.extend(list_dir(
+        &root,
+        "mooneye-test-suite-wilbertpol/acceptance/gpu",
+        |n| n.ends_with(".gb"),
+    ));
+    roms.extend(list_dir(&root, "gbmicrotest", |n| {
+        n.ends_with(".gb")
+            && [
+                "int", "stat", "lyc", "lcdon", "line_144", "hblank", "vblank",
+            ]
+            .iter()
+            .any(|k| n.contains(k))
+    }));
+    roms.retain(|p| p.to_string_lossy().contains(&filter));
+    roms.sort();
+    assert!(!roms.is_empty(), "no ROM matched");
+    check_all(roms.iter(), |rom, model| {
+        compare_frames(rom, model, STAT_FRAMES)
+    });
+}
+
+/// The files of `root/dir` whose name `pick` keeps.
+fn list_dir(root: &Path, dir: &str, pick: fn(&str) -> bool) -> Vec<PathBuf> {
+    std::fs::read_dir(root.join(dir))
+        .map(|d| {
+            d.filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|p| p.file_name().is_some_and(|n| pick(&n.to_string_lossy())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Frames a loaded STAT state must track the oracle for.
+const STAT_FRAMES_AFTER_LOAD: u32 = 4;
+
+/// The STAT interrupt plan's save-state check: the oracle's states saved at
+/// instants after the first FF41 / FF45 writes of rows that time them load
+/// and trace on like the oracle. An instant right after a write the
+/// interconnect commits with a one-dot borrow is skipped (see
+/// [`oracle_oam_dma_save_state`]): every FF0F write, and FF41 on a CGB in
+/// single speed. A double-speed CGB FF41 write is still on its way at the
+/// step boundary after it, so those rows carry the engine's pending write
+/// across the save. `SLOPGB_ORACLE_FILTER` narrows the ROMs.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_stat_irq_save_state() {
+    let Some(root) = corpus_root() else { return };
+    let filter = std::env::var("SLOPGB_ORACLE_FILTER").unwrap_or_default();
+    let roms: Vec<PathBuf> = [
+        "lycEnable/ff45_enable_weirdpoint_ds_1_cgb04c_out3.gbc",
+        "lycEnable/lcdoff_lycirqen_1_dmg08_cgb04c_outE2.gbc",
+        "lycEnable/lyc153_late_ff45_enable_3_dmg08_outE0_cgb04c_outE2.gbc",
+        "m0enable/disable_ds_1_cgb04c_out1.gbc",
+        "m0enable/late_enable_ds_1_cgb04c_out3.gbc",
+        "m1/ly143_late_m2enable_ds_1_cgb04c_out3.gbc",
+        "m1/m1irq_late_enable_1_dmg08_cgb04c_out2.gbc",
+        "m2enable/disable_ly0_1_dmg08_out2_cgb04c_out0.gbc",
+        "m2enable/late_enable_1_dmg08_cgb04c_out2.gbc",
+        "miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_2_cgb04c_outE2.gbc",
+    ]
+    .iter()
+    .map(|rel| root.join("gambatte").join(rel))
+    .filter(|p| p.to_string_lossy().contains(&filter))
+    .collect();
+    check_all(roms.iter(), |rom, model| {
+        let ds = rom.to_string_lossy().contains("_ds_");
+        let cgb = !matches!(model, "dmg0" | "dmg" | "mgb" | "sgb" | "sgb2");
+        let steps = steps(rom, model)?;
+        for write in steps.iter().filter(|s| s.stat).take(4) {
+            for m in [0u64, 1, 2, 3, 57, 114] {
+                let at = write.end + 4 * m;
+                let Some(saved) = steps.iter().find(|s| s.end >= at) else {
+                    continue;
+                };
+                let ff41_borrow = saved.if_stat_write && cgb && !ds;
+                let ff0f = saved.if_stat_write && !saved.stat;
+                if !ff41_borrow && !ff0f {
+                    compare_after_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
+/// STAT fuzz programs per run (`SLOPGB_STAT_FUZZ=<n>` overrides); the odd
+/// seeds switch a CGB to double speed first.
+const STAT_FUZZ_PROGRAMS: u64 = 8;
+
+/// Frames per STAT fuzz program.
+const STAT_FUZZ_FRAMES: u32 = 60;
+
+/// The STAT interrupt plan's fuzzer (docs/rederivation/stat-irq.md
+/// §Acceptance): [`stat_fuzz_rom`] programs on every model, against the
+/// oracle. `SLOPGB_STAT_FUZZ_FIRST=<seed>` starts the seeds there.
+#[test]
+#[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
+fn oracle_stat_fuzz() {
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse().ok());
+    let n = env("SLOPGB_STAT_FUZZ").unwrap_or(STAT_FUZZ_PROGRAMS);
+    let first = env("SLOPGB_STAT_FUZZ_FIRST").unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("slopgb-stat-fuzz-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fuzz ROM dir");
+    let roms: Vec<PathBuf> = (first..first + n)
+        .map(|seed| {
+            let path = dir.join(format!("stat_seed{seed}.gbc"));
+            std::fs::write(&path, stat_fuzz_rom(seed)).expect("write a fuzz ROM");
+            path
+        })
+        .collect();
+    check_all(roms.iter(), |rom, model| {
+        compare_frames(rom, model, STAT_FUZZ_FRAMES)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A program that puts random objects in OAM, switches a CGB to double speed
+/// on odd seeds, enables the VBlank and STAT interrupts (their vectors return
+/// at once), and then writes random values to LCDC, STAT, SCX, LYC, WY, WX
+/// and IF at random M-cycle offsets (as [`fuzz_rom`]), STAT and LYC most
+/// often.
+fn stat_fuzz_rom(seed: u64) -> Vec<u8> {
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x57A7_57A7);
+    let mut p = vec![0xF3, 0x31, 0xFE, 0xFF]; // di ; ld sp,$FFFE
+    if seed % 2 == 1 {
+        // cp $11 ; jr nz,+5 ; ld a,1 ; ldh ($4D),a ; stop: CGB models only.
+        p.extend([0xFE, 0x11, 0x20, 0x05, 0x3E, 0x01, 0xE0, 0x4D, 0x10, 0x00]);
+    }
+    p.extend([0xAF, 0xE0, 0x40, 0x21, 0x00, 0xFE]); // LCD off ; ld hl,$FE00
+    for i in 0..160 {
+        let v = match i % 4 {
+            0 => rng_below(&mut rng, 168) as u8,
+            1 => rng_below(&mut rng, 176) as u8,
+            _ => rng_below(&mut rng, 256) as u8,
+        };
+        p.extend([0x3E, v, 0x22]); // ld a,v ; ld (hl+),a
+    }
+    let scx = rng_below(&mut rng, 256) as u8;
+    p.extend([0x3E, scx, 0xE0, 0x43, 0x3E, 0x93, 0xE0, 0x40]); // SCX ; LCD on
+    // IE = VBlank | STAT, then ei: every rise dispatches, so each one shows
+    // in the CPU trace rather than behind a flag already set.
+    p.extend([0x3E, 0x03, 0xE0, 0xFF, 0xFB]);
+    let regs = [0x40, 0x41, 0x41, 0x41, 0x45, 0x45, 0x43, 0x4A, 0x4B, 0x0F];
+    for _ in 0..300 {
+        let delay = rng_below(&mut rng, 256) as u8;
+        p.extend([0x06, delay, 0x05, 0x20, 0xFD]);
+        p.extend(std::iter::repeat_n(0x00, rng_below(&mut rng, 4) as usize));
+        let reg = regs[rng_below(&mut rng, regs.len() as u64) as usize];
+        let mut value = rng_below(&mut rng, 256) as u8;
+        if reg == 0x40 && rng_below(&mut rng, 4) != 0 {
+            value |= 0x80; // mostly keep the LCD on
+        }
+        p.extend([0x3E, value, 0xE0, reg]);
+    }
+    p.extend([0x18, 0xFE]); // jr -2
+    let mut rom = vec![0; 0x8000];
+    for v in [0x40, 0x48, 0x50, 0x58, 0x60] {
+        rom[v] = 0xD9; // reti
+    }
+    rom[0x100..0x104].copy_from_slice(&[0x00, 0xC3, 0x50, 0x01]); // nop ; jp $0150
+    rom[0x143] = 0x80; // CGB features on the CGB models
+    rom[0x150..0x150 + p.len()].copy_from_slice(&p);
+    rom
+}
+
 /// Frames a loaded OAM DMA state must track the oracle for.
 const OAM_DMA_FRAMES_AFTER_LOAD: u32 = 4;
 
@@ -325,11 +542,12 @@ fn check_all_parallel(roms: &[PathBuf], check: impl Fn(&Path, &str) -> Result<()
 }
 
 /// One CPU step of a local run: its closing T-cycle, whether it wrote FF46,
-/// and whether it wrote FF0F or FF41.
+/// whether it wrote FF0F or FF41, and whether FF41 or FF45.
 struct Step {
     end: u64,
     ff46: bool,
     if_stat_write: bool,
+    stat: bool,
 }
 
 /// Every step of the first [`OAM_DMA_FRAMES`] frames of `rom` on `model`.
@@ -351,6 +569,7 @@ fn steps(rom: &Path, model: &str) -> Result<Vec<Step>, String> {
             end: gb.cycles(),
             ff46: writes.contains(&0xFF46),
             if_stat_write: writes.iter().any(|a| matches!(a, 0xFF0F | 0xFF41)),
+            stat: writes.iter().any(|a| matches!(a, 0xFF41 | 0xFF45)),
         });
     }
     Ok(steps)

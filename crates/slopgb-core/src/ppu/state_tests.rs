@@ -24,9 +24,7 @@ fn an_lcd_off_match_lands_on_the_latch_and_the_stat_line() {
 }
 
 /// The current block round-trips at the current version and reads whole.
-/// (The v36-v39 block, two bytes longer, and v38's, one more still with the
-/// VRAM DMA engine's retired PPU byte, are pinned by the `v36` to `v39`
-/// fixtures of `tests/savestate_migration.rs`.)
+/// (Older blocks are pinned by the fixtures of `tests/savestate_migration.rs`.)
 #[test]
 fn the_current_block_round_trips() {
     for model in [Model::Dmg, Model::Cgb] {

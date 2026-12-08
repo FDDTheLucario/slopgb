@@ -191,22 +191,6 @@ fn lyc_compare_holds_from_the_dot_after_the_ly_change() {
 }
 
 #[test]
-fn a_late_mode_0_enable_meets_the_ending_hblank_up_to_p_4() {
-    let mut ppu = derived_cgb();
-    // m0enable/late_enable_lcdoffset1_1: sampled at p = 1, the write lands
-    // ahead of dot 2's events.
-    (ppu.line, ppu.dot) = (130, 2);
-    assert!(ppu.m0_source_tail(STAT_SRC_HBLANK));
-    assert!(!ppu.m0_source_tail(STAT_SRC_OAM));
-    // m0enable/late_enable_2 [Cgb]: sampled at p = 2, it lands after them.
-    ppu.dot = 3;
-    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
-    // Line 0 follows the vertical blank.
-    (ppu.line, ppu.dot) = (0, 2);
-    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
-}
-
-#[test]
 fn a_speed_switch_moves_the_ppu_between_the_two_frames() {
     let mut ppu = derived_cgb();
     // speedchange_ly44_m3_stat_{1,2}: entering puts the first reads at
@@ -320,15 +304,6 @@ fn double_speed_writes_land_half_a_cycle_on() {
     assert_eq!(cgb_write_lag_hd(false), 5);
     assert_eq!(cgb_write_lag_hd(true), 3);
     assert_eq!(cgb_lyc_lag_dots(true), 2);
-    let mut ppu = derived_cgb();
-    ppu.ds = true;
-    // m0enable/late_enable_ds_{1,2}: a mode-0 enable sampled at p = -1
-    // lands ahead of dot 0's events and fires, one at p = 1 (ahead of dot
-    // 2's) does not; ..._ds_lcdoffset1_1 at p = 0 (dot 1's) fires.
-    (ppu.line, ppu.dot) = (130, 1);
-    assert!(ppu.m0_source_tail(STAT_SRC_HBLANK));
-    ppu.dot = 2;
-    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
 }
 
 #[test]

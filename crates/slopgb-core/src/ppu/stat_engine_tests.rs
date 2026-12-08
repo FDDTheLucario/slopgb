@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Copyright (C) 2026 Richard Moch
+
+//! The STAT engine's sources and in-dot order, one test per constant of
+//! `docs/rederivation/stat-irq.md` (Specification) that the other PPU tests
+//! do not already pin. A CGB FF41 write is staged on the dot before the one
+//! it lands on, as the interconnect does.
+
+use super::*;
+use crate::state::{Reader, Writer};
+
+fn on(model: Model, ds: bool) -> Ppu {
+    let mut p = Ppu::new(model);
+    p.ds = ds;
+    p.write(0xFF45, 0xFF);
+    p.write(0xFF40, 0x91);
+    p
+}
+
+fn run_to(p: &mut Ppu, line: u8, dot: u16) -> u8 {
+    let mut ifs = 0;
+    while !(p.line == line && p.dot == dot) {
+        ifs |= p.tick();
+    }
+    ifs
+}
+
+/// The IF bits of the dot a CGB STAT write of `stat` lands on, `(line,
+/// dot)`, starting from `old` and the PPU's position past line 1.
+fn cgb_landing(ds: bool, old: u8, line: u8, dot: u16, stat: u8) -> u8 {
+    let mut p = on(Model::Cgb, ds);
+    p.write(0xFF41, old);
+    run_to(&mut p, 1, 8);
+    let (before_line, before_dot) = if dot == 0 {
+        (if line == 0 { 153 } else { line - 1 }, LINE_DOTS - 1)
+    } else {
+        (line, dot - 1)
+    };
+    run_to(&mut p, before_line, before_dot);
+    p.write(0xFF41, stat);
+    p.tick() & IF_STAT
+}
+
+#[test]
+fn the_oam_pulse_lasts_four_dots_on_a_visible_line() {
+    // Constant 2: an OAM enable landing on dot 3 fires
+    // (`m2enable/late_enable_lcdoffset3_1`), one landing on dot 4 does not
+    // (`late_enable_lcdoffset2_2`).
+    assert_eq!(cgb_landing(false, 0x00, 5, 3, 0x20), IF_STAT);
+    assert_eq!(cgb_landing(false, 0x00, 5, 4, 0x20), 0);
+}
+
+#[test]
+fn line_144s_pulse_ends_on_the_vblank_edge() {
+    // Constant 3: landing on dot 1 still meets the pulse
+    // (`m1/ly143_late_m2enable_ds_1`), on dot 2 not (`ly143_late_m2enable_2`
+    // [cgb04c], `ly143_late_m2enable_ds_lcdoffset1_2`).
+    for ds in [false, true] {
+        assert_eq!(cgb_landing(ds, 0x00, 144, 1, 0x20), IF_STAT, "ds={ds}");
+        assert_eq!(cgb_landing(ds, 0x00, 144, 2, 0x20), 0, "ds={ds}");
+    }
+}
+
+#[test]
+fn line_0s_pulse_rises_on_the_vblank_edge() {
+    // Constant 3: the OAM source alone raises the flag on line 0's dot 2,
+    // not before (`lcd_offset/offset3_lyc99int_m2irq_count_1`: clear at dot
+    // 1; `offset2_lyc99int_m2irq_count_2`: set at dot 2).
+    let mut p = on(Model::Dmg, false);
+    p.write(0xFF41, 0x20);
+    run_to(&mut p, 153, 400);
+    assert_eq!(run_to(&mut p, 0, 1) & IF_STAT, 0);
+    assert_eq!(p.tick() & IF_STAT, IF_STAT);
+    assert!(p.stat_line_high());
+    run_to(&mut p, 0, 4);
+    assert!(!p.stat_line_high(), "the pulse ends on dot 4");
+}
+
+#[test]
+fn a_single_speed_cgb_write_is_one_step_with_the_vblank_edge() {
+    // Constant 5, `m2enable/disable_ly0_1` [cgb04c] (`out0`): STAT 20 to 00
+    // landing on line 0's dot 2 takes the OAM rise away in the same step.
+    // Landing a dot later the rise has already raised the flag.
+    assert_eq!(cgb_landing(false, 0x20, 0, 2, 0x00), 0);
+    let mut p = on(Model::Cgb, false);
+    p.write(0xFF41, 0x20);
+    run_to(&mut p, 1, 8);
+    assert_eq!(
+        run_to(&mut p, 0, 3) & IF_STAT,
+        IF_STAT,
+        "no write: the rise"
+    );
+}
+
+#[test]
+fn a_double_speed_cgb_write_lands_after_the_vblank_edge() {
+    // Constant 6, `miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_
+    // lcdoffset1_2`: in double speed the OAM rise of line 0's dot 2 comes
+    // first, so STAT 20 to 00 landing there leaves its flag.
+    let mut p = on(Model::Cgb, true);
+    p.write(0xFF41, 0x20);
+    run_to(&mut p, 1, 8);
+    run_to(&mut p, 0, 1);
+    p.write(0xFF41, 0x00);
+    assert_eq!(p.tick() & IF_STAT, IF_STAT);
+}
+
+#[test]
+fn the_mode_0_source_holds_into_the_next_line() {
+    // Constant 8: single speed, an HBlank enable landing on dot 1 fires
+    // (`m0enable/late_enable_lcdoffset1_1`), on dot 2 not (`late_enable_2`
+    // [cgb04c]); double speed, dot 0 fires
+    // (`late_enable_ds_lcdoffset1_1`), dot 1 not (`late_enable_ds_2`).
+    assert_eq!(cgb_landing(false, 0x00, 7, 1, 0x08), IF_STAT);
+    assert_eq!(cgb_landing(false, 0x00, 7, 2, 0x08), 0);
+    assert_eq!(cgb_landing(true, 0x00, 7, 0, 0x08), IF_STAT);
+    assert_eq!(cgb_landing(true, 0x00, 7, 1, 0x08), 0);
+}
+
+#[test]
+fn the_dmg_register_takes_lyc_before_the_mode_0_rise_the_cgb_after() {
+    // Constant 11: LYC=FF taken on the SCX-0 rise's dot 254 under a held
+    // match with STAT=48 leaves a gap on DMG (`m0enable/lycdisable_ff45_3`
+    // [dmg08], `out2`) and none on CGB (`lycdisable_ff45_2` [cgb04c],
+    // `out0`).
+    for (model, write_dot, want) in [(Model::Dmg, 252, IF_STAT), (Model::Cgb, 251, 0)] {
+        let mut p = on(model, false);
+        p.write(0xFF45, 9);
+        p.write(0xFF41, 0x48);
+        run_to(&mut p, 9, write_dot);
+        p.write(0xFF45, 0xFF);
+        assert_eq!(run_to(&mut p, 9, 253) & IF_STAT, 0, "{model:?}");
+        assert!(p.lyc_latch(), "{model:?}: not taken before 254");
+        assert_eq!(p.tick() & IF_STAT, want, "{model:?}");
+        assert!(!p.lyc_latch(), "{model:?}: taken on 254");
+    }
+}
+
+#[test]
+fn the_double_speed_register_takes_lyc_on_every_dot() {
+    // Oracle only (Specification, Oracle-only behaviours): a matching LYC
+    // seen on dot 103 is taken there, where single speed waits for 106.
+    let mut p = on(Model::Cgb, true);
+    p.write(0xFF41, 0x40);
+    run_to(&mut p, 9, 101);
+    p.write(0xFF45, 9); // seen from dot 103
+    assert_eq!(p.tick() & IF_STAT, 0);
+    assert_eq!(p.tick() & IF_STAT, IF_STAT);
+}
+
+#[test]
+fn an_ff0f_read_sees_a_rise_a_window_cut_lead_delays() {
+    // `window/m2int_wxA5_m0irq_{1,2}`: the read sees the rise when the pipe
+    // is within the bare line's two-dot lead, and the line is low.
+    let mut p = on(Model::Dmg, false);
+    p.write(0xFF41, 0x08);
+    run_to(&mut p, 5, 250);
+    p.irq_done = false;
+    p.set_pipe_left(3);
+    assert_eq!(p.ff0f_stat_peek(), 0);
+    p.set_pipe_left(2);
+    assert_eq!(p.ff0f_stat_peek(), IF_STAT);
+    p.force_stat_line(true);
+    assert_eq!(p.ff0f_stat_peek(), 0, "a high line has no edge");
+    p.force_stat_line(false);
+    p.set_stat_enables(0x40);
+    assert_eq!(p.ff0f_stat_peek(), 0, "HBlank source disabled");
+}
+
+#[test]
+fn a_v36_write_on_its_way_lands_on_the_next_dot() {
+    // v36-v38: enables 00, the write `Some(08, 00)`, a mode byte; then a
+    // mode byte, the level and the LYC register.
+    let mut p = on(Model::Cgb, false);
+    run_to(&mut p, 5, 100);
+    let bytes = [0x00, 0x01, 0x08, 0x00, 0xFF, 0x03, 0x00, 0x01];
+    let mut r = Reader::new(&bytes);
+    r.set_version(36);
+    p.read_stat_enables_state(&mut r).unwrap();
+    p.read_stat_line_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    assert_eq!(p.stat_enables(), 0x00);
+    assert!(p.lyc_latch());
+    assert!(!p.stat_line_high());
+    p.tick();
+    assert_eq!(p.stat_enables(), 0x08, "landed on the next dot");
+}
+
+#[test]
+fn the_engine_round_trips() {
+    let mut p = on(Model::Cgb, false);
+    p.write(0xFF45, 5);
+    p.write(0xFF41, 0x48);
+    run_to(&mut p, 5, 100);
+    p.write(0xFF41, 0x60); // on its way
+    let mut w = Writer::new();
+    p.write_stat_enables_state(&mut w);
+    p.write_stat_line_state(&mut w);
+    let bytes = w.into_vec();
+    let mut q = Ppu::new(Model::Cgb);
+    let mut r = Reader::new(&bytes);
+    q.read_stat_enables_state(&mut r).unwrap();
+    q.read_stat_line_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    let (a, b) = (&p.stat_engine, &q.stat_engine);
+    assert_eq!(
+        (a.enables, a.landing, a.lyc, a.mode0, a.high),
+        (b.enables, b.landing, b.lyc, b.mode0, b.high)
+    );
+}

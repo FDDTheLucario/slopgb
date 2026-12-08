@@ -22,15 +22,15 @@
 //!
 //! | dot          | event |
 //! |--------------|-------|
-//! | 0            | LY := line; OAM reads blocked; LYC compare invalid (flag 0); STAT mode reads 0; the STAT interrupt line's OAM source (`stat_engine.rs`, being rederived: `docs/rederivation/stat-irq.md`) |
+//! | 0            | LY := line; OAM reads blocked; LYC compare invalid (flag 0); STAT mode reads 0; the STAT interrupt line's OAM source rises (the line-start pulse, `stat_engine.rs`) |
 //! | 4            | STAT mode reads 2; OAM writes blocked; LYC compare valid |
 //! | 80           | VRAM reads blocked (the serial scan's last entry latch sits at dot 81 — see §Dot-serial OAM scan) |
 //! | 84           | STAT mode reads 3; VRAM writes blocked |
 //! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden lines, whose OBJ fetches cost 6 dots each: the flip stays on its mooneye dot while the pixels shift — see `OBJ_FETCH_DOTS`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchor (CGB palette-RAM blocking) stays at P |
 //!
 //! VBlank: line 144 dots 0-3 still read STAT mode 0; mode 1 and the VBlank IF
-//! bit assert at 144:4. The STAT line's sources there belong to
-//! `stat_engine.rs` (`docs/rederivation/stat-irq.md`).
+//! bit assert at 144:4. The STAT line's sources there (line 144's 2-dot OAM
+//! pulse, the vblank latch) are `stat_engine.rs`'s.
 //!
 //! Line 153: LY reads 153 during dots 0-3 only, then 0; the LYC compare sees
 //! 153 during dots 4-7, is invalid during 8-11, and sees 0 from dot 12
@@ -117,7 +117,7 @@ use crate::model::Model;
 
 use render::{Render, Window};
 use sgb::SgbView;
-use stat_engine::{NO_MODE_SOURCE, StatEngine};
+use stat_engine::StatEngine;
 
 // `OamBugKind` is referenced crate-wide as `crate::ppu::OamBugKind`; the
 // OAM-bug pattern fns are called bare from `blocking.rs` via its `use super::*`.
@@ -318,10 +318,6 @@ pub struct Ppu {
     /// when the mode-2 window becomes visible.
     m0_src: bool,
     /// The STAT interrupt line's state (`stat_engine.rs`).
-    #[expect(
-        dead_code,
-        reason = "rederive: stat-irq, read once the entry points are implemented"
-    )]
     stat_engine: StatEngine,
     /// A CGB FF45 write with the LCD on, on its way: `(value, dots)`, it
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).

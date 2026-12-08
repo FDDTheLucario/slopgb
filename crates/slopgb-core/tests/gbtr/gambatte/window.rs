@@ -145,7 +145,7 @@ fn eager_dmg_window_latch_recalib_passes() {
 /// Five DMG STAT-source rows. Each `_1`/`_2` (or `_2`/`_3`) sibling pair
 /// differs by a whole-M-cycle NOP that shifts a write: the FF41 enables of
 /// `m2enable/late_enable_2`, `late_enable_after_lycint_disable_2` and
-/// `late_enable_m0disable_2` (`Ppu::stat_write_lands`), the LYC write of
+/// `late_enable_m0disable_2` (`Ppu::land_stat_enables`), the LYC write of
 /// `lycEnable/lycwirq_trigger_ly00_stat50_2` (`Ppu::derived_lyc_write`) and
 /// the SCX write of `m2int_m3stat/scx/late_scx4_2`. DMG-scoped.
 #[test]

@@ -56,9 +56,8 @@ every mapper under `cartridge/`, the save-state code, `debug/`, the
 `boot/` ROM sources, and outside core `slopgb-w65c816`, `slopgb-snes-ppu`,
 `slopgb-sgb-coprocessor`'s Rust, `slopfp`, `slopscript`, `slopcam`, the
 plugin API and host, `xtask`. Two notes on the clean set: `line_clock.rs`
-reads the STAT engine's LYC latch and mode at two points
-(`line_144_oam_bridge`, `derived_lcd_on_stat`), so it is coupled to
-[stat-irq](stat-irq.md); and `ram_init.rs`'s method is this project's own
+reads the STAT engine's LYC register (`derived_lcd_on_stat`), so it is
+coupled to [stat-irq](stat-irq.md); and `ram_init.rs`'s method is this project's own
 while two of its inputs were published only inside gambatte source.
 
 Against the Provenance section of `docs/ARCHITECTURE.md` (as of `88dc3cc9`),

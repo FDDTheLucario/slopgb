@@ -319,6 +319,9 @@ impl Ppu {
             // the LYC latch and STAT line held low; they now hold it.
             self.derived_lcd_off(cmp);
         }
+        if r.version() < 39 {
+            self.stat_state_from_older(r.version());
+        }
         // The border surface is derived (not serialized); recomposite it from
         // the loaded `front` so `sgb_border()` is valid immediately after a
         // load, before the next frame renders. No-op off SGB / no border.

@@ -91,7 +91,7 @@ fn ly153_reads_zero_from_dot_4() {
 }
 
 /// An FF41 write that enables a source whose condition is already met fires the
-/// STAT IF exactly ONCE: the write is placed on the one STAT line (`Ppu::stat_write_lands`), so the
+/// STAT IF exactly ONCE: the write is placed on the one STAT line (`Ppu::land_stat_enables`), so the
 /// next dot-clocked `stat_update_tick` finds it already high.
 #[test]
 fn ff41_enable_lyc_fires_once() {

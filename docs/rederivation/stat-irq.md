@@ -660,6 +660,90 @@ driving `~/.cache/slopgb-oracle/obs_trace <rom> <model> <n> --dump <frame>`:
   outside this role's reads: whether its kernels put a mode-0 flag on a
   window line is unchecked.
 
+## Implementation status
+
+Implementation role, 2026-12-07 (tasks 1, 4 and the state part of 6;
+uncommitted in the clone for the parent to review).
+
+**What is built.** `ppu/stat_engine.rs` implements [The
+mechanism](#the-mechanism): the line-start pulse (dots 0-3, none on the
+LCD-on line), the vblank latch (changing on dot 2 of lines 144 and 0),
+OAM = pulse AND NOT latch, mode 1 = latch, mode 0 = the render's IRQ-side
+end (`irq_done`) held to the next line's dot 2 (dot 1 in double speed) and
+cut by the vblank edge, and the LYC register (dots `2 mod 4` in single
+speed on both models, every dot in double speed, holding where
+`Ppu::derived_lyc_compare` holds). The engine keeps the enables, a CGB
+write on its way, the LYC register, the mode-0 source and the line's level;
+`Ppu::stat_update_tick` runs the dot's steps in the specified order and
+sets IF bit 1 on a 0→1 change of the level. `ppu/stat_write.rs` lands
+writes through `Ppu::land_stat_enables` (DMG: the all-enabled instant) and
+`Ppu::stage_stat_write`; the single mode-source selector, its line-start
+tail patches and the line-144 compare/bridge helpers are gone from
+`stat_write.rs` and `line_clock.rs`.
+
+**Choices the rows leave open** (each checked against the oracle):
+
+- DMG's LYC register takes on the 4-dot cadence like the CGB's (the die's
+  `ROPO` on `TALU`), so a DMG FF45 write is taken one dot after it is seen
+  rather than on that dot. Every IF value per M-cycle is unchanged (the
+  differential below); two unit tests that pinned the dot changed (G6).
+- The halt tag `stat_halt_late` marks any rise of the line-start pulse
+  (dot 0, the M-cycle's second half), line 144 included on every model; the
+  interconnect reads it on the DMG family only.
+- The FF0F read arm stays, documented in `Ppu::ff0f_stat_peek` as a
+  compensation with its row: the read sees the mode-0 rise when the pipe is
+  within the bare line's 2-dot lead (1 in double speed), on a line whose
+  lead a window cut. Task 3 (fable recommended) stays open: it needs the
+  WX = `A5` line's rise placed in dots `(256, 260]` by the window pipeline,
+  after which the arm can be deleted.
+
+**Save states.** `STATE_VERSION` 39 (38 in the session; renumbered when
+merged onto `rederive`, where 38 is the pixel pipeline's layout): the
+enables and the write on its way after `stat_en`; the level, the LYC
+register and the mode-0 source after `m0_src`. v36-v38 keep their enables,
+write (`Some(value, 0)`, landing on the next dot), level and LYC register,
+and drop the two mode-source bytes; v1-v35's slots (widths 0 / 11 / 12 and
+0 / 6 / 4 by version, found against the fixtures) are dropped and the
+engine is derived from the loaded PPU (`Ppu::stat_state_from_older`).
+Recorded in `docs/ui-state/save-states-and-link.md`. The v37 and v38
+fixtures are `regen.sh`'s `cd4beeb4` and `200f0d3b` lines.
+
+**Tests rewritten (G6).**
+
+| Test | Change | Now covered by |
+|---|---|---|
+| stat_write_tests: a_dmg_lyc_write_is_seen_by_the_next_dots_compare | renamed `a_dmg_lyc_write_is_taken_on_the_registers_next_dot`: IF on dot 102, not 101 | itself; `stat_engine_tests::the_dmg_register_takes_lyc_before_the_mode_0_rise_the_cgb_after` |
+| `mod_tests/cgb.rs::cgb_lyc_write_irq_is_one_mcycle_late` | DMG half: IF within two dots of the write, not one | itself |
+| mod_tests/stat_oam.rs: vblank_oam_pulse_144_entry_cgb_flag_on_not_halt_late | renamed `vblank_oam_pulse_144_entry_cgb`; the CGB halt-tag assertion dropped (no reader: the interconnect masks every CGB rise) | the pulse assertion, kept |
+| line_clock_tests: a_late_mode_0_enable_meets_the_ending_hblank_up_to_p_4, the tail half of `double_speed_writes_land_half_a_cycle_on` | removed with the mode-0 tail helper of `line_clock.rs` | `stat_engine_tests::the_mode_0_source_holds_into_the_next_line` |
+| `state_tests::the_current_block_round_trips` | reads at the current version, not 36 | itself; `stat_engine_tests::the_engine_round_trips`, `a_v36_write_on_its_way_lands_on_the_next_dot` |
+
+New: `ppu/stat_engine_tests.rs` (constants 2, 3, 5, 6, 8, 11, the
+double-speed register, the FF0F arm, the v36 decoding, the round trip);
+`tests/oracle.rs` `oracle_stat_irq` (this plan's corpus),
+`oracle_stat_fuzz` (random LCDC/STAT/SCX/LYC/WY/WX/IF writes over random
+objects, IE = VBlank | STAT so every rise dispatches, odd seeds in double
+speed; it catches the mode-0 fall moved by one dot: 8 of 16 cases) and
+`oracle_stat_irq_save_state`.
+
+**Results** (2026-12-07, default profile, `SLOPGB_REQUIRE_ROMS=1`):
+
+- core lib 1103 pass; mooneye 94 pass; gbtr 232 pass, 2 ignored, golden
+  included; census 7199 rows pass (+5 demo), none baselined.
+- Oracle: `oracle_corpus`, `oracle_fuzz`, `oracle_save_state`,
+  `oracle_oam_dma_save_state`, `oracle_stat_irq_save_state` identical;
+  `oracle_stat_irq` identical on every shard (all families above, mooneye
+  `acceptance/ppu`, wilbertpol `acceptance/gpu`, the gbmicrotest files);
+  `oracle_stat_fuzz` seeds 0-95 identical except 33, where this tree and
+  the oracle both panic on DMG models (`render/mode0.rs`, `160 - lx`
+  overflowing in the flip projection: a pipeline fault, outside this plan).
+- clippy `-D warnings` and fmt clean; frontend 793 pass, 1 fails on the
+  developer's own `slopgb.conf` (uninited WRAM; the recovery save-state test),
+  not on this change.
+- Not run here: `doc_symbols` (a read-denied doc), the provenance
+  exactness (the untracked settings file and the read-denied
+  `floor-history.md`), `/rust-diff-review` (git is denied).
+
 ## Tasks
 
 ```xml

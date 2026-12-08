@@ -210,10 +210,11 @@ fn cgb_lyc_write_irq_is_one_mcycle_late() {
     d.write(0xFF41, 0x40);
     d.write(0xFF40, 0x81);
     run_to(&mut d, 5, 200);
-    // DMG: the next dot's compare sees the value, in time for the dispatch
-    // check that follows the write (lyc_ff45_trigger_delay_{1,2,3} [dmg08]).
+    // DMG: seen from the next dot and taken on dot 202, in time for the
+    // dispatch check that follows the write (lyc_ff45_trigger_delay_{1,2,3}
+    // [dmg08]).
     assert_eq!(d.write(0xFF45, 5), 0);
-    assert_eq!(d.tick() & IF_STAT, IF_STAT, "DMG: IF on the next dot");
+    assert_eq!(tick_n(&mut d, 2) & IF_STAT, IF_STAT, "DMG: IF on dot 202");
 }
 
 /// CGB FF45 writes near a line boundary: a write committing at the

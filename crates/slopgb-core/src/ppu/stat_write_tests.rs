@@ -205,16 +205,20 @@ fn line_144s_compare_comes_before_its_mode_1_rise() {
 }
 
 #[test]
-fn a_dmg_lyc_write_is_seen_by_the_next_dots_compare() {
-    // m0enable/lycdisable_ff45_* [dmg08]: the match ends on the dot after
-    // the write's sample.
+fn a_dmg_lyc_write_is_taken_on_the_registers_next_dot() {
+    // m0enable/lycdisable_ff45_* [dmg08]: seen from the dot after the
+    // write's sample, taken on the next dot `2 mod 4`.
     let mut p = on(Model::Dmg);
     p.write(0xFF41, 0x40);
     run_to(&mut p, 5, 100);
     p.write(0xFF45, 5);
     assert!(!p.lyc_latch());
-    assert_eq!(p.tick() & IF_STAT, IF_STAT);
+    assert_eq!(p.tick() & IF_STAT, 0, "dot 101: seen, not taken");
+    assert_eq!(p.tick() & IF_STAT, IF_STAT, "dot 102: taken");
+    run_to(&mut p, 5, 104);
     p.write(0xFF45, 0xFF);
+    assert!(p.lyc_latch());
+    p.tick();
     assert!(p.lyc_latch());
     p.tick();
     assert!(!p.lyc_latch());

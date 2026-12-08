@@ -1,167 +1,437 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The STAT interrupt line: boundary of the mechanism the rederivation
-//! defines (`docs/rederivation/stat-irq.md`). The line is the OR of the
-//! enabled sources that are up, and IF bit 1 is set on its 0 to 1 edge.
-//! Everything below is called from outside it and panics until implemented.
+//! The STAT interrupt: one line and one flag (`docs/rederivation/stat-irq.md`,
+//! Specification).
+//!
+//! The line is the OR of four (enable, source) pairs, and IF bit 1 is a
+//! flip-flop clocked by the line's rising edge: a source that comes up while
+//! another already holds the line sets nothing (Pan Docs
+//! `Interrupt_Sources.md`, "STAT blocking"; mooneye `stat_irq_blocking`).
+//! DMG-CPU B schematics, page 21 (the and-or-invert gate forming INT_STAT
+//! from the four pairs) and page 2 (IF bit 1 clocked by INT_STAT).
+//!
+//! The sources are line-clock signals, not decodes of the FF41 mode bits:
+//!
+//! - the line-start pulse, up for the first 4 dots of every line but the
+//!   LCD-on line;
+//! - the vblank latch, which changes on dot 2 of lines 144 and 0 (the
+//!   "vblank edge");
+//! - **OAM** = pulse AND NOT vblank latch: dots 0-3 of lines 1-143, dots 0-1
+//!   of line 144, dots 2-3 of line 0, never on lines 145-153;
+//! - **mode 1** = the vblank latch;
+//! - **mode 0** = the pixel pipeline's end (`irq_done`), held into the next
+//!   line until its dot 2 (dot 1 in double speed) and cut by the vblank edge
+//!   after line 143;
+//! - **LYC** = the LY == LYC comparator registered on the line clock, every
+//!   fourth dot in single speed.
+//!
+//! The events of one dot run in a fixed order ([`Ppu::stat_update_tick`]); a
+//! step that changes several sources changes the line once.
 //!
 //! Callers: `Ppu::tick` (the per-dot driver), the FF0F read in
 //! `interconnect/bus.rs`, `ppu/stat_write.rs` (FF41 / FF45 / LCD on-off
-//! writes placed on the line), `ppu/line_clock.rs` (two reads of the enables
-//! and the LYC latch), `ppu/stat_irq.rs` (the halt-wake peeks) and
-//! `ppu/state.rs` (save states).
-//!
-//! A "mode source" argument names the one mode source the line selects at an
-//! instant: 0 HBlank, 1 VBlank, 2 OAM, [`NO_MODE_SOURCE`] none.
+//! writes placed on the line), `ppu/line_clock.rs` (the LYC register with the
+//! LCD off), `ppu/stat_irq.rs` (the halt-wake peeks) and `ppu/state.rs`
+//! (save states).
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
 
-/// The STAT interrupt line's state. Defined by the rederivation.
+/// The STAT interrupt line's state. Every source but the LYC register and
+/// the mode-0 source's hold is a function of the line clock.
 #[derive(Clone, Default)]
-pub(crate) struct StatEngine {}
-
-/// The mode-source argument value that selects no mode source: only the LYC
-/// source can hold the line then.
-pub(super) const NO_MODE_SOURCE: u8 = 0xFF;
+pub(crate) struct StatEngine {
+    /// The four enables (FF41 bits 3-6) the line sees.
+    enables: u8,
+    /// A CGB FF41 write made with the LCD on, landing on the next dot.
+    landing: Option<u8>,
+    /// The LYC register: LY == LYC as the line clock last took it.
+    lyc: bool,
+    /// The mode-0 source.
+    mode0: bool,
+    /// The line's level after its last change.
+    high: bool,
+}
 
 impl Ppu {
+    /// The first dot of a line on which the previous line's mode-0 source is
+    /// down: single speed dot 2, before the LYC register; double speed dot 1.
+    ///
+    /// Single speed: an HBlank enable landing on dot 1 still fires
+    /// (`m0enable/late_enable_lcdoffset1_1`), one landing on dot 2 does not
+    /// (`late_enable_2` [cgb04c]), and a match the register takes on dot 2
+    /// is an edge under STAT=`48` (`lcdirq_precedence/lycirq_ly44_lcdstat48`
+    /// [dmg08, cgb04c]). Double speed: landing on dot 0 fires
+    /// (`late_enable_ds_lcdoffset1_1`), on dot 1 not (`late_enable_ds_2`).
+    fn mode0_fall_dot(&self) -> u16 {
+        line_clock::LINE_IRQ_DOT - u16::from(self.ds)
+    }
+
+    /// The vblank latch on this dot, before (`edge_done` false) or after the
+    /// vblank edge of dot 2. It takes "LY >= 144" half a line-clock period
+    /// after the line-start pulse rises, so it changes on dot 2 of lines 144
+    /// and 0 only. Constant 3: line 144, a CGB OAM enable landing on dot 1
+    /// still meets the pulse (`m1/ly143_late_m2enable_ds_1`) and one on dot
+    /// 2 does not (`ly143_late_m2enable_2` [cgb04c]); line 0, an enable
+    /// landing on dot 1 still meets mode 1 (`m1/m1irq_late_enable_ds_1`),
+    /// one on dot 2 does not (`m1irq_late_enable_2` [cgb04c]).
+    fn vblank_latch(&self, edge_done: bool) -> bool {
+        let edge = self.dot > line_clock::LINE_IRQ_DOT
+            || (self.dot == line_clock::LINE_IRQ_DOT && edge_done);
+        match self.line {
+            144 => edge,
+            145..=153 => true,
+            0 => !self.glitch_line && !edge,
+            _ => false,
+        }
+    }
+
+    /// The sources up now, as their FF41 enable bits, with the vblank latch
+    /// `vblank`. No source but the LYC register exists with the LCD off.
+    fn stat_sources(&self, vblank: bool) -> u8 {
+        let e = &self.stat_engine;
+        let mut up = if e.lyc { STAT_SRC_LYC } else { 0 };
+        if !self.enabled {
+            return up;
+        }
+        // The line-start pulse: up for 4 dots from the line clock's edge.
+        // Constants 1 and 2: an OAM interrupt is read at dot 0
+        // (`m2int_m2irq/m2int_m2irq_2` [dmg08, cgb04c]) and not at dot -1
+        // (`lcd_offset/offset1_lyc99int_m2irq_count_1`); an OAM enable landing
+        // on dot 3 fires (`m2enable/late_enable_lcdoffset3_1`), one on dot 4
+        // does not (`late_enable_lcdoffset2_2`).
+        let pulse = !self.glitch_line && self.dot < 4;
+        if pulse && !vblank {
+            up |= STAT_SRC_OAM;
+        }
+        if vblank {
+            up |= STAT_SRC_VBLANK;
+        }
+        if e.mode0 {
+            up |= STAT_SRC_HBLANK;
+        }
+        up
+    }
+
+    /// The sources at rest, after every event of the current dot.
+    fn stat_sources_now(&self) -> u8 {
+        self.stat_sources(self.vblank_latch(true))
+    }
+
+    /// Bring the line to the level the sources `up` give under the enables;
+    /// a 0 to 1 change raises `IF_STAT`. Returns whether it did.
+    fn stat_line_to(&mut self, up: u8) -> bool {
+        let e = &mut self.stat_engine;
+        let high = up & e.enables != 0;
+        let edge = high && !e.high;
+        e.high = high;
+        if edge {
+            self.pending_if |= IF_STAT;
+        }
+        edge
+    }
+
+    /// The LYC register takes `LY == LYC` on this dot: dots `2 mod 4` in
+    /// single speed (the line clock's phase; constant 9: on dots `1 mod 4`
+    /// every `lcd_offset/offset{1,2,3}_lyc*` row departs, on every dot
+    /// `lycEnable/late_ff45_enable_1` [cgb04c] does), every dot in double
+    /// speed (oracle only: every double-speed row also fits the 4-dot
+    /// cadence; a CGB ROM in double speed writing a matching LYC seen on a
+    /// dot `0 mod 4` and reading FF0F on the next two M-cycles would settle
+    /// it). Where the comparator holds (`Ppu::derived_lyc_compare`), it keeps
+    /// its value.
+    fn take_lyc(&mut self) -> bool {
+        if !self.ds && self.dot % 4 != line_clock::LINE_IRQ_DOT {
+            return false;
+        }
+        let Some(ly) = self.derived_lyc_compare() else {
+            return false;
+        };
+        let m = ly == self.lyc;
+        std::mem::replace(&mut self.stat_engine.lyc, m) != m
+    }
+
     /// Called once per dot from `Ppu::tick`, after the render step of that
-    /// dot and with the LCD on. Brings the line to the level this dot's
-    /// sources and enables give, ORs `IF_STAT` into `pending_if` on a 0 to 1
-    /// edge, lands a staged CGB FF41 write (see [`Self::stage_stat_write`])
-    /// at its instant, and sets the halt tags `stat_halt_late` / `m0_rise`
-    /// that `stat_irq.rs` and the interconnect drain.
+    /// dot and with the LCD on: the dot's STAT events in order, each a step
+    /// of the line.
+    ///
+    /// 1. The line clock: the OAM pulse's edges, then the mode-0 source's
+    ///    fall at a line start, then the DMG LYC register.
+    /// 2. The mode-0 rise.
+    /// 3. The CGB LYC register.
+    /// 4. (An FF0F write landing: the interconnect's.)
+    /// 5. The vblank edge, in one step with a single-speed CGB FF41 write
+    ///    landing on this dot.
+    /// 6. A double-speed CGB FF41 write landing.
+    ///
+    /// The DMG FF41 write lands after all of them, at the write itself.
+    /// Constant 11 orders the two registers around the mode-0 rise: LYC=`FF`
+    /// taken on the SCX-0 rise's dot leaves a gap on DMG
+    /// (`m0enable/lycdisable_ff45_3` [dmg08], `out2`) and none on CGB
+    /// (`lycdisable_ff45_2` [cgb04c], `out0`). Constant 5 puts the
+    /// single-speed CGB write in one step with the vblank edge
+    /// (`m2enable/late_m1disable_ly0_2`, `disable_ly0_1` [cgb04c]); constant 6
+    /// the double-speed one after it
+    /// (`miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_2`).
+    ///
+    /// Sets the halt tags `stat_halt_late` (the line-start pulse raised the
+    /// flag) and `m0_rise` (the mode-0 rise did) that `stat_irq.rs` and the
+    /// interconnect drain.
     pub(super) fn stat_update_tick(&mut self) {
-        todo!("rederive: stat-irq")
+        let cgb = self.model.is_cgb();
+        let before_edge = self.vblank_latch(false);
+        // 1. The line clock.
+        if self.stat_line_to(self.stat_sources(before_edge)) && self.dot == 0 {
+            self.stat_halt_late = true;
+        }
+        if (1..=143).contains(&self.line) && self.dot == self.mode0_fall_dot() {
+            self.stat_engine.mode0 = false;
+            self.stat_line_to(self.stat_sources(before_edge));
+        }
+        if !cgb && self.take_lyc() {
+            self.stat_line_to(self.stat_sources(before_edge));
+        }
+        // 2. The mode-0 rise (and a stall re-armed after it, its fall).
+        if self.line <= 143 && (self.line == 0 || self.dot >= self.mode0_fall_dot()) {
+            let m0 = self.irq_done;
+            if std::mem::replace(&mut self.stat_engine.mode0, m0) != m0
+                && self.stat_line_to(self.stat_sources(before_edge))
+            {
+                self.m0_rise = true;
+            }
+        }
+        // 3. The CGB LYC register.
+        if cgb && self.take_lyc() {
+            self.stat_line_to(self.stat_sources(before_edge));
+        }
+        // 5. The vblank edge, with a single-speed CGB FF41 write.
+        let vblank = self.vblank_latch(true);
+        if vblank != before_edge && self.line == 144 {
+            self.stat_engine.mode0 = false;
+        }
+        if !self.ds
+            && let Some(data) = self.stat_engine.landing.take()
+        {
+            self.stat_engine.enables = data;
+        }
+        self.stat_line_to(self.stat_sources(vblank));
+        // 6. A double-speed CGB FF41 write.
+        if let Some(data) = self.stat_engine.landing.take() {
+            self.stat_engine.enables = data;
+            self.stat_line_to(self.stat_sources(vblank));
+        }
+    }
+
+    /// An FF41 write's enables `data` landing on the line now. A DMG write
+    /// first has every source enabled for an instant: the flag sets if any
+    /// source is up and the old enables did not hold the line (Pan Docs
+    /// `STAT.md`, "Spurious STAT interrupts"; constant 15: gbmicrotest
+    /// `stat_write_glitch_*`, `lycEnable/lcdoff_lycirqen_4` `E2` on dmg08 and
+    /// `E0` on cgb04c). Leaving that instant never raises it.
+    pub(super) fn land_stat_enables(&mut self, data: u8) {
+        let up = self.stat_sources_now();
+        if !self.model.is_cgb() && !self.stat_engine.high && up != 0 {
+            self.pending_if |= IF_STAT;
+            self.stat_engine.high = true;
+        }
+        self.stat_engine.enables = data;
+        self.stat_line_to(up);
+    }
+
+    /// The LCD went off: the OAM, mode-1 and mode-0 sources drop, and the
+    /// LYC register stops on `held` (`Ppu::derived_lcd_off`). No edge.
+    pub(super) fn stat_lcd_off(&mut self, held: bool) {
+        let e = &mut self.stat_engine;
+        e.lyc = held;
+        e.mode0 = false;
+        e.landing = None;
+        e.enables = self.stat_en;
+        e.high = held && e.enables & STAT_SRC_LYC != 0;
+    }
+
+    /// The LCD came on: the enabling M-cycle compares LYC with 0, a rise
+    /// only from "no match" (`Ppu::derived_lcd_on`).
+    pub(super) fn stat_lcd_on(&mut self) {
+        self.stat_engine.lyc = self.lyc == 0;
+        self.stat_engine.mode0 = false;
+        self.stat_line_to(self.stat_sources_now());
     }
 
     /// Called from the CPU's FF0F read (`interconnect/bus.rs`) after the raw
     /// read. The bus ORs the returned bits (0 or `IF_STAT`) into the value
     /// the CPU sees, without changing IF: a STAT rise the read's instant
     /// already has to see. 0 when the raw read needs no help.
+    ///
+    /// A compensation, not a mechanism (`docs/rederivation/stat-irq.md`, task
+    /// 3, open): on a line whose mode-0 lead a window start cut below the
+    /// bare line's (`Ppu::flip_projection`), the read sees the mode-0 rise
+    /// as if the lead were the bare line's two dots (one in double speed).
+    /// One row needs it: `window/m2int_wxA5_m0irq_2` [dmg08, cgb04c] reads
+    /// FF0F on dot 260 of a WX = `A5` line whose rise the pipeline puts on
+    /// 261 (`out2`), and `m2int_wxA5_m0irq_1` reads on 256 (`out0`). The
+    /// rows bracket the rise to dots `(256, 260]`; placing it there is the
+    /// pipeline's (task 3).
     pub(crate) fn ff0f_stat_peek(&self) -> u8 {
-        todo!("rederive: stat-irq")
+        let bare_lead = 2 - u16::from(self.ds);
+        let seen = self.enabled
+            && self.line <= 143
+            && self.render.active
+            && !self.irq_done
+            && !self.stat_engine.high
+            && self.stat_engine.enables & STAT_SRC_HBLANK != 0
+            && self.flip_projection().0 <= bare_lead;
+        if seen { IF_STAT } else { 0 }
     }
 
     /// The FF41 enable bits (3-6) as the line currently sees them: `stat_en`
-    /// except while a staged CGB write is on its way. Read by
-    /// `line_clock::line_144_oam_bridge`, `stat_write.rs` and the halt-wake
-    /// peeks.
+    /// except while a CGB write is on its way.
     pub(super) fn stat_enables(&self) -> u8 {
-        todo!("rederive: stat-irq")
+        self.stat_engine.enables
     }
 
     /// Set the enables the line sees, taking effect on the next evaluation.
-    /// Called by `stat_write.rs` when a write lands and when the LCD goes
-    /// off (with `stat_en`).
-    pub(super) fn set_stat_enables(&mut self, _en: u8) {
-        todo!("rederive: stat-irq")
+    /// Called with the LCD off.
+    pub(super) fn set_stat_enables(&mut self, en: u8) {
+        self.stat_engine.enables = en;
     }
 
-    /// Stage a CGB FF41 write made with the LCD on. The enables take effect
-    /// on the line some dots later (`docs/hardware-state/line-start-timeline.md`,
-    /// D3); [`Self::stat_update_tick`] lands it. Called by
-    /// `stat_write::derived_stat_write`.
-    pub(super) fn stage_stat_write(&mut self, _data: u8) {
-        todo!("rederive: stat-irq")
+    /// Stage a CGB FF41 write made with the LCD on: it lands on the next
+    /// dot, single speed in one step with the vblank edge and double speed
+    /// after it ([`Self::stat_update_tick`]). With the write's sample on dot
+    /// `d` that is dot `d + 2` single speed, `d + 1` double speed (the
+    /// interconnect's write borrows a dot in single speed). Constant 13: one
+    /// dot earlier departs at `m0enable/disable_2`, `late_enable_2` [cgb04c];
+    /// one later at `m0enable/disable_scx1_1`, `late_enable_lcdoffset1_1`.
+    pub(super) fn stage_stat_write(&mut self, data: u8) {
+        self.stat_engine.landing = Some(data);
     }
 
-    /// Drop a staged FF41 write without landing it. Called when the LCD goes
-    /// off (`stat_write::derived_lcd_off`, `Ppu::tick` with the LCD off).
+    /// Drop a staged FF41 write without landing it.
     pub(super) fn drop_staged_stat_write(&mut self) {
-        todo!("rederive: stat-irq")
+        self.stat_engine.landing = None;
     }
 
-    /// The LYC source as a held latch: the LY == LYC match the line last
-    /// compared, kept while the comparator holds its result. Read by
-    /// `line_clock::line_144_oam_bridge`, `line_clock::derived_lcd_on_stat`
-    /// (FF41 with the LCD off: the match the comparator stopped on) and
-    /// `stat_write.rs`.
+    /// The LYC register: the LY == LYC match the line clock last took.
     pub(super) fn lyc_latch(&self) -> bool {
-        todo!("rederive: stat-irq")
+        self.stat_engine.lyc
     }
 
-    /// Set the LYC latch. Called by `stat_write.rs` where the comparator
-    /// stops (LCD off), restarts (LCD on) and takes line 144's compare.
-    pub(super) fn set_lyc_latch(&mut self, _held: bool) {
-        todo!("rederive: stat-irq")
+    /// Set the LYC register.
+    #[cfg(test)]
+    pub(super) fn set_lyc_latch(&mut self, held: bool) {
+        self.stat_engine.lyc = held;
     }
 
-    /// The mode source the line selects now (0, 1, 2 or [`NO_MODE_SOURCE`]).
-    /// Called by `stat_write::derived_stat_write` to meet a DMG write with
-    /// the sources up at its instant.
-    pub(super) fn stat_mode_source(&self) -> u8 {
-        todo!("rederive: stat-irq")
-    }
-
-    /// The mode source of the previous dot's evaluation. Called by
-    /// `stat_write::line_144_compare`.
-    pub(super) fn prev_stat_mode_source(&self) -> u8 {
-        todo!("rederive: stat-irq")
-    }
-
-    /// Select no mode source from now until the line's first mode source
-    /// comes up. Called by `stat_write::derived_lcd_on`.
-    pub(super) fn clear_stat_mode_source(&mut self) {
-        todo!("rederive: stat-irq")
-    }
-
-    /// The level of the STAT line now. Called by `stat_write.rs` to decide
-    /// whether a write's source finds the line already high (blocked).
+    /// The level of the STAT line now.
+    #[cfg(test)]
     pub(super) fn stat_line_high(&self) -> bool {
-        todo!("rederive: stat-irq")
+        self.stat_engine.high
     }
 
-    /// Set the level of the line without an edge: no IF bit is raised for a
-    /// 0 to 1 change made here. Called by `stat_write.rs` after it has
-    /// decided the write's own edge.
-    pub(super) fn force_stat_line(&mut self, _level: bool) {
-        todo!("rederive: stat-irq")
+    /// Set the level of the line without an edge.
+    #[cfg(test)]
+    pub(super) fn force_stat_line(&mut self, level: bool) {
+        self.stat_engine.high = level;
     }
 
-    /// The level the line would hold for a mode source, the enables `en` and
-    /// a LYC match, without touching state. Called by `stat_write.rs`.
-    pub(super) fn stat_level(_mode: u8, _en: u8, _lyc_match: bool) -> bool {
-        todo!("rederive: stat-irq")
-    }
-
-    /// Recompute the line for those inputs and report whether it went 0 to
-    /// 1 (the caller raises `IF_STAT`); a source joining a line already high
-    /// reports false. Called by `stat_write::derived_lcd_on`.
-    pub(super) fn stat_edge(&mut self, _mode: u8, _en: u8, _lyc_match: bool) -> bool {
-        todo!("rederive: stat-irq")
-    }
-
-    /// Save-state hole in [`Self::write_state`]: the engine's enables view,
-    /// its staged FF41 write and the previous-dot mode source. Written after
-    /// `stat_en` and before `scy`.
-    pub(super) fn write_stat_enables_state(&self, _w: &mut Writer) {
-        todo!("rederive: stat-irq state")
+    /// Save-state hole in [`Self::write_state`], after `stat_en` and before
+    /// `scy`: the enables and a CGB write on its way.
+    pub(super) fn write_stat_enables_state(&self, w: &mut Writer) {
+        w.u8(self.stat_engine.enables);
+        w.write_opt(&self.stat_engine.landing, |w, &v| w.u8(v));
     }
 
     /// Reads what [`Self::write_stat_enables_state`] wrote, for every stream
     /// version the loader accepts, retired slots of older versions included.
-    /// A stream too old to carry it leaves the enables view equal to
-    /// `stat_en`.
-    pub(super) fn read_stat_enables_state(
-        &mut self,
-        _r: &mut Reader<'_>,
-    ) -> Result<(), StateError> {
-        todo!("rederive: stat-irq state")
+    ///
+    /// v36-v38 hold the same enables and write, the write with a second
+    /// byte (0 in every state seen: it lands on the next dot), then a retired
+    /// mode byte. v1-v35 hold the earlier engines' slots, dropped: the
+    /// enables are `stat_en` and nothing is on its way.
+    pub(super) fn read_stat_enables_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let e = &mut self.stat_engine;
+        e.landing = None;
+        e.enables = self.stat_en;
+        match r.version() {
+            39.. => {
+                e.enables = r.u8()?;
+                e.landing = r.read_opt(Reader::u8)?;
+            }
+            36..=38 => {
+                e.enables = r.u8()?;
+                e.landing = r.read_opt(|r| {
+                    let v = r.u8()?;
+                    r.skip(1)?;
+                    Ok(v)
+                })?;
+                r.skip(1)?;
+            }
+            5..=35 => r.skip(12)?,
+            2..=4 => r.skip(11)?,
+            _ => {}
+        }
+        Ok(())
     }
 
-    /// Save-state hole in [`Self::write_state`]: the mode source, the line
-    /// level and the LYC latch. Written after `m0_src` and before `m0_rise`.
-    pub(super) fn write_stat_line_state(&self, _w: &mut Writer) {
-        todo!("rederive: stat-irq state")
+    /// Save-state hole in [`Self::write_state`], after `m0_src` and before
+    /// `m0_rise`: the line's level, the LYC register and the mode-0 source.
+    pub(super) fn write_stat_line_state(&self, w: &mut Writer) {
+        w.bool(self.stat_engine.high);
+        w.bool(self.stat_engine.lyc);
+        w.bool(self.stat_engine.mode0);
     }
 
     /// Reads what [`Self::write_stat_line_state`] wrote, for every stream
     /// version the loader accepts, retired slots of older versions between
     /// `m0_src` and `m0_rise` included.
-    pub(super) fn read_stat_line_state(&mut self, _r: &mut Reader<'_>) -> Result<(), StateError> {
-        todo!("rederive: stat-irq state")
+    ///
+    /// v36-v38: a retired mode byte, then the level and the LYC register.
+    /// v1-v35: the earlier engines' slots, dropped. What an older stream
+    /// lacks, [`Self::stat_state_from_older`] derives once the PPU is read.
+    pub(super) fn read_stat_line_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let e = &mut self.stat_engine;
+        match r.version() {
+            39.. => {
+                e.high = r.bool()?;
+                e.lyc = r.bool()?;
+                e.mode0 = r.bool()?;
+            }
+            36..=38 => {
+                r.skip(1)?;
+                e.high = r.bool()?;
+                e.lyc = r.bool()?;
+            }
+            6..=35 => r.skip(4)?,
+            2..=5 => r.skip(6)?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The engine state a stream older than v39 lacks, from the PPU it
+    /// loaded: the mode-0 source from the line clock and the render's
+    /// IRQ-side flag; before v36 also the LYC register (FF41's flag with the
+    /// LCD on; with it off v1-v28 restore it through `Ppu::derived_lcd_off`,
+    /// later streams kept it in a slot this reader drops) and the level, a
+    /// function of the sources and the enables.
+    pub(super) fn stat_state_from_older(&mut self, version: u16) {
+        self.stat_engine.mode0 = self.enabled
+            && match self.line {
+                0 => self.irq_done,
+                1..=143 => self.dot < self.mode0_fall_dot() || self.irq_done,
+                144 => self.dot < line_clock::LINE_IRQ_DOT,
+                _ => false,
+            };
+        if version < 36 {
+            if self.enabled {
+                self.stat_engine.lyc = self.derived_lcd_off_match();
+            }
+            self.stat_engine.high = self.stat_sources_now() & self.stat_engine.enables != 0;
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "stat_engine_tests.rs"]
+mod tests;
