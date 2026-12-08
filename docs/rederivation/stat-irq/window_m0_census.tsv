@@ -1,0 +1,35 @@
+# Runs through the oracle (12 frames each) of every ROM in the bundle on DMG and CPU CGB C: 9020 runs, 4510 ROMs. Listed: the runs in which the window (LCDC.5 and LCDC.7, WX <= 166, WY <= LY < 144)
+# and FF41 bit 3 are on together for at least one M-cycle, following the CPU's writes. All other runs: 0.
+rom	model	mcycles_window_and_m0_enabled	raw_if1_rises_there_with_ff41_mode0	first_rise_frame_ly_wx_wy	census_row	observer
+gambatte/m0enable/enable_wxA6_2x_spxA7_1_dmg08_cgb04c_out2.gbc	cgb	16238	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_1_dmg08_cgb04c_out2.gbc	dmg	16238	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_2_dmg08_cgb04c_out2.gbc	cgb	16237	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_2_dmg08_cgb04c_out2.gbc	dmg	16237	1	(1, 1, 166, 0)	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_3_dmg08_cgb04c_out2.gbc	cgb	16236	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_3_dmg08_cgb04c_out2.gbc	dmg	16236	1	(1, 1, 166, 0)	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_4_dmg08_cgb04c_out2.gbc	cgb	16235	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_4_dmg08_cgb04c_out2.gbc	dmg	16235	1	(1, 1, 166, 0)	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_ds_1_cgb04c_out2.gbc	cgb	32477	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_ds_2_cgb04c_out2.gbc	cgb	32476	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_ds_3_cgb04c_out2.gbc	cgb	32475	0	None	yes	FF0F read
+gambatte/m0enable/enable_wxA6_2x_spxA7_ds_4_cgb04c_out2.gbc	cgb	32474	0	None	yes	FF0F read
+gambatte/window/m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc	cgb	16288	1	(0, 1, 165, 0)	yes	FF0F read
+gambatte/window/m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc	dmg	16288	1	(1, 1, 165, 0)	yes	FF0F read
+gambatte/window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc	cgb	16288	1	(0, 1, 165, 0)	yes	FF0F read
+gambatte/window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc	dmg	16288	1	(1, 1, 165, 0)	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq2_1_dmg08_cgb04c_out0.gbc	cgb	16288	0	None	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq2_1_dmg08_cgb04c_out0.gbc	dmg	16288	1	(1, 1, 166, 0)	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2.gbc	cgb	16288	0	None	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2.gbc	dmg	16288	1	(1, 1, 166, 0)	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc	cgb	16288	0	None	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc	dmg	16288	1	(1, 1, 166, 0)	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq_2_dmg08_cgb04c_out2.gbc	cgb	16288	0	None	yes	FF0F read
+gambatte/window/m2int_wxA6_m0irq_2_dmg08_cgb04c_out2.gbc	dmg	16288	1	(1, 1, 166, 0)	yes	FF0F read
+gambatte/window/m2int_wxA6_spxA7_m0irq_1_dmg08_cgb04c_out0.gbc	cgb	16288	0	None	yes	FF0F read
+gambatte/window/m2int_wxA6_spxA7_m0irq_1_dmg08_cgb04c_out0.gbc	dmg	16288	0	None	yes	FF0F read
+gambatte/window/m2int_wxA6_spxA7_m0irq_2_dmg08_cgb04c_out2.gbc	cgb	16288	0	None	yes	FF0F read
+gambatte/window/m2int_wxA6_spxA7_m0irq_2_dmg08_cgb04c_out2.gbc	dmg	16288	0	None	yes	FF0F read
+mealybug-tearoom-tests/ppu/win_without_bg.gb	cgb	87552	2	(5, 128, 48, 48)	no (golden line only)	HALT wake, STAT dispatch
+mealybug-tearoom-tests/ppu/win_without_bg.gb	dmg	87552	2	(5, 128, 48, 48)	no (golden line only)	HALT wake, STAT dispatch
+scribbltests/fairylake/fairylake.gb	cgb	1620	9	(3, 104, 7, 96)	no (golden line only)	HALT wake, STAT dispatch
+scribbltests/fairylake/fairylake.gb	dmg	1620	9	(3, 104, 7, 96)	no (golden line only)	HALT wake, STAT dispatch

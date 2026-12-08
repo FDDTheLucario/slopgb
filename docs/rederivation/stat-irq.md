@@ -152,7 +152,9 @@ The STAT interrupt is one gate and one flip-flop.
 - **Mode-1 source** = the vblank latch.
 - **Mode-0 source** = the pixel counter at its end value (`XUGU`: bits 0, 1, 2,
   5, 7, i.e. 167) with no object fetch pending (`FEPO`), AND NOT the vblank
-  latch (`TARU`). It falls when the next line's start resets the pixel counter
+  latch (`TARU`). The flag still sets on the dot the counter reaches 167 when
+  objects are matched there, and on the CGB the level stays up through the
+  fetches that follow ([Analysis: task 3](#analysis-task-3)). It falls when the next line's start resets the pixel counter
   (`ATEJ`, derived from the line-start pulse in the OAM-scan logic, pages 28
   and 29) and, after line 143, when the vblank latch sets.
 - **LYC source** = the LY/LYC comparator (`PALY`) registered on the line clock
@@ -213,7 +215,7 @@ An FF45 value is taken by the comparator from the start of its "seen" dot.
 | Mode 1 | 144..153 and 0 | line 144 dot 2, step 5 | line 0 dot 2, step 5 |
 | Mode 0 | 0..143, no objects or window on the line | `254 + SCX mod 8`, step 2 | single speed: next line dot 2, step 1; double speed: next line dot 1; line 143: line 144's vblank edge |
 | Mode 0 | the LCD-on line | `k = 252 + SCX mod 8` | line 1 as above |
-| Mode 0 | lines with objects or a window | the pixel pipeline's end instant, an input from [ppu-pipeline](ppu-pipeline.md) / [ppu-window](ppu-window.md) | as above |
+| Mode 0 | lines with objects or a window | the dot the pixel counter reaches its end value: [Analysis: task 3](#analysis-task-3), "The rise by line class" (a started window: `260 + SCX mod 8`; objects on X = 167 and the DMG's WX = 166: the bare dot). Not the end of mode 3 | as above |
 | LYC | every line | the register, below | the register |
 
 `SCX mod 8` is the fine scroll the line's pixel pipeline uses.
@@ -307,7 +309,7 @@ routine when the constant moves (`−` / `+` one dot, or the named change;
 | FF0F landing one dot after the sample's dot (interface) | constant 14 | pinned two-sided |
 | DMG FF41 write: all enables set for less than a dot | constant 15; Pan Docs `STAT.md`; `tests/game_quirks.rs` Road Rash kernel (not run in this session) | pinned two-sided |
 | LCD on / off | constants 16, 17 | pinned |
-| Mode-0 rise on object and window lines | the pixel pipeline's instant | an input; the window line's FF0F read arm is task 3 (fable recommended, open) |
+| Mode-0 rise on object and window lines | [Analysis: task 3](#analysis-task-3): the die's stall and the `window/m2int_wxA{5,6}_m0irq_{1,2}` pairs | derived on lines where a window started (inside a four-dot two-sided bracket); bracketed on CGB WX = 166; the FF0F read arm is not needed by any row |
 | Double-speed LYC register on every dot | the oracle | oracle only |
 | MGB, SGB, SGB2, DMG 0 = DMG rules; CPU CGB E and AGB = CPU CGB C rules | [Models](#models) | DMG family and CGB E/AGB at M-cycle resolution from rows; below that oracle only |
 
@@ -318,6 +320,7 @@ routine when the constant moves (`−` / `+` one dot, or the named change;
 | Double-speed LYC register | takes the compare on every dot, with the holds of [Sources](#sources) | the 4-dot cadence (the die's, and single speed's) meets every double-speed row as well: with it 10 runs depart from the oracle (`lycEnable/ff45_enable_weirdpoint_ds_4`, `lyc153_late_ff45_enable_ds_4`, `lycwirq_trigger_ly00_stat50_ds_2`, `miscmstatirq/lycwirq_trigger_m0_late_ly44_lyc45_ds_4`, ...), each by one dot on one M-cycle and none at a verdict read | a CGB ROM in double speed that writes a matching LYC seen on a dot `≡ 0 (mod 4)` and reads FF0F on the next two M-cycles: the cadence sets the flag one M-cycle later than the oracle |
 | The LYC value LCD off freezes, in the first dots of a line | FF41 bit 2 as it reads at that instant | no row switches the LCD off there (the timeline's "Not derived in this pass") | a ROM switching the LCD off on dots 0..2 of a line with LYC = the ending line, then writing STAT = `40` |
 | DMG 0 | the DMG rules | mooneye `stat_irq_blocking`'s header records a fail on DMG 0; no DMG 0 capture says how | a DMG 0 trace of `stat_irq_blocking` |
+| The mode-0 rise on window lines (one dot late, with the FF0F look-ahead), the CGB WX = 166 rise, the DMG level during the fetch of objects on X = 167 | [Analysis: task 3](#analysis-task-3), "Oracle only, and what would settle it" | — | there |
 | Sub-M-cycle instants on CPU CGB E and the AGB | the CPU CGB C rules | only aligned-grid captures exist for those revisions (the timeline's "CGB E and the AGB") | shifted-grid (`lcd_offset`-style) captures on a CPU CGB E |
 
 ### Models
@@ -341,7 +344,7 @@ run, and the oracle passes the row.
 | `gambatte/miscmstatirq` | 279 | all | — |
 | `gambatte/lycEnable` | 225 | all | — |
 | `gambatte/m1` | 170 | all | — |
-| `gambatte/m0enable` | 167 | 166 | `enable_wxA6_2x_spxA7_ds_1` [cgb04c]: a WX 166 window and objects at X 167 move the mode-0 rise, which the replay takes from the bare-line rule; the instant is the pixel pipeline's (input), not this mechanism's |
+| `gambatte/m0enable` | 167 | 166 with the bare-line rule; all with the oracle's CGB WX = 166 rise | `enable_wxA6_2x_spxA7_ds_1` [cgb04c]: the oracle's rise on a CGB WX 166 line is two dots after the bare line's (oracle only; the capture allows both): [Analysis: task 3](#analysis-task-3) |
 | `gambatte/m2enable` | 120 | all | — |
 | `gambatte/ly0` | 96 | all | — |
 | `gambatte/m2int_m0irq` | 72 | all | — |
@@ -361,7 +364,7 @@ run, and the oracle passes the row.
 | `tests/game_quirks.rs` (Mr. Do!, Road Rash, both Pinball kernels) | — | not checked | the kernels live under `crates/` and the game ROMs are not in the bundles; outside this role's reads |
 
 The window line's FF0F read arm (`window/m2int_wxA5_m0irq_2`) is outside
-these families and is task 3.
+these families: [Analysis: task 3](#analysis-task-3).
 
 ### How this was checked
 
@@ -391,6 +394,271 @@ million M-cycles; 1 departs, the row above.
   is not always a verdict change: it is a change an FF0F read or a dispatch
   could see, which the oracle differential (G8) would flag.
 - ROM paths are relative to `test-roms/game-boy-test-roms-v7.0/`.
+
+### Analysis: task 3
+
+Written 2026-12-07 by a second specification session (task 3 only). Evidence
+read: die pages 21 (`XUGU`, `WODU`, `TARU`, `VOGA`, `XYMU`), 24 (`TYFA`,
+`VYBO`, `SOCY`, `POKY`, `PORY`, `NYKA`, the pixel clock) and 27 (`NUKO`,
+`PYCO`, `NUNU`, `PYNU`, `NOPA`, `NUNY`, `RYDY`, the fetch counter) as images,
+the text layer of pages 29 and 31, the gambatte `window/`, `m0enable/` and
+`sprites/` sources, the timeline, and oracle runs. Coordinates as in
+[Coordinates](#coordinates-and-the-order-inside-a-dot): `p` the sample
+instant, `d = p − 2` (single speed) or `p − 1` (double speed), `s = SCX mod 8`.
+Row tables: [stat-irq/window_rungs.tsv](stat-irq/window_rungs.tsv),
+[stat-irq/window_oracle_probe.tsv](stat-irq/window_oracle_probe.tsv),
+[stat-irq/window_m0_census.tsv](stat-irq/window_m0_census.tsv).
+
+**Result in one paragraph.** The mode-0 source is the pixel counter reaching
+its end value, not the end of mode 3. A window that starts on the line stalls
+the counter for the six dots of its first tile fetch, so the rise is six dots
+after the bare line's: dot `260 + s`, the dot after FF41 starts reading mode 0,
+the same relation as on a bare line. With the rise there a plain FF0F read
+gives all sixteen capture rows that observe a window line's mode-0 flag, on
+both models, and no other row observes one: **the read arm is not needed by
+any row**. It exists because the oracle's rise on a window line is one dot
+late (dot `261 + s`), which `window/m2int_wxA5_m0irq_2` refutes; the arm looks
+two dots ahead and so shows reads dot `259 + s`. Removing it means moving the
+rise one dot earlier for every observer, and that changes one golden line that
+no hardware reference backs (`mealybug-tearoom-tests/ppu/win_without_bg.gb`
+[Cgb]) and the oracle differential on window lines: see
+[Verdict](#verdict-on-the-ff0f-read-arm).
+
+#### The mechanism on the die
+
+All on DMG-CPU B; the dot clock is `CLK2`, a rising edge per dot.
+
+1. **The pixel clock** (page 24): `TYFA` = `SOCY` AND `POKY` AND `VYBO`, with
+   `VYBO` = NOR(`FEPO`, `WODU`, `MYVO`) and `MYVO` = NOT `CLK2`. It pulses on
+   each `CLK2` rise unless an object matches the counter (`FEPO`), the line
+   has ended (`WODU`), the line's first tile is not fetched (`POKY`), or a
+   window's first tile is being fetched (`SOCY` = `SYLO` = NOT `RYDY`). It
+   steps the pixel counter (page 21, `XEHO`..`SYBE`).
+2. **The mode-0 source** (page 21): `WODU` = (`XUGU`: counter = 167) AND NOT
+   `FEPO`; INT\_HBL = `WODU` AND NOT vblank. Combinational: nothing registers
+   it before the line (`SUKO`) and the flag's clock.
+3. **The end of mode 3** (page 21): `VOGA` takes `WODU` on the next `CLK2`
+   rise and resets the rendering latch `XYMU`, from which FF41's mode bits
+   are formed (`SADU`, `XATY`). The mode flips exactly one dot after `WODU` is
+   up at a clock edge. So on every line that ends with nothing matched on
+   X = 167 **the rise and the FF41 flip move together**: a row that pins the
+   flip on a line class pins the rise.
+4. **The window start** (page 27): the WX comparator output `NUKO` is taken by
+   `PYCO` on the pixel clock (`ROCO`), i.e. on the edge that steps the counter
+   from WX to WX + 1; `NUNU` takes `PYCO` half a dot later (`MEHE` = NOT
+   `CLK2`) and sets the window latch `PYNU`; `NUNY` = `PYNU` AND NOT `NOPA`
+   is a one-dot pulse that sets `RYDY` and, through `MOSU` and `NYXU`, resets
+   the fetch counter (`LAXU`, `MESU`, `NYVA`). `RYDY` stops the pixel clock
+   from the next `CLK2` rise. The fetch counter steps on `CLK2` falls
+   (`LEBO`) and stops at 5 (`MOCE`); `NYKA` takes that on the next rise,
+   `PORY` half a dot later, and `PORY` clears `RYDY`. Counting from the edge
+   `E` that steps the counter to WX + 1: `RYDY` sets at `E + ½`, the fetch
+   counter is released at `E + 1`, reaches 5 at `E + 5½`, `NYKA` at `E + 6`,
+   `PORY` and the release of the pixel clock at `E + 6½`, and the counter
+   steps to WX + 2 at `E + 7` where a bare line steps it at `E + 1`. **The
+   stall is six dots**, whatever WX is, as long as the counter still has a
+   step to make after WX + 1. The count assumes each flip-flop takes its
+   input on the rising edge of the net drawn at its clock pin; the rows pin
+   the six independently (the FF41 flip, next table), so the die is needed
+   only for item 3.
+5. **WX = 166 on the DMG**: the edge that would start the stall is the one
+   that takes the counter to 167. `WODU` rises on that edge, `NUNU` sets the
+   window latch half a dot later, and `VOGA` ends the line on the next edge:
+   the line is a bare line for the rise and for FF41. (The latch left set is
+   [ppu-window](ppu-window.md)'s concern.)
+6. **An object on X = 167**: the matcher (pages 29 and 31: an XOR per bit, a
+   NOR4 per nibble, a NAND3 per object with the enable, the collecting gates
+   and the OR into `FEPO`, then `XENA`) is a longer path from the counter's
+   bit 0 than `XUGU`, `XANO` into `WODU`'s AND. `WODU` is high for the
+   difference, and the flag is edge-clocked (page 2, `LALU`), so the flag sets
+   on the dot the counter reaches 167 while `VOGA` never sees `WODU` high and
+   mode 3 goes on through the object fetches. This is an inference: page 21
+   gates `WODU` with `FEPO`, the rows below set the flag regardless, and a
+   pulse is the only path the die offers. It is a second witness, beside the
+   in-dot order of [Coordinates](#coordinates-and-the-order-inside-a-dot),
+   that the line is an unregistered level.
+
+The CGB has no schematic in the evidence. Its rows give the same rise on
+every line class below, and two differences in what follows the rise (the
+WX = 166 window does start; the source stays up through fetches that follow
+the rise).
+
+#### The rise by line class
+
+Rise = the dot the pixel counter reaches 167. `F` is the dot from which FF41
+reads mode 0 (single speed `253 + s` on a bare line, double speed `254 + s`;
+the timeline's `p (254, 255] + s`).
+
+| Line | Rise (dot) | FF41 mode 0 from | Pinned by | Status |
+|---|---|---|---|---|
+| bare | `254 + s` | `F` | constant 7 | two-sided |
+| a window started on the line, WX ≤ 165 (WX 0..7 included) | `260 + s` | `F + 6` | flip: `window/m2int_wx0{3,7}_scx2_m3stat_1` (read at `p = 262`: mode 3, so the shift is ≥ 6) and `m2int_wx0{3,7}_scx5_m3stat_2` (`p = 266`: mode 0, ≤ 6), both captures. Rise: `window/m2int_wxA5_m0irq_1` (FF0F at `p = 258`, dot 256: clear) and `m2int_wxA5_m0irq_2` (`p = 262`, dot 260: set) bracket it to dots 257..260; item 3 ties it to the flip, which puts it on 260 | derived (die) inside a two-sided bracket of four dots; the bracket's upper side is one row |
+| DMG, WX = 166 | `254 + s` (bare) | `F` (bare) | `m2int_wxA6_m0irq_{1,2}`, `m2int_wxA6_m0irq2_{1,2}` [dmg08] (`p = 254` clear, 258 set); flip `m2int_wxA6_m3stat_{1,2}`, `m2int_wxA6_scx{2,3,5}_m3stat_*` [dmg08] | two-sided at M-cycle resolution; the dot from item 5 |
+| CGB, WX = 166 | `254 + s` | `F + 6` | rise: the same four rows [cgb04c] (dots 253..256 at SCX 0); flip: `m2int_wxA6_m3stat_{2,3}`, `m2int_wxA6_scx{2,3}_m3stat_{3,4}`, `m2int_wxA6_scx5_m3stat_{2,3}`, `m2int_wxA6_m3stat_ds_{1,2}`, `m2int_wxA6_scx5_m3stat_ds_{1,2}` [cgb04c] (exactly + 6) | the rise is bracketed to bare − 1..+ 2; + 0 is the structural value (the counter is not held before 167: the flag rises at least three dots before FF41 leaves mode 3, where on a bare line it rises one dot after); the oracle uses + 2, [oracle only](#oracle-only-behaviours) |
+| objects on X = 167 (any number), with or without the lines above | as the line without them | later by their fetches | `sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` (`p = 254` clear, 258 set) against `10spritesPrLine_10xposA7_m3stat_{1,2}` (mode 3 at 306, mode 0 at 310); `window/m2int_wxA6_spxA7_m0irq_{1,2}` against `m2int_wxA6_spxA7_m3stat_*`; both captures | two-sided at M-cycle resolution |
+| objects on X ≤ 166 | with the flip (`F' + 1`) | `F'` | `sprites/10spritesPrLine_10xposA6_m0irq_{1,2}` (`p = 306` clear, 310 set) | two-sided at M-cycle resolution; item 3 |
+
+In double speed the same dots hold (the rise is in the timeline's "interrupt"
+class: one dot earlier in `p`). No double-speed capture reads the flag on a
+WX ≤ 165 line; the value there is the single-speed one by the bare line's rule.
+
+**The level after the rise.** On the CGB the source is up from the rise
+through whatever is fetched after it: `m0enable/enable_wxA6_2x_spxA7_{1,2}`
+[cgb04c] write STAT = `08` landing on dot 254 (step 5, after the rise of
+step 2) and on dot 258, and read the flag set at `p = 266` and 270, while the
+same line with one object instead of two still reads mode 3 at `p = 270`
+(`m2int_wxA6_spxA7_m3stat_4` [cgb04c]). A source that only pulsed on the
+rise, or one gated by the object match, would leave row `_2` clear. On the
+DMG die the level is down during the object fetches (item 6) and comes up
+when they end, about dot 266 for two objects (six dots each:
+`m2int_wxA6_spxA7_m3stat_{1,2}` [dmg08]); `enable_wxA6_2x_spxA7_{2,3,4}`
+[dmg08] land on dots 256, 260, 264 and read at dots 268, 272, 276, after
+that, so the DMG rows fit both a gated and an ungated level. The oracle
+holds the level up on both models (below): on the DMG that is oracle only.
+
+#### What the oracle does
+
+Placed to the dot with a probe ROM (LCD on with the line class under test,
+STAT = `08`, IE = 0, a loop of one line clearing FF0F once and reading it
+every third M-cycle; eight SCX values move the line's end across the sample
+grid) and with SCX-patched copies of `m2int_wxA5_m0irq_1`:
+[stat-irq/window_oracle_probe.tsv](stat-irq/window_oracle_probe.tsv).
+
+| Line | Oracle: raw IF rise (dot) | Oracle: FF41 mode 0 from | Against the table above |
+|---|---|---|---|
+| bare, both models and speeds | `254 + s` | `F` | same |
+| window started on the line, WX ≤ 165, both models and speeds | `261 + s` | `F + 6` | the rise is **one dot late**; `m2int_wxA5_m0irq_2` needs dot ≤ 260 |
+| the same line, a single-speed CPU read of FF0F | sees the rise from dot `259 + s` (the raw IF of that M-cycle is still clear) | — | the read arm: a two-dot look-ahead; inside the bracket, one dot early against the die. Not applied when an object on X = 167 follows the window (WX `A5` with one such object: no read differs from the raw IF), nor in double speed |
+| DMG, WX = 166 | `254 + s` | `F` | same |
+| CGB, WX = 166, both speeds | `256 + s` | `F + 6` | inside the bracket, + 2 where the structure gives + 0 |
+| objects on X = 167 | as the line without them | later | same |
+| level during fetches after the rise | up, both models | — | CGB: the rows; DMG: oracle only |
+
+The HALT wake and the dispatch use the raw rise: on a WX ≤ 165 line at SCX 0
+the oracle's DMG wakes for the dispatch sample `p = 266` and its CGB for 270
+(`win_without_bg`, line `$80`; on that ROM's bare line `$10`: 258 and 262).
+
+`m0enable/enable_wxA6_2x_spxA7_ds_1` [cgb04c], the row the specification could
+not replay: STAT = `08` is written at `p = 253` and the oracle's raw IF is
+clear at `p = 255` and set at 257. That is the CGB WX = 166 rise of this
+table (dot `256`, `p = 257`), two dots after the bare-line rule the replay
+used. The capture only says the flag is set at `p = 259`; + 0 and + 2 both
+give it, as do all eight `enable_wxA6_2x_spxA7_*` rows (every one expects `2`).
+
+#### Verdict on the FF0F read arm
+
+- **Rows.** With the rise of [The rise by line class](#the-rise-by-line-class)
+  a plain FF0F read returns the captured value in all sixteen rows that
+  observe a window line's mode-0 flag (`window/m2int_wxA5_m0irq_{1,2}`,
+  `m2int_wxA6_m0irq_{1,2}`, `m2int_wxA6_m0irq2_{1,2}`,
+  `m2int_wxA6_spxA7_m0irq_{1,2}`, `m0enable/enable_wxA6_2x_spxA7_{1..4}`,
+  `enable_wxA6_2x_spxA7_ds_{1..4}`), on DMG and CGB:
+  [stat-irq/window_rungs.tsv](stat-irq/window_rungs.tsv). The one that fails
+  without the arm today, `m2int_wxA5_m0irq_2`, reads at `p = 262`, which sees
+  dot 260.
+- **No other row is touched.** Census of observers
+  ([stat-irq/window_m0_census.tsv](stat-irq/window_m0_census.tsv)): the
+  gambatte sources hold exactly those sixteen files with both an LCDC value
+  that enables the window and an FF41 value with bit 3; a run of every ROM
+  of the bundle through the oracle (4510 files on DMG and CPU CGB C, 9020
+  runs of 12 frames), following the CPU's FF40 / FF41 / FF4A / FF4B writes,
+  finds the window and FF41 bit 3 on together in those sixteen and in two
+  more: mealybug `ppu/win_without_bg.gb` and
+  `scribbltests/fairylake/fairylake.gb`. Neither of the two is a census row
+  (no reference for the first, exempt for the second); both are golden
+  lines.
+- **What moves.** Both ROMs wait for the flag in HALT on a WX ≤ 165 line at
+  SCX 0. With the rise on dot 260 instead of 261 the DMG wake is unchanged
+  (the timeline's D2: awake iff the flag stood two dots before the dispatch
+  sample; 266 either way) and the CGB wake is one M-cycle earlier (four dots
+  before the sample: 266 instead of 270).
+  - `win_without_bg` [Cgb] counts M-cycles from that wake to the next line's
+    LYC dispatch and prints the count: it prints one more, so **its golden
+    line changes**. Nothing says what a CGB prints (the suite ships no
+    reference for this ROM).
+  - `fairylake` [Cgb]: the handler's writes on line 105 move four dots
+    earlier. A copy of the ROM with that handler path one M-cycle shorter
+    (the two branches after `and $08` swapped; same writes) gives the same
+    framebuffer hash as the original on every one of 40 frames in the oracle,
+    on both models: its golden line should not change.
+  - The oracle differential (G8): raw IF one dot earlier on every WX ≤ 165
+    line with FF41 bit 3 set, at both speeds; it shows wherever a sample
+    falls on that dot.
+- **Verdict: delete the arm, with the rise moved to dot `260 + s`** for every
+  observer (reads, dispatch, HALT wake). Reasons: the arm gives FF0F reads a
+  different flag from the one the dispatch samples, and the die has one
+  flip-flop (the timeline's D1 measures the two on the same instant); the
+  instant it compensates for is refuted by a capture on both models; the die
+  gives the instant that needs no compensation. The census rows (G2) stay
+  identical. The golden (G3) changes in one line and G8 diverges on window
+  lines, both against oracle-only behaviour: by the gate's own rule that is a
+  finding to decide separately, not something task 5 can absorb.
+- **If the gate is held as written** (G3 and G8 byte-identical), the arm stays
+  as a documented compensation: the rise input is one dot late on lines where
+  a window started, reads look two dots ahead, and the only evidence is
+  `m2int_wxA5_m0irq_2`. No mechanism reproduces the oracle here; this option
+  is parity, not hardware.
+- **Where the dot comes from.** The engine takes the mode-0 instant from the
+  pixel pipeline (`m0_src`). The six-dot stall is the window plan's constant,
+  not this one's: the correct fix is that input arriving on dot `260 + s`
+  ([ppu-window](ppu-window.md) / [ppu-pipeline](ppu-pipeline.md): the dot the
+  pixel position reaches the line's end). Until then the engine may take the
+  rise from FF41's flip as a bare line does (the dot after it in single
+  speed, its own dot in double speed) on lines with nothing matched on
+  X = 167 and no CGB WX = 166 window, which is item 3 and needs no window
+  knowledge.
+
+#### Corrections to the specification above
+
+| Where | Was | Is |
+|---|---|---|
+| [Sources](#sources), "Mode 0, lines with objects or a window" | the pixel pipeline's end instant | the dot the pixel counter reaches 167, per [The rise by line class](#the-rise-by-line-class); it is not the end of mode 3 on lines with objects on X = 167 or a CGB WX = 166 window |
+| [The mechanism](#the-mechanism), "Mode-0 source ... with no object fetch pending" | a level gated by the object match | the die's gate, but the flag sets on the counter reaching 167 with objects matched there (item 6), and on the CGB the level is up through the fetches that follow (`enable_wxA6_2x_spxA7_{1,2}` [cgb04c]) |
+| [Test-ROM families](#test-rom-families), `enable_wxA6_2x_spxA7_ds_1` | not predicted | predicted with the oracle's CGB WX = 166 rise (dot `256 + s`): raw IF clear at `p = 255`, set at 257 (`obs_trace` dump of the row, [stat-irq/window_rungs.tsv](stat-irq/window_rungs.tsv)) |
+| [Evidence table](#evidence-table), "Mode-0 rise on object and window lines" | an input; task 3 open | derived on WX ≤ 165 lines (die, inside a four-dot two-sided bracket); bracketed three dots wide on CGB WX = 166; bare-line dot with objects on X = 167 |
+
+No other statement of the specification is contradicted: the in-dot order,
+the bare-line rise and every write landing were used as written.
+
+#### Oracle only, and what would settle it
+
+| Behaviour | The oracle | Evidence allows | Settled by |
+|---|---|---|---|
+| rise on a WX ≤ 165 line as the dispatch and HALT see it | dot `261 + s` | dots 257..260 at SCX 0 (`m2int_wxA5_m0irq_{1,2}`); the die: 260 | refuted for reads already. For the dispatch: rows that dispatch on the flag of a WX `A5` line (the `m0int_m0stat_*` kernel with a window) at SCX 0..3; a CGB photograph of `win_without_bg` (its second number: `inc` count from the window line's wake) |
+| the dot inside the bracket on a WX ≤ 165 line | reads: `259 + s` | 257..260 | the `m2int_wxA5_m0irq_{1,2}` pair at SCX 1, 2, 3 (the rise at `260 + s` reads clear at `p = 262` from SCX 1 on; at `259 + s` from SCX 2 on) |
+| CGB WX = 166 rise | dot `256 + s` | 253..256 at SCX 0; the structure: 254 | `m2int_wxA6_m0irq_{1,2}` at SCX 1, 2, 3 on a CGB (set at `p = 258` up to SCX 2 if + 0, at SCX 0 only if + 2), or the pair on the `lcd_offset` grids |
+| DMG: the level during the fetch of objects on X = 167 | up | up, or down until the fetches end (the die's gate) | the `enable_wxA6_2x_spxA7_*` kernel with ten objects on X 167 on a DMG, STAT = `08` written at `p = 262..286`, FF0F read 12 dots later: `E2` if up, `E0` if gated |
+| double-speed rise on a WX ≤ 165 line | dot `261 + s` | no row | `m2int_wxA5_m0irq_ds_{1,2}` (does not exist) |
+
+#### How this was checked
+
+Scratch tools in `target/specscratch/t3/` (Python, not part of the tree), all
+driving `~/.cache/slopgb-oracle/obs_trace <rom> <model> <n> --dump <frame>`:
+
+- A row tabulator: for a gambatte row, the handler's M-cycles from the
+  vector fetch, each placed on its sample `p` from the next LY change (the
+  first sample showing the new LY is `p = 2`, 1 in double speed), the verdict
+  read, the oracle's raw IF and FF41 on that M-cycle and the value the CPU
+  read. Output: [stat-irq/window_rungs.tsv](stat-irq/window_rungs.tsv)
+  (132 runs).
+- Two probes: `m2int_wxA5_m0irq_1` with WX, SCX and LCDC patched, and a probe
+  ROM built from bytes (LCD on with the line class, STAT = `08`, IE = 0, one
+  loop per line that clears FF0F and reads it every third M-cycle; a variant
+  writes STAT = `08` late in the line). Per SCX 0..7: the first sample with
+  raw IF bit 1, the first with FF41 mode 0, and the reads whose value differs
+  from the raw IF. One linear law in `s` fits each column where the table
+  gives a dot. Output:
+  [stat-irq/window_oracle_probe.tsv](stat-irq/window_oracle_probe.tsv).
+- The census: a scan of the gambatte sources for LCDC and FF41 values, and
+  the oracle run of every ROM described above. Output:
+  [stat-irq/window_m0_census.tsv](stat-irq/window_m0_census.tsv). The two
+  ROMs it adds were then traced line by line (the wake's dispatch sample on
+  the bare and the window line; fairylake's handler and the patched copy).
+- Not run: any code of this tree (the engine is absent), so the golden and
+  census consequences above are predictions from the oracle's traces and the
+  timeline's D2, not runs of a changed build. `tests/game_quirks.rs` is
+  outside this role's reads: whether its kernels put a mode-0 flag on a
+  window line is unchecked.
 
 ## Tasks
 
