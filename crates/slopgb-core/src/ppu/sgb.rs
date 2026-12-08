@@ -67,8 +67,9 @@ pub(super) struct SgbView {
 
     /// Boot-intro / cross-fade state (presentational). `fade` = frames left
     /// in the current transition (0 = settled); `fade_from` = the surface
-    /// being blended *from*; `fade_pending` = a border-changing transfer
-    /// landed since the last frame boundary and a new fade must start.
+    /// being blended *from*; `fade_pending` = a CHR_TRN or PCT_TRN capture
+    /// (`run_pending_transfer`) or a BIOS border install landed since the
+    /// last frame boundary and a new fade must start.
     fade: u16,
     fade_from: Box<[u32; BORDER_PIXELS]>,
     fade_pending: bool,

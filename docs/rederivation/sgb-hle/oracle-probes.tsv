@@ -127,3 +127,21 @@ X04	capture	PAL_TRN; 2 or 4 VBlanks later a BGP flip, then ATTR_TRN	fb	palettes 
 U01	unlock	PAL01 with ($146,$14B) = (03,33) / (03,01) / (00,33) / (02,33) / (13,33) / (03,34)	fb	applied only for (03,33)	unlock rule
 U02	models	PRE, ATTR_BLK, cut ATTR_BLK, on sgb and sgb2	fb	identical hashes	no SGB2 difference
 U03	fuzz	40 random PAL01-PAL12 streams: random lengths, bad stops, cut packets, raw writes	fb	all equal to the receiver and assembly law	fuzz
+F01	fade	fuzz interpreter ROM (tests/oracle/sgb_hle.rs sgb_fuzz_rom): BGP=E4 W30, P(CHR_TRN, byte 1 = 0), then 60 x (W1 BGP=) cycling E4,1B,93,6C,39,C6; sgb and sgb2	border per frame	a fade starts at the first frame boundary after the capture lands; the built-in border stays	every CHR_TRN or PCT_TRN capture that lands starts a fade (not: only once both halves landed, F01-F03; not: at the command, which starts it one frame boundary early on every border row)
+F02	fade	as F01 with P(CHR_TRN, byte 1 = 1)	border per frame	as F01	same
+F03	fade	as F01 with P(PCT_TRN)	border per frame	as F01	same
+F04	fade	as F01 with P(CHR_TRN) W3 P(PCT_TRN)	border per frame	a fade at each landing	same
+F05	fade	as F01 with P(PCT_TRN) W3 P(CHR_TRN)	border per frame	a fade at each landing	same
+F06	fade	as F01 with P(CHR_TRN) P(PCT_TRN) back to back (CHR_TRN's capture run by PCT_TRN's command)	border per frame	a fade at each landing	same
+F07	fade	as F01 with P(CHR_TRN) P(PAL_TRN) back to back	border per frame	a fade from the CHR_TRN capture PAL_TRN's command runs early	a capture run early by the next *_TRN lands and fades
+F08	fade	as F01 with P(PAL_TRN) P(CHR_TRN) back to back	border per frame	a fade when CHR_TRN's window ends	same
+F09	fade	as F01 with P(PAL_TRN) alone	border per frame	no fade	only the border's captures fade (not: every *_TRN capture, F07, F09-F13)
+F10	fade	as F01 with P(ATTR_TRN) alone	border per frame	no fade	same
+F11	fade	as F01 with P(OBJ_TRN) alone	border per frame	no fade	same
+F12	fade	as F01 with P(SOU_TRN) alone	border per frame	no fade	same
+F13	fade	as F01 with P(DATA_TRN) alone	border per frame	no fade	same
+F14	fade	as F01 with P(CHR_TRN) W10 P(PCT_TRN)	border per frame	the second landing restarts the running fade from the blended surface	a fade restarts from what is shown
+F15	fade	as F01 with P(CHR_TRN 0) P(CHR_TRN 1) back to back	border per frame	a fade at each landing	a repeated half fades again (not: only the first landing of each half, F15, F17, F18)
+F16	fade	as F04 on a locked cart ($146 = 00)	border per frame	no fade	no packets on a locked cart
+F17	fade	as F01 with P(PCT_TRN) P(CHR_TRN 0) P(PCT_TRN) P(CHR_TRN 1) back to back	border per frame	a fade at each landing	same as F15
+F18	fade	as F01 with P(CHR_TRN) W40 P(CHR_TRN)	border per frame	a second fade after the first has settled	same as F15

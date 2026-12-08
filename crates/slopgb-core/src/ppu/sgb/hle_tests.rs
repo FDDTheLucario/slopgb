@@ -529,10 +529,8 @@ fn the_games_border_needs_tiles_and_map() {
     s.sgb_command(&cmd(0x14 << 3 | 1, &[]));
     s.run_pending_transfer();
     assert!(s.border_snapshot().is_none(), "map only");
-    assert!(!s.fade_pending);
     s.sgb_command(&cmd(0x13 << 3 | 1, &[0]));
     s.run_pending_transfer();
-    assert!(s.fade_pending, "the border changed");
     let (tiles, raw) = s.border_snapshot().expect("both landed");
     let mut t = SgbView::new();
     t.restore_border(tiles, raw);
@@ -540,6 +538,40 @@ fn the_games_border_needs_tiles_and_map() {
     assert!(!t.install_border(&[0; 4096], &[0; 100], &[0; 2176]));
     assert!(!t.install_border(&[0; 4096], &[], &[0; 2175]));
     assert!(t.install_border(&[0; 4096], &[], &[0; 2176]));
+}
+
+/// Every CHR_TRN or PCT_TRN capture that lands asks for a cross-fade, on
+/// its own, a repeat, or run early by the next `*_TRN` command (probes
+/// F01-F03, F07, F15, F17, F18); no other capture does (F09-F13). Oracle
+/// only: Pan Docs "SGB Command $14" has the SNES program fading the
+/// border's palette while it processes packets, not which ones.
+#[test]
+fn every_border_capture_lands_with_a_fade() {
+    let landed = |headers: &[(u8, u8)]| {
+        let mut s = SgbView::new();
+        for &(code, arg) in headers {
+            s.sgb_command(&cmd(code << 3 | 1, &[arg]));
+        }
+        s.run_pending_transfer();
+        s.fade_pending
+    };
+    assert!(landed(&[(0x13, 0)]), "CHR_TRN low half alone");
+    assert!(landed(&[(0x13, 1)]), "CHR_TRN high half alone");
+    assert!(landed(&[(0x14, 0)]), "PCT_TRN alone");
+    assert!(landed(&[(0x13, 0), (0x0B, 0)]), "CHR_TRN run by PAL_TRN");
+    for code in [0x09, 0x0B, 0x10, 0x15, 0x18] {
+        assert!(
+            !landed(&[(code, 0)]),
+            "*_TRN {code:02X} is not the border's"
+        );
+    }
+    let mut s = SgbView::new();
+    for half in [0, 0, 1] {
+        s.fade_pending = false; // a frame boundary took the last one
+        s.sgb_command(&cmd(0x13 << 3 | 1, &[half]));
+        s.run_pending_transfer();
+        assert!(s.fade_pending, "a repeated CHR_TRN fades again");
+    }
 }
 
 /// A border installed from a user BIOS replaces the shown one, so it

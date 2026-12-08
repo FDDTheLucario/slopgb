@@ -70,9 +70,13 @@ at the frame boundary, driven by a `fade` counter (linear, settles exactly at
 
 - **Boot intro** — `new()` sets `fade = FADE_LEN`, `fade_from = black`, so the
   default border fades up from black over the first ~0.4 s.
-- **Cross-fade** — a border-changing transfer or a BIOS border install sets
-  `fade_pending`; the next frame boundary snapshots the old
-  surface into `fade_from` and restarts the fade, cross-fading old → new.
+- **Cross-fade** — every CHR_TRN or PCT_TRN capture that lands (at its
+  window's end, or run early by the next `*_TRN` command), and a BIOS border
+  install, sets `fade_pending`; the next frame boundary snapshots the old
+  surface into `fade_from` and restarts the fade, cross-fading old → new. A
+  half landing alone fades too, though the built-in border still shows (only
+  the inset moves). Oracle only: probes F01-F18 in
+  `docs/rederivation/sgb-hle/oracle-probes.tsv`.
 
 The blend covers the whole surface (inset included) — the intended "fade the
 border in" effect, and a brief, barely-visible ghost of the live screen during

@@ -129,7 +129,11 @@ port, establishes the edge cases.
    under a mask, in the captured shades (`snes=`) and a `*_TRN` capture
    (`sgb=`); the same ROMs differ in the same frame on `dmg`, so that is a
    picture difference outside this plan. Command state and P1 reads agree
-   everywhere else.
+   everywhere else. After the fade fix (2026-12-08, probes F01-F18): 2000
+   sequences identical on both models; 20 000 sequences (323 ROMs) differ in
+   8 of 646 cases, 4 ROMs on both models, each first in `fb` or `snes` after
+   a mid-mode-3 SCX or SCY write and in the same frame on `dmg` (fuzz
+   sequences #7903, #12472, #16329, #18935): no border-only difference.
 2. New modules beside the old (`SLOPGB_SGB=port`), differential clean,
    default flipped, port deleted.
 3. Save states: the SGB view's serialized state is the documented SGB state;
@@ -380,7 +384,18 @@ plan keeps (X02 records what the oracle does).
   14 X flip, 15 Y flip); tiles 32 bytes of 4 bits per pixel (planes 0-1
   interleaved by row, then planes 2-3); colour 0 transparent, showing the
   backdrop. The oracle's `fb` is the 160×144 picture and does not change with
-  a border (C45): nothing about the composite is observable with this oracle.
+  a border (C45); its `border=` hash (the `--sgb` build) is the bordered frame.
+- The border cross-fade (kept code, `FADE_LEN` frames from the surface shown
+  to the new composite) restarts at the first frame boundary (LY = 144) after
+  any CHR_TRN or PCT_TRN capture lands: at its window's end or run early by
+  the next `*_TRN` command (F07), either half alone, before the other half has
+  landed (the built-in border still shows, so only the inset moves: F01-F03),
+  and again for a repeated half (F15, F17, F18). No other capture fades
+  (F09-F13). The command's arrival does not start it: a fade from there
+  starts one frame boundary early on every border row. Pan Docs
+  `SGB_Command_Border.md` has
+  the SNES program "fading out the border's palette" while it processes
+  packets; which packets is oracle only.
 
 ### Constants
 
@@ -441,6 +456,7 @@ the rows after it the other.
 | OBJ_TRN masks the bottom row | Pan Docs | contradicted by the oracle (C42) |
 | SGB keeps the picture while the LCD is off | Pan Docs `LCDC.md`, MASK_EN tip | contradicted by the oracle (T07: white); PPU path, not this plan |
 | Border format | Pan Docs; fullsnes | documented; unobservable here |
+| Cross-fade on every CHR_TRN / PCT_TRN capture that lands | F01-F18; Pan Docs `SGB_Command_Border.md` (a border palette fade during packet processing) | oracle only (two-sided over the rows) |
 | Map bits 8-9, palettes outside 4-6, priority, backdrop colour, the 29th row | Pan Docs (29th row); SameBoy only for the rest | unobservable here |
 
 ### Oracle-only behaviours and what would settle them
@@ -457,6 +473,7 @@ the rows after it the other.
 | Line-granular colouring, per-frame mask, held picture | none on hardware: the SNES shows frames a frame or more late and through its own buffers, so these are the emulator's choices; the oracle is the reference |
 | Border details | the plan's task 1 (a bordered-frame observable in the oracle), then an SGB photo of a border with those bits set |
 | ICON_EN bit 2, OBJ_TRN, LCD-off picture | the oracle departs from Pan Docs; keeping the oracle's behaviour is the gate, changing it is a separate decision |
+| Which captures start the border fade, and when | an SGB video capture of F01, F03, F04 and F09: a fade per border half, none for PAL_TRN (the fade's length and curve too) |
 
 ### Test-ROM families
 
@@ -500,7 +517,8 @@ picture or settled by oracle state files:
 | SOUND / DATA_SND queues | `SNES_QUEUE` = 64, oldest dropped (100 commands keep the newest 64) | oracle only |
 | Character rows kept with no reader | `CHAR_ROW_BUFFERS` = 4, the ICD2's row buffers | fullsnes; unobservable |
 | Border | over the picture (Pan Docs "will cover the Game Boy window"); backdrop = shared colour 0 ("Color 0 Restriction"); tiles past $FF draw nothing; palette number AND 3 (4-7 are the uploaded four; `enhanced_game_border_loads_and_renders_end_to_end` draws with 0) | unobservable here |
-| The game's border shows and snapshots | once both CHR_TRN and PCT_TRN have landed | unobservable here |
+| The game's border shows and snapshots | once both CHR_TRN and PCT_TRN have landed | border-identical to the oracle (F01-F18, the fuzz) |
+| The border cross-fade starts | on every CHR_TRN or PCT_TRN capture that lands (`run_pending_transfer`; test `every_border_capture_lands_with_a_fade`) | F01-F18 two-sided; fixed 2026-12-08, the first version waited for both halves |
 | A border installed from a user BIOS (`install_border`) | starts a cross-fade, as a border transfer does (`docs/hardware-state/sgb.md`, Boot intro & cross-fade) | unobservable: `obs_trace` takes no BIOS, the BIOS border locator finds nothing, and the fade draws only on the border surface (a CHR_TRN + PCT_TRN run and the same run with no-op headers give the same 40 frames of picture and line hashes, oracle and this tree, `sgb` and `sgb2`) |
 
 Save state: the SGB portions keep their layout, recovered from oracle

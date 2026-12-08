@@ -45,8 +45,12 @@ impl SgbView {
     /// (`trn_countdown` reached 0), or a later command superseded an
     /// unexpired one: capture the screen from the recorded shades and route
     /// it to its destination. Called by `tick_trn`; nothing is pending ->
-    /// no-op. A border-changing capture sets `fade_pending`; a DATA_TRN
-    /// capture bumps `data_trn_seq`.
+    /// no-op. Every CHR_TRN or PCT_TRN capture sets `fade_pending`, so the
+    /// next frame boundary starts a cross-fade: alone, repeated, or before
+    /// the other half has landed, when the built-in border still shows
+    /// (probes F01-F18; oracle only, Pan Docs "SGB Command $14" has the SNES
+    /// program fading the border's palette while it processes packets). A
+    /// DATA_TRN capture bumps `data_trn_seq`.
     pub(in crate::ppu) fn run_pending_transfer(&mut self) {
         let Some(to) = self.hle.transfer.take() else {
             return;
@@ -67,12 +71,12 @@ impl SgbView {
                 };
                 h.border_tiles[half..][..TRN_BYTES].copy_from_slice(&data[..]);
                 h.tiles_landed = true;
-                self.fade_pending = h.map_landed;
+                self.fade_pending = true;
             }
             Transfer::Map => {
                 h.border_map.copy_from_slice(&data[..BORDER_MAP_BYTES]);
                 h.map_landed = true;
-                self.fade_pending = h.tiles_landed;
+                self.fade_pending = true;
             }
             Transfer::Objects => self.obj_data = Some(data),
             Transfer::Sound => self.sou_trn = Some(data),
