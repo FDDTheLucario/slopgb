@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) 2026 Richard Moch
 
-//! The HALT latches v26 re-meant, the STOP countdown v28 added, and the OAM
-//! DMA portion v37 re-laid.
+//! The HALT latches v26 re-meant, the STOP countdown v28 added, the OAM DMA
+//! portion v37 re-laid and the VRAM DMA portion v39 re-laid.
 
 use super::*;
 
@@ -12,7 +12,8 @@ fn machine() -> Interconnect {
 
 /// The block [`Interconnect::read_halt_latches`] reads: the HALT-entry IF
 /// latch 0x55, up to v35 the five retired fields between (non-zero here),
-/// the HALT-exit gate 0x66, and from v28 the STOP countdown 7.
+/// up to v38 the VRAM DMA engine's HALT byte 0x66, and from v28 the STOP
+/// countdown 7.
 fn block(version: u16) -> Vec<u8> {
     let mut w = Writer::new();
     w.u8(0x55);
@@ -23,7 +24,9 @@ fn block(version: u16) -> Vec<u8> {
         w.bool(true);
         w.u64(4);
     }
-    w.u8(0x66);
+    if version < 39 {
+        w.u8(0x66);
+    }
     if version >= 28 {
         w.u8(7);
     }
@@ -175,4 +178,76 @@ fn oam_dma_state_round_trips() {
         (b.restart, b.next, b.in_flight, b.bus)
     );
     assert_eq!(a.extra, b.extra);
+}
+
+/// A v1-v37 VRAM DMA portion: source C120, destination 8340, the FF55 byte,
+/// the arming, the latched request and the four dropped HALT bytes (non-zero).
+fn vram_dma_v37(ff55: u8, arming: u8, request: Option<u8>) -> Interconnect {
+    let mut w = Writer::new();
+    w.u16(0xC120);
+    w.u16(0x8340);
+    w.u8(ff55);
+    w.u8(arming);
+    w.write_opt(&request, |w, &k| w.u8(k));
+    w.bytes(&[1, 2, 3, 4]);
+    let bytes = w.into_vec();
+    let mut r = Reader::new(&bytes);
+    r.set_version(37);
+    let mut ic = machine();
+    ic.read_vram_dma_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0, "the whole v37 portion is read");
+    ic
+}
+
+#[test]
+fn vram_dma_v37_portion_translates() {
+    // Armed with the LCD off, a block latched (oracle state after the arm).
+    let ic = vram_dma_v37(0x05, 1, Some(0));
+    assert_eq!(ic.vram_dma_read_ff55(), 0x05);
+    assert_eq!((ic.vram_dma.src, ic.vram_dma.dst), (0xC120, 0x8340));
+    assert!(ic.vram_dma.hblank);
+    assert!(ic.vram_dma.seen, "the LCD is off: the level is high");
+    let mut ic = ic;
+    ic.service_vram_dma();
+    assert_eq!(ic.vram_dma_read_ff55(), 0x04, "the latched block runs");
+    // A general-purpose transfer latched.
+    let mut ic = vram_dma_v37(0x02, 0, Some(2));
+    ic.service_vram_dma();
+    assert_eq!(ic.vram_dma_read_ff55(), 0xFF);
+    assert_eq!(ic.vram_dma.dst, 0x8370);
+    // Disarmed by the LCD going off, FF55 still reading it running.
+    let ic = vram_dma_v37(0x04, 0, None);
+    assert!(!ic.vram_dma.hblank);
+    assert_eq!(ic.vram_dma_read_ff55(), 0x04);
+}
+
+#[test]
+fn vram_dma_state_round_trips() {
+    let mut ic = machine();
+    ic.vram_dma_write(0xFF51, 0xC1);
+    ic.vram_dma_write(0xFF52, 0x20);
+    ic.vram_dma_write(0xFF53, 0x83);
+    ic.vram_dma_write(0xFF54, 0x40);
+    ic.vram_dma_write(0xFF55, 0x85);
+    let mut w = Writer::new();
+    ic.write_vram_dma_state(&mut w);
+    let bytes = w.into_vec();
+    let mut r = Reader::new(&bytes);
+    r.set_version(39);
+    let mut back = machine();
+    back.read_vram_dma_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    let (a, b) = (&ic.vram_dma, &back.vram_dma);
+    assert_eq!(
+        (a.src, a.dst, a.len, a.stopped, a.hblank),
+        (b.src, b.dst, b.len, b.stopped, b.hblank)
+    );
+    assert_eq!((a.level, a.seen), (b.level, b.seen));
+    assert!(a.request == b.request);
+    back.service_vram_dma();
+    assert_eq!(
+        back.vram_dma_read_ff55(),
+        0x04,
+        "the arm's latched block runs"
+    );
 }

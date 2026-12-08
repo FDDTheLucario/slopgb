@@ -1,0 +1,10 @@
+frame_count=77
+cycles=6328028
+regs=f3 00 00 00 d8 c0 00 fffe 0384
+frame=e12f1dcf82333da5
+vram=fb1aea19a7ccbc85
+oam=1573d9a7aa423106
+wram=b9d103fd6854a325
+hram=9519827810e32740
+cart_ram=38 8d
+io=3a d4 80 f3 00 3b 64 e4 d2 1b 50 57 07

@@ -43,7 +43,6 @@ impl Interconnect {
         w.u8(self.ie);
         w.u8(self.if_late);
         w.u8(self.halt_entry_if);
-        self.write_vram_dma_halt_state(w);
         w.u8(self.stop_div_reset_in);
         w.u8(self.ack_squash_mask);
         w.u8(self.ack_squash_ticks);
@@ -132,10 +131,10 @@ impl Interconnect {
         Ok(())
     }
 
-    /// The HALT-entry IF latch, the VRAM-DMA HALT state and the fields around
-    /// them (v2 on). Both bytes held other HALT state until they were re-meant
-    /// in place late in v25, so up to v25 they are dropped and keep the fresh
-    /// value.
+    /// The HALT-entry IF latch and the fields around it (v2 on). It held other
+    /// HALT state until it was re-meant in place late in v25, so up to v25 it
+    /// is dropped and keeps the fresh value; so is the byte after it, which v2
+    /// to v38 carry (the VRAM DMA engine's HALT state until v39).
     fn read_halt_latches(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let current = r.version() >= 26;
         let halt_entry_if = r.u8()?;
@@ -144,7 +143,9 @@ impl Interconnect {
             // `machine_now` (8), a VRAM-DMA request copy (1), `stat_vis_from_t` (8)
             r.skip(29)?;
         }
-        self.read_vram_dma_halt_state(r, current)?;
+        if r.version() < 39 {
+            r.skip(1)?; // retired: the VRAM DMA engine's HALT-window byte
+        }
         if current {
             self.halt_entry_if = halt_entry_if;
         }

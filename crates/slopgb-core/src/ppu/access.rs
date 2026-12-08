@@ -149,6 +149,13 @@ impl Ppu {
         }
     }
 
+    /// The pixel pipe has shipped the line's last pixel, or ships it on the
+    /// next dot (the render's own projection of its end, `flip_projection`).
+    /// Read only; true from the pipe end until the next line starts.
+    pub(crate) fn pipe_ends_within_a_dot(&self) -> bool {
+        self.render_finished || (self.render.active && self.flip_projection().0 <= 1)
+    }
+
     /// LCDC bit 7 as committed (architectural view).
     pub(crate) fn lcd_enabled(&self) -> bool {
         self.enabled

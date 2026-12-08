@@ -325,10 +325,6 @@ impl Interconnect {
     /// that byte's address low byte selects (spec item 9). Hand-checked rows:
     /// `oamdmasrcC000_hdmasrc0000` (OAM $0B = ROM $000B), `dma/
     /// hdma_transition_oamdma_1`.
-    #[expect(
-        dead_code,
-        reason = "rederive: vram-dma, called from the block's stolen M-cycles once implemented"
-    )]
     pub(super) fn oam_dma_bus_capture(&mut self, bus: &[(u16, u8)]) {
         if self.oam_dma.bus.is_none() || self.cpu_halted {
             return;

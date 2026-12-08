@@ -118,7 +118,6 @@ impl Ppu {
             w.u8(b);
         });
         w.bool(self.render_finished);
-        self.write_vram_dma_state(w);
         w.u16(self.pal_open_dot);
 
         w.bool(self.wy_triggered);
@@ -291,7 +290,9 @@ impl Ppu {
             r.read_opt(|r| r.skip(2))?; // retired: `stat_lyc_ev_staged`
         }
         self.render_finished = r.bool()?;
-        self.read_vram_dma_state(r)?;
+        if r.version() < 39 {
+            r.skip(1)?; // retired: the VRAM DMA engine's PPU-side byte
+        }
         if r.version() >= 2 {
             self.pal_open_dot = r.u16()?;
         }
@@ -431,19 +432,6 @@ impl Ppu {
     fn read_oam_dma_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         self.oam_scan_cut = r.bool()?;
         Ok(())
-    }
-
-    /// The VRAM DMA portion of the PPU's save-state stream, between
-    /// `render_finished` and `pal_open_dot`: whatever PPU state the VRAM DMA
-    /// rederivation (docs/rederivation/vram-dma.md) keeps here.
-    fn write_vram_dma_state(&self, _w: &mut Writer) {
-        todo!("rederive: vram-dma state")
-    }
-
-    /// Reads what [`Self::write_vram_dma_state`] writes, for every stream
-    /// version that loads.
-    fn read_vram_dma_state(&mut self, _r: &mut Reader<'_>) -> Result<(), StateError> {
-        todo!("rederive: vram-dma state")
     }
 }
 

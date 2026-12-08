@@ -170,10 +170,6 @@ pub struct Interconnect {
 
     // CGB VRAM DMA (FF51-FF55).
     /// The CGB VRAM DMA engine ([`VramDma`]).
-    #[expect(
-        dead_code,
-        reason = "rederive: vram-dma, read once the entry points are implemented"
-    )]
     vram_dma: VramDma,
 
     // CGB misc registers.

@@ -24,7 +24,8 @@ fn an_lcd_off_match_lands_on_the_latch_and_the_stat_line() {
     }
 }
 
-/// A v38 block round-trips at v38 and reads whole.
+/// A v39 block round-trips at v39 and reads whole; a v38 one carries one
+/// more byte, the VRAM DMA engine's retired PPU byte.
 #[test]
 fn the_current_block_round_trips() {
     for model in [Model::Dmg, Model::Cgb] {
@@ -33,7 +34,7 @@ fn the_current_block_round_trips() {
         let bytes = w.into_vec();
         let mut p = Ppu::new(model);
         let mut r = Reader::new(&bytes);
-        r.set_version(38);
+        r.set_version(39);
         p.read_state(&mut r).unwrap();
         assert_eq!(r.remaining(), 0, "{model:?}: the whole block is read");
     }
