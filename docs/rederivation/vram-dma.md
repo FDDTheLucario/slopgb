@@ -798,6 +798,80 @@ Still oracle only, with what would settle each:
 - Save states: the mapping of the Migration section (latch, request) is not
   checked against oracle states here; that is task 5's.
 
+### Implementation: task 4 (HALT, STOP, LCD)
+
+Implemented in the implementation role on 2026-12-07 in
+`interconnect/hdma.rs` from the analysis above; tests in
+`interconnect_tests/hdma_halt_stop.rs` (one per rule, each citing its rows)
+and `interconnect/state_tests.rs`. Status: all 229 `gambatte/dma` rows, the
+four SameSuite and both mealybug rows pass; every test of
+`tests/oracle.rs` passes against the oracle (`oracle_oam_dma` run in
+filtered batches); `gambatte/dma`, SameSuite `dma`, mealybug `dma`,
+`irq_precedence/*hdma*` and `speedchange` trace identically to the oracle on
+`cgb`, `cgbe` and `agb`; the gbtr census (7202 pass) and the golden are
+unchanged.
+
+Where the rules sit in the emulator:
+
+- **The tick.** The end of each M-cycle's `tick_machine`
+  (`vram_dma_mcycle_tail`), where the PPU's dot counter is the M-cycle's read
+  sample less 2 (single speed) or 1 (double speed): numerically the
+  specification's boundary `b`. So the level is compared there with no gauge:
+  the rise at the pixel pipe's end (dot `255 + SCX&7` on a bare line), the
+  fall after the next line's dot 0 (`vram_dma_level_now`). A write lands
+  before the next M-cycle's tick; no tick runs while `cpu_halted` (halted
+  M-cycles, the pause and its gated internal M-cycle); copy M-cycles tick
+  without requesting (`has_bus`).
+- **HALT.** The prefetch M-cycle ticks (the gate engages after it); the
+  M-cycle that observes the wake ran gated, so its tick is taken in
+  `vram_dma_unhalt(true)`. A request held across the gate is the
+  prefetch-latched block: `vram_dma_halt_prefetch_held` reports it, and its
+  service has no trailing M-cycle.
+- **STOP.** STOP's operand M-cycle ticks; a request there keeps the operand
+  (`vram_dma_stop_operand_kept`). Entering double speed the block is copied in
+  the pause's first 17 M-cycles and the transfer ends (`$80 | L` from the
+  head of the 18th); leaving it, the block is served after the operand's
+  M-cycle with no trailing M-cycle. The emulator runs the operand M-cycle
+  out of double speed at single speed (`stop_impl`), while its tick belongs
+  two dots after the fetch's (the double-speed pace of
+  `hdma_late_m3speedchange_hdma5_scx{1,2}_ds_{1,2}`): that tick is taken in
+  the per-dot hook after its second dot (`early_tick`). The first M-cycle
+  after the pause ticks itself; `vram_dma_unhalt(false)` takes no tick.
+- **Save states.** v39 holds the counters, FF55, the arming, the request,
+  the latch and the unheld-HALT countdown. The v37 HALT bytes were read off
+  the oracle's own states: the VRAM DMA portion's first HALT byte is the
+  halt's view of the latch (0 / 1 / 2 as `read_vram_dma_state_v38` says) and
+  the HALT group's byte is the unheld-HALT countdown; with that,
+  `oracle_oam_dma_save_state` passes on `hdma_transition_oamdma_2` (states
+  saved inside its prefetch-latched halt).
+
+Oracle only, added in this task (found by a throw-away fuzzer of random
+FF55 / FF40 / HALT / STOP / EI / DI / FF46 programs against the oracle; each
+has a unit test):
+
+| behaviour | oracle | what would settle it |
+|---|---|---|
+| a pause that carries a kept block runs its 17 M-cycles even if IE & IF would end it (`vram_dma_pause_copying`, read by the pause loop in `stop_impl`) | the pause lasts the copy, FF55 `$80 \| L` after it | `hdma_late_m3speedchange_hdma5_scx1_2` with an interrupt pending at the STOP, DIV read after it, on a CGB |
+| the operand M-cycle's tick out of double speed does not see the level on the next line's dot 0 | a STOP fetch on dot 454 of the line whose block was taken leaves the latch at 0; one on dot 452 at 1 | a CGB row timing the STOP fetch across the line end, as the `_ds_{1,2}` rows do across the rise |
+
+Still differing from the oracle (oracle-only territory, no row; the same
+programs differ on the HEAD build before this task, 215 of 240 fuzz cases
+then, 63 now):
+
+- An interrupt that cuts the speed-switch pause short, with the level rising
+  between the pause's end and the first M-cycle's tick (latch 0): after a
+  pause of several lines (about 2000 dots and more) the oracle requests
+  nothing on that line; after one shorter than a line it requests at that
+  tick, as this engine does in both. Probes: the pause ending on dot 254 or
+  253 of an SCX 0 line (entering and leaving double speed, IME clear or set)
+  against fuzz programs whose pause lasts under 456 dots. No
+  mechanism found; a fitted rule on the pause's length was not adopted.
+- A HALT woken by the timer on the first sample that reads mode 0 on an
+  offset grid (SCX 3, the wake M-cycle ticking on dot 257): the oracle
+  serves the block at the wake, this engine one M-cycle later.
+- A rise one M-cycle earlier in the oracle on a line with SCX written during
+  mode 3 (the fetch that sees it still reads mode 3).
+
 ## Tasks
 
 ```xml

@@ -444,7 +444,7 @@ fn a_block_waits_for_the_opcode_fetch() {
 
 /// A CGB-mode interconnect with SCX = `scx` and the LCD switched on, in double
 /// speed if `ds`: the aligned grid of either speed.
-fn lcd_on_grid(ds: bool, scx: u8) -> Interconnect {
+pub(super) fn lcd_on_grid(ds: bool, scx: u8) -> Interconnect {
     let mut b = ic_cgb_mode();
     if ds {
         b.write(0xFF4D, 0x01);

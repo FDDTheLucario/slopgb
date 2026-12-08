@@ -2,16 +2,18 @@
 // Copyright (C) 2026 Richard Moch
 
 //! CGB VRAM DMA (FF51-FF55: HBlank and general-purpose), built from
-//! docs/rederivation/vram-dma.md §Specification. An HBlank block is requested
-//! on a rising edge of "an HBlank transfer is active" AND the HBlank level,
-//! taken at each M-cycle's sample while the CPU clock runs; a general-purpose
-//! transfer is requested by its FF55 write. The CPU serves a request right
-//! after an opcode fetch (`Bus::run_dma`): each block steals 8 M-cycles in
-//! single speed and 16 in double, and the service ends with one more M-cycle
-//! without the bus. A block writes VRAM through `Ppu::vram_write_raw`; each
-//! M-cycle it steals hands the bytes it moved to
-//! `Interconnect::oam_dma_bus_capture`, which a running OAM DMA latches. The
-//! HALT and STOP request rules are open (§Open: HALT and STOP).
+//! docs/rederivation/vram-dma.md §Specification and its "Analysis: task 2".
+//! An HBlank block is requested on a rising edge of "an HBlank transfer is
+//! active" AND the HBlank level, seen by a latch that ticks once at the start
+//! of every M-cycle the CPU clock runs in: not in a halted M-cycle, not in the
+//! speed-switch pause. A general-purpose transfer is requested by its FF55
+//! write. The CPU serves a request right after an opcode fetch
+//! (`Bus::run_dma`), HALT's prefetch and STOP's operand M-cycle being fetches
+//! too: each block steals 8 M-cycles in single speed and 16 in double, and
+//! the service ends with one more M-cycle without the bus, except for a block
+//! latched by a fetch that did not advance PC. A block writes VRAM through
+//! `Ppu::vram_write_raw`; each M-cycle it steals hands the bytes it moved to
+//! `Interconnect::oam_dma_bus_capture`, which a running OAM DMA latches.
 
 use super::*;
 use crate::state::{Reader, StateError, Writer};
@@ -41,7 +43,7 @@ impl Request {
 }
 
 /// The CGB VRAM DMA engine's state: the address and length counters, the
-/// HBlank transfer's arming, the level it watches and the request it latched.
+/// HBlank transfer's arming, the request latch and the request it holds.
 #[derive(Clone)]
 pub(super) struct VramDma {
     /// Source address counter: FF51 loads bits 15-8, FF52 bits 7-4.
@@ -55,12 +57,27 @@ pub(super) struct VramDma {
     pub(super) stopped: bool,
     /// An HBlank transfer is active.
     pub(super) hblank: bool,
-    /// The HBlank level at the last M-cycle's sample.
-    pub(super) level: bool,
-    /// The edge latch: `hblank AND level` as last taken.
+    /// The request latch: `hblank` AND the HBlank level at its last tick.
     pub(super) seen: bool,
     /// The latched request.
     pub(super) request: Request,
+    /// Ticks to go until the M-cycle after the prefetch of a HALT that did not
+    /// hold (2 when it is called, 0 when none): that tick requests nothing.
+    pub(super) unheld_halt: u8,
+    /// The pending block was latched by HALT's prefetch or STOP's operand
+    /// M-cycle: its service has no trailing M-cycle. Set and served within
+    /// one CPU step.
+    pub(super) no_trailing: bool,
+    /// STOP's operand byte, to run as an opcode: a block request met the
+    /// operand M-cycle of a speed switch. Set and taken within the STOP.
+    pub(super) kept_operand: Option<u8>,
+    /// The pause M-cycles counted so far while a block the switch into double
+    /// speed kept is copied inside the pause; `None` otherwise.
+    pub(super) pause_copy: Option<u8>,
+    /// The next M-cycle ticks after this many of its dots, not at its end
+    /// (STOP's operand M-cycle out of double speed); 0 when none, `u8::MAX`
+    /// once taken in the current M-cycle. Set and cleared within the STOP.
+    pub(super) early_tick: u8,
     /// The CPU's interrupt dispatch is pushing PC.
     pub(super) dispatching: bool,
     /// A block's byte-copy M-cycle is being ticked.
@@ -75,9 +92,13 @@ impl Default for VramDma {
             len: 0x7F,
             stopped: true,
             hblank: false,
-            level: true,
             seen: false,
             request: Request::None,
+            unheld_halt: 0,
+            no_trailing: false,
+            kept_operand: None,
+            pause_copy: None,
+            early_tick: 0,
             dispatching: false,
             has_bus: false,
         }
@@ -99,6 +120,7 @@ impl Interconnect {
         if self.vram_dma.dispatching {
             return;
         }
+        let trailing = !std::mem::take(&mut self.vram_dma.no_trailing);
         let blocks = match self.vram_dma.request {
             Request::None => return,
             Request::Block => 1,
@@ -122,7 +144,16 @@ impl Interconnect {
             self.vram_dma_block();
         }
         // The trailing M-cycle, once per transfer: the CPU still has no bus.
-        self.tick_machine();
+        // A block latched by HALT's prefetch or STOP's operand M-cycle has
+        // none: the wake's M-cycle and eight copy M-cycles are the nine of
+        // `hdma_late_m3halt_m2unhalt_ly_scx{1,2}_{3,4}`, and leaving double
+        // speed the copy and the operand's M-cycle are the 36 dots of
+        // `hdma_late_m3speedchange_*_ds_2`. Which of the nine M-cycles is not
+        // a copy is oracle only (the wake's): a bus capture of a wake with
+        // the request pending would settle it.
+        if trailing {
+            self.tick_machine();
+        }
         self.vram_dma_retire(general, carried, done as u8);
     }
 
@@ -154,8 +185,9 @@ impl Interconnect {
 
     /// A write of `value` to FF51-FF55 (`addr`), CGB mode only. Called by
     /// `io_write` inside the write's own M-cycle. FF55 may start a general
-    /// transfer, arm or cancel an HBlank one, or request a block at once;
-    /// the block itself is served later by [`Self::service_vram_dma`].
+    /// transfer, arm or cancel an HBlank one; the latch sees the write at the
+    /// next M-cycle's tick, and the block itself is served later by
+    /// [`Self::service_vram_dma`].
     pub(super) fn vram_dma_write(&mut self, addr: u16, value: u8) {
         let d = &mut self.vram_dma;
         match addr {
@@ -176,70 +208,108 @@ impl Interconnect {
             return;
         }
         // The level is high while the LCD is off. An active HBlank transfer
-        // gets one block at once whatever the level was, and is disarmed while
-        // FF55 goes on reading it as running: a later `$00` write then starts
-        // a general-purpose transfer and a bit-7 write arms afresh.
+        // gets one block whatever the latch held, and is disarmed while FF55
+        // goes on reading it as running: a later `$00` write then starts a
+        // general-purpose transfer and a bit-7 write arms afresh.
         // `hdma_disable_display_{1,2}` pin the block (outside the level); the
-        // rest is oracle only (docs/rederivation/vram-dma.md §7; probes
-        // `lcdoff_armed`, `hblank_lcdoff`): a CGB run arming, switching the LCD
-        // off and on, and reading FF55 and VRAM a few lines later would settle it.
+        // rest is oracle only (docs/rederivation/vram-dma.md, task 2 §5;
+        // probes `lcdoff_armed`, `hblank_lcdoff`, `lcdoff_served`): a CGB run
+        // arming, switching the LCD off and on, and reading FF55 and VRAM a
+        // few lines later would settle it.
         let d = &mut self.vram_dma;
-        d.level = true;
         if d.hblank {
             d.request = Request::Block;
             d.hblank = false;
         }
-        d.seen = false;
     }
 
     /// The head of a machine M-cycle. Called by `tick_machine` right after
-    /// [`Self::oam_dma_tick`], before the cycle's PPU dots. The engine does
-    /// nothing there: it samples at the M-cycle's end.
-    pub(super) fn vram_dma_mcycle_head(&mut self) {}
+    /// [`Self::oam_dma_tick`], before the cycle's PPU dots. A block copied
+    /// inside the speed-switch pause ends here, at the head of the pause
+    /// M-cycle after its trailing one.
+    pub(super) fn vram_dma_mcycle_head(&mut self) {
+        if self.vram_dma.pause_copy == Some(self.vram_dma_copy_mcycles() + 1) {
+            self.vram_dma_end_pause_copy();
+        }
+    }
 
     /// The end of a machine M-cycle. Called by `tick_machine` after the
     /// cycle's PPU dots and before the APU, serial and joypad advance. The
-    /// HBlank level is taken here, at the M-cycle's sample, and the edge
-    /// latch with it unless the core clock is gated.
+    /// PPU's dot counter here is the next read sample less 2 (single speed)
+    /// or 1 (double speed), the instant the M-cycle starts on the line clock
+    /// (docs/hardware-state/line-start-timeline.md, "the same split, seen from
+    /// the PPU"): the latch ticks here unless the core clock is gated, and a
+    /// block kept for the pause copies here while it is.
     pub(super) fn vram_dma_mcycle_tail(&mut self) {
-        self.vram_dma.level = self.vram_dma_level_now();
-        if !self.cpu_halted {
-            self.vram_dma_take_edge();
+        if self.vram_dma.early_tick == u8::MAX {
+            self.vram_dma.early_tick = 0;
+        } else if self.cpu_halted {
+            self.vram_dma_pause_copy_step();
+        } else {
+            self.vram_dma_tick();
         }
     }
 
     /// A PPU dot completed at CPU cc `cc` (1..=4) of the current M-cycle.
     /// Called by `fold_ppu_events` once per completed dot, after the dot's
     /// IF bits are folded, from `tick_machine` and from the speed-switch
-    /// realignment dots. The engine does nothing per dot: it reads the PPU at
-    /// each M-cycle's sample ([`Self::vram_dma_mcycle_tail`]).
-    pub(super) fn vram_dma_hblank_level(&mut self, _cc: u8) {}
+    /// realignment dots. The latch ticks here only in STOP's operand M-cycle
+    /// out of double speed ([`Self::vram_dma_stop_begin`]); every other
+    /// M-cycle ticks at its end ([`Self::vram_dma_mcycle_tail`]).
+    pub(super) fn vram_dma_hblank_level(&mut self, cc: u8) {
+        if self.vram_dma.early_tick == cc {
+            self.vram_dma.early_tick = u8::MAX;
+            // Oracle only: this tick does not see the level on the next
+            // line's first dot (the VRAM DMA fuzz programs of
+            // docs/rederivation/vram-dma.md, task 4: a fetch on dot 454 of the
+            // line whose block was taken leaves the latch at 0, one on dot 452
+            // at 1); a CGB row timing the fetch across the line end, as
+            // `hdma_late_m3speedchange_hdma5_scx1_ds_{1,2}` do across the
+            // rise, would settle it.
+            let first_dot = self.ppu.lcd_enabled() && self.ppu.scan_pos().1 == 0;
+            let level = self.vram_dma_level_now() && !first_dot;
+            self.vram_dma_take_tick(level);
+        }
+    }
 
     /// The CPU core clock is being gated off by HALT or a deep STOP
     /// (`halted` false to true). Called by `set_cpu_halted` before the gate
-    /// engages. Takes no time. Nothing yet: the edge latch freezes with the
-    /// gate (`vram_dma_mcycle_tail`); the HALT and STOP request rules are open
-    /// (docs/rederivation/vram-dma.md, Open: HALT and STOP).
+    /// engages. Takes no time. Nothing to do: the latch stops ticking with
+    /// the gate ([`Self::vram_dma_mcycle_tail`]) and a request HALT's
+    /// prefetch latched waits for the wake (mealybug `dma/hdma_during_halt-C`:
+    /// FF55 unchanged after three halted lines).
     pub(super) fn vram_dma_halt_enter(&mut self) {}
 
     /// A HALT executed on a CGB model without holding because IE & IF was
     /// already pending (IME clear). Called by `Bus::pending_halt_entry`
-    /// when it reports a wake; takes no time. The CPU's prefetch M-cycle
-    /// that follows ticks with the clock still running. Nothing yet (HALT
-    /// rules open, as [`Self::vram_dma_halt_enter`]).
-    pub(super) fn vram_dma_halt_not_taken(&mut self) {}
+    /// when it reports a wake; takes no time. The prefetch M-cycle that
+    /// follows is a fetch whose tick may request (`hdma_late_if_and_ie_halt_2`:
+    /// served after it). The tick after it sets the latch without a request:
+    /// oracle only (probe `nonheld_halt`: the row's ROM with the HALT moved
+    /// one byte earlier is served at the next fetch); a CGB run of
+    /// `hdma_late_if_and_ie_halt_1` reading `80FA` again two M-cycles later
+    /// would settle it.
+    pub(super) fn vram_dma_halt_not_taken(&mut self) {
+        self.vram_dma.unheld_halt = 2;
+    }
 
     /// The core clock restarted. Called with `halt_wake` true by
     /// `set_cpu_halted` when a HALT or deep STOP wakes (after the OAM DMA
     /// controller's catch-up), and with `halt_wake` false by `stop_impl` when
-    /// the speed-switch pause ends (after the gate is released). A block the
-    /// halted period deferred or the wake lands on is flagged here for the
-    /// CPU's next [`Self::service_vram_dma`]; the CPU calls that right after
-    /// the wake. Today both exits take the edge at the wake's sample: a level
-    /// that rose while the clock was gated requests a block (the HALT and STOP
-    /// rules are open, as [`Self::vram_dma_halt_enter`]).
-    pub(super) fn vram_dma_unhalt(&mut self, _halt_wake: bool) {
-        self.vram_dma_take_edge();
+    /// the speed-switch pause ends (after the gate is released). The M-cycle
+    /// that observed a HALT wake already ran with the clock gated, so its
+    /// tick, at its own start, is taken here (`hdma_late_m0unhalt_{1,2}`); the
+    /// CPU serves a request right after. After the pause the first M-cycle has
+    /// not run yet and ticks itself (`hdma_m3speedchange_late_m0wakeup_{1,2}`:
+    /// the first cycle sampled 455 is served, one sampled 3 is not).
+    pub(super) fn vram_dma_unhalt(&mut self, halt_wake: bool) {
+        if halt_wake {
+            self.vram_dma_tick();
+        } else if self.vram_dma.pause_copy.is_some() {
+            // A pause that ended with the trailing M-cycle: the transfer ends
+            // here, ahead of the first M-cycle after it.
+            self.vram_dma_end_pause_copy();
+        }
     }
 
     /// Whether the halt about to end took a block request in the M-cycle
@@ -247,61 +317,105 @@ impl Interconnect {
     /// `Bus::halt_prefetch_held`, asked before `set_halted(false)`; the CPU
     /// then runs the prefetched byte as read, with PC still on it, and the
     /// opcode fetch that follows reads the same address again. Takes no time.
-    /// Always false for now (HALT rules open, as [`Self::vram_dma_halt_enter`]).
+    /// The clock stopped with the request latched, so it is the only one a
+    /// halted machine can hold; it is served after the wake's M-cycle without
+    /// a trailing M-cycle (`hdma_late_m3halt_m2unhalt_inc_scx{1,2}_2`: `inc a`
+    /// runs twice; `hdma_transition_7fffhalt_inc_m3unhalt`: the latched opcode
+    /// runs, not a byte read on the wake).
     pub(super) fn vram_dma_halt_prefetch_held(&mut self) -> bool {
-        false
+        let held = self.cpu_halted && self.vram_dma.request == Request::Block;
+        self.vram_dma.no_trailing |= held;
+        held
     }
 
     /// The operand byte of the STOP just performed, if a block request met
     /// the operand's M-cycle so the byte runs as an opcode instead of being
     /// skipped. Called by `Bus::stop_operand_kept` right after `stop`
-    /// returns; one-shot, takes no time. Always `None` for now (STOP rules
-    /// open, as [`Self::vram_dma_halt_enter`]).
+    /// returns; one-shot, takes no time.
     pub(super) fn vram_dma_stop_operand_kept(&mut self) -> Option<u8> {
-        None
+        self.vram_dma.kept_operand.take()
     }
 
     /// STOP is executing. Called first in `stop_impl`, before any of its
-    /// cycles. Nothing yet (STOP rules open, as [`Self::vram_dma_halt_enter`]).
-    pub(super) fn vram_dma_stop_begin(&mut self) {}
+    /// cycles; STOP's fetch has ticked and been served as any fetch
+    /// (`hdma_late_m3speedchange_hdma5_scx{1,2}_3`: the block comes before
+    /// the switch). A switch out of double speed runs the operand M-cycle at
+    /// single speed (`stop_impl`), but the operand M-cycle still starts where
+    /// the fetch's double-speed M-cycle ends, two dots after the fetch's tick:
+    /// it ticks after its own second dot
+    /// (`hdma_late_m3speedchange_hdma5_scx{1,2}_ds_{1,2}`, fetch sampled at
+    /// 253 / 255 with SCX 1: `00` / `FF`; `_read_hdmadst00_*_ds_{1,2}`,
+    /// `_tima_scx1_ds_{1..4}`).
+    pub(super) fn vram_dma_stop_begin(&mut self) {
+        if self.cgb_mode && self.key1_armed && self.double_speed {
+            self.vram_dma.early_tick = 2;
+        }
+    }
 
     /// STOP's operand M-cycle has just been read (`operand`) at the old
     /// speed. Called by `stop_operand_cycle` after its `tick_machine`, only
     /// when no interrupt is pending. `switching` is a KEY1 speed switch,
-    /// `entering_ds` one into double speed. A block request this cycle
-    /// flagged and the switch keeps is remembered, and the operand with it
-    /// ([`Self::vram_dma_stop_operand_kept`]). Nothing yet (STOP rules open,
-    /// as [`Self::vram_dma_halt_enter`]).
+    /// `entering_ds` one into double speed. A request this cycle's tick
+    /// latched is the STOP form of HALT's prefetch: the operand runs as an
+    /// opcode ([`Self::vram_dma_stop_operand_kept`]). Entering double speed
+    /// the block is copied inside the pause ([`Self::vram_dma_stop_pause`]);
+    /// leaving it, it is served after the pause and the operand's M-cycle,
+    /// with no trailing M-cycle (`hdma_late_m3speedchange_hdma5_scx{1,2}_ds_2`:
+    /// `FF`; `hdma_late_speedchange_inc_scx1_ds_2`: `02`). A STOP that does
+    /// not switch keeps nothing: the request waits for its wake (no row;
+    /// oracle only).
     pub(super) fn vram_dma_stop_operand(
         &mut self,
-        _operand: u8,
-        _switching: bool,
-        _entering_ds: bool,
+        operand: u8,
+        switching: bool,
+        entering_ds: bool,
     ) {
+        let d = &mut self.vram_dma;
+        if switching && d.request == Request::Block {
+            d.kept_operand = Some(operand);
+            d.no_trailing = !entering_ds;
+        }
     }
 
     /// STOP with no speed switch: a deep stop. Called by `stop_impl` just
     /// before it returns false; the CPU's stop idle then gates the core clock
-    /// through `set_halted`. Nothing yet (STOP rules open).
+    /// through `set_halted`. Nothing to do (no row; the latch stops with the
+    /// gate as in HALT).
     pub(super) fn vram_dma_stop_unswitched(&mut self) {}
 
     /// A speed switch taken with IE & IF pending: no pause. Called by
-    /// `stop_impl` just before it returns true. Nothing yet (STOP rules open).
-    pub(super) fn vram_dma_stop_no_pause(&mut self) {}
+    /// `stop_impl` just before it returns true. There was no operand
+    /// M-cycle, so nothing is kept and no tick moves (no row).
+    pub(super) fn vram_dma_stop_no_pause(&mut self) {
+        self.vram_dma.early_tick = 0;
+    }
 
     /// The speed-switch pause is about to start. Called by `stop_impl` after
     /// the core clock gate is engaged, the one internal M-cycle ticked and
     /// the new speed applied (`entering_ds` as above), before the pause's
-    /// M-cycles. A block request the switch kept may be served inside the
-    /// pause, which counts toward it; the pause's own `tick_machine` calls
-    /// follow. Nothing yet (STOP rules open, as [`Self::vram_dma_halt_enter`]).
-    pub(super) fn vram_dma_stop_pause(&mut self, _entering_ds: bool) {}
+    /// M-cycles. A block the operand M-cycle latched on the way into double
+    /// speed is copied in the pause's first M-cycles, which count toward it,
+    /// and ends the transfer: bit 7 set, the length kept
+    /// (`hdma_late_m3speedchange_hdma5_scx{1,2}_2`: `80`;
+    /// `hdma_transition_speedchange_hdmalen{00,01,7f}_hdma5_scx1`: `80`, `81`,
+    /// `FF`; `_hdmadst10_scx1`: no later block). The switch is then one
+    /// double-speed M-cycle longer, the operand's. Oracle only: all 16 bytes
+    /// (probe `stop_enter_bytes`; the rows read byte 0), and their place in
+    /// the pause (FF55 turns `$80` at the head of the pause's 18th M-cycle);
+    /// the row's ROM reading the other bytes on a CGB would settle the first.
+    pub(super) fn vram_dma_stop_pause(&mut self, entering_ds: bool) {
+        let d = &mut self.vram_dma;
+        if entering_ds && d.kept_operand.is_some() && d.request == Request::Block {
+            d.request = Request::None;
+            d.pause_copy = Some(0);
+        }
+    }
 
     /// The VRAM-DMA portion of the interconnect's save-state stream, between
     /// the OAM DMA portion (which ends with the CGB C extra OAM bytes) and
-    /// the RP byte (FF56): the counters, FF55, the arming, the latched request
-    /// and the level the edge latch watches. The dispatch flag and the bus
-    /// flag are not kept: both are clear between CPU steps.
+    /// the RP byte (FF56): the counters, FF55, the arming, the latched
+    /// request, the latch and the unheld-HALT countdown. The flags set and
+    /// cleared within one CPU step are not kept: all are clear between steps.
     pub(super) fn write_vram_dma_state(&self, w: &mut Writer) {
         let d = &self.vram_dma;
         w.u16(d.src);
@@ -309,8 +423,8 @@ impl Interconnect {
         w.u8(self.vram_dma_read_ff55());
         w.bool(d.hblank);
         w.u8(d.request as u8);
-        w.bool(d.level);
         w.bool(d.seen);
+        w.u8(d.unheld_halt);
     }
 
     /// Reads what [`Self::write_vram_dma_state`] writes, for every stream
@@ -324,19 +438,18 @@ impl Interconnect {
         let ff55 = r.u8()?;
         let hblank = r.bool()?;
         let request = Request::from_u8(r.u8()?)?;
-        let level = r.bool()?;
         let seen = r.bool()?;
+        let unheld_halt = r.u8()?;
         self.vram_dma = VramDma {
             src,
             dst,
             len: ff55 & 0x7F,
             stopped: ff55 & 0x80 != 0,
             hblank,
-            level,
             seen,
             request,
-            dispatching: false,
-            has_bus: false,
+            unheld_halt,
+            ..VramDma::default()
         };
         Ok(())
     }
@@ -347,56 +460,155 @@ impl Interconnect {
     /// source and destination counters, the FF55 byte, the arming (0 none, 1
     /// armed with the LCD off, 2 with it on), the latched request (an option
     /// whose kind is 0 for a block and 2 for a general-purpose transfer) and
-    /// four bytes of HALT bookkeeping. Counters, FF55, arming and request
-    /// convert exactly; the bookkeeping is dropped with the HALT rules it
-    /// served (docs/rederivation/vram-dma.md, Open: HALT and STOP). The level
-    /// is read from the PPU and the latch taken as holding it.
+    /// four bytes of HALT bookkeeping, of which the first is the halt's view
+    /// of the latch: 0 none or a halt begun outside the level, 1 a halt begun
+    /// inside it, 2 a request HALT's prefetch latched (read from the oracle's
+    /// states inside the halts of `hdma_late_m0halt_{1,2}`,
+    /// `hdma_m0halt_late_m3unhalt_scx1_2`, `hdma_late_m3halt_m0unhalt_scx1_{2,3}`
+    /// and `hdma_transition_oamdma_2`). The other three (the level, then two
+    /// always 0 there) are dropped: the level is the PPU's. Outside a halt the
+    /// latch holds `hblank` AND the level at the last M-cycle's tick, which is
+    /// where the PPU stands at a step boundary. The unheld-HALT countdown came
+    /// in the HALT latch group ([`Self::read_vram_dma_halt_byte_v38`]) and is
+    /// kept.
     fn read_vram_dma_state_v38(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
         let src = r.u16()?;
         let dst = r.u16()?;
         let ff55 = r.u8()?;
         let hblank = r.u8()? != 0;
-        let request = match r.read_opt(Reader::u8)? {
+        let mut request = match r.read_opt(Reader::u8)? {
             None => Request::None,
             Some(2) => Request::General,
             Some(_) => Request::Block,
         };
-        r.skip(4)?;
+        let halt_view = r.u8()?;
+        r.skip(3)?;
+        if halt_view == 2 && request == Request::None {
+            request = Request::Block;
+        }
+        let seen = match halt_view {
+            0 if self.cpu_halted => false,
+            0 => hblank && self.vram_dma_level_now(),
+            _ => true,
+        };
         self.vram_dma = VramDma {
             src,
             dst,
             len: ff55 & 0x7F,
             stopped: ff55 & 0x80 != 0,
             hblank,
+            seen,
             request,
+            // Set by `read_halt_latches` from v26; older streams have none.
+            unheld_halt: if r.version() >= 26 {
+                self.vram_dma.unheld_halt
+            } else {
+                0
+            },
             ..VramDma::default()
         };
-        let level = self.vram_dma_level_now();
-        self.vram_dma.level = level;
-        self.vram_dma.seen = hblank && level;
         Ok(())
+    }
+
+    /// The VRAM DMA byte of the HALT latch group in streams v26-v38, read by
+    /// `read_halt_latches` ahead of [`Self::read_vram_dma_state`]: the
+    /// unheld-HALT countdown, 2 at the step boundary after a HALT that did
+    /// not hold (read from the oracle's states around
+    /// `hdma_late_if_and_ie_halt_{1,2}`'s HALT), 0 otherwise.
+    pub(super) fn read_vram_dma_halt_byte_v38(&mut self, byte: u8) {
+        self.vram_dma.unheld_halt = byte.min(2);
+    }
+
+    /// One latch tick, at the start of an M-cycle the CPU clock runs in: a
+    /// rising `hblank AND level` requests a block, except while a block
+    /// copies (`hdma_transition_halt_late_unhalt_scx1_{1,2}` and
+    /// `hdma_transition_ei_halt_late_unhalt_scx1_{1,2}`: a copy M-cycle that
+    /// starts on the rise leaves the line without a block, a copy that ends on
+    /// it lets the next fetch request) and at the tick after an unheld HALT's
+    /// prefetch ([`Self::vram_dma_halt_not_taken`]); the latch takes the
+    /// level either way.
+    fn vram_dma_tick(&mut self) {
+        let level = self.vram_dma_level_now();
+        self.vram_dma_take_tick(level);
+    }
+
+    /// [`Self::vram_dma_tick`] on the HBlank level `level`.
+    fn vram_dma_take_tick(&mut self, level: bool) {
+        let d = &mut self.vram_dma;
+        let level = d.hblank && level;
+        let unheld = d.unheld_halt == 1;
+        d.unheld_halt = d.unheld_halt.saturating_sub(1);
+        if level && !d.seen && !d.has_bus && !unheld {
+            d.request = Request::Block;
+        }
+        d.seen = level;
+    }
+
+    /// The copy M-cycles of one block: 8 single speed, 16 double.
+    fn vram_dma_copy_mcycles(&self) -> u8 {
+        if self.double_speed { 16 } else { 8 }
     }
 
     /// One 16-byte block: one byte per 2 dots at either speed, so 8 M-cycles
     /// of two bytes in single speed and 16 of one in double speed (Pan Docs'
     /// two bus captures; `gdma_cycles_*`, `hdma_cycles*`).
     fn vram_dma_block(&mut self) {
-        let per_cycle = if self.double_speed { 1 } else { 2 };
-        for _ in 0..16 / per_cycle {
+        for _ in 0..self.vram_dma_copy_mcycles() {
             self.vram_dma.has_bus = true;
             self.tick_machine();
             self.vram_dma.has_bus = false;
-            let mut moved = [(0, 0); 2];
-            for slot in &mut moved[..per_cycle] {
-                let (src, dst) = (self.vram_dma.src, self.vram_dma.dst);
-                let byte = self.vram_dma_source_read(src);
-                self.ppu.vram_write_raw(0x8000 | (dst & 0x1FFF), byte);
-                *slot = (src, byte);
-                self.vram_dma.src = src.wrapping_add(1);
-                self.vram_dma.dst = dst.wrapping_add(1);
-            }
-            self.oam_dma_bus_capture(&moved[..per_cycle]);
+            self.vram_dma_copy_mcycle();
         }
+    }
+
+    /// The bytes of one copy M-cycle, after its `tick_machine`: two single
+    /// speed, one double, each handed on to a running OAM DMA.
+    fn vram_dma_copy_mcycle(&mut self) {
+        let per_cycle = if self.double_speed { 1 } else { 2 };
+        let mut moved = [(0, 0); 2];
+        for slot in &mut moved[..per_cycle] {
+            let (src, dst) = (self.vram_dma.src, self.vram_dma.dst);
+            let byte = self.vram_dma_source_read(src);
+            self.ppu.vram_write_raw(0x8000 | (dst & 0x1FFF), byte);
+            *slot = (src, byte);
+            self.vram_dma.src = src.wrapping_add(1);
+            self.vram_dma.dst = dst.wrapping_add(1);
+        }
+        self.oam_dma_bus_capture(&moved[..per_cycle]);
+    }
+
+    /// Whether a block kept for the speed-switch pause still has M-cycles to
+    /// run, copy or trailing: the pause does not end before they have, even
+    /// with IE & IF set (oracle only: the VRAM DMA fuzz programs of
+    /// docs/rederivation/vram-dma.md, task 4, where an interrupt pending at
+    /// the switch still lets the pause run the block's 17 M-cycles; a CGB
+    /// run of `hdma_late_m3speedchange_hdma5_scx1_2` with an interrupt
+    /// pending at the STOP, reading DIV after it, would settle it).
+    pub(super) fn vram_dma_pause_copying(&self) -> bool {
+        self.vram_dma
+            .pause_copy
+            .is_some_and(|n| n <= self.vram_dma_copy_mcycles())
+    }
+
+    /// A gated M-cycle of the speed-switch pause while a kept block copies:
+    /// the copy M-cycles first, then the trailing one.
+    fn vram_dma_pause_copy_step(&mut self) {
+        let Some(n) = self.vram_dma.pause_copy else {
+            return;
+        };
+        self.vram_dma.pause_copy = Some(n + 1);
+        if n < self.vram_dma_copy_mcycles() {
+            self.vram_dma_copy_mcycle();
+        }
+    }
+
+    /// The end of a block copied inside the pause: the transfer ends with
+    /// bit 7 set and the length as it was ([`Self::vram_dma_stop_pause`]).
+    fn vram_dma_end_pause_copy(&mut self) {
+        let d = &mut self.vram_dma;
+        d.pause_copy = None;
+        d.stopped = true;
+        d.hblank = false;
     }
 
     /// The copy's source read. Only the cartridge bus and WRAM are on it (Pan
@@ -422,9 +634,9 @@ impl Interconnect {
     /// sub-tests 6-8; every `gdma_*` row reads `$FF` after a whole
     /// general-purpose transfer). A general-purpose transfer always stops,
     /// and so does one that carried. What a carry leaves is oracle only (the
-    /// spec's probe `overflow` and the VRAM DMA fuzz programs): the
-    /// counted-down length with bit 7 set, except a general-purpose transfer
-    /// with the LCD off, which reads `$FF`.
+    /// spec's probes `overflow` and `carry`): the counted-down length with
+    /// bit 7 set, except a general-purpose transfer with the LCD off, which
+    /// reads `$FF` (the VRAM DMA fuzz programs).
     fn vram_dma_retire(&mut self, general: bool, carried: bool, done: u8) {
         let lcd_on = self.ppu.lcd_enabled();
         let d = &mut self.vram_dma;
@@ -442,9 +654,11 @@ impl Interconnect {
     /// general-purpose transfer and bit 7 set arms an HBlank one; with one
     /// active, bit 7 clear cancels it (a request already latched stays,
     /// `hdma_late_disable_2`) and bit 7 set only loads the length
-    /// (`hdma_late_length_1`). Every write loads the length. The edge is taken
-    /// again after the write: an arm inside the HBlank level requests at once
-    /// (`hdma_late_enable*_1`; SameSuite `dma/hdma_lcd_off`).
+    /// (`hdma_late_length_1`). Every write loads the length. The write
+    /// commits at the start of the next M-cycle, before that M-cycle's tick:
+    /// an arm whose next tick sees the HBlank level requests then
+    /// (`hdma_late_enable*_1`; SameSuite `dma/hdma_lcd_off`), a cancel
+    /// committing on the rise leaves nothing (`hdma_late_disable*_1`).
     fn vram_dma_ff55_write(&mut self, value: u8) {
         let d = &mut self.vram_dma;
         d.len = value & 0x7F;
@@ -460,50 +674,40 @@ impl Interconnect {
             d.stopped = false;
             d.request = Request::General;
         }
-        if !self.cpu_halted {
-            self.vram_dma_take_edge();
-        }
     }
 
-    /// The edge latch: a rising `hblank AND level` requests a block. It is
-    /// clocked by the CPU and so frozen while the core clock is gated.
-    fn vram_dma_take_edge(&mut self) {
-        let d = &mut self.vram_dma;
-        let up = d.hblank && d.level;
-        if up && !d.seen {
-            d.request = Request::Block;
-        }
-        d.seen = up;
-    }
-
-    /// The HBlank level at this M-cycle's sample: high while the LCD is off;
-    /// with it on, on lines 0-143 from one dot before the pixel pipe's end to
-    /// the last sample a whole M-cycle before the line ends.
+    /// The HBlank level at this M-cycle's tick: high while the LCD is off;
+    /// with it on, on lines 0-143 from the pixel pipe's end to the next
+    /// line's first dot, a tick there included.
     ///
-    /// The rise, on a bare line `p (256, 257] + SCX&7` single speed and
-    /// `(255, 256] + SCX&7` double (the PPU's pipe end is one dot later at both
-    /// speeds), is bracketed by mealybug `dma/hdma_timing-C` sub-tests 14 / 6
-    /// (SCX 2 / 1, single speed: the fetch sampled at 258 is not / is served)
-    /// and 38 / 30 (double speed, 257), and by `hdma_start_scx5_{1,2}`,
-    /// `hdma_start_scx5_ds_{1,2}`. On a line that objects lengthen it follows
-    /// the pipe end, not the mode-0 interrupt rise that leads it there by
-    /// three dots: oracle only (the AGB fuzz program `io_seed3` of
-    /// `tests/oracle.rs`); an `hdma_start`-style ladder on an object line would
-    /// settle it.
+    /// The rise, on a bare line at the tick on dot `255 + SCX&7` at both
+    /// speeds (the read sample `p (256, 257] + SCX&7` single speed and
+    /// `(255, 256] + SCX&7` double), is bracketed by mealybug
+    /// `dma/hdma_timing-C` sub-tests 14 / 6 (SCX 2 / 1, single speed: the
+    /// fetch sampled at 258, ticking on dot 256, is not / is served) and 38 /
+    /// 30 (double speed, 257), and by `hdma_start_scx5_{1,2}`,
+    /// `hdma_start_scx5_ds_{1,2}`, `hdma_late_m3halt_m2unhalt_scx{1,2}_{1,2}`.
+    /// On a line that objects lengthen it follows the pipe end, not the mode-0
+    /// interrupt rise that leads it there by three dots: oracle only (the AGB
+    /// fuzz program `io_seed3` of `tests/oracle.rs`); an `hdma_start`-style
+    /// ladder on an object line would settle it.
     ///
-    /// The end is the last sample `p = 454` single speed, `455` double:
-    /// `hdma_late_enable_1` (454) and `_lcdoffset3_1` (451) arm in time,
-    /// `_lcdoffset3_2` (455) and `_2` do not; `hdma_late_enable_ds_1` (455) and
-    /// `_ds_lcdoffset1_1` (454) in time, `_ds_lcdoffset1_2` (456) and `_ds_2`
-    /// not. No level in VBlank: `hdma_start_ly0_{1,2}` armed on line 153 are
-    /// served on line 0.
-    fn vram_dma_level_now(&self) -> bool {
+    /// The fall is one dot into the next line, at both speeds: a tick on its
+    /// dot 0 sees the level, one on dot 1 does not. Writes: the arm sampled at
+    /// `p = 454` single speed commits on dot 0 (`hdma_late_enable_1`), the one
+    /// sampled at 455 on dot 1 (`_lcdoffset3_2`); double speed
+    /// `hdma_late_enable_ds_lcdoffset1_{1,2}` (sampled 454 / 456). HALT's
+    /// prefetch: `hdma_late_m0halt_{1,2}` (dots 0 / 4), `_lcdoffset3_{1,2}`
+    /// (453 / 1), `_ds_lcdoffset1_{1,2}` (455 / 1). No level in VBlank:
+    /// `hdma_start_ly0_{1,2}` armed on line 153 are served on line 0.
+    pub(super) fn vram_dma_level_now(&self) -> bool {
         if !self.ppu.lcd_enabled() {
             return true;
         }
         let (line, dot) = self.ppu.scan_pos();
-        let line_len = if self.ppu.glitch_active() { 452 } else { 456 };
-        let mcycle = if self.double_speed { 2 } else { 4 };
-        line <= 143 && self.ppu.pipe_ends_within_a_dot() && dot + mcycle <= line_len
+        if dot == 0 {
+            return (1..=144).contains(&line);
+        }
+        line <= 143 && self.ppu.pipe_ends_within_a_dot()
     }
 }

@@ -144,6 +144,9 @@ mod boot;
 #[path = "interconnect_tests/hdma.rs"]
 mod hdma;
 
+#[path = "interconnect_tests/hdma_halt_stop.rs"]
+mod hdma_halt_stop;
+
 #[path = "interconnect_tests/irq.rs"]
 mod irq;
 

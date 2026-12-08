@@ -222,11 +222,12 @@ impl Interconnect {
         // clock — with the read + internal cycles that totals 0x8001
         // M-cycles (0x20000 + 4 counted at 4 per M-cycle at either speed) —
         // while PPU/APU/timer run on. IE & IF != 0 ends it early, exactly like
-        // halt mode (the pause *is* a halt). The 0x20008 countdown runs on
-        // CPU T-cycles at the new speed, so it doubles in dots when leaving
-        // double speed too; with a 5-T PPU freeze it lands the next fetch on
-        // the same M-cycle-start instant as this pause does — leaving, with
-        // the k = 2 advance below.
+        // halt mode (the pause *is* a halt), though not before a VRAM DMA
+        // block it carries has run (`vram_dma_pause_copying`). The 0x20008
+        // countdown runs on CPU T-cycles at the new speed, so it doubles in
+        // dots when leaving double speed too; with a 5-T PPU freeze it lands
+        // the next fetch on the same M-cycle-start instant as this pause does
+        // — leaving, with the k = 2 advance below.
         let dots_per_m: u64 = if self.double_speed { 2 } else { 4 };
         let target = self.cycles + 0x7FFF * dots_per_m;
         // A negative advance is the PPU standing still at the start of the
@@ -235,7 +236,9 @@ impl Interconnect {
         // pending is not modelled.
         let derived_k = self.ppu.derived_switch_hd(entering_ds);
         let mut hold = derived_k.map_or(0, |k| k.min(0).unsigned_abs());
-        while self.cycles < target && self.intf & self.ie & IF_MASK == 0 {
+        while self.cycles < target
+            && (self.intf & self.ie & IF_MASK == 0 || self.vram_dma_pause_copying())
+        {
             self.tick_machine_ppu_held(hold);
             hold = 0;
         }
