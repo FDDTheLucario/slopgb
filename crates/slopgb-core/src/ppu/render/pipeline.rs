@@ -291,18 +291,32 @@ impl Ppu {
     ///   `scx_during_m3/scx_0363c0/scx_during_m3_{4,5}` [dmg08]: SCX 3 →
     ///   `$63` landing on dot 95 reaches the tile at x 5-12, one on 96 does
     ///   not; `scx_0060c0/scx_during_m3_{2,3}` the same for the first tile.
+    ///   The first tile's plane reads take SCY from there too: its three
+    ///   reads are two dots apart on the hardware's steps, the low and high
+    ///   ones two and four dots after its map read (an SCY write sampled at
+    ///   `p` = 94 lands after the high read; oracle only, fuzz ROM
+    ///   `sgb_fuzz_31321` line 7: the live SCY gave that tile's high plane
+    ///   the new fine row).
+    ///
+    /// The hardware reads the line's first tile's map entry with `H` at 0
+    /// (a CGB on dot 89, whatever `SCX & 7`; the DMG on 90, where `H` is 1
+    /// only after a match of 0, which carries nothing), so its column is
+    /// SCX's tile whatever the X counter says on this fetcher's later step.
+    /// Oracle only: `scx_during_m3/scx_0761c0/scx_during_m3_3` with the `$61`
+    /// rewrite patched to `$62` [dmg] (the hunt matches 2 on dot 91).
     pub(super) fn fetch_samples(&mut self) -> FetchSamples {
         let lcdc = self.eff.render_lcdc;
         let now = (self.eff.scx, self.eff.scy);
         let phase = self.render.phase;
-        let h = self.x_counter();
         let first_tile = !self.render.first_discard && self.render.fetch_x == 0;
+        let line_first_tile = first_tile && self.render.lx == 0;
+        let h = if line_first_tile { 0 } else { self.x_counter() };
         let smp = &mut self.render.sampling;
         let back = smp.back;
         smp.back = [now, back[0], back[1]];
         if !self.model.is_cgb() {
             let (map_scx, map_scy) = if h < 8 { back[2] } else { now };
-            let scy = if phase == FetchPhase::TileNo {
+            let scy = if phase == FetchPhase::TileNo || line_first_tile {
                 map_scy
             } else {
                 now.1
@@ -349,9 +363,15 @@ impl Ppu {
     /// behind the comparator's count shifts the first tile out whole and
     /// holds the map column back one; `scx_0761c0/scx_during_m3_*` [dmg08]
     /// the same at the line's end.
+    ///
+    /// A write that makes the hunt miss its first round holds `H` at 0
+    /// through the next tile's fetch, so that fetch reads SCX's tile again,
+    /// not the column counter's next one (oracle only: fuzz ROM
+    /// `sgb_fuzz_22826` line 7, SCX `$FE` → `$9D` sampled at `p` = 94; no
+    /// gambatte miss rung re-matches after that fetch's read).
     fn bg_map_col(&self, scx: u8, h: u16) -> u8 {
         let r = &self.render;
-        if r.scx_write_dot == 0 || !r.scroll.locked {
+        if r.scx_write_dot == 0 {
             (scx >> 3).wrapping_add(r.fetch_x) & 31
         } else {
             ((h + u16::from(scx)) >> 3) as u8 & 31

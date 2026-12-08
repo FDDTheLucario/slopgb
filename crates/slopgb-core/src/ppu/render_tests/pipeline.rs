@@ -99,6 +99,76 @@ fn cgb_first_tile_takes_scx_two_dots_before_its_step() {
     assert_eq!(shade_x0(90), CGB_WHITE, "landing on 90: column 0");
 }
 
+/// DMG: the line's first tile reads its planes, like its map entry, on the
+/// hardware's steps two dots ahead of this fetcher's, so SCY for each plane
+/// is taken from three advances back. Tile 0 is white on row 3 and black on
+/// row 4; SCY 0 → 1 moves line 3 between them. Landing on dot 95 (sampled at
+/// `p` = 94) misses all three reads: white. Landing on 91 (`p` = 90) reaches
+/// both planes: black. The live SCY gave the high plane alone the new row
+/// (dark). Oracle only: fuzz ROM `sgb_fuzz_31321`, frame 47, line 7.
+#[test]
+fn dmg_first_tile_planes_take_scy_with_its_map_read() {
+    let shade_x0 = |land: u16| {
+        let mut p = dmg_on(0x91);
+        set_tile_row(&mut p, 0, 0, 4, 0xFF, 0xFF);
+        run_to(&mut p, 3, land - 1);
+        p.eff.scy = 1;
+        finish_line(&mut p);
+        px(&p, 3, 0)
+    };
+    assert_eq!(shade_x0(95), WHITE, "landing on 95: old row on both planes");
+    assert_eq!(shade_x0(91), BLACK, "landing on 91: new row on both planes");
+}
+
+/// SCX 6 → 5 landing on dot 95 misses the compares of 5 and 6, so the hunt
+/// matches value 5 a tile period later, on dot 102. The fetch read before
+/// that (the tile at x 0-2) is made with `H` still 0: the adder gives SCX's
+/// own tile, column 0 (white), not the column counter's next one, column 1
+/// (black), which shows from x 3. Oracle only: fuzz ROMs `sgb_fuzz_22826`
+/// (frame 54, line 7) and `sgb_fuzz_30474`; probes `scx_during_m3/
+/// scx_0761c0/scx_during_m3_4` with the `$61` rewrite patched to `$62`-`$65`
+/// on `dmg` and `cgb`.
+#[test]
+fn fetch_during_a_missed_hunt_reads_scx_own_tile() {
+    for model in [Model::Dmg, Model::Cgb] {
+        let mut p = if model == Model::Dmg {
+            dmg_on(0x91)
+        } else {
+            cgb_on(0x91)
+        };
+        set_tile_row(&mut p, 0, 1, 3, 0xFF, 0xFF);
+        set_map(&mut p, 0x1800, 0, 1, 1);
+        p.write(0xFF43, 6);
+        run_to(&mut p, 3, 94);
+        p.render.scx_write_dot = p.dot;
+        p.eff.scx = 5;
+        finish_line(&mut p);
+        assert_eq!(p.fine_scroll_value(), 5, "{model:?}: matched value");
+        assert_eq!(px(&p, 3, 0), WHITE, "{model:?}: x 0, column 0");
+        assert_eq!(px(&p, 3, 3), BLACK, "{model:?}: x 3, column 1");
+    }
+}
+
+/// DMG: SCX 7 → `$62` landing on dot 91 is matched by the compare of 2 on
+/// that dot, ahead of this fetcher's read of the line's first tile (dot 92).
+/// The hardware reads that tile two dots earlier, with `H` still 0, so the
+/// adder gives column 0 (SCX 7's tile, white at x 0), not `(1 + 7) >> 3` =
+/// column 1 (black). Oracle only: probe `scx_during_m3/scx_0761c0/
+/// scx_during_m3_3` with the `$61` rewrite patched to `$62` [dmg].
+#[test]
+fn dmg_first_tile_column_takes_h_zero() {
+    let mut p = dmg_on(0x91);
+    set_tile_row(&mut p, 0, 1, 3, 0xFF, 0xFF);
+    set_map(&mut p, 0x1800, 0, 1, 1);
+    p.write(0xFF43, 7);
+    run_to(&mut p, 3, 90);
+    p.render.scx_write_dot = p.dot;
+    p.eff.scx = 0x62;
+    finish_line(&mut p);
+    assert_eq!(p.fine_scroll_value(), 2, "matched value");
+    assert_eq!(px(&p, 3, 0), WHITE, "x 0: column 0");
+}
+
 /// `objects` objects at OAM X 13 on line 3 (no alignment wait: the fetches
 /// proper run six dots each from dot 102), LCDC.1 cleared through the
 /// pipeline view so that the object side takes it

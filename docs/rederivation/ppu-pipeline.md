@@ -657,6 +657,41 @@ fixture's exact length and summary. Conversion rules:
 docs/ui-state/save-states-and-link.md.
 
 
+### Fix: scroll writes across the line's first tile (2026-12-08)
+
+A packet fuzzer found nine ROMs (`~/.cache/slopgb-evidence/fuzz-repro/ppu-scroll/`)
+whose picture differed from the oracle on the one line where an SCY or SCX
+write is sampled at `p` = 94 (STAT mode 3): all nine on `dmg`, and on
+`sgb`/`sgb2` five in the frame and four only in the SGB view. No gbtr row has
+that instant. The fetcher's second prefill fetch (the line's first displayed
+tile) runs two dots after the hardware's (M3: steps from `R` = 89), and three
+of its inputs did not follow that; a fourth case is a fetch made during a
+missed hunt.
+
+| rule | before | now | pinned by |
+|---|---|---|---|
+| DMG: the first tile's plane reads take SCY from the same three advances back as its map read | live SCY | as the map read | oracle only: `sgb_fuzz_{7877,12399,16292,18890,23374,26777,31321}`. SCY written at 94 lands after the high read (cut-off `R + 4` = 93); the live value gave the high plane the new fine row |
+| The first tile's map column takes `H` = 0 (the CGB reads it on `R` = 89, where `H` is 0 for every `s`; the DMG on 90, where `H` is 1 only for `s` = 0, which carries nothing into the column) | `H` as this fetcher's late step saw it, once the hunt had matched | `(0 + SCX) >> 3` | oracle only: probes `scx_0761c0/scx_during_m3_{2,3}` patched to `$62` (below) |
+| A fetch made while the hunt has not matched takes `H` = 0 (M4: the gate holds `H`; M2: the adder) | the column counter, `(SCX >> 3) + fetch_x` | `(0 + SCX) >> 3` | oracle only: `sgb_fuzz_{22826,30474}` (SCX `$FE` → `$9D` at 94 misses the value-6 compare and matches 5 on dot 102, after the next fetch's read on 98); probes below |
+
+Probes: `scx_during_m3/scx_0761c0/*` with the handler's `$61` patched to
+`$62`-`$66` (byte `$1002`), so that a miss re-matches after the third fetch's
+read: 100 (ROM, model) runs, the six single-speed ROMs on `dmg` and `cgb`, the
+eight double-speed ones on `cgb`. 26 differed from the oracle before, 10 now,
+all of them the open case below. Gambatte's own miss rungs (`scx_0360c0`,
+`scx_0761c0`: values 0 and 1) re-match on or before that read, so no row
+reached either `H` = 0 rule. Unit tests: `dmg_first_tile_planes_take_scy_with_its_map_read`,
+`dmg_first_tile_column_takes_h_zero`, `fetch_during_a_missed_hunt_reads_scx_own_tile`
+(`crates/slopgb-core/src/ppu/render_tests/pipeline.rs`).
+
+Still open (pre-existing, no row): CGB double speed, an SCX write landing on
+the dot after the hunt matched value 7 (`scx_0761c0/scx_during_m3_ds_6`
+patched to `$62`-`$66`, lines 1-143; `_ds_5` the same on line 0). The oracle
+draws one picture for `$61` and another for all of `$62`-`$66`; the adder
+(`H` = 1 at the next read) gives the same column for all six, and no uniform
+column offset (`H` + 0..7) draws the oracle's line. A double-speed
+`scx_0761c0` capture with `$62` would settle it.
+
 **Oracle only, added by the audit (2026-12-08):** the DMG third-fetch-dot
 LCDC.1 rule is a predicate chosen against the oracle, with no mechanism,
 until a capture settles it; only the first object at a position aborts, and
