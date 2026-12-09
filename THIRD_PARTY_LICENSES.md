@@ -1,17 +1,8 @@
 # Third-party licenses & attributions
 
-Almost nothing in an accurate Game Boy emulator is discovered alone. The
-hardware's undocumented corners — the dot the STAT flag really flips on, what a
-mid-scanline SCX write does to the fetcher, which DMA cycle steals the bus —
-were mapped over two decades by people who then gave the results away. slopgb is
-downstream of that work in every sense, and this file records the debt: the
-licenses it is obliged to reproduce, and the projects it leaned on even where no
-license compels a word.
-
-No third-party source file, ROM image or asset is vendored here, and no code
-ported from another emulator remains: every subsystem that was ported has been
-re-derived in a clean room (docs/rederivation/). Test ROMs are fetched
-separately by `test-roms/download.sh`.
+This file lists the licences slopgb must reproduce and the work it was built
+from. No third-party source file, ROM image or asset is vendored here. Test
+ROMs are fetched separately by `test-roms/download.sh`.
 
 slopgb is licensed under the MIT License (see [`LICENSE`](LICENSE)). Releases
 before the relicensing commit were GPL-2.0-only and stay so. The MIT grant
@@ -21,77 +12,7 @@ they were made).
 
 ---
 
-## Code this project is built from
-
-### SameBoy — Lior Halphon
-
-Earlier versions of slopgb ported several subsystems from SameBoy
-(`Core/apu.c`, `Core/display.c`, `Core/sm83_cpu.c`, `Core/sgb.c`). All of
-them have since been re-derived in a clean room and merged: the APU, the STAT
-engine, PPU pipeline and window, the interrupt / HALT / STOP engine, boot and
-power-on data, and the SGB HLE (`docs/rederivation/`). SameBoy remains a
-cross-check for verdicts, and tests and comments name its behaviour as a
-comparison. Its notice is kept below because releases before the rederivation
-contain ported code.
-
-SameBoy's Core is under the Expat License, which asks that its copyright and
-permission notice travel with the work:
-
-> Copyright (c) 2015-2026 Lior Halphon
->
-> Permission is hereby granted, free of charge, to any person obtaining a copy
-> of this software and associated documentation files (the "Software"), to deal
-> in the Software without restriction, including without limitation the rights
-> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-> copies of the Software, and to permit persons to whom the Software is
-> furnished to do so, subject to the following conditions:
->
-> The above copyright notice and this permission notice shall be included in all
-> copies or substantial portions of the Software.
->
-> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-> SOFTWARE.
-
-<https://github.com/LIJI32/SameBoy> — Expat/MIT. SameBoy's `iOS/` and
-`HexFiend/` directories carry additional terms; only Core files are ported here,
-and those are under the grant above.
-
-### gambatte — Sindre Aamås
-
-The HDMA and OAM-DMA engine, the STAT interrupt and mode-event model, the
-interrupt acknowledge / HALT / STOP engine and several corners of the PPU fetch
-and window machinery were written with gambatte's source open. Each of those
-has since been re-derived in a clean room from hardware evidence and the
-oracle's observable behaviour, and merged (plans and audits in
-`docs/rederivation/`); no gambatte-derived emulator code is known to remain on
-`rederive`, apart from the colour-conversion formulae the test harness uses as
-data. The history keeps the old code.
-
-gambatte is under the GNU General Public License, version 2. That is why
-releases before the relicensing commit are GPL-2.0-only; nothing derived from
-it remains for the MIT licence to conflict with.
-
-<https://github.com/sinamas/gambatte> — GPL-2.0. Its test ROMs are run through a
-harness written here against the documented `testrunner.cpp` protocol; no
-gambatte source files are vendored.
-
-### snes_spc and bsnes: no longer used
-
-The S-DSP (`crates/slopgb-snes-apu/src/dsp/`), the SPC700 corner opcodes (ADDW,
-SUBW, DIV, DAA, DAS, BRK) and the BRR/ADSR codec in `crates/slopgb-sf2` were
-rewritten on 2026-12-07 in an enforced clean room, from documents (fullsnes,
-anomie's S-DSP document), measured oracle behaviour and the SingleStepTests
-vectors. No code of Shay Green's `snes_spc` (LGPL-2.1-or-later) or of bsnes or
-higan (GPL-3.0-or-later) remains; no source file carries their notices. The
-audit and the clean-room records are in
-[snes-audio](docs/rederivation/snes-audio.md).
-
-### The SPC700 boot program and the N-SPC tables
+## The SPC700 boot program and the N-SPC tables
 
 - `ipl_rom` in `crates/slopgb-snes-apu/src/spc700/ram.rs` is the 64-byte boot
   program of the SNES sound CPU, mapped at `$FFC0-$FFFF`. It was written in a
@@ -112,17 +33,14 @@ audit and the clean-room records are in
 
 ## Reference implementations and documentation
 
-These shaped the emulator without a line of their code reaching it. No license
-requires their mention. They are here because the project would not exist
-without them.
+No licence requires these to be named; they are the documentation and test
+material the emulator was built from.
 
-- **mooneye-gb** and the **mooneye-test-suite** — Joonas Javanainen (Gekkio).
-  The test suite is the acceptance bar this core is held to; the emulator
-  (GPLv3) informed methodology only. <https://github.com/Gekkio/mooneye-gb>
-- **Game Boy: Complete Technical Reference** — Gekkio. Where the CPU and MBC
-  timing questions get settled. <https://github.com/Gekkio/gb-ctr>
-- **Pan Docs** — the gbdev community. The first place to look, for twenty years
-  and counting. <https://gbdev.io/pandocs/>
+- **mooneye-test-suite**: Joonas Javanainen (Gekkio). The test suite this
+  core is held to. <https://github.com/Gekkio/mooneye-test-suite>
+- **Game Boy: Complete Technical Reference**: Gekkio. CPU and MBC timing.
+  <https://github.com/Gekkio/gb-ctr>
+- **Pan Docs**: the gbdev community. <https://gbdev.io/pandocs/>
 - **fullsnes** — Martin Korth (nocash), and **anomie's** S-DSP and SPC700
   documents: the SNES audio chips' register maps, BRR, envelope and echo
   behaviour. <https://problemkaputt.de/fullsnes.htm>
@@ -133,8 +51,7 @@ without them.
   functional tribute, rebuilt from screenshots; none of bgb's code or artwork is
   used. <https://bgb.bircd.org/>
 
-The test ROMs are their own act of generosity — each one is somebody's afternoon
-spent proving what the hardware does. Run here, never redistributed:
+The test ROMs, run here and never redistributed:
 mooneye-test-suite (Gekkio) and game-boy-test-roms (Christoph Sprenger), the
 latter collecting work by blargg (Shay Green), mealybug-tearoom-tests and
 dmg-acid2 (Matt Currie), SameSuite (Lior Halphon), AGE (Christoph Sprenger),

@@ -39,10 +39,8 @@ Measured on the current tree:
 No test ROM is special-cased. Timing rules come from hardware evidence: Pan
 Docs, gbctr, the DMG die schematic, test-ROM sources and hardware captures.
 
-Earlier versions ported some subsystems from SameBoy and gambatte. All of them
-have been re-derived in a clean room since, and no code from another emulator
-remains. How each one was done, and what each still leaves open, is in
-[`docs/rederivation/`](docs/rederivation/).
+How each subsystem was derived, and what each still leaves open, is recorded
+in [`docs/rederivation/`](docs/rederivation/).
 
 ## Frontend
 
