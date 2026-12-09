@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Voice stages against the specification: the envelope table (fullsnes

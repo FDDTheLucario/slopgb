@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Richard Moch
 #
 # Regenerate the historical save-state fixtures: for each `label commit models`
@@ -77,7 +77,7 @@ members = ["crates/slopgb-core"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
-license = "GPL-2.0-only"
+license = "MIT"
 repository = "https://github.com/FDDTheLucario/slopgb"
 
 [workspace.lints.rust]

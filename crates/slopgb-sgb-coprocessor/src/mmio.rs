@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Routing for the guest's captured SNES MMIO writes: the batched pure-PPU

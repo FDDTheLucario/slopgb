@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! MSU-1 streaming-audio coprocessor, as a slopgb tier-3 wasm plugin.

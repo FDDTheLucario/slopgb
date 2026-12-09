@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! PPU register read/write dispatch (FF40-FF4B) + LCDC.7 enable/disable. The

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `render_tests` — DMG-family mid-mode-3 LCDC writes as the pixel pipeline

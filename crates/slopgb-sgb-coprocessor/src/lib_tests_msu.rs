@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! The MSU-1 seam: with `msu1.wasm` attached and a `.pcm` pack, a game reaches

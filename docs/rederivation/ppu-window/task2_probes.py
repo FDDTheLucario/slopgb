@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: MIT
 """Oracle probes for ppu-window analysis task 2.
 
 Builds small ROMs with rgbasm / rgblink into $TMPDIR (or the directory given as

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! MMM01 (types $0B-$0D): the multicart mapper (Pan Docs "MMM01", which

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Tagged constants: `BTN_*` (`0x100 + n`), CPU registers (`0x200 + n`) and

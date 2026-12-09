@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Mid-line rendering-register writes, double speed first (docs/hardware-state/line-start-timeline.md, "Render-register

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! VRAM capture for the MCP `vram` tool: builds a plain XRGB8888 bitmap for one

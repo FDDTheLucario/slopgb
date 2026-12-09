@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Coprocessor plugin wrapping the SNES SPC700 (S-SMP) + S-DSP audio subsystem

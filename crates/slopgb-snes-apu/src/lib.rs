@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! SNES-side audio subsystem for the Super Game Boy: the [`spc700`] S-SMP CPU

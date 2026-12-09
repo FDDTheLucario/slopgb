@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! slopgb-core: cycle-accurate Game Boy (DMG) and Game Boy Color (CGB) emulator core.

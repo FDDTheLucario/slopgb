@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `gb:set_rtc(epoch)`. `slopgb-core`'s MBC3 RTC is already purely

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Pure decoders over the raw VRAM/OAM bytes ([`crate::GameBoy::vram`] /

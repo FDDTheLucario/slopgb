@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Serial **Link cable** over TCP in the BGB link protocol 1.4 (`bgb.rs`), so

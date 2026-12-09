@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! CGB single-speed dispatch/IRQ web pins: ROM rows where a FF41 STAT /

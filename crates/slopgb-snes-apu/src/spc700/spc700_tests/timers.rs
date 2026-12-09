@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Timer tests: the 8 kHz (T0/T1) and 64 kHz (T2) dividers, the 4-bit

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Richard Moch
 #
 # cleanroom.sh <plan> <role> [<prep-branch>]

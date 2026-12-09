@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Richard Moch
 # Fetch the SingleStepTests 65816 processor-test vectors into
 # test-roms/65816-tests/v1/ (gitignored — NEVER commit these, they are ~2 GB).

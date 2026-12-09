@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! APU: 2 pulse channels, wave, noise (FF10-FF3F). Channels 1, 2 and 4, the
