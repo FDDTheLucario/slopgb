@@ -1,0 +1,32 @@
+# Voices stopped by an end-without-loop block in sustain (V0), attack under GAIN (V1) and decay (V2); V3 released first; a key-off after the stop.
+stream state-sustain-stop 200
+reg 0 6c 20    # FLG: unmuted, echo writes off
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 0003000340034003    # entry 0: three blocks, End+Mute; entry 1: one block, End+Mute
+ram 0 0300 b07654321076543210b089abcdef89abcdefb11234567812345678
+ram 0 0340 b17777777777777777
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 03 10    # V0 pitch $1000
+reg 0 05 8f    # V0 ADSR1: attack 15, decay 0
+reg 0 06 e0    # V0 ADSR2: SL 7 (sustain after one decay step), SR 0
+reg 0 10 40    # V1 VOLL
+reg 0 11 40    # V1 VOLR
+reg 0 13 10    # V1 pitch $1000
+reg 0 17 7f    # V1 GAIN direct $7F (ADSR off)
+reg 0 20 40    # V2 VOLL
+reg 0 21 40    # V2 VOLR
+reg 0 23 10    # V2 pitch $1000
+reg 0 24 01    # V2 SRCN 1
+reg 0 25 8f    # V2 ADSR1: attack 15, decay 0
+reg 0 26 00    # V2 ADSR2: SL 0, SR 0
+reg 0 30 40    # V3 VOLL
+reg 0 31 40    # V3 VOLR
+reg 0 33 10    # V3 pitch $1000
+reg 0 35 8f    # V3 ADSR1
+reg 0 36 e0    # V3 ADSR2
+reg 10 4c 0f   # KON V0-V3
+reg 20 5c 08   # KOF V3 before its end block
+reg 120 5c 09  # KOF V0 after its stop

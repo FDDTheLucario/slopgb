@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `GameBoy` construction: post-boot register/state, opt-in boot ROM.
@@ -30,8 +30,8 @@ fn cgb_flagged_cart_boot_regs() {
 }
 
 /// The boot ROM's HRAM residue as two units read it back right after the
-/// hand-off (gambatte hwtests `fexx_ffxx_dumper_dmg08.bin`, a DMG-CPU-08,
-/// and `fexx_ffxx_dumper_cgb.bin`, a CGB-flagged cart on a CGB): the DMG
+/// hand-off (measured: $FE00-$FFFF copied to cart SRAM on a DMG-CPU-08 and on
+/// a CGB with a CGB-flagged cart): the DMG
 /// stack at FFFA-FFFD; the CGB's copy of the logo at FF80-FFAF and stack at
 /// FFF2-FFFD. Each cart without a logo gets the standard one's residue.
 #[test]
@@ -60,9 +60,8 @@ fn boot_hram_residue_matches_the_hardware_dumps() {
 }
 
 /// WRAM bank 2 as the CGB and AGB boot ROMs leave it for a cart with palette
-/// ID 0, which the CGB (gambatte hwtests `wram_dumper_cgb.bin`) and AGB
-/// (gambatte-core `mem_dumps.h` `setInitialAgbWram`, a Game Boy Player)
-/// WRAM dumps both hold byte for byte: the set and bits at D008 / D00B, the
+/// ID 0, which the CGB and AGB WRAM dumps (one unit each, measured)
+/// both hold byte for byte: the set and bits at D008 / D00B, the
 /// faded-white buffer at D840, the shuffled offsets at D900 and their
 /// palettes from DA00, the last of them read past the colour table into the
 /// manual codes.

@@ -1,0 +1,23 @@
+# Echo: a 32-sample burst through a 512-sample delay (EDL 1), FIR0 only, feedback $40, EVOL $7F/$60.
+stream echo 1600
+reg 0 6c 00    # FLG: unmuted, echo writes on
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003
+ram 0 0300 a0024676420eca9acea1024676420eca9ace    # two triangle blocks, the last End+Mute
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 10    # V0 PITCHH: pitch $1000
+reg 0 04 00    # V0 SRCN
+reg 0 05 00    # V0 ADSR1
+reg 0 07 7f    # V0 GAIN
+reg 0 4d 01    # EON V0
+reg 0 6d 80    # ESA $8000
+reg 0 7d 01    # EDL 1: 2 KiB, 512 samples
+reg 0 0f 7f    # FIR0 $7F, the others 0
+reg 0 0d 40    # EFB $40
+reg 0 2c 7f    # EVOLL
+reg 0 3c 60    # EVOLR
+reg 0 4c 01    # KON V0

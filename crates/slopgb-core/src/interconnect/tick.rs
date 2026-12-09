@@ -1,45 +1,17 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Per-M-cycle machine advance (the clock-master step) + the HALT/STOP core-clock gate. docs/ARCHITECTURE.md §Timing.
 
 use super::*;
 
-/// IF bit 0 (VBlank).
-const IF_VBLANK_BIT: u8 = 0x01;
-
 impl Interconnect {
-    /// This M-cycle's dispatch-ack timer/serial squash mask: `ack_squash_mask
-    /// & 0x0C` while the sync-ahead window is open (stepping its countdown),
-    /// else 0. Consumed once per `tick_machine` (see the `ack_squash_*` fields).
-    fn take_ack_squash_tick_mask(&mut self) -> u8 {
-        if self.ack_squash_ticks > 0 {
-            self.ack_squash_ticks -= 1;
-            self.ack_squash_mask & 0x0C
-        } else {
-            0
-        }
-    }
-
-    /// Clear the per-M-cycle accessibility/STAT edge stamps at the
-    /// M-cycle head (called by `tick_machine`).
-    fn reset_mcycle_edges(&mut self) {
-        self.hdma_trigger_edge = None;
-    }
-
     /// Advance the whole machine by one CPU M-cycle (docs/ARCHITECTURE.md
     /// §Timing: timer, OAM DMA engine, PPU dots, APU, serial, joypad; IF bits
-    /// OR-ed in as produced). VRAM DMA is *not* serviced here — it is driven
-    /// from the access sites in `Bus::read`/`write` (`service_vram_dma`), since
-    /// a block steals cycles around the CPU's own bus access.
+    /// OR-ed in as produced). VRAM DMA is *not* serviced here: `Bus::run_dma`
+    /// drives it (`service_vram_dma`), since a block steals cycles around
+    /// the CPU's own bus access.
     pub(super) fn tick_machine(&mut self) {
-        self.tick_machine_ppu_held(0);
-    }
-
-    /// [`Self::tick_machine`] with the PPU standing still for the cycle's
-    /// first `hold` half-dots (a speed switch's pause, see
-    /// `Ppu::derived_switch_hd`).
-    pub(super) fn tick_machine_ppu_held(&mut self, mut hold: u8) {
         let dots: u64 = if self.double_speed { 2 } else { 4 };
         self.cycles += dots;
         // Read-only diagnostic (GB-CPU-usage meter): the fraction of elapsed
@@ -48,233 +20,81 @@ impl Interconnect {
         if self.cpu_halted {
             self.halt_cycles += dots;
         }
-        // Dispatch-ack sync-ahead window for this tick (see `ack`):
-        // timer/serial sets produced by an in-window tick are consumed
-        // by the preceding ack instead of re-raising IF.
-        let tick_squash = self.take_ack_squash_tick_mask();
         let t = self.timer.tick();
-        // IF reads must see a second-half commit within its own cycle
-        // (mooneye tima_reload access sequences) — only the halt-exit
-        // sampling misses it, via the `if_late` mask.
-        let t_iff = t.iff & IF_MASK & !tick_squash;
-        self.intf |= t_iff;
-        self.if_late = if t.late { t_iff } else { 0 };
+        self.irq_fold_timer(t);
         self.oam_dma_tick();
-        self.reset_mcycle_edges();
+        self.vram_dma_mcycle_head();
         // Advance the M-cycle one CPU cc at a time (cc=1..=4), advancing the
         // PPU per 8-MHz half-dot (2 per dot SS, 1 DS) and folding on the
-        // dot-completing half. Each event edge is stamped with its dot's
-        // [`cc_eighth`]. `cycles` is bumped once above (`dots`), so no per-dot
-        // bump here.
+        // dot-completing half. `cycles` is bumped once above (`dots`), so no
+        // per-dot bump here.
         for cc in 1..=4u8 {
-            // Repay a WriteCpu-conflict engine write's borrowed dot: the
-            // previous `Bus::write` ticked cc-1's PPU dot ahead of its
-            // `write_no_tick` (SameBoy WriteCpu commits 1 T into the
-            // M-cycle), so skip it here to restore CPU/PPU phase.
-            // A borrowed dot is two of a double-speed M-cycle's four steps.
-            if self.eager_wr_borrow && (cc == 1 || (cc == 2 && self.double_speed)) {
-                self.eager_wr_borrow = cc == 1 && self.double_speed;
+            if self.irq_write_lead_repays(cc) {
                 continue;
             }
             let half_dots = if self.double_speed { 1 } else { 2 };
             for _ in 0..half_dots {
-                if hold > 0 {
-                    hold -= 1;
-                    continue;
-                }
                 let ppu_if = self.ppu.tick_half();
                 if self.ppu.dot_completed() {
                     self.fold_ppu_events(ppu_if, cc);
                 }
             }
         }
-        self.halt_exit_gate = self.halt_exit_gate.saturating_sub(1);
+        self.vram_dma_mcycle_tail();
         let div = self.timer.div_counter();
         self.apu.tick(div, self.double_speed);
-        self.intf |= self.serial.tick(div) & IF_MASK & !tick_squash;
+        let serial_if = self.serial.tick(div);
+        self.irq_fold_serial(serial_if);
         self.intf |= self.joypad.take_irq() & IF_MASK;
         // RTC wall time is dot time (2 dots per M-cycle in double speed).
         self.cart.tick_time(dots as u32);
         // The cartridge PHI pin runs at the CPU clock: one pulse per M-cycle
         // in either speed (Pan Docs "Game Boy Camera" timing).
         self.cart.tick_phi();
-        self.stop_div_reset_step();
+        self.irq_mcycle_end();
         self.trace_mcycle();
     }
 
-    /// Fold a completed PPU dot's IF bits, halt-late masks, accessibility/STAT
-    /// edge stamps and the HBlank-DMA level detector into the machine state for
-    /// cc `cc` (1..=4). `ppu_if` is the raw IF the PPU tick returned. Called by
-    /// the half-dot loop in `tick_machine` (once per completed PPU dot).
+    /// Fold a completed PPU dot's IF bits into IF ([`Self::irq_fold_ppu`]) and
+    /// run the VRAM DMA hooks for cc `cc` (1..=4). `ppu_if` is the raw IF the
+    /// PPU tick returned. Called by the half-dot loop in `tick_machine` (once
+    /// per completed PPU dot).
     pub(super) fn fold_ppu_events(&mut self, ppu_if: u8, cc: u8) {
-        {
-            // STAT/VBlank rises in the first 2 dots after the ack are
-            // consumed too (gambatte ackIrq lcd_.update(cc + 2); in
-            // double speed the window spans the whole tick — see `ack`).
-            let dot_squash = if self.ack_squash_dots > 0 {
-                self.ack_squash_dots -= 1;
-                self.ack_squash_mask & 0x03
-            } else {
-                0
-            };
-            self.intf |= ppu_if & IF_MASK & !dot_squash;
-            // The PPU's per-rise halt tags are one-shot: drain both
-            // whichever rule reads them.
-            let oam_late = self.ppu.take_stat_halt_late();
-            let m0_rise = self.ppu.take_m0_rise();
-            let second_half = obs_pre_edge(MID_PHASE, event_phase(EdgeKind::M0Rise, cc, 0));
-            if self.model.is_cgb() {
-                // A halted CGB wakes on a flag set a whole
-                // M-cycle before the dispatch sample, so no PPU rise inside
-                // this cycle wakes it, whatever its source and at either
-                // speed. Mode 0, single speed: `halt/m0int_m0stat_scx{2,3,4,
-                // 5}_{1,2,3}` wake at `p` = 262 / 266 / 266 / 266 where the
-                // running CPU dispatches at 258 / 262 / 262 / 262, and
-                // wilbertpol `hblank_ly_scx_timing-C` puts the handler's LY
-                // read one M-cycle later from SCX 3 and again from SCX 7
-                // (the rise at `p (255, 256] + SCX`). Double speed:
-                // `halt/m0int_m0stat_scx{2,3}_ds_{1,2}` wake at 259 / 261
-                // against 257 / 259. LYC (`p (3, 4]`): `halt/lycirq_m2stat_
-                // {1,2,3}`, and the halted waits of `dma/gdma_cycles_*` and
-                // `hdma_cycles*`. Mode 1 and VBlank: `halt/m1int_ly_{1,2,3}`
-                // wake at the `p = 10` sample. OAM (`p (1, 2]`):
-                // `halt/noime_m2irq_m0stat_{1,2}`.
-                self.if_late |= ppu_if & (IF_STAT_BIT | IF_VBLANK_BIT);
-            } else {
-                if oam_late {
-                    // Second-half STAT IF commit (line-start OAM pulses):
-                    // readable at once, but the halt-exit sampler misses it
-                    // for one cycle — the same shape as the timer's `if_late`
-                    // mask (gbmicrotest int_oam_* grids pin the law).
-                    self.if_late |= IF_STAT_BIT;
-                }
-                if m0_rise && second_half {
-                    // The mode-0 STAT rise's dot moves with SCX, sprites and
-                    // the window, so its half is decided here against the
-                    // CPU's M-cycle: a rise in the second half (PPU dots 3-4
-                    // within the cycle) is
-                    // readable at once and visible to the running CPU's
-                    // interrupt sample, yet missed by the halt-exit sampler
-                    // for one M-cycle. mooneye hblank_ly_scx_timing-GS and
-                    // the gbmicrotest int_hblank_halt_scx0-7 grid pin all
-                    // eight SCX phases between them.
-                    self.if_late |= IF_STAT_BIT;
-                }
-            }
-            // Dot-exact mode-0 entry: each visible line's hblank start
-            // requests one HBlank DMA block, serviced after the CPU's next
-            // opcode fetch or ahead of its next data read (gambatte video.cpp:
-            // memevent_hdma fires at predictedNextM0Time). The flag is suppressed while
-            // the core clock is gated (video.h EventTimes::flagHdmaReq:
-            // `if (!intreq_.halted())`) and while a block is copying (SameBoy
-            // GB_hdma_run ends every block with `hdma_on = false`, eating a
-            // trigger raised under it); the level detector keeps tracking so a
-            // wake never sees a stale edge.
-            let hb = self.ppu.hdma_trigger_level();
-            if hb
-                && !self.hdma_prev_hblank
-                && self.hdma_mode == HdmaMode::ArmedLcdOn
-                && !self.cpu_halted
-                // A HALT that did not hold still gates the
-                // trigger off for the M-cycle after its prefetch.
-                // `dma/hdma_late_if_and_ie_halt_{1,2}` execute HALT with
-                // IE & IF set and IME clear around the mode-0 start (SCX 1,
-                // `p (255, 256]`): with the prefetch sampling at 258 the
-                // block runs before the next instruction's read (`02`), with
-                // it sampling at 254 — the HBlank starting one M-cycle
-                // after it — the read still finds `00`.
-                && self.halt_exit_gate != 1
-                && !self.vram_dma_owns_bus
-            {
-                self.vram_dma_req = Some(VramDmaReq::Hblank);
-                // Stamp the trigger's sub-M-cycle position: a read in this
-                // same cycle samples before the block takes the bus, and a
-                // speed-switch STOP keeps a block its own cycle flagged.
-                self.hdma_trigger_edge = Some(event_phase(EdgeKind::HdmaTrigger, cc, 0));
-            }
-            self.hdma_prev_hblank = hb;
-        }
+        self.irq_fold_ppu(ppu_if, cc);
+        self.vram_dma_hblank_level(cc);
     }
 
-    /// Gate (true) or ungate (false) the OAM DMA controller's clock.
+    /// Gate (true) or ungate (false) the CPU core clock (HALT/STOP).
     ///
-    /// HALT/STOP switch off the CPU core clock that drives the OAM DMA
-    /// controller while the PPU keeps running, so a transfer in progress freezes
-    /// mid-byte: copied bytes stay, the in-flight byte never commits, the rest
-    /// of OAM keeps its old contents, and the PPU renders that mixture for as
-    /// long as the CPU sleeps. The frozen access (the OAM index about to be
-    /// replaced plus the in-flight source byte) is handed to the PPU, whose MGB
-    /// OAM scan sees glitched data derived from exactly those bytes; a freeze
-    /// during the setup
-    /// delay has none and hands over nothing. Hardware-verified by mooneye
-    /// madness/mgb_oam_dma_halt_sprites.s ("OAM DMA is in the middle of OAM
-    /// access (but not proceeding with it!)"); see `Ppu::set_oam_dma_freeze`.
-    /// The halted CPU performs no bus accesses, so no bus conflict is modelled.
+    /// The OAM DMA controller runs on that clock while the PPU keeps its
+    /// own, so a transfer in progress freezes; the frozen access
+    /// ([`Self::oam_dma_frozen_access`]) goes to the PPU, whose MGB OAM scan
+    /// shows a glitch derived from it (mooneye
+    /// madness/mgb_oam_dma_halt_sprites.s, hardware-verified;
+    /// `Ppu::set_oam_dma_freeze`).
     pub fn set_cpu_halted(&mut self, halted: bool) {
         if self.cpu_halted == halted {
             return;
         }
+        self.irq_halt_gate_changed(halted);
         if halted {
-            if !self.model.is_cgb() {
-                self.halt_entry_if = 0x80 | (self.intf & IF_MASK);
-            }
-            // gambatte Memory::halt: a flagged-but-unserviced block
-            // request is deferred (hdma_requested) and re-flagged at
-            // wake — HBlank DMA never proceeds while the core clock is
-            // gated; otherwise remember whether the hblank window was
-            // already active so the same hblank cannot retrigger at wake.
-            // The window trails the line wrap by two dots here
-            // ([`Ppu::hdma_period_halt`]).
-            self.halt_hdma = if self.vram_dma_req.take().is_some() {
-                HaltHdmaState::Requested
-            } else if self.hdma_mode == HdmaMode::ArmedLcdOn && self.ppu.hdma_period_halt() {
-                HaltHdmaState::High
-            } else {
-                HaltHdmaState::Low
-            };
+            self.vram_dma_halt_enter();
         }
         self.engage_halt_gate(halted);
         if !halted {
-            self.halt_entry_if = 0;
-            // The halt-mode wake restarts the OAM DMA controller's clock
-            // one M-cycle ahead of the CPU pipeline: a single catch-up
-            // cycle runs at the wake itself, before the CPU's first
-            // post-wake M-cycle (SameBoy sm83_cpu.c `GB_cpu_run` halt
-            // exit: `gb->dma_cycles = 4; GB_dma_run(gb)` on both the
-            // IME=0 resume and the dispatch path, while `GB_dma_run`
-            // returns early whenever `gb->halted`; hardware-pinned by
-            // gambatte oamdma/oamdmasrc80_halt_*_read8000 out81 and
-            // dma/hdma_transition_oamdma_2 out67, which read the
-            // in-flight source index after a wake). The speed-switch
-            // pause's gate release deliberately does NOT take this path:
-            // oamdma/oamdmasrcC0_speedchange_readC000 out11 pins the
-            // un-caught-up resume there (SameBoy's
-            // speed_switch_halt_countdown expiry likewise skips the
-            // catch-up). The conflict state left behind is unobservable —
-            // every CPU bus access ticks the machine, refreshing it,
-            // before the access.
-            self.oam_dma_tick();
-            // The catch-up byte commits at the wake itself (SameBoy's
-            // GB_dma_run writes within the call); no PPU dots run before
-            // the next machine cycle's head, so this is indistinguishable
-            // from the regular deferred commit to the scan.
-            self.oam_dma_commit_pending();
+            self.oam_dma_wake();
             self.vram_dma_unhalt(true);
-            self.halt_pc_held = false;
         }
     }
 
     /// The raw core-clock gate: freezes the OAM DMA controller and hands
     /// the frozen access to the PPU (see [`Self::set_cpu_halted`] for the
-    /// HBlank-DMA bookkeeping layered on top; `Interconnect::stop` drives
-    /// this directly because the speed-switch pause sequences the HDMA
-    /// state itself).
+    /// VRAM-DMA hooks layered on top; `Interconnect::stop` drives this
+    /// directly because the speed-switch pause sequences them itself).
     pub(super) fn engage_halt_gate(&mut self, halted: bool) {
         self.cpu_halted = halted;
         let freeze = if halted {
-            self.dma_run
-                .as_ref()
-                .map(|run| (run.idx, self.oam_dma_source_read(run.src, run.idx).0))
+            self.oam_dma_frozen_access()
         } else {
             None
         };

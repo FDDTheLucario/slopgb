@@ -1,0 +1,85 @@
+memory	capture	sha256_16	region	rule	statistic	bit	count	total	rate
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	file 0x2000-0x7FFF	six copies of D000-DFFF (SVBK ignored)	copies identical to 0x1000-0x1FFF	-	6	6	
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF	base = FF if A8^A11 else 00	stable bytes (A0^A8^A11=1) equal to base	-	4096	4096	1
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	0	95	2048	0.04639
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	1	93	2048	0.04541
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	2	90	2048	0.04395
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	3	73	2048	0.03564
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	4	92	2048	0.04492
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	5	65	2048	0.03174
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	6	74	2048	0.03613
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	7	65	2048	0.03174
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		rise 0->1 in 00-base noisy bytes (A0^A8^A11=0)	all	647	16384	0.03949
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	0	65	2048	0.03174
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	1	76	2048	0.03711
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	2	86	2048	0.04199
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	3	67	2048	0.03271
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	4	78	2048	0.03809
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	5	74	2048	0.03613
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	6	67	2048	0.03271
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	7	64	2048	0.03125
+DMG WRAM	wram_dumper_dmg08.bin	7e61bddb1ad17637	C000-DFFF		fall 1->0 in FF-base noisy bytes (A0^A8^A11=0)	all	577	16384	0.03522
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	file 0x2000-0x2FFF (D000-DFFF bank 2)	boot ROM work area, excluded	bytes equal to the oracle cgb post-boot image	-	4096	4096	1
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	banks 0,1,3-7	base = FF if A3==A11 else 00; inverted where A9=A10=A11=1 and A2..A0=010	bytes equal to base	-	26782	28672	
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	banks 0,1,3-7		fully inverted bytes against base	-	0	28672	
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	0	42	7168	0.00586
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	1	11	7168	0.00153
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	2	20	7168	0.00279
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	3	0	7168	0.00000
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	4	17	7168	0.00237
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	5	9	7168	0.00126
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	6	13	7168	0.00181
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	7	0	7168	0.00000
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		rise 0->1 in 00-base bytes	all	112	57344	0.00195
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	0	0	7168	0.00000
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	1	24	7168	0.00335
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	2	29	7168	0.00405
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	3	82	7168	0.01144
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	4	0	7168	0.00000
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	5	30	7168	0.00419
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	6	31	7168	0.00432
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	7	86	7168	0.01200
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=0		fall 1->0 in FF-base bytes	all	282	57344	0.00492
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	0	13	7168	0.00181
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	1	4	7168	0.00056
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	2	5	7168	0.00070
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	3	0	7168	0.00000
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	4	6	7168	0.00084
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	5	2	7168	0.00028
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	6	7	7168	0.00098
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	7	0	7168	0.00000
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		rise 0->1 in 00-base bytes	all	37	57344	0.00065
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	0	2	7168	0.00028
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	1	154	7168	0.02148
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	2	204	7168	0.02846
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	3	390	7168	0.05441
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	4	1	7168	0.00014
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	5	201	7168	0.02804
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	6	203	7168	0.02832
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	7	472	7168	0.06585
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	A11=1		fall 1->0 in FF-base bytes	all	1627	57344	0.02837
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	banks 0,1,3-7 pooled		rise 0->1 in 00-base bytes	all	149	114688	0.00130
+CGB WRAM	wram_dumper_cgb.bin	eec165301cc5cb0d	banks 0,1,3-7 pooled		fall 1->0 in FF-base bytes	all	1909	114688	0.01665
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	0	12	34	0.35294
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	1	11	34	0.32353
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	2	13	34	0.38235
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	3	9	34	0.26471
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	4	10	34	0.29412
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	5	7	34	0.20588
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	6	12	34	0.35294
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at even addresses	7	8	34	0.23529
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE		ones at even addresses	all	82	272	0.30147
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	0	20	33	0.60606
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	1	20	33	0.60606
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	2	24	33	0.72727
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	3	23	33	0.69697
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	4	26	33	0.78788
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	5	22	33	0.66667
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	6	24	33	0.72727
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE	residue FF80-FFAF (logo), FFF2-FFFD (stack) excluded	ones at odd addresses	7	22	33	0.66667
+CGB HRAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FFB0-FFF1,FFFE		ones at odd addresses	all	181	264	0.68561
+CGB OAM	fexx_ffxx_dumper_cgb.bin	59de574927da2536	FE00-FE9F	cleared by the boot ROM	bytes equal to 00	-	160	160	1
+DMG OAM	fexx_ffxx_dumper_dmg08.bin	1f0e7e3a9b26e3b8	FE00-FE9F	no address structure found	ones at even addresses	all	316	640	0.49375
+DMG OAM	fexx_ffxx_dumper_dmg08.bin	1f0e7e3a9b26e3b8	FE00-FE9F	no address structure found	ones at odd addresses	all	293	640	0.45781
+DMG HRAM	fexx_ffxx_dumper_dmg08.bin	1f0e7e3a9b26e3b8	FF80-FFF9,FFFE	stack residue FFFA-FFFD excluded; no address structure found	ones at even addresses	all	257	496	0.51815
+DMG HRAM	fexx_ffxx_dumper_dmg08.bin	1f0e7e3a9b26e3b8	FF80-FFF9,FFFE	stack residue FFFA-FFFD excluded; no address structure found	ones at odd addresses	all	258	488	0.52869

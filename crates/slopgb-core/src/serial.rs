@@ -1,57 +1,66 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
-//! Serial port (FF01 SB, FF02 SC). Timer/serial work package.
+//! Serial port (FF01 SB, FF02 SC), the harness output capture and the
+//! link-cable plumbing. No link cable peer: incoming bits read as 1
+//! (Pan Docs "Serial Data Transfer", Disconnects).
 //!
-//! The internal serial clock is derived from the DIV counter, so transfer
-//! timing depends on DIV phase (mooneye: `serial/boot_sclk_align-dmgABCmgb`;
-//! gambatte: `serial/`). No link cable peer: incoming bits read as 1.
-//!
-//! Clock model (SameBoy Core/timing.c `GB_serial_master_edge` +
-//! Core/memory.c `GB_IO_SC` case; gambatte-core memory.cpp SC write):
-//! every *falling edge of DIV counter bit 7* (bit 2 with the CGB fast-clock
-//! bit, SC bit 1) toggles an internal master flip-flop, and a bit is
-//! shifted when the flip-flop toggles to *low* — i.e. the shift clock is a
-//! divide-by-2 of the bit-7 edge stream: 8192 Hz (one shift per 512
-//! T-cycles), 262144 Hz fast. Crucially, **any SC write resets the
-//! flip-flop to low** (SameBoy forces a master edge when it is high), so
-//! the first bit of a transfer shifts on the *second* bit-7 falling edge
-//! after the SC write — gambatte's completion formula
-//! `cc - (cc - div_last_reset) % 0x100 + 0x200 * 8` (memory.cpp) is exactly
-//! this. The forced edge also shifts a bit of the *old* transfer when one
-//! was mid-flight (its counter was reset first, so it can never complete or
-//! raise IF). In CGB double speed the DIV counter itself runs twice as
-//! fast, yielding the documented 16384 Hz / 524288 Hz rates.
+//! The internal shift clock follows the DMG-CPU-B die trace (furrtek,
+//! DMG-CPU-Inside "SERIAL LINK" page): a toggle flip-flop (COTY) halves a
+//! DIV-counter tap and is held reset by every FF02 write; a mux picks it or
+//! the external clock pin by SC bit 0; SC bit 7 gates the result, which
+//! clocks the shift register and a bit counter whose carry clears SC bit 7
+//! and requests the interrupt. A bit shifts when the flip-flop goes high to
+//! low, so a transfer ends on the 16th falling edge of the tap after its
+//! start. The tap is DIV-counter bit 7 (8192 Hz shifts), and bit 2 in CGB
+//! mode with SC bit 1 set (262144 Hz; Pan Docs "Internal Clock"); the
+//! counter runs twice as fast in double speed, so both rates double there.
+//! The 16 edges are pinned by gambatte `serial/start_wait_read_if_{1,2}`
+//! (E0 / E8, IF read one M-cycle either side of the completion) on DMG and
+//! CGB, the double-speed `_ds` rows and mooneye `serial/boot_sclk_align`.
 
 use std::collections::VecDeque;
-
-/// Cap on the harness output buffer: a frontend that never calls
-/// `take_output` must not grow it without limit. 64 KiB is far more text
-/// than any test ROM prints; completions past the cap are dropped.
-const OUT_CAPTURE_CAP: usize = 64 * 1024;
 
 /// Cap on each link byte queue. Several transfers can complete (or arrive) in
 /// one emulated frame, so the link bytes are queued — but bounded, so a peer
 /// flooding faster than the frontend drains can't grow them without limit.
 const LINK_QUEUE_CAP: usize = 256;
 
+/// Cap on the harness output capture ([`Serial::take_output`]).
+const OUT_BUF_CAP: usize = 64 * 1024;
+
+/// DIV-counter tap of the internal clock: 16384 Hz into the toggle, so
+/// 8192 Hz shifts (Pan Docs "Internal Clock").
+const TAP_NORMAL: u16 = 1 << 7;
+/// The CGB high-speed tap (SC bit 1 in CGB mode): 262144 Hz shifts.
+const TAP_FAST: u16 = 1 << 2;
+
+/// The internal shift clock and the transfer in flight.
+#[derive(Clone, Default)]
+struct SerialClock {
+    /// Shift edges counted since the last FF02 write or completion, 0..8:
+    /// the bit counter, whose eighth count ends the transfer (an FF02
+    /// write's own edge shifts SB uncounted, [`Serial::write_sc`]).
+    shifts: u8,
+    /// The toggle flip-flop halving the tap. Free-running: it toggles on
+    /// every falling edge of the tap, transfer or not, and only an FF02
+    /// write resets it.
+    toggle: bool,
+    /// The DIV counter at the last sample; a falling edge of the tap bit
+    /// between it and the next sample toggles [`Self::toggle`].
+    last_div: u16,
+    /// The bits shifted out, the oldest highest: after the eighth shift,
+    /// the byte the transfer sent.
+    sent: u8,
+}
+
 #[derive(Clone)]
 pub struct Serial {
     cgb: bool,
     sb: u8,
     sc: u8,
-    /// Bits shifted since the last SC write (counts up; IF + transfer end
-    /// at 8 — SameBoy `serial_count`).
-    shifted: u8,
-    /// Serial master flip-flop: toggled by each falling edge of the DIV
-    /// clock bit, shifts on the high->low toggle, force-reset to false by
-    /// SC writes (SameBoy `serial_master_clock`).
-    master_clock: bool,
-    /// DIV counter as of the previous `tick`, for edge detection.
-    prev_div: u16,
-    /// Bits shifted out so far (MSB first): at completion the low 8 bits
-    /// are the byte a link-cable peer would have received.
-    out_shift: u8,
+    /// The shift clock and transfer progress.
+    clock: SerialClock,
     /// Completed internal-clock transfer bytes awaiting [`Self::take_output`]
     /// (test-harness hook: blargg ROMs print via SB/SC).
     out_buf: Vec<u8>,
@@ -74,8 +83,8 @@ pub struct Serial {
     /// Lockstep stall: a connected internal-clock master clocked all 8 bits but
     /// had no peer byte buffered, so the transfer is **paused** at completion —
     /// SC bit 7 still set, IF not yet raised — until the frontend delivers the
-    /// peer's byte ([`Self::push_link_in`]). Gates further DIV clocking so the
-    /// master holds exactly one byte-time. Only ever set while
+    /// peer's byte ([`Self::push_link_in`]). While set, the transfer makes no
+    /// further progress. Only ever set while
     /// [`Self::link_connected`]; defaults false ⇒ every golden path is
     /// byte-identical. Transient (not serialized).
     link_master_waiting: bool,
@@ -89,10 +98,7 @@ impl Serial {
             cgb,
             sb: 0,
             sc: 0,
-            shifted: 0,
-            master_clock: false,
-            prev_div: 0,
-            out_shift: 0,
+            clock: SerialClock::default(),
             out_buf: Vec::new(),
             link_connected: false,
             link_in: VecDeque::new(),
@@ -108,108 +114,175 @@ impl Serial {
         self.cgb = cgb;
     }
 
-    /// DIV counter bit whose falling edges toggle the master flip-flop
-    /// (half the shift rate; see the module docs).
-    fn clock_mask(&self) -> u16 {
-        if self.cgb && self.sc & 0x02 != 0 {
-            1 << 2 // shifts at 262144 Hz (524288 Hz in double speed)
-        } else {
-            1 << 7 // shifts at 8192 Hz (16384 Hz in double speed)
-        }
-    }
-
-    /// One master-clock edge (SameBoy `GB_serial_master_edge`): toggle the
-    /// flip-flop; on the high->low toggle an active internal-clock transfer
-    /// (SC bits 7 and 0 both set — with an external clock and no peer the
-    /// transfer never advances) shifts one bit. Returns IF bits (bit 3).
-    fn master_edge(&mut self) -> u8 {
-        self.master_clock = !self.master_clock;
-        // A stalled lockstep master holds at completion: keep toggling the
-        // flip-flop (phase) but shift nothing until the peer byte arrives.
-        if self.master_clock || self.sc & 0x81 != 0x81 || self.link_master_waiting {
-            return 0;
-        }
-        // MSB out first. Incoming bit: the front peer byte shifts in MSB-first
-        // when attached (peeked, stable across the 8 shifts, consumed at
-        // completion); with no peer (`link_in` empty) it is the literal `1` of
-        // the cable-disconnected hardware — the only golden path, byte-identical.
-        let incoming = match self.link_in.front() {
-            Some(&peer) => (peer >> (7 - self.shifted)) & 1,
-            None => 1,
-        };
-        self.out_shift = (self.out_shift << 1) | (self.sb >> 7);
-        self.sb = (self.sb << 1) | incoming;
-        self.shifted += 1;
-        if self.shifted == 8 {
-            self.shifted = 0;
-            // Only internal-clock transfers reach completion: capture the
-            // outgoing byte for the harness. An SC rewrite mid-transfer
-            // restarts the bit counter, so the captured byte is the last
-            // 8 bits actually shifted out.
-            if self.out_buf.len() < OUT_CAPTURE_CAP {
-                self.out_buf.push(self.out_shift);
-            }
-            if self.link_connected {
-                // Link: ship the outgoing byte to the frontend (once), then
-                // either complete with the buffered peer byte or **stall**
-                // until the frontend delivers it (lockstep — see
-                // `link_master_waiting`). Both queues are inert when
-                // disconnected, so this whole branch is golden-safe.
-                if self.link_out.len() < LINK_QUEUE_CAP {
-                    self.link_out.push_back(self.out_shift);
-                }
-                match self.link_in.pop_front() {
-                    Some(peer) => {
-                        // Peer byte was ready: overwrite SB with it (robust no
-                        // matter when in the transfer it arrived) and complete.
-                        self.sb = peer;
-                        self.sc &= 0x7F;
-                        return 0x08;
-                    }
-                    None => {
-                        // No peer byte yet: pause at completion, IF withheld.
-                        self.link_master_waiting = true;
-                        return 0;
-                    }
-                }
-            }
-            // Disconnected (golden path): the 1s shifted in stay in SB.
-            self.sc &= 0x7F; // transfer-in-progress flag clears itself
-            return 0x08;
-        }
-        0
-    }
-
-    /// Advance one M-cycle. `div` is the timer's internal 16-bit DIV counter
-    /// *after* this cycle's increment (a DIV-write reset shows up as a jump
-    /// and its high->low clock-bit transition counts as an edge, like the
-    /// timer). Returns IF bits (bit 3 = serial).
+    /// Advance one M-cycle. Called by `tick_machine` once per machine
+    /// M-cycle (also in double speed, where DIV runs twice as fast).
+    /// `div` is the timer's internal 16-bit DIV counter *after* this
+    /// cycle's increment. The caller ORs the returned IF bits (bit 3 =
+    /// serial) into IF. An internal-clock transfer that completes clears
+    /// SC bit 7 and appends the byte it shifted out to `out_buf` (bounded
+    /// to 64 KiB, later completions dropped). With a link peer attached
+    /// the completion follows the link fields: ship the outgoing byte to
+    /// `link_out`, then complete with the front of `link_in` or stall in
+    /// `link_master_waiting` until `push_link_in` delivers it.
     pub fn tick(&mut self, div: u16) -> u8 {
-        let mask = self.clock_mask();
-        let falling = self.prev_div & mask != 0 && div & mask == 0;
-        self.prev_div = div;
-        if falling { self.master_edge() } else { 0 }
+        let fell = self.clock.last_div & !div & self.tap() != 0;
+        self.clock.last_div = div;
+        if fell { self.tap_fell() } else { 0 }
     }
 
-    /// FF04 (DIV) write: the counter snaps to 0 *within* the write's
-    /// M-cycle, so a high clock bit is a falling edge right there — the
-    /// once-per-M-cycle [`Self::tick`] sampling would miss it for the CGB
-    /// fast clock, whose bit (period 8 T-cycles) is high again by the next
-    /// sample. `div_before` is the counter value being reset (this cycle's
-    /// post-increment value, i.e. what the last `tick` saw). Returns IF
-    /// bits like `tick` — the edge can be a transfer's 8th shift.
+    /// FF04 (DIV) write: the timer's counter snaps to 0 inside the write's
+    /// own M-cycle. `div_before` is the counter value being reset (this
+    /// cycle's post-increment value, i.e. what the last `tick` saw). The
+    /// caller ORs the returned IF bits like `tick`'s.
+    ///
+    /// A tap bit that was high falls with the reset, an ordinary edge for
+    /// the toggle: it can shift, and end a transfer. Pinned by gambatte
+    /// `serial/start_late_div_write_wait_read_if_*` (SC at counter 44, one
+    /// bit left): `_4` writes at $F80 and the reset's edge ends the
+    /// transfer; `_2b` writes at $E80 and its edge raises the toggle, so the
+    /// last bit shifts 256 counts after the reset; `_1a`/`_3a`, at $E7C and
+    /// $F7C with bit 7 low, get no edge. The fast tap is high again by the
+    /// next sample, so the edge must be taken here
+    /// (`start83_late_div_write_wait_read_if_2b`).
     pub fn div_write(&mut self, div_before: u16) -> u8 {
-        let mask = self.clock_mask();
-        self.prev_div = 0;
-        if div_before & mask != 0 {
-            self.master_edge()
+        self.clock.last_div = 0;
+        if div_before & self.tap() != 0 {
+            self.tap_fell()
         } else {
             0
         }
     }
 
+    /// The DIV-counter bit the toggle divides: [`TAP_FAST`] in CGB mode with
+    /// SC bit 1 set, else [`TAP_NORMAL`]: a DMG has no bit 1 (gambatte
+    /// `serial/nopx*_start83_wait_read_if_*` complete at the slow rate on
+    /// dmg08, at the fast one on cgb04c); a CGB in DMG mode ignores it too
+    /// (Pan Docs "Internal Clock": 8192 Hz only in Non-CGB Mode), which no
+    /// row runs.
+    fn tap(&self) -> u16 {
+        if self.cgb && self.sc & 0x02 != 0 {
+            TAP_FAST
+        } else {
+            TAP_NORMAL
+        }
+    }
+
+    /// A falling edge of the tap: the toggle flips, and its high-to-low
+    /// transition clocks a shift.
+    fn tap_fell(&mut self) -> u8 {
+        self.clock.toggle = !self.clock.toggle;
+        if self.clock.toggle {
+            0
+        } else {
+            self.internal_clock_edge()
+        }
+    }
+
+    /// The internal clock's shift edge reaches the shift register only
+    /// while SC selects the internal clock and bit 7 enables the gate. A
+    /// lockstep stall holds the transfer where it is.
+    fn internal_clock_edge(&mut self) -> u8 {
+        if !self.internal_clock_open() {
+            return 0;
+        }
+        self.shift()
+    }
+
+    /// Whether SC passes the internal clock on to the shift register and
+    /// the bit counter: bit 7 set, bit 0 selecting the internal clock, and
+    /// no lockstep stall.
+    fn internal_clock_open(&self) -> bool {
+        self.sc & 0x81 == 0x81 && !self.link_master_waiting
+    }
+
+    /// Shift one bit and count it. The eighth shift completes the
+    /// transfer.
+    fn shift(&mut self) -> u8 {
+        self.shift_register();
+        let n = self.clock.shifts;
+        if n < 7 {
+            self.clock.shifts = n + 1;
+            return 0;
+        }
+        self.clock.shifts = 0;
+        self.complete()
+    }
+
+    /// SB's top bit goes out, the incoming bit comes in at the bottom (Pan
+    /// Docs "FF01 — SB"). The bit counter is not touched.
+    fn shift_register(&mut self) {
+        let n = self.clock.shifts;
+        // A queued peer byte supplies the incoming bits MSB-first; with
+        // none the open line reads 1.
+        let incoming = self.link_in.front().map_or(1, |&b| b >> (7 - n) & 1);
+        self.clock.sent = self.clock.sent << 1 | self.sb >> 7;
+        self.sb = self.sb << 1 | incoming;
+    }
+
+    /// The eighth shift: capture the byte sent, then clear SC bit 7 and
+    /// request the interrupt — or, with a peer attached and no peer byte
+    /// yet, stall in `link_master_waiting` until [`Self::push_link_in`].
+    fn complete(&mut self) -> u8 {
+        let sent = self.clock.sent;
+        if self.out_buf.len() < OUT_BUF_CAP {
+            self.out_buf.push(sent);
+        }
+        if self.link_connected {
+            if self.link_out.len() < LINK_QUEUE_CAP {
+                self.link_out.push_back(sent);
+            }
+            // The peer byte's bits are already in SB.
+            if self.link_in.pop_front().is_none() {
+                self.link_master_waiting = true;
+                return 0;
+            }
+        }
+        self.sc &= 0x7F;
+        0x08
+    }
+
+    /// Forget the progress of the transfer in flight. Called by the link
+    /// paths that finish or cancel a transfer outside the clock
+    /// ([`Self::set_link_connected`] unplugging a stalled master,
+    /// [`Self::push_link_in`] completing one, [`Self::link_slave_transfer`]).
+    fn reset_transfer_progress(&mut self) {
+        self.clock.shifts = 0;
+    }
+
+    /// FF02 (SC) write of `value`. Called from [`Self::write`] inside the
+    /// write's own M-cycle. Stores SC (DMG implements bits 7 and 0, CGB
+    /// adds bit 1) as a start, restart or abort of a transfer, and clears
+    /// `link_master_waiting`: a fresh SC write redefines the transfer, so
+    /// a lockstep stall must not freeze it.
+    ///
+    /// The write's strobe (UWAM, the FF02 write decode) holds the toggle
+    /// and the bit counter in reset for its whole length (die trace: it
+    /// drives COTY's reset, and the counter flip-flops' reset through
+    /// CARO), while SC still holds its old value (ETAF and CULY latch at
+    /// the strobe's end). A toggle that was high falls, which is a shift
+    /// edge for a transfer running on the internal clock: SB shifts one
+    /// bit, but the counter, held in reset, does not count it, so the
+    /// transfer the write starts still takes eight shifts. gambatte
+    /// `serial/start_wait_stop_read_if_1` and `start_wait_sc80_read_if_1`
+    /// write in the toggle's high half one M-cycle before the 16th tap fall
+    /// and read IF clear: the edge does not complete the old transfer. No
+    /// row reads SB after such a write or times the restarted transfer
+    /// (`start_wait_restart_*` restarts with the toggle low); an SB read
+    /// and an IF wait after an FF02 write in the toggle's high half would
+    /// settle the uncounted shift.
+    fn write_sc(&mut self, value: u8) {
+        let toggle_fell = self.clock.toggle;
+        self.clock.toggle = false;
+        self.clock.shifts = 0;
+        if toggle_fell && self.internal_clock_open() {
+            self.shift_register();
+        }
+        self.sc = value & if self.cgb { 0x83 } else { 0x81 };
+        self.link_master_waiting = false;
+    }
+
     /// Drain the bytes shifted out by completed internal-clock transfers
-    /// (test-harness hook; see [`OUT_CAPTURE_CAP`]).
+    /// (test-harness hook; bounded by [`OUT_BUF_CAP`]).
     pub(crate) fn take_output(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.out_buf)
     }
@@ -230,7 +303,7 @@ impl Serial {
         let iff = if self.link_master_waiting {
             self.sb = 0xFF; // open cable reads 1s
             self.sc &= 0x7F;
-            self.shifted = 0;
+            self.reset_transfer_progress();
             self.link_master_waiting = false;
             0x08
         } else {
@@ -262,7 +335,7 @@ impl Serial {
         if self.link_master_waiting {
             self.sb = byte;
             self.sc &= 0x7F; // transfer done
-            self.shifted = 0;
+            self.reset_transfer_progress();
             self.link_master_waiting = false;
             return 0x08;
         }
@@ -295,7 +368,7 @@ impl Serial {
         let outgoing = self.sb;
         self.sb = master_byte;
         self.sc &= 0x7F; // transfer done
-        self.shifted = 0;
+        self.reset_transfer_progress();
         (Some(outgoing), 0x08)
     }
 
@@ -320,31 +393,7 @@ impl Serial {
     pub fn write(&mut self, addr: u16, value: u8) {
         match addr {
             0xFF01 => self.sb = value,
-            0xFF02 => {
-                // SameBoy Core/memory.c, GB_IO_SC case, in this order:
-                // 1. the bit counter resets (so the forced edge below can
-                //    shift but never complete a transfer or raise IF);
-                // 2. a high master flip-flop is forced through an edge,
-                //    resetting the shift-clock phase — this shifts one bit
-                //    of the *old* transfer if one was active;
-                // 3. the new SC value is stored: bit 7 set starts/restarts
-                //    a transfer needing 8 more counter steps (minus the
-                //    forced shift, which already counted one), bit 7 clear
-                //    aborts.
-                self.shifted = 0;
-                if self.master_clock {
-                    let iff = self.master_edge();
-                    // The counter reset above makes completion (and thus
-                    // IF) impossible on this edge.
-                    debug_assert_eq!(iff, 0, "forced SC-write edge raised IF");
-                }
-                let mask = if self.cgb { 0x83 } else { 0x81 };
-                self.sc = value & mask;
-                // A SC write redefines the transfer (restart or abort): clear
-                // any lockstep stall so the fresh transfer is not frozen by the
-                // clocking gate. Inert unless a master was waiting (link only).
-                self.link_master_waiting = false;
-            }
+            0xFF02 => self.write_sc(value),
             _ => {}
         }
     }
@@ -356,10 +405,7 @@ impl Serial {
         w.bool(self.cgb);
         w.u8(self.sb);
         w.u8(self.sc);
-        w.u8(self.shifted);
-        w.bool(self.master_clock);
-        w.u16(self.prev_div);
-        w.u8(self.out_shift);
+        self.write_clock_state(w);
         w.u32(self.out_buf.len() as u32);
         w.bytes(&self.out_buf);
     }
@@ -370,19 +416,40 @@ impl Serial {
         self.cgb = r.bool()?;
         self.sb = r.u8()?;
         self.sc = r.u8()?;
-        self.shifted = r.u8()?;
-        // Live paths keep `shifted` in 0..=7 (reset at 8 + on every SC write); a
-        // tampered/foreign state with `shifted > 7` would make the master shift
-        // `7 - shifted` underflow, so reject it (the load stays atomic — the
-        // machine is restored into a clone, so a rejected file leaves it intact).
-        if self.shifted > 7 {
-            return Err(crate::state::StateError::Truncated);
-        }
-        self.master_clock = r.bool()?;
-        self.prev_div = r.u16()?;
-        self.out_shift = r.u8()?;
+        self.read_clock_state(r)?;
         let n = r.u32()? as usize;
         self.out_buf = r.bytes_vec(n)?;
+        Ok(())
+    }
+
+    /// The shift clock's part of the stream: written right after `sc` and
+    /// before the length-prefixed `out_buf`. It carries no outside field.
+    /// The layout is the one every version since v1 has: the bit count
+    /// (u8), the toggle (bool), the last DIV sample (u16), the bits sent
+    /// (u8), so no version gate is needed.
+    fn write_clock_state(&self, w: &mut crate::state::Writer) {
+        w.u8(self.clock.shifts);
+        w.bool(self.clock.toggle);
+        w.u16(self.clock.last_div);
+        w.u8(self.clock.sent);
+    }
+
+    /// Reads what [`Self::write_clock_state`] wrote. A bit count past 7
+    /// is rejected as corrupt.
+    fn read_clock_state(
+        &mut self,
+        r: &mut crate::state::Reader<'_>,
+    ) -> Result<(), crate::state::StateError> {
+        let shifts = r.u8()?;
+        if shifts > 7 {
+            return Err(crate::state::StateError::Truncated);
+        }
+        self.clock = SerialClock {
+            shifts,
+            toggle: r.bool()?,
+            last_div: r.u16()?,
+            sent: r.u8()?,
+        };
         Ok(())
     }
 }

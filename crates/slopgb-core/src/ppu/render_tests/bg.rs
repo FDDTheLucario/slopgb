@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `render_tests` — bg tests (split for file size).
@@ -161,24 +161,19 @@ fn strobe_obp0_write_blend_pixel_dmg() {
     assert_eq!(px(&p, 2, 3), DARK, "after the commit: new OBP0 (shade 2)");
 }
 
-/// The SCX fine scroll is a live position comparator, not a latched
-/// discard count: the comparator hunts through positions 0..7
-/// (hardware positions -16..-9) one per dot from mode-3 dot 5,
-/// re-reading SCX&7 each step, and the discard schedule is fixed only
-/// once it matches (SameBoy render_pixel_if_possible: `(position &
-/// 7) == (SCX & 7) -> position = -8`; gambatte scx_during_m3 offset
-/// sweeps). A write landing during the hunt changes how many pixels
-/// drop and thereby the line's phase and mode-3 length.
+/// An SCX write landing before the line's discard is decided changes how
+/// many pixels drop, and thereby the line's phase and mode-3 length
+/// (gambatte scx_during_m3 offset sweeps).
 #[test]
-fn strobe_scx_write_during_hunt_changes_discard_count() {
+fn strobe_scx_write_before_the_discard_ends_changes_discard_count() {
     let mut p = dmg_on(0x91);
     set_tile_row(&mut p, 0, 1, 2, 0xF0, 0x0F); // cols 0-3 = 1, 4-7 = 2
     set_map(&mut p, 0x1800, 0, 0, 1);
     set_map(&mut p, 0x1800, 0, 1, 1);
-    p.write(0xFF43, 7); // hunt would match at dot 96 (index 7)
+    p.write(0xFF43, 7);
     // Stage SCX=2 at state(88): the pipeline view commits at dot 91,
-    // where the hunt is at index 2 -> match: 2 pixels discard, pixel
-    // 0 ships at dot 99 showing bg column 2.
+    // before the discard is decided: 2 pixels discard, pixel 0 ships at
+    // dot 99 showing bg column 2.
     run_to(&mut p, 2, 88);
     mcycle_write(&mut p, 0xFF43, 2);
     let v0 = finish_line(&mut p);
@@ -188,24 +183,20 @@ fn strobe_scx_write_during_hunt_changes_discard_count() {
     assert_eq!(v0, 261, "2 discarded pixels: V0 = 254 + 2");
 }
 
-/// If an SCX write makes the comparator miss its match (the new value
-/// points at an index the hunt already passed), the position counter
-/// wraps (-9 -> -16) and re-hunts: the discard grows by 8 and mode 3
-/// extends with it (SameBoy: `position_in_line == -9 -> position =
-/// -16`; gambatte scx_during_m3 encodes the +8 in its offset sweeps).
+/// An SCX write whose new value points at a position the line's discard
+/// already passed grows the discard by 8, and mode 3 extends with it
+/// (gambatte scx_during_m3 encodes the +8 in its offset sweeps).
 #[test]
-fn strobe_scx_write_missing_the_match_wraps_the_hunt() {
+fn strobe_scx_write_after_the_discard_point_adds_eight() {
     let mut p = dmg_on(0x91);
     set_tile_row(&mut p, 0, 1, 2, 0xF0, 0x0F);
     for col in 0..32 {
         set_map(&mut p, 0x1800, 0, col, 1);
     }
     p.write(0xFF43, 7);
-    // Commit SCX=5 at dot 95: index 5 (dot 94) and earlier compared
-    // against 7, indices 6 (dot 95) and 7 (dot 96) miss 5, the
-    // counter wraps and re-hunts through the first real tile's pops,
-    // matching at index 5 = dot 102 (the 6th pop): 13 pixels discard
-    // in total.
+    // Commit SCX=5 at dot 95, after position 5 (dot 94) passed against
+    // SCX=7: the discard resolves at dot 102 (the 6th pop) and 13
+    // pixels drop in total.
     run_to(&mut p, 2, 92);
     mcycle_write(&mut p, 0xFF43, 5);
     let v0 = finish_line(&mut p);
@@ -276,7 +267,7 @@ fn mode3_length_scx() {
 /// The end-of-line event grid: the mode-0 STAT IRQ source and the
 /// externally visible mode-0 flip land together 2 dots before the
 /// pipe end — 254+SCX%8 on a bare line (see `m0_flip_events`); the
-/// pipe end (the HDMA/palette-blocking anchor, `render_finished`)
+/// pipe end (the palette-blocking anchor, `render_finished`)
 /// stays at 256+SCX%8.
 #[test]
 fn mode0_irq_flip_pipe_end_split() {

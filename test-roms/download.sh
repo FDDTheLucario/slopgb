@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # Copyright (C) 2026 Richard Moch
 # Fetch the pinned test-ROM bundles into test-roms/:
 #  - the mooneye-test-suite prebuilt ROM bundle (gekkio.fi)

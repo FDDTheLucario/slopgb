@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Std-only PNG encoder: an XRGB8888 `w×h` framebuffer → an 8-bit RGB PNG.

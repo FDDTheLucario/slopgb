@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! GP-DMA tests: the host-side engine ($420B / $43x0-$43x6), the WRAM

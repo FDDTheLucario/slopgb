@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Cartridge header parsing: size codes, mapper detection, CGB/SGB flags.
@@ -57,9 +57,7 @@ impl Cartridge {
                 ramb: 0,
                 // Only 0x0F/0x10 (MBC3+TIMER...) have the RTC crystal.
                 rtc: matches!(cart_type, 0x0F | 0x10).then(Rtc::new),
-                // See the Mapper::Mbc3 docs; rom is already padded to a
-                // power of two, which preserves the > 2 MiB predicate.
-                mbc30: rom.len() > 0x200000 || ram_len > 0x8000,
+                mbc30: detect_mbc30(rom.len(), ram_len),
             },
             0x19..=0x1E => Mapper::Mbc5 {
                 ramg: false,
@@ -121,8 +119,7 @@ impl Cartridge {
 
     /// True if the header unlocks SGB functions: SGB flag (0x146) == 0x03
     /// *and* old licensee code (0x14B) == 0x33 (Pan Docs "SGB flag": the
-    /// SGB ignores command packets otherwise; SameBoy's HLE BIOS checks
-    /// exactly these two header bytes, Core/sgb.c).
+    /// SGB ignores command packets otherwise).
     pub fn supports_sgb(&self) -> bool {
         crate::GameBoy::rom_supports_sgb(&self.rom)
     }

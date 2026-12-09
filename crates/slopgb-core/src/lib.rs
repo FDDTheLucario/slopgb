@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! slopgb-core: cycle-accurate Game Boy (DMG) and Game Boy Color (CGB) emulator core.
@@ -26,7 +26,6 @@ pub(crate) mod ppu;
 pub(crate) mod ram_init;
 pub(crate) mod serial;
 pub mod sgb;
-pub(crate) mod stat_update;
 pub(crate) mod timer;
 
 // The save-state serializer lives in the shared SNES-APU crate (so the SPC700 +
@@ -151,7 +150,7 @@ const STATE_MAGIC: &[u8; 4] = b"SLPS";
 /// still loads: a new field is read behind `if r.version() >= N` and keeps a
 /// fresh machine's value otherwise (`lib/savestate.rs`). History:
 /// docs/ui-state/save-states-and-link.md §Format versions.
-const STATE_VERSION: u16 = 36;
+const STATE_VERSION: u16 = 43;
 
 /// A debugger memory watchpoint (bgb's "Set watchpoint"): the free run halts
 /// after the CPU accesses `addr` with a matching access kind. A frontend/

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Native tests for the SPC700 + S-DSP coprocessor wrapper. These drive the
@@ -44,6 +44,58 @@ fn reset_returns_to_power_on() {
     // The IPL comes back up on a fresh clock window.
     cop.run_until(60_000);
     assert_eq!(cop.port_read(0), 0xAA);
+}
+
+/// FNV-1a, 64-bit, as the fixtures hash.
+fn fnv(bytes: impl IntoIterator<Item = u8>) -> String {
+    let h = bytes.into_iter().fold(0xCBF2_9CE4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
+    });
+    format!("{h:016x}")
+}
+
+/// Plugin blobs as earlier slopgb versions saved them (the SPC700 state, the
+/// frozen S-DSP block at byte 65 717, the host's counters:
+/// `docs/rederivation/snes-audio.md`, "Frozen save-state layout"; fixtures in
+/// `snes-audio/state-fixtures/plugin.blobs`). Each loads into a power-on
+/// plugin at the cycle it was cut, saves back unchanged, and runs on to the
+/// recorded PCM (every pair drained after the load, L then R, little-endian)
+/// and the recorded RAM.
+#[test]
+fn old_save_state_blobs_load_and_run_on() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../docs/rederivation/snes-audio/state-fixtures/plugin.blobs");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let mut blobs = 0;
+    for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let f: Vec<&str> = line.split_ascii_whitespace().collect();
+        let [name, _target, reached, end, pcm, ram, hex] = f[..] else {
+            panic!("blob line: {}", &line[..line.len().min(80)])
+        };
+        let blob: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        assert_eq!(blob.len(), 66_565, "{name}");
+        let mut cop = Spc700Cop::new();
+        cop.load_state(&blob);
+        assert_eq!(cop.cycles.to_string(), reached, "{name}: cycle");
+        assert!(cop.save_state() == blob, "{name}: saved back unchanged");
+        cop.run_until(end.parse().unwrap());
+        let drained = cop.drain_pcm();
+        let got_pcm = fnv(drained
+            .iter()
+            .flat_map(|&(l, r)| [l.to_le_bytes(), r.to_le_bytes()])
+            .flatten());
+        assert_eq!(got_pcm, pcm, "{name}: PCM from the cut");
+        assert_eq!(
+            fnv(cop.read_ram(0, 0x1_0000)),
+            ram,
+            "{name}: RAM at the end"
+        );
+        blobs += 1;
+    }
+    assert_eq!(blobs, 3);
 }
 
 /// A SNES-side port write lands in the APU input latch the SPC700 reads.

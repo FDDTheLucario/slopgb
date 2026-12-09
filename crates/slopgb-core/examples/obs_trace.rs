@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! The rederivation oracle's trace binary: run a ROM on a model with the
@@ -8,21 +8,22 @@
 //!
 //! ```sh
 //! cargo run -p slopgb-core --example obs_trace -- <rom> <model> <frames> \
-//!     [--dump <frame>] [--save-at <cycles> <state-file>]
+//!     [--sgb] [--dump <frame>] [--save-at <cycles> <state-file>]
 //! ```
 //!
 //! `<model>` is one of dmg0 dmg mgb sgb sgb2 cgb cgbe agb. `--dump` prints
 //! that frame's steps and M-cycles in full; `--save-at` writes the state at
 //! the first step boundary at or past that T-cycle and then prints `<frames>`
-//! frames from there. Exit code 2 on a usage or I/O error.
+//! frames from there; `--sgb` adds the SGB observables. Exit code 2 on a
+//! usage or I/O error.
 
 use std::process::ExitCode;
 
 #[path = "../tests/oracle/trace.rs"]
 mod trace;
 
-const USAGE: &str =
-    "usage: obs_trace <rom> <model> <frames> [--dump <frame>] [--save-at <cycles> <state-file>]";
+const USAGE: &str = "usage: obs_trace <rom> <model> <frames> [--sgb] [--dump <frame>] \
+                     [--save-at <cycles> <state-file>]";
 
 fn main() -> ExitCode {
     match run() {
@@ -44,12 +45,18 @@ fn run() -> Result<(), String> {
         frames: frames.parse().map_err(|_| USAGE)?,
         dump: None,
         save_at: None,
+        sgb: rest.iter().any(|a| a == "--sgb"),
     };
+    let rest: Vec<&str> = rest
+        .iter()
+        .map(String::as_str)
+        .filter(|a| *a != "--sgb")
+        .collect();
     let mut state_file = None;
-    match rest {
+    match rest[..] {
         [] => {}
-        [flag, frame] if flag == "--dump" => run.dump = Some(frame.parse().map_err(|_| USAGE)?),
-        [flag, cycles, file] if flag == "--save-at" => {
+        ["--dump", frame] => run.dump = Some(frame.parse().map_err(|_| USAGE)?),
+        ["--save-at", cycles, file] => {
             run.save_at = Some(cycles.parse().map_err(|_| USAGE)?);
             state_file = Some(file);
         }

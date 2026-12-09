@@ -1,0 +1,19 @@
+scenario=wy_latched model=dmg build=v37 version=37
+steps=501111
+regs=pc 049e sp dfea a 05 f 20 b 00 c 00 d 00 e d8 h 07 l 05 ime=false ds=false
+io_ff00=cf007eff020000f8ffffffffffffffe180bff3ffbfff3f00ffbf7fff9fffbfffff0000bf77f3f1ffffffffffffffffffa2925334d8c87cf78c18c96c917c54bff18a13058200ffe4d21b1030ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+ie=02
+ic_at=209895 ic_bytes=073856330000000000010200000000020000ff000000000000000000000000000000000000000000000000000000000000000000ff0000000000000000000000
+ppu_at=16762 ppu_bytes=0000018204000000000000000000000000ff000000000000000001000000007100f1f11305e4d21b10300000000000a000b700b70005015e0000000000800000
+pal_at=90
+field window-Y latch: ppu+26 = 01 sensitive=yes
+field row counter: ppu+31 = 71 sensitive=yes
+cont_steps=50000
+steps8=aed8c9d9ff72b6d1
+steps64=215789a66a3044a0
+steps512=5918642946ab3e53
+frame1@983=86c29f95e20f6225
+frame2@11419=86c29f95e20f6225
+end50000: dots=+335020 regs=ee00e37fb2e67a1c wram=a12898297e6c4918 hram=8314e9413e2dc82d ie=02 log=cee0a18daee875fb
+end50000.frame=86c29f95e20f6225
+live=same

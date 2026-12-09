@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `execute_tests` — control tests (split for file size).
@@ -74,7 +74,7 @@ fn call_nn_exact_event_order() {
             Read(PC0, 0xCD),
             Read(PC0 + 1, 0x34),
             Read(PC0 + 2, 0x12),
-            // Pre-push internal cycle drives SP (SameBoy call_a16).
+            // Pre-push internal cycle drives SP.
             TickAddr(SP0),
             Write(SP0 - 1, 0xC0),
             Write(SP0 - 2, 0x03)

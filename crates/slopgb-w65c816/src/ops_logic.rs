@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Bitwise logic (`AND`/`ORA`/`EOR`/`BIT`), increments/decrements, the

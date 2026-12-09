@@ -13,34 +13,27 @@
 
 ## SCX fine scroll & SCY sampling
 
-- SCX fine scroll is a **live position-comparator hunt** (`Render::hunt_idx`, SameBoy `render_pixel_if_possible` semantics incl. the −9→−16 wrap).
+- SCX fine scroll (the discard) is being rederived ([ppu-pipeline](../rederivation/ppu-pipeline.md)).
 - SCY is **re-sampled at each fetcher VRAM access** (`bg_tile_addr`).
-- The discard is **not** latched at mode-3 start — mid-hunt SCX writes change mode-3 length.
+- The discard is **not** latched at mode-3 start — mid-line SCX writes before the discard ends change mode-3 length (gambatte `scx_during_m3`, `late_scx4`, `scx_m3_extend` rows).
 
 ## STAT IRQs — one line, rising edge
 
-There is one STAT line with rising-edge detection (`Ppu::stat_update_tick` in
-`ppu/stat_irq/reclock.rs`, a port of SameBoy `GB_STAT_update`). Where its
-sources rise and how a register write meets it are in
+There is one STAT line with rising-edge detection (`ppu/stat_engine.rs`,
+being re-derived: [`docs/rederivation/stat-irq.md`](../rederivation/stat-irq.md)).
+Where its sources rise and how a register write meets it are in
 [`line-start-timeline.md`](line-start-timeline.md) ("The timeline", "The CPU
 side" D3-D5).
 
 ### Emission masks
 
-Halt-exit masks only (`Ppu::stat_update_halt_masks`); the running CPU's
-dispatch reads plain IF & IE.
-
-- DMG line-start OAM pulses of lines 1-143: second-half commits, missed by the
-  halt-exit sampler for one M-cycle (`Ppu::take_stat_halt_late`); line 0's
-  pulse (dot 4) takes no mask (SameBoy "except on line 0").
-- CGB 144:0 exempt.
-- DMG 144:0 is halt-late only, NOT dispatch-late: a running CPU dispatches it at
-  the next instruction boundary even though an FF0F read in the same M-cycle
-  still reads it clear (gbmicrotest `line_144_oam_int_b` reads `E0` then
-  dispatches before its `DI`; `_d` dispatches before its read). SameBoy pokes
-  `IF |= 2` two dots into that M-cycle and samples IF only after flushing the
-  instruction's last M-cycle.
-- m0 half-cycle halt law (`take_m0_rise` → `if_late`).
+What a halted CPU's wake sees of a STAT rise (the second-half commits of the
+line-start OAM pulses and the mode-0 rise) is being re-derived
+([`interrupts-halt-stop.md`](../rederivation/interrupts-halt-stop.md)); the
+running CPU's dispatch reads plain IF & IE. The DMG 144:0 OAM pulse is
+dispatched at the next instruction boundary even though an FF0F read in the
+same M-cycle still reads it clear (gbmicrotest `line_144_oam_int_b` reads `E0`
+then dispatches before its `DI`; `_d` dispatches before its read).
 
 ### FF41 reads
 
@@ -63,11 +56,11 @@ both ways (wrap 8 +6/−18, wrap 12 +1/−19) against `age/ly-dmgC-cgbBC`,
 `ly-ncmBC` and the DMG wilbertpol `ly_lyc_0-GS` / `ly_new_frame-GS` matrix.
 
 `halt/m1int_ly_2` [Cgb] (want `91` where its [Dmg] leg wants `90`) is gambatte's
-`getLyReg` +1 window (video.h:124-146: a CGB LY read in the line's last cycles
+LY-read +1 window (a CGB LY read in the line's last cycles
 already reads the next line). Hardware gets it from the HALT wake instead: a
 halted CGB wakes a whole M-cycle after the flag it wakes on
-(`interconnect/tick.rs`, the CGB `if_late` mask), so its LY read lands after
-the change. A CGB LY read window measured as a heavy loss (`dot + 6 >=
+(the halt-wake rule, being re-derived), so its LY read lands after the
+change. A CGB LY read window measured as a heavy loss (`dot + 6 >=
 LINE_DOTS` +6/−49, VBlank-entry line only +1/−9): rows at the same dot want
 both answers, which only the wake separates.
 
@@ -86,12 +79,15 @@ mode 2, and still fires. Both models pass. Pin
 
 The scan position when the cart's first instruction starts
 (`PostBootState::lcd_phase_dots`, less `0x7DC` for a CGB-flagged cart, plus
-the palette choice's tail for a DMG cart — "The palette choice" below):
+the palette choice's tail for a DMG cart — "The palette choice" below). On
+CGB-family models it is built in `Model::cgb_lcd_phase_dots` from
+`CGB_CART_HANDOFF_DOT`, `DMG_CART_TAIL_DOTS` and `AGB_INC_B_DOTS`
+(`model.rs`, each with the rows that pin it):
 
 | Model, cart | Position | Pinned by |
 |---|---|---|
 | DMG / MGB / SGB | exactly **70164 dots** (60 before line-0 start) | gbmicrotest `poweron_stat`/`ly`/`oam`/`vram` tables, inside mooneye's `boot_hwio` window |
-| CGB, CGB-flagged cart | line 144 dot 164 | gambatte `initstate` videoCycles (its DMG value equals 70164 exactly, anchoring the unit conversion); the `display_startstate` cgb04c rows pin it |
+| CGB, CGB-flagged cart | line 144 dot 164 | the `display_startstate` cgb04c rows pin it |
 | AGB, CGB-flagged cart | line 144 dot 168 | same as CGB |
 | CGB, DMG cart (any but a Nintendo licensee) | line 148 dot 352 | the boot ROM (below); mooneye `ppu/stat_irq_blocking` [Cgb] |
 | AGB, DMG cart (any but a Nintendo licensee) | line 148 dot 356 | the AGS readings in the gbmicrotest sources (below); the AGB boot ROM |
@@ -292,20 +288,19 @@ Every age `oam/`, `vram/` and `stat-mode/` row passes. The locks are
 `ppu/access_lock.rs`: each is a first dot and the one release instant
 `Ppu::m3_over`, the dot FF41 starts reading mode 0, and the LCD-enable line
 releases the same way as lines 0-143. What a SameBoy CGB-C trace of the same
-ladders showed (`SBOAM` in `display.c`, on the mode-2 entry and mode-3 end):
+ladders showed (on the mode-2 entry and mode-3 end):
 
 - for every line >= 1 OAM reads release at `cfl=256` and writes at `cfl=257`,
   and both re-block at the next line's `cfl=0`; the release is
   **`256 + (SCX & 7)`**, which is why an age ladder that walks SCX looks
   unstable at a fixed dot;
-- CGB-C takes the early release (`display.c:2124`, `oam_read_blocked = model
-  >= GB_MODEL_CGB_D`), one cycle before CGB-E;
+- CGB-C takes the early release, one cycle before CGB-E (the late release is
+  CGB-D and later);
 - the line loop raises `oam_write_blocked` at every CGB line start, line 0
   included, so the next frame's line-0 line-start write is dropped;
-- `oam-write-dmgC` [Dmg] is not a timing row: SameBoy's line-start write also
-  copies the written row into row 0 (the scan's row-0 glitch, see
-  `ppu-render.md` § DMG OAM corruption bug), and the ladder reads the whole OAM
-  block back.
+- `oam-write-dmgC` [Dmg] is not a timing row: the line-start write also
+  glitches row 0 (see `ppu-render.md` § DMG OAM corruption bug), and the
+  ladder reads the whole OAM block back.
 
 The ladder's accesses are measurable with `GameBoy::ppu_scan_pos` (read-only
 `&self`) plus `SLOPGB_OAMHL=1` on the `probe_statread` example, which traces
@@ -314,7 +309,7 @@ through `(hl)`). Rungs decode from the two buffers.
 
 ## The CGB-C LYC invalid-gap (resolved by the derived timeline)
 
-SameBoy's `GB_STAT_update` clears STAT bit 2 for the invalid `-1` LY on CPU
+SameBoy clears STAT bit 2 for the invalid `-1` LY on CPU
 CGB C at single speed, a read-side gap the earlier read-law LYC table did not
 have; adding it there was a 4-for-8 trade and was not adopted. The derived timeline places the previous
 line's flag clear at `p (1, 2]` (`line_clock::lyc_flag`) and runs the
@@ -324,17 +319,18 @@ found while implementing").
 
 ## Mode-0 end-of-line event grid
 
-- The visible flip **AND** the mode-0 IRQ source rise together, via a stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`).
-- `pipe end = 256 + SCX%8 + penalties` stays the HDMA/palette anchor.
+- The visible flip and the mode-0 IRQ source rise come from one stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`); the rise takes it without objects on X 167 and without the window terms (`Ppu::rise_projection`).
+- `pipe end = 256 + SCX%8 + penalties` stays the palette anchor.
 
 ### Flip / m0-IRQ-rise offset from pipe end
 
-| Line type | Offset |
-|---|---|
-| default / bare lines | pipe end −2 (bare lines flip 2 early) |
-| double speed, window-stalled lines | pipe end −1 |
-| DMG window-aborted lines | pipe end −0 |
-| sprite-laden lines, either model | pipe end −3 |
+| Line type | Flip | IRQ rise |
+|---|---|---|
+| default / bare lines | pipe end −2 | pipe end −2 |
+| double speed | −1 | −2 |
+| window-stalled lines (a window started) | −1 (double speed −0) | −2: `260 + SCX%8` on a WX ≤ 165 line (`window/m2int_wxA5_m0irq_{1,2}`; `rederivation/stat-irq.md`, task 5) |
+| DMG window-aborted lines | −0 | −2 (no row reads it) |
+| sprite-laden lines, either model | −3 (double speed −2) | −3 |
 
 - Sprite-line flips stay on their **mooneye-frozen dots** while the pop grid sits one dot later (mealybug `m3_bgp_change_sprites`/`m3_obp0_change` pin the pixels).
 
@@ -370,7 +366,7 @@ SameBoy's object fetch").
 
 ### IF rise timing
 
-- The rise is dispatch-visible in its own M-cycle (no law) but **halt-late** when committed in the second half (`take_m0_rise` → `if_late`).
+- The rise is dispatch-visible in its own M-cycle (no law); what a halted CPU's wake sees of it is being re-derived.
 
 ### Pinned by
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Mode-3 write strobe staging (stage_write / commit_eff / strobe_tick),
@@ -45,20 +45,15 @@ impl Ppu {
             // single speed overrides it off the LCD-enable line (`stage_write`).
             2 + (self.scan_pos().1 & 1) as u8
         } else if matches!(addr, 0xFF42 | 0xFF43 | 0xFF47..=0xFF49) && !self.glitch_active() {
-            // SCX takes the full +4 render-frame deferral: the fine-scroll
-            // comparator hunt (dots 89-96) is calibrated to the production cc+4
-            // frame, 4 dots late of the deferred write's true instant, so the
-            // pipeline-view SCX must lag the same 4 dots for the straddle pairs
-            // to separate (late_scx4 SS+DS + scx_m3_extend). WX/WY keep the
+            // SCX takes the full +4 render-frame deferral so the straddle
+            // pairs separate (late_scx4 SS+DS + scx_m3_extend). WX/WY keep the
             // production frame; each register carries its own commit offset.
             3
         } else if addr == 0xFF4B && !self.glitch_active() {
-            // WX (FF4B) render-VIEW defer: `eff.wx` (the window activation
-            // comparator) survives the arch write and strobe-commits at the
-            // production frame — leading+2 at BOTH speeds. stage_write adds the
-            // FF4B +1 (WX one dot later than the palette class) → final 2 ==
-            // leading+2. The WX un-catch (`wx_write_dot`, read by
-            // `window_wx_uncatch`) keeps its cc+0 input in regs.rs (the split).
+            // WX (FF4B) render-VIEW defer: `eff.wx` survives the arch write and
+            // strobe-commits at the production frame — leading+2 at BOTH
+            // speeds. stage_write adds the FF4B +1 (WX one dot later than the
+            // palette class) → final 2 == leading+2.
             0
         } else if double_speed {
             1
@@ -84,12 +79,7 @@ impl Ppu {
         }
         // WX reaches the pixel pipeline one dot later than the palette
         // class — at the architectural tick's strobe point rather than
-        // mid-cycle. Pinned by the mealybug m3_wx_4/5/6_change triple:
-        // their shared WX=LY rewrite lands exactly between the WX=5 and
-        // WX=6 prefill comparator dots (the WX=5 line still triggers,
-        // the WX=6 line does not), which only the +1 commit satisfies
-        // (gambatte wxChange likewise updates wx one cycle later than
-        // the dmg palette path).
+        // mid-cycle (mealybug m3_wx_4/5/6_change).
         let dots = if addr == 0xFF4B { dots + 1 } else { dots };
         // The write strobe advances per half-dot ([`Ppu::tick_half`]), so the
         // staged commit debt is measured in 8-MHz half-dots — double the
@@ -99,10 +89,9 @@ impl Ppu {
             // The write commit must land in the SAME cc+4 frame the FF41/
             // accessibility reads observe the mode-3 length in (they sample after
             // the M-cycle's ticks: +8hd SS / +4hd DS from its start): the render
-            // latches (`wx_match_dot`/`scx_write_dot`/…) are recorded at the render
+            // latches (`scx_write_dot`/…) are recorded at the render
             // dot (cc+0), but the reads sample the length that much later, so add
-            // the same debt to separate the render-length pairs. DS is +4hd (its
-            // M-cycle is 2 dots). The DMG window/palette render lengths (the fetch
+            // the same debt to separate the render-length pairs. The DMG window/palette render lengths (the fetch
             // phase + the palette pop-grid) are calibrated one fetch-step ahead
             // of CGB, so DMG carries a separate per-register debt below — a uniform
             // +8hd over-shifts 5 SameBoy-PASS rows (`late_enable_afterVblank`/
@@ -111,18 +100,15 @@ impl Ppu {
                 // A CGB LCDC write reaches every consumer
                 // from the architectural write at the M-cycle's end
                 // (`Ppu::write`); the stage only marks it as on the bus, its
-                // count the half-dots to that end
-                // (`Ppu::window_start_called_off`).
+                // count the half-dots to that end.
                 let mcycle = if self.ds { 4 } else { 8 };
                 mcycle - i32::from(dots) * 2
             } else if !self.model.is_cgb() {
                 // DMG: give the mid-mode-3 render registers the render-frame debt
                 // so their commit lands at the render position instead of ~4 dots
-                // (8hd SS) early. The debt shifts only the pixel-view `eff` commit;
-                // the WX un-catch's `wx_write_dot` is recorded at the write in
-                // `Ppu::write` (the split), so this is render-only. FF40 (LCDC) stays
-                // at ZERO debt: it drives the window bit5 abort/reenable at the
-                // control commit, and a debt there breaks the
+                // (8hd SS) early. The debt shifts only the pixel-view `eff` commit.
+                // FF40 (LCDC) stays at ZERO debt: it drives the window bit5
+                // abort/reenable at the control commit, and a debt there breaks the
                 // `late_enable_afterVblank` gambatte set. SCX (FF43) also stays
                 // zero-debt — its render IS the length (below).
                 match addr {
@@ -145,93 +131,60 @@ impl Ppu {
                     // WX SS: the render stage is the smallest (dots=0, +1 in
                     // `stage_write` for the FF4B palette-class offset), so it needs
                     // the largest frame debt (12hd) to reach the ~14hd absolute
-                    // render-commit the WX activation comparator wants (pins
-                    // m3_wx_4/5/6_change + _sprites). The un-catch's
-                    // `wx_write_dot` is recorded at the write in `Ppu::write` (not
-                    // `commit_eff`), so the debt shifts only the render view.
+                    // render-commit the window start reads WX at (pins
+                    // m3_wx_4/5/6_change + _sprites; `ppu/render/window.rs`).
                     0xFF4B if !self.ds => 12,
-                    // SCX (FF43) POST-match: the write lands after THIS line's
-                    // fine-scroll comparator lock (`hunt_done && dot >
-                    // hunt_match_dot`), so the discard is locked and the change is a
-                    // pure COARSE/pixel tile shift with NO mode-3-length effect —
-                    // give it the render-frame debt (6) so the commit lands the tile
-                    // column at the fetch grid (m3_scx_high_5_bits). The `dot >
-                    // hunt_match_dot` guard rejects the LINE-START write (dot 80)
-                    // whose `hunt_done` is STALE from the previous line (match_dot ≥85).
+                    // SCX (FF43) after this line's fine scroll locked: the
+                    // discard is fixed, so the change is a pure coarse/pixel
+                    // tile shift with no mode-3-length effect and takes the
+                    // render-frame debt (m3_scx_high_5_bits). The lock-dot
+                    // guard rejects the line-start write (dot 80), whose lock
+                    // is stale from the previous line.
                     0xFF43
                         if !self.ds
-                            && self.render.hunt_done
-                            && self.dot > self.render.hunt_match_dot =>
+                            && self.fine_scroll_locked()
+                            && self.dot > self.fine_scroll_lock_dot() =>
                     {
                         6
                     }
-                    // SCX (FF43) PRE-match on a plain BG line (`!hunt_done`, NON-
-                    // glitch, NON-window): NOT length-coupled — the bare line starts
-                    // SCX=0 so the comparator locks (discard 0) at mode-3 dot 5
-                    // BEFORE the write; a cc+0 commit lands BEFORE the lock →
-                    // re-opens the comparator → wrong discard → 320px
-                    // (`m3_scx_low_3_bits`). The `6` render-frame debt re-aligns to
-                    // the post-lock dot. The excluded cases ARE genuinely length-
-                    // coupled: `glitch_line` (SCX re-open, `ly0_late_scx7`) and
-                    // `wy_triggered` (a WINDOW line masks the discard, `late_scx_late_
-                    // disable`); the m2int length rows write at dot 152 with
-                    // `hunt_done` → the post-match arm above, never here.
+                    // SCX (FF43) before the lock on a plain BG line (not the
+                    // LCD-enable line, no window): not length-coupled, so it
+                    // takes the same debt and lands after the lock
+                    // (`m3_scx_low_3_bits`). The excluded lines are
+                    // length-coupled (`ly0_late_scx7`, `late_scx_late_disable`).
                     0xFF43
                         if !self.ds
-                            && !self.render.hunt_done
+                            && !self.fine_scroll_locked()
                             && !self.glitch_line
-                            && !self.wy_triggered =>
+                            && !self.window_y_latched() =>
                     {
                         6
                     }
                     _ => 0,
                 }
             } else if self.ds {
-                // CGB double speed: a uniform 4 half-dots (the DS M-cycle is 2
-                // dots). For SCX that lands on SameBoy's instant, one dot before
-                // the write M-cycle ends (`GB_CONFLICT_SCX_DMG_AND_CGB_DOUBLE`,
-                // `pending_cycles - 2`, sm83_cpu.c), read by the fine-scroll
-                // comparator at the pop and by the map address on the fetch
-                // step's first dot (`Ppu::fetcher_step`).
-                //
-                // LCD on: WX reaches the window comparator a dot later, as
-                // far past the write M-cycle as in single speed.
+                // CGB double speed. LCD on: WX reaches the window comparator a
+                // dot later, as far past the write M-cycle as in single speed.
                 // gambatte `window/late_wx_ds_{1,2}` [cgb04c] (and the
-                // `window/on_screen/late_wx_ds_{1,2}` images): a WX 7 → FF
+                // `window/on_screen/late_wx_ds_{1,2}` images): a WX 7 -> FF
                 // rewrite sampled at `p = 93` stops the window, one at 95
                 // does not.
-                if addr == 0xFF4B && self.enabled { 8 } else { 4 }
+                if addr == 0xFF4B && self.enabled {
+                    8
+                } else {
+                    self.cgb_pipeline_write_debt(addr, dots)
+                }
             } else if matches!(addr, 0xFF47..=0xFF49)
                 || (!self.glitch_line && matches!(addr, 0xFF42 | 0xFF43))
             {
-                // CGB single speed: the pixel pipeline sees the palettes, SCY and
-                // SCX change on SameBoy's write instants — SCY and SCX at the end
-                // of the write M-cycle, 8 dots after the stage
-                // (`GB_CONFLICT_READ_OLD`), the palettes one T-cycle earlier on
-                // CGB-C (`GB_CONFLICT_PALETTE_CGB`, `pending_cycles - 1`,
-                // sm83_cpu.c). Traced: mealybug `m3_bgp_change` [Cgb] line 5,
-                // SameBoy's pop takes BGP from cfl `s + 7`. 12 half-dots lands
-                // on dot `s + 7`, 14 on `s + 8`. The LCD-enable line keeps its
+                // CGB single speed: the pipeline view takes the palettes, SCY
+                // and SCX on its own schedule. The LCD-enable line keeps its
                 // own scroll commit (see `Ppu::glitch_active`).
-                //
-                // LCD on: CPU CGB D and E show a palette write one pixel
-                // earlier still (10 half-dots, dot `s + 6`). Age
-                // `m3-bg-bgp-ncmE.png` has both edges of its BGP pulse one
-                // pixel left of `-ncmBC.png`'s on all 72 lines; mealybug
-                // `m3_bgp_change{,_sprites}_cgb_d.png` and
-                // `m3_obp0_change_cgb_d.png` differ from the `_cgb_c` photos
-                // by the one column before each transition.
-                let total = if matches!(addr, 0xFF47..=0xFF49) {
-                    12 - 2 * i32::from(self.later_revision() && self.enabled)
-                } else {
-                    14
-                };
-                total - i32::from(dots) * 2
+                self.cgb_pipeline_write_debt(addr, dots)
             } else {
                 // CGB single speed, the rest. WX (FF4B): its render stage is the
-                // smallest, so it needs the largest debt to reach the WX
-                // activation comparator. 12 recovers m3_window_timing (+_wx_0)
-                // + m3_wx_4_change_sprites (comparator slack 10-16, no drops).
+                // smallest, so it needs the largest debt to reach the window
+                // start (m3_window_timing, m3_wx_4_change_sprites).
                 match addr {
                     0xFF4B => 12,
                     // The LCD-on line: SCX reaches the
@@ -280,45 +233,7 @@ impl Ppu {
                     self.eff.render_lcdc = value;
                     self.render_lcdc_pending = None;
                 }
-                // LCDC.5 cleared while the window machine is drawing:
-                // the window aborts at the pipeline view's commit point
-                // (gambatte ppu.cpp setLcdc clears win_draw_started
-                // immediately; the tile data already latched still ships
-                // — see `window_abort`).
-                // Any LCDC.5 clear on a live line arms the re-enable redraw
-                // deadline (`window_trigger_step`): a window re-enabled after
-                // being switched off has to catch its own redraw start, where a
-                // first enable starts freely.
-                if old & LCDC_WIN_ENABLE != 0
-                    && value & LCDC_WIN_ENABLE == 0
-                    && self.line < 144
-                    && (self.render.active || self.scanning_or_drawing())
-                {
-                    self.render.win_disabled_line = true;
-                }
-                if old & LCDC_WIN_ENABLE != 0 && value & LCDC_WIN_ENABLE == 0 && self.render.active
-                {
-                    // A mid-mode-3 LCDC.5 clear: the FLAG half
-                    // (`window_abort_flags`) fires here, at the commit.
-                    self.window_abort_flags();
-                    // The RENDER re-anchor (drawn-window end + BG-fetch tile-
-                    // boundary) defers to the `render_lcdc` bit5 1→0 catch-up
-                    // (`ppu/mod.rs`), so the window stops at the render frame
-                    // (`m3_lcdc_win_en_change_multiple`: a synchronous clear ended
-                    // it 2 dots early). Glitch lines (no `render_lcdc` defer) run it
-                    // synchronously.
-                    if self.glitch_line {
-                        self.window_abort_render();
-                    }
-                }
-                // Latch a mid-mode-3 LCDC.5 RE-enable dot: a window disabled
-                // then re-enabled mid-line (`late_reenable`) redraws only if
-                // the re-enable beats the redraw deadline
-                // (`window_trigger_step`).
-                if old & LCDC_WIN_ENABLE == 0 && value & LCDC_WIN_ENABLE != 0 && self.render.active
-                {
-                    self.render.win_reenable_dot = self.dot;
-                }
+                self.window_lcdc_commit(old, value);
             }
             0xFF42 => self.eff.scy = value,
             0xFF43 => {

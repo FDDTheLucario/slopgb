@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 /// How a CPU access with a $FE00-$FEFF value on the address bus collides
@@ -46,46 +46,5 @@ pub(super) fn oam_bug_read_pattern(oam: &mut [u8; 0xA0], row: usize) {
     }
     for i in 2..8 {
         oam[row + i] = oam[row - 8 + i];
-    }
-}
-
-/// "Read corruption during a 16-bit increase" (rows 4..=18 only — the
-/// caller guards): the *preceding* row's first word becomes
-/// `(b & (a | c | d)) | (a & c & d)` with a = the first word two rows
-/// back, b = the preceding row's first word, c = the current row's first
-/// word, d = the preceding row's third word; then the whole preceding row
-/// (glitched word included) is copied to both the current row and two
-/// rows back.
-pub(super) fn oam_bug_read_increase_pattern(oam: &mut [u8; 0xA0], row: usize) {
-    for i in 0..2 {
-        let (a, b, c, d) = (
-            oam[row - 0x10 + i],
-            oam[row - 8 + i],
-            oam[row + i],
-            oam[row - 4 + i],
-        );
-        oam[row - 8 + i] = (b & (a | c | d)) | (a & c & d);
-    }
-    for i in 0..8 {
-        let byte = oam[row - 8 + i];
-        oam[row - 0x10 + i] = byte;
-        oam[row + i] = byte;
-    }
-}
-
-/// A write that lands while the scan sits on row 0 (the line start, before its
-/// first row fetch): row 0's first word becomes `((a ^ c) & (b ^ c)) ^ c` with
-/// a = row 0's first word, b = the written row's first word, c = the written
-/// word, and the rest of row 0 copies the written row (SameBoy memory.c
-/// `write_high_memory`, `accessed_oam_row == 0`). `addr` is the OAM offset,
-/// already written.
-pub(super) fn oam_bug_row0_write_pattern(oam: &mut [u8; 0xA0], addr: usize) {
-    let (row, word) = (addr & 0xF8, addr & 0xFE);
-    for i in 0..2 {
-        let (a, b, c) = (oam[i], oam[row + i], oam[word + i]);
-        oam[i] = ((a ^ c) & (b ^ c)) ^ c;
-    }
-    for i in 2..8 {
-        oam[i] = oam[row + i];
     }
 }

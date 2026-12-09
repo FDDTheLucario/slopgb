@@ -14,17 +14,17 @@ cartridge-bus read behaves (`interconnect/memory.rs` `ext_open_bus`).
 | GBCTR | Gekkio, Game Boy: Complete Technical Reference rev. 200, §3.1 "Undriven bus values", §15.3 — <https://gekkio.fi/files/gb-docs/gbctr.pdf> | "The Game Boy SoC has pull-up resistors on the external system bus data lines, so each data bit gets pulled towards a 1 bit when undriven. However, this change is not instant and the different data bits change independently … an undriven read returns 1 bits unless some bits were driven low shortly before, and those previously low bits can be seen as 0 or 1." MBC2: "the upper 4 data signals are not driven by the chip, so they return the undriven external bus value". |
 | BH | BizHawk #2482 — <https://github.com/TASEmulators/BizHawk/issues/2482> | nitro2k01: "the last value that existed on the bus (in this case the opcode for the read) remains for a short period"; "On a DMG, the bus consistently reads back the value of the read opcode." The Tokyo Disneyland read is `ld a,[bc]` (opcode $0A): "On hardware, this typically means a value like $0A0A". CasualPokePlayer: "ld a,[xxyy] does indeed take in the last operand (ie, for reading to $A000, $A0 would be returned)"; "the results can be affected by temperature, dirt on the pins, etc." |
 | MGBA | mGBA #2032 + commit 78d3a1f — <https://github.com/mgba-emu/mgba/issues/2032> | Daiku no Gen-san (GBC) fixed by "cursory cartridge open bus emulation": last cartridge byte, decaying to $FF. |
-| GDMP | gambatte (sinamas) `test/hwtests/wram_dumper_dmg08.bin`, `wram_dumper_cgb.bin`, `fexx_ffxx_dumper_dmg08.bin`, `fexx_ffxx_dumper_cgb.bin` — <https://github.com/sinamas/gambatte/tree/master/test/hwtests> | Raw hardware captures: `wram_dumper.asm` / `fexx_ffxx_dumper.asm` copy WRAM / FE00-FFFF to cart SRAM right after the boot ROM; the `.bin` files are the SRAM images read back from a DMG-CPU-08 unit and a CGB unit. gambatte-core's `libgambatte/src/mem_dumps.h` reproduces both byte for byte (checked) and adds an AGB WRAM image, `setInitialAgbWram`. |
-| GPAL | gambatte `test/hwtests/cgb_objp_dumper.asm`, `cgb_bgp_dumper.asm` and `libgambatte/src/initstate.cpp` `cgbObjpDump` — <https://github.com/pokemon-speedrunning/gambatte-core/blob/master/test/hwtests/cgb_objp_dumper.asm> | The dumper is a CGB-only cart (`$143 = $C0`, MBC1+RAM+battery) that switches the LCD off, sets OCPS `$80` and reads FF6B 64 times into cart SRAM (writing each byte back to step the index). The 64 bytes are in gambatte as `cgbObjpDump` since its first commit (SVN r1, 2007-08-22; the dumper ROMs arrive in r6, 73 minutes later), unchanged since; BG palette RAM is `FF 7F` x32 beside it. No comment or commit names the unit; the suite's CGB references were tagged `cgb04c` (CPU CGB C) in 2015. A second capture from another ROM and power cycle, `fexx_ffxx_dumper_cgb.bin` (2011, `$143 = $80`), reads FF68 `$C0`, FF69 `$FF`, FF6A `$C1`, FF6B `$00`: OBJ byte 1, the same value as `cgbObjpDump[1]`. gambatte reuses the image for AGB; there is no AGB dump. |
+| GDMP | Four measurements, published as raw SRAM images in gambatte's `test/hwtests/`: WRAM and FE00-FFFF of a DMG-CPU-08 unit and of a CGB unit — <https://github.com/sinamas/gambatte/tree/master/test/hwtests> | Raw hardware captures: a dumper cart copies WRAM / FE00-FFFF to cart SRAM right after the boot ROM; the SRAM images were read back from the two units. A fifth measurement, one AGB unit's WRAM (a Game Boy Player), is published only as an array in the same repository's source; it is used as a measurement of that unit. |
+| GPAL | One measurement of a CGB unit's OBJ palette RAM, published only as a 64-byte array in gambatte's source (its dumper ROM sources, `cgb_objp_dumper.asm` and `cgb_bgp_dumper.asm`, are in `test/hwtests/`) — <https://github.com/pokemon-speedrunning/gambatte-core/blob/master/test/hwtests/cgb_objp_dumper.asm> | The dumper is a CGB-only cart (`$143 = $C0`, MBC1+RAM+battery) that switches the LCD off, sets OCPS `$80` and reads FF6B 64 times into cart SRAM (writing each byte back to step the index). The 64 bytes were published with that repository's first commit (SVN r1, 2007-08-22; the dumper ROMs arrive in r6, 73 minutes later), unchanged since; BG palette RAM is `FF 7F` x32 beside it. No comment or commit names the unit; the suite's CGB references were tagged `cgb04c` (CPU CGB C) in 2015. A second capture from another ROM and power cycle, `fexx_ffxx_dumper_cgb.bin` (2011, `$143 = $80`), reads FF68 `$C0`, FF69 `$FF`, FF6A `$C1`, FF6B `$00`: OBJ byte 1, the same value as byte 1 of the 64-byte measurement. The same image is published for AGB; there is no AGB dump. |
 | PDP | Pan Docs, Palettes — <https://gbdev.io/pandocs/Palettes.html> | "In CGB mode, the boot ROM leaves all object colors uninitialized (and thus somewhat random/unreliable), aside from setting the first byte of OBJ0 color #0 to $00, which is unused." "All background colors are initialized as white by the boot ROM". "The 16th bit, bit 15, is ignored by the rendering process." No dump cited. ISSOtm's boot ROM disassembly (`cgb.asm`, `CommitBGPalettes`) says the same: "other bytes are not, which has them random on hardware". |
 | CPP | CasualPokePlayer, "Initial GBA-GBC WRAM Visualized" — <https://web.archive.org/web/20220131221108/https://twitter.com/CasualPkPlayer/status/1409752977812852736> | Three 512x512 bit-maps of 32 KiB WRAM from three units: an 8-byte checkerboard inverted every 2 KiB with notches in the last 512 bytes of each bank (the GDMP CGB structure); near-uniform noise with the boot ROM's cleared bank 2; irregular horizontal row stripes. |
-| SB | SameBoy 1.0.2 `Core/gb.c` `reset_ram` (secondary: the author's per-model notes, several marked "Unverified") | Per-model bias recipes, listed below where they agree or conflict. |
+| SB | SameBoy 1.0.2 power-on RAM fill (secondary: the author's per-model notes, several marked "Unverified") | Per-model bias recipes, listed below where they agree or conflict. |
 | IG | InsideGadgets, MBC5 cart part 2 — <https://www.insidegadgets.com/2018/06/30/building-a-2mb-mbc5-gameboy-cart-part-2adding-the-sram/> | "when the SRAM is powered up for the first time, all the data is pretty random". |
 | QPC | The quick-power-cycle reports. PD's "carry over RAM from one game to another" links MrCheeze, "A New Kind of Credits Warp" (2016, <https://www.youtube.com/watch?v=xayxmTLljr8>), which uses "memory manipulation glitches in Pokemon Red to take control of a different game entirely, Magi-Nation for the GBC". TASVideos #18607 (Patashu): "the RAM of a Gameboy Color does not clear instantly when taking out the game". CasualPokePlayer, BizHawk PR #2823 (2021, AGB): "the RAM state is consistent 99.9% of the time on hard reset (power off doesn't seem long enough for corruption in nearly every case)". | That RAM survives a short power-off, on the CGB and AGB. None gives an off-time, a decay rate, a temperature or which memories beyond WRAM were checked. |
 | SKO | Skorobogatov, "Low temperature data remanence in static RAM", Cambridge UCAM-CL-TR-536 (2002) — <https://www.cl.cam.ac.uk/techreports/UCAM-CL-TR-536.pdf> | Retention of eight external SRAM chips (1987-2000, none a Game Boy part) at 24 °C with the supply shorted / floating: 12 ms / 37 ms (D4364C) to 3.5 s / 13.1 s (TC5564). "Once information loss from an SRAM chip begins, it proceeds quickly"; the temperature at which 80% survives a minute "varies widely between devices". Below room temperature the curves are plots only. |
 | HBF | Holcomb, Burleson, Fu, "Power-Up SRAM State as an Identifying Fingerprint and Source of True Random Numbers", IEEE Trans. Computers 57(11) — generic SRAM | Power-up state shifts with temperature, monotonically per cell, in a direction that differs from cell to cell; min-entropy of a 512-byte image 189 / 202 / 219 bits at 273 / 293 / 323 K; "Temperature is only a minor concern". |
-| BOOT | Measured here: each official boot ROM (`dmg0`, `dmg`, `mgb`, `sgb`, `sgb2`, `cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`) run in this core over different fills, then diffed, and read in their code | Which bytes each boot ROM writes before the hand-off, and their values ("Boot ROM residue" below). Cross-checked against GDMP: the DMG stack bytes FFFA-FFFD (`39 01 2E 00`), the CGB HRAM logo copy and stack bytes FFF2-FFFD (`71 02 4D 01 C1 FF 0D 00 D3 05 F9 00`, a CGB-flagged cart), CGB wave `00 FF`, and all 4096 bytes of WRAM bank 2 (the CGB dump and the mem_dumps.h AGB image, each a cart with palette ID 0: D008 `1C`, D00B `03`, D840+ `FF 7F`, the D900 offsets and DA00 palettes) all match the dumps byte for byte. Palette RAM (`cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`, identical): each fade step sets BCPS and OCPS to `$80`, writes one `$00` to FF6B and 64 bytes to FF69, the last step all `FF 7F`. A CGB-flagged cart is handed off there: BCPS `$C0`, OCPS `$C1`, as GPAL's second capture reads them. For a DMG-flagged cart the boot ROM then writes KEY0, sets OPRI and loads the compatibility palettes it chose (16 bytes to OBJ 0-1, 8 to BG 0; BCPS `$C8` / OCPS `$D0`, mooneye `misc/boot_hwio-C`): KEY0 takes hold at FF50 ([ppu-render.md](ppu-render.md), "Frame skip and CGB boot palettes"). |
-| GAGB | gambatte-core `libgambatte/src/mem_dumps.h` `setInitialAgbIoamhram` (TiKevin83, 2020, commit f793fba9, no source given) | An "AGB" FE00-FFFF table. Its FF00-FFFF, HRAM included, is byte for byte the CGB table, down to FFFC `$F9`, the CGB boot ROM's return address; the AGB boot ROM leaves `$F8` there (BOOT). It is the CGB capture reused, not an AGB dump. |
+| BOOT | Measured here: each official boot ROM (`dmg0`, `dmg`, `mgb`, `sgb`, `sgb2`, `cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`) run in this core over different fills, then diffed, and read in their code | Which bytes each boot ROM writes before the hand-off, and their values ("Boot ROM residue" below). Cross-checked against GDMP: the DMG stack bytes FFFA-FFFD (`39 01 2E 00`), the CGB HRAM logo copy and stack bytes FFF2-FFFD (`71 02 4D 01 C1 FF 0D 00 D3 05 F9 00`, a CGB-flagged cart), CGB wave `00 FF`, and all 4096 bytes of WRAM bank 2 (the CGB dump and the AGB measurement, each a cart with palette ID 0: D008 `1C`, D00B `03`, D840+ `FF 7F`, the D900 offsets and DA00 palettes) all match the dumps byte for byte. Palette RAM (`cgb0`, `cgb`, `cgbE`, `cgb_agb0`, `cgb_agb`, identical): each fade step sets BCPS and OCPS to `$80`, writes one `$00` to FF6B and 64 bytes to FF69, the last step all `FF 7F`. A CGB-flagged cart is handed off there: BCPS `$C0`, OCPS `$C1`, as GPAL's second capture reads them. For a DMG-flagged cart the boot ROM then writes KEY0, sets OPRI and loads the compatibility palettes it chose (16 bytes to OBJ 0-1, 8 to BG 0; BCPS `$C8` / OCPS `$D0`, mooneye `misc/boot_hwio-C`): KEY0 takes hold at FF50 ([ppu-render.md](ppu-render.md), "Frame skip and CGB boot palettes"). |
+| GAGB | An "AGB" FE00-FFFF table published in gambatte-core (TiKevin83, 2020, commit f793fba9, no source given), not used by the model | An "AGB" FE00-FFFF table. Its FF00-FFFF, HRAM included, is byte for byte the CGB table, down to FFFC `$F9`, the CGB boot ROM's return address; the AGB boot ROM leaves `$F8` there (BOOT). It is the CGB capture reused, not an AGB dump. |
 
 ## Per memory and model
 
@@ -35,7 +35,7 @@ Measured numbers come from the GDMP / AGB images analysed bit by bit.
 |---|---|---|---|
 | WRAM | DMG0, DMG, MGB, SGB, SGB2 | GDMP DMG-CPU-08: 256-byte runs alternating $00/$FF from $C000, order inverted in the upper 2 KiB of each 4 KiB, D000 half the same. Only the even bytes of $00 runs and the odd bytes of $FF runs ever differ from the run (1224 flipped bits, 647 + 577), 3.7% per bit; all other bytes exact. SB DMG-B (and SGB, "Unverified"): the same 256-byte period (address bit 8) with the opposite polarity and a weaker bias. SB SGB2: `$55` XOR sparse noise; SB MGB: unstructured. | GDMP structure for the whole family. MGB/SGB2 have no published dump; SB describes other structures for them (per-unit or per-chip). |
 | WRAM | CGB (C), CGB E | GDMP CGB: in every bank, 8-byte runs of $FF where address bits 3 and 11 agree and $00 elsewhere; in the last 512 bytes of each bank bytes 2 and 10 of every 16 are inverted; 1.66% of 1-cells read 0, 0.135% of 0-cells read 1; banks 1 and 3-7 share the template with independent noise. CPP shows the same checkerboard and notches on another unit. SB CGB 0-C: the same 8-byte/2-KiB structure; SB CGB-D halves by bit 11; SB CGB-E unstructured. | GDMP structure, with the column. CGB E uses it too (no CGB-E dump published; SB disagrees). |
-| WRAM | AGB | mem_dumps.h AGB image: no template; 59.8% 1-bits in the first 128 bytes of every 256, 27.1% in the second; banks share nothing. Its bank 2 matches BOOT's AGB scratch, so it is a real post-boot capture. CPP: two other GBA/GBP units show near-uniform noise and irregular row stripes. SB AGB: unstructured ("Unverified"). | The mem_dumps.h statistics. Strongly per-unit. |
+| WRAM | AGB | the AGB WRAM measurement (GDMP): no template; 59.8% 1-bits in the first 128 bytes of every 256, 27.1% in the second; banks share nothing. Its bank 2 matches BOOT's AGB scratch, so it is a real post-boot capture. CPP: two other GBA/GBP units show near-uniform noise and irregular row stripes. SB AGB: unstructured ("Unverified"). | The statistics of that measurement. Strongly per-unit. |
 | WRAM bank 2 | CGB, AGB | BOOT: the boot ROM clears it and leaves its scratch (palette choice, fade buffer, shuffled palette tables). | The boot ROM's bytes, installed (residue below). |
 | WRAM C000-C05F | SGB, SGB2 | BOOT: the boot ROM's header packets. | Installed (residue below). |
 | HRAM | DMG family | GDMP DMG-CPU-08: 52.4% 1-bits, no address-bit dependence. SB DMG-B/MGB/SGB2: odd bytes mostly 1, even mostly 0 — conflicts with GDMP. BOOT: FFFA-FFFD hold the boot ROM's stack (`39 01 2E 00`; DMG0 `39 01 73 00`; SGB/SGB2 `39 01 B2 00`, FFFA following the cart's last logo byte). | Unbiased noise (GDMP); the stack bytes installed. |
@@ -197,15 +197,18 @@ one single-speed M-cycle), else $FF.
     stat-mode-sprites leaves 24 entries unwritten with objects on. Both fail
     over the dmg08 OAM and at every seed, and pass with OAM cleared. The age
     capture setup is undocumented.
-* The gambatte suite starts every CGB-flagged cart on CGB with OBJ palette
-  RAM holding `cgbObjpDump` (`gambatte.rs` `REFERENCE_OBJ_PALETTE_RAM`,
-  written through FF6A/FF6B at hand-off, OCPS left at the boot ROM's `$81`).
-  gambatte starts each CGB run from that image and its reference PNGs are its
-  own frames (white is its `#F8F8F8`), so a ROM that shows an OBJ colour it
-  never wrote shows that unit's cells; the model draws another unit's and
-  does not copy one unit's cells into every machine. Three ROMs show it, the
-  `scx_during_m3` `spx2` rows of the seed sweep. The core, the golden and the
-  other suites are not touched: there the seed decides.
+* The gambatte suite starts every CGB-flagged cart on CGB with OBJ palette 0
+  colour 2 = `$4261` (`SHOWN_OBJ_COLOURS`,
+  `tests/gbtr/gambatte/reference_unit.rs`, written through FF6A/FF6B at
+  hand-off, OCPS restored): the one power-on OBJ colour a reference shows,
+  read back from the reference pixel through the howto's colour conversion.
+  The references are frames over one unit's cells, so a ROM that shows an
+  OBJ colour it never wrote shows that unit's; the model draws another
+  unit's. Three ROMs show it, the `scx_during_m3` `spx2` rows of the seed
+  sweep. Complementing all 64 OBJ palette bytes changes no other judged
+  frame (2026-12-07), so the other entries and bit 15 keep the model. The
+  core, the golden and the other suites are not touched: there the seed
+  decides.
 * gbmicrotest's protocol: each verdict is one `test_end2` store to $FF82
   (`macros.inc`) and an endless loop, with no "not done" value, so every ROM
   runs the howto's two frames (`is_if_set_during_ime0`: 0.6 s) and $FF82 is
@@ -218,7 +221,7 @@ one single-speed M-cycle), else $FF.
   read misses the stored byte.
 * Exposed core fix: a DMG with LCDC.1 clear selects but never fetches objects,
   so the object-keyed timing laws key on fetched objects
-  (`Ppu::line_fetches_objects`, `map_scx_formed`; [ppu-render.md](ppu-render.md));
+  (`Ppu::obj_fetch_enabled`; [ppu-render.md](ppu-render.md));
   gambatte `scx_during_m3` and `window/late_wx_scx{3_2,5_1}` [dmg08] pin it
   over the dmg08 unit's real OAM (`dmg_obj_off_frame_ignores_power_on_oam`).
 
@@ -240,12 +243,12 @@ Palette RAM adds none. Three rows read power-on OBJ palette RAM, gambatte
 `scx_during_m3/scx_during_m3_spx2`, `scx_during_m3_spx2_ds` and
 `scx_attrib_during_m3_spx2_ds` [Cgb]: an object at x = 2 puts OBJ palette 0
 colour 2, which the ROM never writes, on x = 0 of lines 0-7. Their reference
-PNGs are gambatte's own frames over `cgbObjpDump` and want that unit's word,
+PNGs are that suite's own frames over that OBJ palette measurement and want that unit's word,
 `$4261` (bytes 4-5). The model draws another word per seed (`$0462` at the
 pinned one), so over the model alone all three fail at the pinned seed and at
 all five, by those 8 pixels' colour alone; the chance a seed draws that
-15-bit word is 1 in 14 000. The gambatte suite therefore starts on the
-reference unit's image (below), and the three pass at every seed.
+15-bit word is 1 in 14 000. The gambatte suite therefore installs that word
+(below), and the three pass at every seed.
 
 `cargo test -p slopgb-core --test gbtr golden_seed_sweep -- --ignored
 --nocapture` lists the golden lines that move with the seed (the cases that
@@ -278,10 +281,10 @@ at 56-58%):
 |---|---|---|---|
 | DMG WRAM vs dmg08 | 96.5% / 78.4% | 50.0% / 0.4% | 49.9% / 43.7% |
 | CGB WRAM vs cgb (banks 0-1, 3-7) | 98.2% / 87.5% | 50.0% / 0.3% | 50.8% / 49.5% |
-| AGB WRAM vs mem_dumps.h | 56.0% / 1.2% | 49.9% / 0.4% | 56.6% / 3.9% |
+| AGB WRAM vs the AGB WRAM measurement | 56.0% / 1.2% | 49.9% / 0.4% | 56.6% / 3.9% |
 | DMG OAM + HRAM vs dmg08 | 50.4% / 1.4% | 48.3% / 0% | 50.4% / 0.4% |
 | CGB HRAM (untouched bytes) vs cgb | 55.1% / 0% | 51.5% / 0% | 50.8% / 3.0% |
-| CGB OBJ palette RAM (bytes 1-63) vs `cgbObjpDump` | 59.1% / 1.6% (55.1% mean over 512 seeds) | 47.6% / 0% | 52.0% / 3.2% |
+| CGB OBJ palette RAM (bytes 1-63) vs the OBJ palette measurement (GPAL) | 59.1% / 1.6% (55.1% mean over 512 seeds) | 47.6% / 0% | 52.0% / 3.2% |
 
 The structured memories sit at that ceiling; the noise-only ones can only
 match in distribution, which the model tests check.
@@ -319,7 +322,7 @@ temperature.
 * Everything noisy is per unit: polarity of the DMG stripes (GDMP vs SB),
   the CGB-E and AGB structure, MGB/SGB/SGB2 WRAM, HRAM/OAM/wave bias (GDMP vs
   SB). MGB, SGB and SGB2 have no published dump of any memory; the AGB has
-  the mem_dumps.h WRAM image only (GAGB's HRAM is the CGB table).
+  the AGB WRAM measurement only (GAGB's HRAM is the CGB table).
 * How fast RAM decays with time off, and how temperature moves power-on
   contents or remanence on Game Boy hardware: unmeasured.
 * CGB0's power-on wave RAM (its boot ROM leaves it): unknown; noise when the

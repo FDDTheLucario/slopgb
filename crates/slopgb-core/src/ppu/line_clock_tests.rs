@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! One test per row of the single-speed timeline in
@@ -191,22 +191,6 @@ fn lyc_compare_holds_from_the_dot_after_the_ly_change() {
 }
 
 #[test]
-fn a_late_mode_0_enable_meets_the_ending_hblank_up_to_p_4() {
-    let mut ppu = derived_cgb();
-    // m0enable/late_enable_lcdoffset1_1: sampled at p = 1, the write lands
-    // ahead of dot 2's events.
-    (ppu.line, ppu.dot) = (130, 2);
-    assert!(ppu.m0_source_tail(STAT_SRC_HBLANK));
-    assert!(!ppu.m0_source_tail(STAT_SRC_OAM));
-    // m0enable/late_enable_2 [Cgb]: sampled at p = 2, it lands after them.
-    ppu.dot = 3;
-    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
-    // Line 0 follows the vertical blank.
-    (ppu.line, ppu.dot) = (0, 2);
-    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
-}
-
-#[test]
 fn a_speed_switch_moves_the_ppu_between_the_two_frames() {
     let mut ppu = derived_cgb();
     // speedchange_ly44_m3_stat_{1,2}: entering puts the first reads at
@@ -247,22 +231,6 @@ fn cgb_locks_under_the_derived_clock() {
     for (p, blocked) in [(84, false), (85, true), (88, true)] {
         (ppu.line, ppu.dot) = at(1, p);
         assert_eq!(ppu.vram_write_blocked(), blocked, "p = {p}");
-    }
-    // hdma_late_m0halt_lcdoffset3_{1,2}: a halt at p = -1 sees the hblank,
-    // one at p = 3 does not; hdma_late_m0halt_1 at p = 2 still does.
-    for (p, hblank) in [(-1, true), (2, true), (3, false)] {
-        let (l, d) = at(2, p);
-        (ppu.line, ppu.dot) = (l, d);
-        ppu.render_finished = l == 1;
-        assert_eq!(ppu.hdma_period_halt(), hblank, "p = {p}");
-    }
-    // hdma_late_enable_{1,2}: an arm sampled at p = -2 gets its block, at
-    // 2 none; hdma_late_enable_lcdoffset3_{1,2}: -5 does, -1 does not.
-    for (p, block) in [(-5, true), (-2, true), (-1, false), (2, false)] {
-        let (l, d) = at(2, p);
-        (ppu.line, ppu.dot) = (l, d);
-        ppu.render_finished = l == 1;
-        assert_eq!(ppu.hdma_arm_window(), block, "p = {p}");
     }
 }
 
@@ -336,15 +304,6 @@ fn double_speed_writes_land_half_a_cycle_on() {
     assert_eq!(cgb_write_lag_hd(false), 5);
     assert_eq!(cgb_write_lag_hd(true), 3);
     assert_eq!(cgb_lyc_lag_dots(true), 2);
-    let mut ppu = derived_cgb();
-    ppu.ds = true;
-    // m0enable/late_enable_ds_{1,2}: a mode-0 enable sampled at p = -1
-    // lands ahead of dot 0's events and fires, one at p = 1 (ahead of dot
-    // 2's) does not; ..._ds_lcdoffset1_1 at p = 0 (dot 1's) fires.
-    (ppu.line, ppu.dot) = (130, 1);
-    assert!(ppu.m0_source_tail(STAT_SRC_HBLANK));
-    ppu.dot = 2;
-    assert!(!ppu.m0_source_tail(STAT_SRC_HBLANK));
 }
 
 #[test]
@@ -374,12 +333,4 @@ fn double_speed_locks_under_the_derived_clock() {
     assert!(ppu.vram_write_blocked());
     ppu.line_render_done = true;
     assert!(!ppu.vram_read_blocked() && !ppu.vram_write_blocked());
-    // hdma_late_enable_ds_{1,2}: an arm sampled at p = -1 gets its block,
-    // at 1 none; ..._ds_lcdoffset1_{1,2}: -2 and 0.
-    for (p, block) in [(-2, true), (-1, true), (0, false), (1, false)] {
-        let (l, d) = at_ds(2, p);
-        (ppu.line, ppu.dot) = (l, d);
-        ppu.render_finished = l == 1;
-        assert_eq!(ppu.hdma_arm_window(), block, "p = {p}");
-    }
 }

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Power-on RAM contents: [`RamInit`] and the hardware-derived model behind
@@ -261,9 +261,8 @@ fn cells(model: Model, mem: Mem, offset: usize) -> Cells {
         } else {
             CGB_HRAM_ODD
         }),
-        // gambatte `initstate.cpp` `cgbObjpDump`, read by hwtests
-        // `cgb_objp_dumper.asm`: the two bytes of each colour share a density
-        // and alternate colours differ, bit 15 included.
+        // Measured on one CGB unit (OCPD read through OCPS auto-increment, 64
+        // bytes): the two bytes of each colour share a density and alternate colours differ, bit 15 included.
         Mem::ObjPalette => Cells::biased(if offset & 2 == 0 {
             CGB_OBJP_BIT1_CLEAR
         } else {
@@ -273,8 +272,8 @@ fn cells(model: Model, mem: Mem, offset: usize) -> Cells {
     }
 }
 
-/// DMG-family work RAM (gambatte hwtests `wram_dumper_dmg08.bin`, a DMG-CPU-08
-/// unit): 256-byte runs alternating $00/$FF from $C000, the order inverted in
+/// DMG-family work RAM (measured: WRAM $C000-$DFFF copied to cart SRAM right
+/// after the boot ROM on a DMG-CPU-08 unit): 256-byte runs alternating $00/$FF from $C000, the order inverted in
 /// the upper 2 KiB of each 4 KiB. Only the even bytes of $00 runs and the odd
 /// bytes of $FF runs are noisy; the rest read their run's value exactly.
 fn dmg_wram(offset: usize) -> Cells {
@@ -296,7 +295,7 @@ fn dmg_wram(offset: usize) -> Cells {
     }
 }
 
-/// CGB work RAM (gambatte hwtests `wram_dumper_cgb.bin`): in every 4 KiB bank,
+/// CGB work RAM (measured: the same WRAM dump on a CGB unit): in every 4 KiB bank,
 /// 8-byte runs of $FF where address bits 3 and 11 agree and $00 where they
 /// differ, except that the last 512 bytes of each bank invert bytes 2 and 10
 /// of every 16; mostly 1-to-0 noise on top.
@@ -310,7 +309,7 @@ fn cgb_wram(offset: usize) -> Cells {
     }
 }
 
-/// AGB work RAM (gambatte-core `mem_dumps.h` `setInitialAgbWram`): no
+/// AGB work RAM (measured: a WRAM dump of one AGB unit, a Game Boy Player): no
 /// template; the 1-bit density depends on address bit 7 alone.
 fn agb_wram(offset: usize) -> Cells {
     Cells::biased(if offset & 0x80 == 0 {

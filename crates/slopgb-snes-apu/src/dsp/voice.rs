@@ -1,263 +1,302 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
-// Portions from snes_spc 0.9.0 SPC_DSP.cpp, Copyright (C) 2007 Shay Green,
-// LGPL-2.1-or-later, used under GPL-2.0 by LGPL-2.1 section 3; translated
-// to Rust and modified. See THIRD_PARTY_LICENSES.md.
 
-//! One of the eight S-DSP voices: BRR sample streaming, the pitch counter,
-//! Gaussian interpolation, and the ADSR/GAIN envelope.
-//!
-//! Each output sample a voice: adds its (possibly pitch-modulated) 14-bit pitch
-//! to the interpolation counter; decodes as many new BRR samples as the
-//! counter's integer part advanced (following loop/end flags and setting
-//! `ENDX`); Gaussian-interpolates the four newest samples; multiplies by the
-//! envelope; and returns the enveloped sample for the DSP's per-channel mix.
-//!
-//! Sources: nocash **fullsnes** ("SNES APU DSP") and **Blargg SPC_DSP** for the
-//! pitch-counter layout (12 fractional bits), the loop/end/ENDX handling, and
-//! the `(interp * env) >> 11` output scaling.
+//! One S-DSP voice: its BRR reader, its position on the decoded samples,
+//! the four-point Gaussian interpolator, and its envelope
+//! (`docs/rederivation/snes-audio.md`, Specification, steps 4 and 5).
 
 use super::brr::decode_block;
-use super::envelope::{Env, Phase};
-use super::gaussian;
+use super::tables::{Counter, GAUSS};
+use crate::StateError;
+use crate::state::{Reader, Writer};
 
-/// One voice's playback + envelope state.
-#[derive(Clone)]
-pub(super) struct Voice {
-    /// Address of the BRR block currently loaded in [`Self::block`].
-    brr_addr: u16,
-    /// Loop-point block address (from the sample directory).
-    loop_addr: u16,
-    /// The 16 decoded samples of the current block.
-    block: [i16; 16],
-    /// Next sample index to consume from [`Self::block`] (`0..=16`).
-    block_pos: usize,
-    /// End/loop flags of the current block.
-    cur_end: bool,
-    cur_loop: bool,
-    /// Predictor history threaded across blocks (full-scale previous samples).
-    p1: i32,
-    p2: i32,
-    /// The four most-recently-decoded samples (oldest → newest) for the
-    /// Gaussian window.
-    hist: [i32; 4],
-    /// Pitch counter: bits 0-11 fractional, bits 12+ = samples to advance.
-    interp_pos: u16,
-    /// Envelope (ADSR/GAIN).
-    pub env: Env,
-    /// Key-on startup delay: output is muted for this many samples while the
-    /// BRR pipeline fills (SNES ~5-sample decode startup).
-    kon_delay: u8,
-    /// Reached an END block with no loop: the voice is muted.
-    ended: bool,
-    /// `OUTX` readback: the enveloped sample >> 8.
-    pub outx: i8,
-    /// Last enveloped output (`t_output`), for pitch modulation of the next
-    /// voice.
-    pub output: i32,
+/// The envelope phase. GAIN modes never change it (oracle, `o6-envelope`);
+/// it matters when ADSR1 bit 7 is set and for release.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub(super) enum Phase {
+    Attack,
+    Decay,
+    Sustain,
+    #[default]
+    Release,
 }
 
-impl Default for Voice {
-    fn default() -> Self {
-        Voice {
-            brr_addr: 0,
-            loop_addr: 0,
-            block: [0; 16],
-            block_pos: 16,
-            cur_end: false,
-            cur_loop: false,
-            p1: 0,
-            p2: 0,
-            hist: [0; 4],
-            interp_pos: 0,
-            env: Env::default(),
-            kon_delay: 0,
-            ended: true,
-            outx: 0,
-            output: 0,
+impl Phase {
+    pub(super) fn to_u8(self) -> u8 {
+        self as u8
+    }
+
+    pub(super) fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Attack,
+            1 => Self::Decay,
+            2 => Self::Sustain,
+            _ => Self::Release,
         }
     }
+}
+
+/// Samples of silence after a key-on before the first source sample
+/// (anomie "BRR DECODING": five empty samples; the oracle's `o2-key-on`
+/// probe puts the first source sample at k+6 for a KON written before k).
+const KEY_ON_WAIT: u8 = 5;
+
+/// One fixed-point source sample: the position's low 12 bits are the
+/// fraction (fullsnes "BRR Pitch": pitch `$1000` plays one source sample per
+/// output sample).
+const ONE: u32 = 1 << 12;
+
+/// The position never rests past this: at 17 samples the next block is
+/// read and the position drops by 16.
+const POS_LIMIT: u32 = 17 * ONE - 1;
+
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
+pub(super) struct Voice {
+    /// Keyed on and not stopped by an end-without-loop block. A voice that is
+    /// not playing is in release at level 0 until the next key-on, so its
+    /// output is 0 whatever its source would be.
+    pub(super) playing: bool,
+    /// Key-on silence left, in samples.
+    pub(super) wait: u8,
+    /// The 11-bit envelope level.
+    pub(super) level: u16,
+    pub(super) phase: Phase,
+    /// Position on [`Self::decoded`], in 1/4096 samples: the interpolator's
+    /// taps are `decoded[pos >> 12 ..][..4]`, oldest first, so the integer
+    /// part counts the block's samples that have entered the taps (0-16
+    /// between samples).
+    pub(super) pos: u32,
+    /// The last four samples of the previous block (zeros after a key-on),
+    /// then the sixteen of the block being played.
+    pub(super) decoded: [i16; 20],
+    /// The end (bit 0) and loop (bit 1) flags of the block being played's
+    /// header: they decide what is read after it.
+    pub(super) end_loop: u8,
+    /// Address the block being played was read from.
+    pub(super) addr: u16,
+    /// The loop address, read from the directory at key-on (oracle,
+    /// `o10-end`: a directory rewrite after the key-on is not seen).
+    pub(super) loop_addr: u16,
+    /// This sample's post-envelope output, 16 bits (OUTX is its high byte;
+    /// the next voice's pitch modulation reads it).
+    pub(super) out: i16,
+}
+
+fn word(ram: &[u8; 0x1_0000], addr: u16) -> u16 {
+    u16::from_le_bytes([
+        ram[usize::from(addr)],
+        ram[usize::from(addr.wrapping_add(1))],
+    ])
 }
 
 impl Voice {
-    /// Key-on: read the sample directory entry for `srcn` (at `dir<<8`), point
-    /// at the sample's start, decode the first block, and restart the envelope.
-    pub fn key_on(&mut self, ram: &[u8; 0x1_0000], dir: u8, srcn: u8) {
-        let entry = ((u32::from(dir) << 8) + u32::from(srcn) * 4) as usize;
-        let start = u16::from_le_bytes([ram[entry & 0xFFFF], ram[(entry + 1) & 0xFFFF]]);
-        let loop_ = u16::from_le_bytes([ram[(entry + 2) & 0xFFFF], ram[(entry + 3) & 0xFFFF]]);
-        self.brr_addr = start;
-        self.loop_addr = loop_;
-        self.p1 = 0;
-        self.p2 = 0;
-        self.hist = [0; 4];
-        self.interp_pos = 0;
-        self.ended = false;
-        self.kon_delay = 5;
-        self.env.key_on();
-        self.outx = 0;
-        self.output = 0;
-        // Decode the first block now; subsequent blocks load on demand.
-        let blk = decode_block(ram, self.brr_addr, &mut self.p1, &mut self.p2);
-        self.block = blk.samples;
-        self.cur_end = blk.end_flag;
-        self.cur_loop = blk.loop_flag;
-        self.block_pos = 0;
-    }
-
-    /// Decode + latch the next BRR block, honoring loop/end and setting `ENDX`.
-    fn load_next_block(&mut self, ram: &[u8; 0x1_0000], endx: &mut u8, idx: usize) {
-        if self.cur_end {
-            *endx |= 1 << idx;
-            if self.cur_loop {
-                self.brr_addr = self.loop_addr;
-            } else {
-                // End with no loop: mute the voice and stop consuming samples.
-                self.env.level = 0;
-                self.ended = true;
-            }
-        } else {
-            self.brr_addr = self.brr_addr.wrapping_add(9);
+    /// A voice at power-on: never keyed on, released at level 0, its empty
+    /// block played to the end (position 16, as the save-state layout has it).
+    pub(super) fn power_on() -> Self {
+        Self {
+            pos: 16 * ONE,
+            ..Self::default()
         }
-        let blk = decode_block(ram, self.brr_addr, &mut self.p1, &mut self.p2);
-        self.block = blk.samples;
-        self.cur_end = blk.end_flag;
-        self.cur_loop = blk.loop_flag;
-        self.block_pos = 0;
     }
 
-    /// Consume one BRR sample into the Gaussian window.
-    fn advance_sample(&mut self, ram: &[u8; 0x1_0000], endx: &mut u8, idx: usize) {
-        if self.block_pos >= 16 {
-            self.load_next_block(ram, endx, idx);
-        }
-        let s = i32::from(self.block[self.block_pos]);
-        self.block_pos += 1;
-        self.hist = [self.hist[1], self.hist[2], self.hist[3], s];
-    }
-
-    pub fn write_state(&self, w: &mut crate::state::Writer) {
-        w.u16(self.brr_addr);
+    /// Write the voice's 77-byte record of the save-state layout
+    /// (`docs/rederivation/snes-audio.md`, "Frozen save-state layout").
+    /// Decoded samples go out doubled (the 16-bit scale), the four taps and
+    /// the filter history as 32-bit words. A stopped voice is always in
+    /// release here, so its phase byte is 3.
+    pub(super) fn write_state(&self, w: &mut Writer) {
+        let x2 = |d: i16| (i32::from(d) * 2) as u32;
+        let b = (self.pos >> 12) as usize;
+        w.u16(self.addr);
         w.u16(self.loop_addr);
-        for &s in &self.block {
-            w.u16(s as u16);
+        for &d in &self.decoded[4..] {
+            w.u16(x2(d) as u16);
         }
-        w.u8(self.block_pos as u8);
-        w.bool(self.cur_end);
-        w.bool(self.cur_loop);
-        w.u32(self.p1 as u32);
-        w.u32(self.p2 as u32);
-        for &h in &self.hist {
-            w.u32(h as u32);
+        w.u8(b as u8);
+        w.u8(self.end_loop & 1);
+        w.u8(self.end_loop >> 1 & 1);
+        // The filter history: the block's last two samples, newest first.
+        w.u32(x2(self.decoded[19]));
+        w.u32(x2(self.decoded[18]));
+        for &d in &self.decoded[b..b + 4] {
+            w.u32(x2(d));
         }
-        w.u16(self.interp_pos);
-        self.env.write_state(w);
-        w.u8(self.kon_delay);
-        w.bool(self.ended);
-        w.u8(self.outx as u8);
-        w.u32(self.output as u32);
+        w.u16((self.pos & 0xFFF) as u16);
+        w.u32(u32::from(self.level));
+        w.u8(self.phase.to_u8());
+        w.u8(self.wait);
+        w.bool(!self.playing);
+        w.u8((self.out >> 8) as u8);
+        w.u32(i32::from(self.out) as u32);
     }
 
-    pub fn read_state(
-        &mut self,
-        r: &mut crate::state::Reader<'_>,
-    ) -> Result<(), crate::StateError> {
-        self.brr_addr = r.u16()?;
+    /// Read what [`Self::write_state`] writes. The filter history and OUTX
+    /// are skipped (the block's last two samples, and `out`'s high byte);
+    /// of the taps only those before the block's first sample are kept,
+    /// the previous block's tail that no other field holds. Out-of-range
+    /// values are brought into range: a count past 16 reads as 16, a level
+    /// past `$7FF` as `$7FF`, an unknown phase, or any phase of a stopped
+    /// voice, as release.
+    pub(super) fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
+        let half32 = |v: u32| ((v as i32) >> 1) as i16;
+        self.decoded = [0; 20];
+        self.addr = r.u16()?;
         self.loop_addr = r.u16()?;
-        for s in &mut self.block {
-            *s = r.u16()? as i16;
+        for d in &mut self.decoded[4..] {
+            *d = (r.u16()? as i16) >> 1;
         }
-        self.block_pos = r.u8()? as usize;
-        self.cur_end = r.bool()?;
-        self.cur_loop = r.bool()?;
-        self.p1 = r.u32()? as i32;
-        self.p2 = r.u32()? as i32;
-        for h in &mut self.hist {
-            *h = r.u32()? as i32;
+        let b = r.u8()?.min(16);
+        let end = u8::from(r.bool()?);
+        self.end_loop = end | u8::from(r.bool()?) << 1;
+        r.skip(8)?;
+        for k in 0..4 {
+            let tap = half32(r.u32()?);
+            if usize::from(b) + k < 4 {
+                self.decoded[usize::from(b) + k] = tap;
+            }
         }
-        self.interp_pos = r.u16()?;
-        self.env.read_state(r)?;
-        self.kon_delay = r.u8()?;
-        self.ended = r.bool()?;
-        self.outx = r.u8()? as i8;
-        self.output = r.u32()? as i32;
+        self.pos = u32::from(b) << 12 | u32::from(r.u16()? & 0xFFF);
+        self.level = r.u32()?.min(0x7FF) as u16;
+        let phase = Phase::from_u8(r.u8()?);
+        self.wait = r.u8()?;
+        self.playing = !r.bool()?;
+        self.phase = if self.playing { phase } else { Phase::Release };
+        r.skip(1)?;
+        self.out = r.u32()? as i16;
         Ok(())
     }
 
-    /// Run one output sample. Returns the enveloped sample (`t_output`, ~16-bit)
-    /// the DSP scales by `VOL(L/R)`. `noise` supplies the shared noise sample
-    /// when this voice reads the noise source instead of its BRR data.
-    #[allow(clippy::too_many_arguments)]
-    pub fn step(
-        &mut self,
-        ram: &[u8; 0x1_0000],
-        pitch: u16,
-        adsr1: u8,
-        adsr2: u8,
-        gain: u8,
-        counter: u32,
-        noise: i32,
-        use_noise: bool,
-        endx: &mut u8,
-        idx: usize,
-    ) -> i32 {
-        // A sample that ended with no loop stays silent until re-keyed (GAIN
-        // must not revive it).
-        if self.ended {
-            self.outx = 0;
-            self.output = 0;
-            return 0;
-        }
-
-        // Envelope runs even during the key-on startup delay.
-        let level = self.env.step(adsr1, adsr2, gain, counter);
-
-        if self.kon_delay > 0 {
-            self.kon_delay -= 1;
-            self.outx = 0;
-            self.output = 0;
-            return 0;
-        }
-
-        // Advance the BRR read position by the integer part of the pitch step.
-        let advanced = self.interp_pos as u32 + u32::from(pitch);
-        let steps = advanced >> 12;
-        self.interp_pos = (advanced & 0x0FFF) as u16;
-        // `self.ended` is provably false here: the top of `step` already
-        // returned early when it was true, and nothing between there and here
-        // touches it (`self.env.step` above only mutates the disjoint `env`
-        // field).
-        for _ in 0..steps {
-            self.advance_sample(ram, endx, idx);
-        }
-
-        // Once released, level only ramps down (Release's -8/sample, floored
-        // at 0, is unconditional — `Env::step` never re-enters ADSR/GAIN while
-        // in this phase) and only KON can raise it again, so a released
-        // voice sitting at level 0 stays silent every sample until re-keyed.
-        // The output would be `(sample * 0) >> 11 == 0` regardless of
-        // `sample`, so skip computing it: no Gaussian interpolation, envelope
-        // multiply, or (in the caller) volume multiply / mix accumulation.
-        // BRR position/ENDX above still advance — hardware keeps decoding a
-        // released voice's stream (fullsnes "SNES APU DSP - ADSR / GAIN").
-        if level == 0 && self.env.phase == Phase::Release {
-            self.outx = 0;
-            self.output = 0;
-            return 0;
-        }
-
-        // Sample source: shared noise, or Gaussian-interpolated BRR.
-        let sample = if use_noise {
-            noise
-        } else {
-            gaussian::interpolate(self.hist, self.interp_pos)
+    /// Key on from directory entry `entry` (DIR·`$100` + SRCN·4): the start
+    /// and loop words are read now; level 0, attack, position 0, the decoded
+    /// samples and filter history zeros, and the first block is read.
+    pub(super) fn key_on(&mut self, ram: &[u8; 0x1_0000], entry: u16) {
+        *self = Self {
+            playing: true,
+            wait: KEY_ON_WAIT,
+            phase: Phase::Attack,
+            addr: word(ram, entry),
+            loop_addr: word(ram, entry.wrapping_add(2)),
+            ..Self::default()
         };
+        self.read_block(ram);
+    }
 
-        // Apply the envelope: (sample * env) >> 11, clamped to 16-bit.
-        let out = ((sample * level) >> 11).clamp(-32768, 32767);
-        self.outx = (out >> 8) as i8;
-        self.output = out;
-        out
+    /// Read the 9-byte block at [`Self::addr`] (each byte address wrapping)
+    /// and decode all sixteen samples at once, with the filter history the
+    /// last two decoded samples (oracle, `o3-brr-timing`: the whole block is
+    /// read in one sample).
+    fn read_block(&mut self, ram: &[u8; 0x1_0000]) {
+        let block: [u8; 9] =
+            std::array::from_fn(|k| ram[usize::from(self.addr.wrapping_add(k as u16))]);
+        self.end_loop = block[0] & 3;
+        self.decoded.copy_within(16..20, 0);
+        let prev = [self.decoded[18], self.decoded[19]];
+        let new = decode_block(&block, prev);
+        self.decoded[4..].copy_from_slice(&new);
+    }
+
+    /// Advance the position by `step` and, when the newest tap passes the
+    /// block being played, read the block after it. Returns the end and loop
+    /// bits of the block that just ended (0 if none did): end + loop reads
+    /// the loop address; end alone reads the ended block again (oracle,
+    /// `o10-end`); otherwise the next block. Only after the key-on wait, and
+    /// never once the voice has stopped.
+    pub(super) fn advance(&mut self, step: u32, ram: &[u8; 0x1_0000]) -> u8 {
+        if !self.playing || self.wait > 0 {
+            return 0;
+        }
+        self.pos += step;
+        // Taps decoded[j..j + 4]: the newest is past the block at j = 17.
+        if self.pos <= POS_LIMIT {
+            return 0;
+        }
+        self.pos -= 16 * ONE;
+        let ended = self.end_loop;
+        match ended {
+            1 => {}
+            3 => self.addr = self.loop_addr,
+            _ => self.addr = self.addr.wrapping_add(9),
+        }
+        self.read_block(ram);
+        ended
+    }
+
+    /// The voice's input before the envelope: 0 while not playing or
+    /// waiting, the noise value with NON, else the interpolated sample.
+    pub(super) fn source(&self, noise: Option<u16>) -> i32 {
+        match noise {
+            _ if !self.playing || self.wait > 0 => 0,
+            // The 15-bit noise value doubled to 16 bits, signed.
+            Some(n) => i32::from((n << 1) as i16),
+            None => self.interpolate(),
+        }
+    }
+
+    /// Four-point Gaussian interpolation (fullsnes "4-Point Gaussian
+    /// Interpolation"). With i the fraction's top 8 bits and the taps
+    /// oldest … newest: the first three weighted terms (each `>> 10`) are
+    /// summed and wrapped to 16 bits, the fourth added with a 16-bit clamp,
+    /// and bit 0 cleared. anomie's form (`>> 11`, 15-bit) disagrees with the
+    /// oracle on 14 of the 126 output-chain probes.
+    pub(super) fn interpolate(&self) -> i32 {
+        let j = (self.pos >> 12) as usize;
+        let i = (self.pos >> 4 & 0xFF) as usize;
+        let tap = |k: usize, w: usize| (i32::from(GAUSS[w]) * i32::from(self.decoded[j + k])) >> 10;
+        let three = tap(0, 0xFF - i) + tap(1, 0x1FF - i) + tap(2, 0x100 + i);
+        let t = i32::from(three as i16) + tap(3, i);
+        t.clamp(-0x8000, 0x7FFF) & !1
+    }
+
+    /// One envelope step (fullsnes "ADSR/Gain Envelope"; anomie $x5-$x7).
+    /// Release takes 8 every sample; GAIN direct sets the level every
+    /// sample; every other mode moves only on a sample its rate fires, to its
+    /// new value clamped to 0-`$7FF`. With ADSR1 bit 7 set the phase then
+    /// moves: decay → sustain when level >> 8 ≤ SL (oracle `o6-envelope`:
+    /// ≤ on the stepped level), attack → decay when the unclamped value
+    /// passed `$7FF`.
+    pub(super) fn envelope(&mut self, adsr1: u8, adsr2: u8, gain: u8, counter: Counter) {
+        let level = i32::from(self.level);
+        // The exponential decrease (decay, sustain, GAIN mode 1).
+        let exp = level - (((level - 1) >> 8) + 1);
+        let adsr = adsr1 & 0x80 != 0;
+        let (rate, new) = match self.phase {
+            Phase::Release => {
+                self.level = self.level.saturating_sub(8);
+                return;
+            }
+            Phase::Attack if adsr => {
+                let rate = (adsr1 & 0xF) * 2 + 1;
+                (rate, level + if rate == 31 { 1024 } else { 32 })
+            }
+            Phase::Decay if adsr => ((adsr1 >> 4 & 7) * 2 + 16, exp),
+            Phase::Sustain if adsr => (adsr2 & 0x1F, exp),
+            _ if gain & 0x80 == 0 => {
+                self.level = u16::from(gain & 0x7F) * 16;
+                return;
+            }
+            _ => {
+                let new = match gain >> 5 & 3 {
+                    0 => level - 32,
+                    1 => exp,
+                    2 => level + 32,
+                    // Bent: the step decided on the level before it.
+                    _ => level + if level < 0x600 { 32 } else { 8 },
+                };
+                (gain & 0x1F, new)
+            }
+        };
+        if !counter.fires(rate) {
+            return;
+        }
+        self.level = new.clamp(0, 0x7FF) as u16;
+        if adsr {
+            if self.phase == Phase::Decay && self.level >> 8 <= u16::from(adsr2 >> 5) {
+                self.phase = Phase::Sustain;
+            }
+            if self.phase == Phase::Attack && new > 0x7FF {
+                self.phase = Phase::Decay;
+            }
+        }
     }
 }
 

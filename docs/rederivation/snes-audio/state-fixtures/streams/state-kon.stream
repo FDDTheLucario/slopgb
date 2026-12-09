@@ -1,0 +1,36 @@
+# Pending key-on in both slots (two KON writes in one sample OR together), KON and KOF in one sample, FLG $80 written for the cut sample.
+stream state-kon 400
+reg 0 6c 20    # FLG: unmuted, echo writes off
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003    # entry 0: two blocks, the second loops to the first
+ram 0 0300 b07654321076543210b389abcdef89abcdef
+reg 0 00 7f    # V0 VOLL
+reg 0 01 7f    # V0 VOLR
+reg 0 03 10    # V0 pitch $1000
+reg 0 05 8f    # V0 ADSR1: attack 15
+reg 0 06 e0    # V0 ADSR2: SL 7, SR 0
+reg 0 10 40    # V1 VOLL
+reg 0 11 40    # V1 VOLR
+reg 0 13 08    # V1 pitch $0800
+reg 0 17 7f    # V1 GAIN direct $7F
+reg 0 20 30    # V2 VOLL
+reg 0 21 30    # V2 VOLR
+reg 0 23 18    # V2 pitch $1800
+reg 0 25 8f    # V2 ADSR1
+reg 0 26 e0    # V2 ADSR2
+reg 10 4c 01   # KON V0
+reg 11 4c 02   # KON V1, one sample later
+reg 11 4c 04   # KON V2 in the same sample: the KON byte reads 04, the pending bits 06
+reg 50 4c 01   # KON and KOF V0 in one sample
+reg 50 5c 01
+reg 60 5c 00
+reg 100 4c 07  # KON V0-V2 in two consecutive samples
+reg 101 4c 07
+reg 200 6c 80  # soft reset with the voices playing
+reg 205 6c 20
+reg 210 4c 07
+reg 300 4c 01  # KON then soft reset in one sample
+reg 300 6c 80
+reg 310 6c 20

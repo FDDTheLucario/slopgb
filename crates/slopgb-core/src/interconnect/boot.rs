@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Power-on / post-boot hardware state install (no boot ROM executed): registers, internal DIV, wave RAM/VRAM seeding, LCD phase. Oracle: mooneye boot_regs/boot_hwio/boot_div, gambatte $143=$C0 carts.
@@ -33,8 +33,7 @@ impl Interconnect {
     ///   leftovers (`install_cgb_palettes`).
     /// * Serial and APU get one seeding tick with the final DIV value so
     ///   their internal previous-DIV edge detectors start in phase
-    ///   (boot_sclk_align-dmgABCmgb). A seeding tick from prev_div = 0
-    ///   cannot produce a spurious falling edge.
+    ///   (boot_sclk_align-dmgABCmgb).
     pub fn apply_post_boot_state(&mut self) {
         let mut regs = Registers::post_boot(self.model);
         self.apply_post_boot_state_holding(0, &mut regs);
@@ -186,24 +185,24 @@ impl Interconnect {
 
     /// VRAM tile data as the boot ROM leaves it: the Nintendo logo
     /// decompressed into tiles $01-$18 and the (R) trademark tile at $19
-    /// — even (low-bitplane) bytes only, the boot routine writes one
-    /// bitplane (DMG boot ROM "Graphic routine"; gambatte initstate.cpp
-    /// setInitialVram models the same bytes). mealybug m3_scx_low_3_bits
-    /// renders the leftover (R) tile straight out of this data.
+    /// (not on the DMG0) — even (low-bitplane) bytes only, the boot routine
+    /// writes one bitplane (DMG boot ROM "Graphic routine"). mealybug
+    /// m3_scx_low_3_bits renders the leftover (R) tile straight out of this
+    /// data.
     ///
     /// The boot ROM decompresses the logo from the cartridge header
     /// ([`Self::boot_logo`]): the standard image for every cart the DMG
-    /// boot ROM accepts and for the gambatte test ROMs, whose headers carry
-    /// no logo at all (gambatte's initstate uses the same fixed dump); a
+    /// boot ROM accepts and for the suite test ROMs, whose headers carry
+    /// no logo at all; a
     /// CGB or SGB cart's own lower half, which those boot ROMs do not check.
     ///
     /// Deliberately NOT modelled: the DMG boot also leaves the logo's two
     /// tile-map rows at $9904/$9924 (+ the (R) entry at $9910). The
-    /// pinned gambatte reference PNGs are emulator captures from before
-    /// gambatte modelled initial VRAM — they encode a cleared map, and
-    /// several otherwise-passing screens (scx_during_m3/old,
-    /// bgtilemap/bgtiledata) show the logo rows if the entries are
-    /// installed, while no test in the corpus needs them.
+    /// pinned reference PNGs are emulator frames, not photographs of
+    /// hardware — they encode a cleared map, and the
+    /// 14 `scx_during_m3/old` [Dmg] screens, whose SCX writes scroll map
+    /// columns 12-16 of rows 8-9 into view, show the logo's end if the
+    /// entries are installed, while no test in the corpus needs them.
     fn install_boot_logo_vram(&mut self) {
         // Each logo nibble is bit-doubled into one tile-row byte, written
         // twice (two consecutive tile rows).
@@ -224,7 +223,12 @@ impl Interconnect {
                 self.ppu.vram_write_raw(base + 4 * j as u16 + 2, row);
             }
         }
-        // The (R) trademark tile data lives in the boot ROM itself.
+        // The (R) trademark tile data lives in the boot ROM itself. The
+        // DMG0's has none (Pan Docs, Power Up Sequence: "The DMG0 boot ROM
+        // also lacks the ® symbol"), so tile $19 stays clear there.
+        if self.model == Model::Dmg0 {
+            return;
+        }
         const TRADEMARK: [u8; 8] = [0x3C, 0x42, 0xB9, 0xA5, 0xB9, 0xA5, 0x42, 0x3C];
         for (i, b) in TRADEMARK.into_iter().enumerate() {
             self.ppu.vram_write_raw(0x8190 + 2 * i as u16, b);

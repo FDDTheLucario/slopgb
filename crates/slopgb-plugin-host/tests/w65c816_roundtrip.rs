@@ -1,17 +1,17 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! End-to-end proof that the real 65C816 coprocessor plugin
 //! (`slopgb-w65c816-plugin`), compiled to wasm32, executes a program across the
 //! host boundary: the host writes a comm port, clocks the CPU with `run_until`,
-//! and reads the transformed result back. Skips if wasm32 is unavailable.
+//! and reads the transformed result back. A failed wasm32 build fails the test.
 
 use std::path::PathBuf;
 use std::process::Command;
 
 use slopgb_plugin_host::LoadedCoprocessor;
 
-fn build_plugin() -> Option<Vec<u8>> {
+fn build_plugin() -> Vec<u8> {
     let manifest = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../slopgb-w65c816-plugin/Cargo.toml"
@@ -28,21 +28,19 @@ fn build_plugin() -> Option<Vec<u8>> {
         ])
         .env("CARGO_TARGET_DIR", &target_dir)
         .status()
-        .ok()?
+        .expect("cargo runs")
         .success();
-    if !ok {
-        return None;
-    }
+    assert!(
+        ok,
+        "the wasm32 build failed (install the wasm32-unknown-unknown target)"
+    );
     let wasm = target_dir.join("wasm32-unknown-unknown/release/slopgb_w65c816_plugin.wasm");
-    std::fs::read(wasm).ok()
+    std::fs::read(wasm).expect("the built wasm is where cargo puts it")
 }
 
 #[test]
 fn w65c816_round_trip() {
-    let Some(bytes) = build_plugin() else {
-        eprintln!("skipping w65c816_round_trip: wasm32 build unavailable");
-        return;
-    };
+    let bytes = build_plugin();
 
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();

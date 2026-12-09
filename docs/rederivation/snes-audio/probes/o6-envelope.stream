@@ -1,0 +1,265 @@
+# Common setup (unless a stream says otherwise): FLG $20 (unmuted, echo writes off), MVOL $7F,
+# DIR $02 (directory at $0200), entry 0 = $0300, a one-block End+Loop source; voices at
+# pitch $1000, VOL $7F, direct GAIN $7F. Volumes of $80 (-128) make L or R equal the voice's
+# 16-bit output exactly: (out * -128) >> 7 = -out, then (-out * -128) >> 7 = out.
+# decay-d7-sl0: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d7-sl0 1000
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 ff
+reg 0 06 1f
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# decay-d7-sl3: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d7-sl3 1000
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 ff
+reg 0 06 7f
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# decay-d7-sl6: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d7-sl6 1000
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 ff
+reg 0 06 df
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# decay-d7-sl7: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d7-sl7 1000
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 ff
+reg 0 06 ff
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# decay-d0-sl0: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d0-sl0 2200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 8f
+reg 0 06 1f
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# decay-d0-sl3: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d0-sl3 2200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 8f
+reg 0 06 7f
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# decay-d0-sl6: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d0-sl6 2200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 8f
+reg 0 06 df
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# decay-d0-sl7: decay to sustain (SR 31 shows the switch): sustain from the first fired step with level >> 8 <= SL
+stream decay-d0-sl7 2200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 8f
+reg 0 06 ff
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+
+# sl-raised-at-200: SL raised to 6 while the level is about $5xx: the next fired decay step ends decay (<=, not ==)
+stream sl-raised-at-200 400
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 ff
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+reg 200 06 c0
+
+# sl-raised-at-202: SL raised to 6 while the level is about $5xx: the next fired decay step ends decay (<=, not ==)
+stream sl-raised-at-202 400
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 ff
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+reg 202 06 c0
+
+# gain-keeps-attack: GAIN linear increase reaches $7FF without leaving attack; ADSR selected at 300 runs one attack step before decay
+stream gain-keeps-attack 400
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 4f
+reg 0 06 6d
+reg 0 07 de
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+reg 300 05 ee
+
+# bent-after-negative: linear decrease overshoots below 0, then bent increase: +32 steps (level < $600)
+stream bent-after-negative 80
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 20 07 01
+reg 22 07 9f
+reg 30 07 ff
+
+# attack-15: attack rate 31: $400, $800 -> clamp $7FF and decay
+stream attack-15 60
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 8f
+reg 0 06 e0
+reg 0 07 7f
+reg 2 4c 01

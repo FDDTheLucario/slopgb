@@ -6,8 +6,9 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
   only, plus one in-tree path dep (`slopgb-snes-apu`, re-exported for the shared
   save-state `Reader`/`Writer`/`StateError`). `forbid(unsafe_code)`, deterministic.**
   It emulates no SNES chip: the SGB border, palettes and command-packet handling
-  are core-side HLE (`ppu/sgb.rs` + `ppu/sgb/`, `src/sgb/`; the packet *receiver*
-  is in `joypad.rs`), but every SNES-side *chip* arrives from outside as a wasm
+  are core-side (`ppu/sgb.rs` + `ppu/sgb/`, `src/sgb/`; the packet *receiver*
+  is in `joypad.rs`) and are being re-derived (`docs/rederivation/sgb-hle.md`; the
+  entry points are stubs), but every SNES-side *chip* arrives from outside as a wasm
   coprocessor plugin.
 - `crates/slopgb` — desktop frontend (winit + softbuffer + cpal + gilrs). Keeps deps
   minimal and pure-Rust.
@@ -73,17 +74,20 @@ source.
 | VRAM / OAM / palette access locks | `ppu/access_lock.rs` |
 | Power-on RAM | `ram_init.rs` (`docs/hardware-state/power-on-ram.md`) |
 
-| Ported | From | Where |
-|---|---|---|
-| STAT IRQ engine: one level line, IF on its rising edge | SameBoy `GB_STAT_update` | `stat_update.rs`, `ppu/stat_irq/reclock.rs` |
-| APU: noise LFSR, channel-1 sweep, envelope write glitch, power-on DIV-event skip | SameBoy `apu.c` | `apu/noise.rs`, `apu/pulse.rs`, `apu/envelope.rs`, `apu/mod.rs` |
-| Window-Y latch (its compare instants are derived: `line_clock::wy_compare_dot`) | SameBoy `wy_check` | `Ppu::wy_check` (`ppu/engine.rs`) |
-| SGB command packets and screen composite (HLE) | SameBoy `Core/sgb.c` | `ppu/sgb.rs` |
-| SGB multiplayer joypad (MLT_REQ) | SameBoy | `joypad.rs` |
-| OAM DMA engine and its bus conflicts | gambatte `memory.cpp` `oamDma*` | `interconnect/oam_dma.rs` |
-| CGB VRAM DMA request engine | gambatte `memory.cpp` `dma()` | `interconnect/hdma.rs` |
-| Interrupt-acknowledge windows, STOP and the speed switch | gambatte `Memory::ackIrq`, `Memory::stop` | `interconnect/speed.rs` |
-| Window line counter | gambatte `winYPos` | `ppu/line_setup.rs`, `ppu/engine.rs` |
+| Re-derived clean-room, merged on `rederive` | Where |
+|---|---|
+| OAM DMA and its bus conflicts | `interconnect/oam_dma.rs` |
+| CGB VRAM DMA (HDMA / GDMA) | `interconnect/hdma.rs` |
+| Interrupt acknowledge, HALT wake and entry, STOP and the speed switch | `interconnect/speed.rs` |
+| PPU pixel pipeline, window (Y latch and compare instants) and the STAT IRQ engine | `ppu/render/`, `ppu/stat_engine.rs` |
+| Boot / power-on data and small items | `interconnect/boot.rs`, `docs/rederivation/boot-and-power-on-data.md`, `docs/rederivation/small-items.md` |
+| SGB command packets, screen composite and MLT_REQ joypad | `ppu/sgb.rs`, `joypad.rs` |
+| SNES audio (S-DSP, SPC700 corners, BRR / ADSR) | `crates/slopgb-snes-apu/`, `crates/slopgb-sf2/` |
+| APU channels 1, 2 and 4, envelope, sweep, frame sequencer and clock | `apu/` |
+| The gambatte suite harness | `tests/gbtr/gambatte*` |
+
+Each has a plan with its clean-room record and audit under
+`docs/rederivation/`.
 
 The full inventory and the per-subsystem plans to replace the ported pieces
 are in [`rederivation/README.md`](rederivation/README.md).
@@ -103,10 +107,8 @@ are in [`rederivation/README.md`](rederivation/README.md).
   post-tick value, and the debugger's views read the same functions.
 - `Bus::pending`/`pending_halt_wake`/`ack` are free (no time). The CPU samples
   `pending()` at the architecturally correct points (see CPU notes); the halt
-  idle loop samples `pending_halt_wake()` instead, an earlier intra-cycle view
-  that misses timer IF bits committed in the second half of the current
-  M-cycle for one cycle (SameBoy `GB_cpu_run` halt path; gambatte tima/,
-  wilbertpol timer_if).
+  idle loop samples `pending_halt_wake()` instead (being re-derived:
+  `docs/rederivation/interrupts-halt-stop.md`).
 - The PPU is stepped per **half-dot** (`Ppu::tick_half`, the 8 MHz grain: two
   half-dots per dot at single speed, one per dot in double speed). The first half
   does no structural work and the second runs the whole-dot body, so a run of
@@ -132,62 +134,31 @@ are in [`rederivation/README.md`](rederivation/README.md).
   `Ppu::write` after the tick, so nothing mooneye observes moves.
   Calibrated against the mealybug `m3_*` reference photographs and
   gambatte `dmgpalette_during_m3`/`scx_during_m3`/`scy`.
-- **Window machine**: the WX comparator runs every mode-3 dot including
-  the 8-dot prefill, edge-triggered, against the pause-aware position
-  counter (sprite stalls freeze it, so a WX 0-7 match shifts later by
-  the stall instead of being skipped), and a match sharing a dot with a
-  sprite trigger starts the window first; the window line counter
-  follows gambatte's winYPos (reset 0xFF per frame, incremented per
-  activation); LCDC.5 mid-line disables abort the window at the
-  pipeline-view commit with the BG resuming on a live-computed tile
-  column (mattcurrie comprehensive-ppu-doc §WIN_EN; gambatte ppu.cpp
-  setLcdc/Tile::f0); the WY condition is sampled at discrete dots
-  (gambatte weMaster) with a live comparison against a delayed WY copy
-  (wy2). WX writes commit to the pipeline one dot later than the
-  palette class. DMG WX=166 matches carry a window-start request into
-  the next line. Sprites with OAM X 0-7 are fetched during the
-  pause-aware prefill walk that also drives the SCX comparator hunt.
-- **BG/window fetch grid** (mealybug fetch cluster): every fetch VRAM
-  access samples the pipeline-view registers (`eff`) at its read dot
-  on both families (the gambatte bgtiledata cgb04c rows pin the clean
-  commit on CGB-C; the CGB-C photo residue is documented in
-  baselines/mealybug.txt). The BG fetcher
-  free-runs through sprite-fetch stalls — the alignment penalty *is*
-  the fetcher finishing its tile row in real time, prefill included —
-  with the line's first push gated on the pause-aware startup walk
-  (pixel 0 stays on its stall-shifted dot). The DMG blob pays the full
-  6 dots for every OBJ fetch (no first-fetch discount; the mode-0
-  flip leads sprite-extended pipe ends by 3 dots so every mooneye/
-  gbmicrotest anchor keeps its dot), CGB-C discounts the line's first
-  fetch to 5. LCDC.1 also gates sprite pixels at the mix, not just the
-  fetch trigger. Calibrated against the mealybug m3_lcdc_*/m3_scy/
-  m3_scx/m3_bgp/m3_obp0 reference photographs.
-- The running CPU's interrupt dispatch samples plain `IF & IE`. Line 0's
-  OAM STAT rise raises no interrupt while the VBlank source is enabled: line
-  0 carries the VBlank source up to its OAM rise, so the STAT line is
-  already high (`Ppu::stat_update_tick`; `m1/m2m1irq_ifw_2`).
-- **The STAT IRQ side is a single level line with rising-edge detection**
-  (`Ppu::stat_update_tick`, a port of SameBoy `GB_STAT_update`,
-  `display.c:523`; the rising-edge core itself is the unit-tested
-  `crate::stat_update::StatUpdate`). The line is the OR of the **one**
-  mode source selected by `Ppu::mode_for_interrupt` and the LYC source,
-  and `IF |= STAT` fires only on its 0→1 rise — the classic STAT-blocking
-  model, so a second source joining an already-high line raises nothing.
-  `mode_for_interrupt` carries a deliberate no-mode-source state
-  (`MODE_FOR_INTERRUPT_NONE`) that holds the mode side low between
-  transitions; the LYC input is the `Ppu::lyc_interrupt_line` latch,
-  re-derived from the comparator (`Ppu::derived_lyc_compare`) whenever that
-  names a line and held while it holds. The mode-1/mode-2 pulses are
-  direct pokes on top of that level (`stat_update_vblank_oam_pulses`).
-  The line-start events sit where
+- **Window machine**: being re-derived (docs/rederivation/ppu-window.md);
+  the entry points are in `ppu/render/window.rs`. WX writes commit to the
+  pipeline one dot later than the palette class.
+- **BG/window fetch grid** (mealybug fetch cluster): the register
+  sampling instants of the fetch steps, the object fetch and the
+  fine-scroll discard are being re-derived
+  (`docs/rederivation/ppu-pipeline.md`; entry points in
+  `ppu/render/pipeline.rs`). The BG fetcher free-runs through
+  sprite-fetch stalls — the alignment penalty *is* the fetcher finishing
+  its tile row in real time, prefill included — with the line's first
+  push gated on the pause-aware startup walk (pixel 0 stays on its
+  stall-shifted dot). Every OBJ fetch costs 6 dots (the mode-0 flip
+  leads sprite-extended pipe ends by 3 dots so every mooneye/gbmicrotest
+  anchor keeps its dot). LCDC.1 also gates sprite pixels at the mix, not
+  just the fetch trigger. Calibrated against the mealybug m3_lcdc_*/
+  m3_scy/m3_scx/m3_bgp/m3_obp0 reference photographs.
+- The running CPU's interrupt dispatch samples plain `IF & IE`.
+- The STAT interrupt line (the enabled sources, IF on its rising edge) is
+  being re-derived (`docs/rederivation/stat-irq.md`); its entry points are
+  `ppu/stat_engine.rs`. The line-start events sit where
   `docs/hardware-state/line-start-timeline.md` places them
   (`ppu/line_clock.rs`). The *readable* FF41 mode/LYC bits are a separate
-  path (`Ppu::derived_stat`), not the IRQ source. The DMG line-start OAM
-  pulses of lines 1-143 stay second-half commits for the halt-exit
-  sampler (`Ppu::take_stat_halt_late` → `Interconnect::if_late`); a halted
-  CGB wakes on no PPU rise inside its M-cycle. Those emission masks have
-  no `GB_STAT_update` equivalent and are set by
-  `Ppu::stat_update_halt_masks`. A register write only changes what is on
+  path (`Ppu::derived_stat`), not the IRQ source. What a halted CPU's wake
+  sees of a PPU rise is being re-derived
+  (`docs/rederivation/interrupts-halt-stop.md`). A register write only changes what is on
   the STAT line at the instant it takes effect (`ppu/stat_write.rs`;
   rules and evidence in `line-start-timeline.md`, "The CPU side" D3-D5).
   (See the CGB-C deltas section in
@@ -197,50 +168,29 @@ are in [`rederivation/README.md`](rederivation/README.md).
   anchor** (formerly parked) is re-derived jointly: the visible flip
   (STAT mode bits, OAM/VRAM unblock) and the mode-0 IRQ source rise
   together **2 dots before the pipe end** — 254+SCX%8 on a bare line,
-  with the pipe-end anchors (HBlank-DMA trigger, palette blocking)
+  with the pipe-end anchor (palette blocking)
   unmoved at 256+SCX%8. With the fetch grid's OBJ cost (6 dots per
   fetch on every model — see `OBJ_FETCH_DOTS`),
   sprite-laden lines flip at pipe end −3, keeping every sprite-laden
   flip on its mooneye-frozen dot while bare lines flip 2 dots earlier
-  (double speed: −1; DMG window-aborted lines: −0 — `m0_flip_events`).
+  (double speed: −1; lines with a window: less — `m0_flip_events`;
+  the window terms move the flip only, the IRQ rise keeps −2 —
+  `Ppu::rise_projection`).
   The rise is fully visible to the running
-  CPU's interrupt sample in its own M-cycle (no dispatch law), but a
-  rise in the second half of the M-cycle is missed by the halt-exit
-  sampler for one cycle (the timer-`if_late` shape). The LCD-enable
+  CPU's interrupt sample in its own M-cycle (no dispatch law). The LCD-enable
   glitch line starts its pipe at dot 82 (blocking still at 78), putting
   its flip/IRQ at 252+SCX%8. Pinned jointly by the gbmicrotest
   hblank_int/int_hblank(+_halt)/ppu_sprite0/win/sprite4 grids, mooneye
   intr_2_mode0_timing(+_sprites)/hblank_ly_scx_timing-GS/lcdon_timing-GS
   and the mealybug photos (whose dispatch anchors stay bit-identical at
-  SCX=0); gambatte's xpos-166/167 event pair folds to the same single
-  dot under its cc+2 access offset.
-- OAM DMA is an interconnect engine: 160 M-cycles + startup delay, restart
-  semantics (an FF46 rewrite retargets the in-flight run immediately),
-  source-range quirks (CGB sources ≥ $E0 read $FF; DMG re-reads WRAM), and
-  bus conflicts mirroring gambatte-core memory.cpp: per-source-class page
-  masks decide which CPU accesses collide; conflicted reads return the
-  in-flight byte, conflicted *writes* derail into the in-flight OAM slot
-  (DMG WRAM sources wire-AND), and CGB redirects WRAM-region accesses to
-  the WRAM page picked by FF46 bit 4 (gambatte `oamdma/` is the oracle).
-  Each copied byte commits to OAM at its cycle's *end*
-  (`oam_dma_commit_pending`), and while the controller owns OAM — running
-  or halt-frozen — the PPU's dot-serial mode-2 scan is disconnected and
-  latches $FF per entry (`Ppu::oam_dma_active`; gambatte switches its
-  OamReader source to rdisabledRam — the `oamdma/late_sp*` families pin
-  both window edges per sprite slot).
-- CGB VRAM DMA (FF51-FF55) is a *request* engine mirroring gambatte-core:
-  the dot-exact mode-0 entry (led by one dot, `Ppu::hdma_trigger_level`)
-  or an FF55 write flags a request, which steals the bus at the head of
-  the CPU's next bus operation — an in-flight write commits first, a read
-  in the trigger cycle yields — copying 2 bytes per stolen M-cycle (1 in
-  double speed) plus one teardown M-cycle. FF55 is the live register; the
-  full 16-bit destination counter terminates at the 0x10000 crossing.
-  Blocks never run while the core clock is gated: HALT/STOP defer a
-  pending block and the wake re-fires it (gambatte `haltHdmaState_`); the
-  STOP speed switch aborts it entering double speed and defers it
-  leaving. The STOP tail itself (skipped-byte read cycle, DIV-reset cell,
-  the ~0x8000-M-cycle pause on the new clock) lives in `Bus::stop`
-  (gambatte `Memory::stop`; `dma/` + `speedchange/` are the oracle).
+  SCX=0).
+- OAM DMA (FF46) is an interconnect engine being re-derived
+  (`docs/rederivation/oam-dma.md`).
+- CGB VRAM DMA (FF51-FF55) is being re-derived
+  (`docs/rederivation/vram-dma.md`); `interconnect/hdma.rs` holds only its
+  entry points. The STOP tail itself (skipped-byte read cycle, DIV-reset cell,
+  the ~0x8000-M-cycle pause on the new clock) lives in `Bus::stop` (being
+  re-derived; `dma/` + `speedchange/` are the oracle).
 
 ## Memory map routing (interconnect)
 
@@ -252,7 +202,7 @@ are in [`rederivation/README.md`](rederivation/README.md).
 | C000-DFFF | WRAM (CGB: D000 banked via SVBK, banks 1-7) |
 | E000-FDFF | echo of C000-DDFF |
 | FE00-FE9F | `Ppu` OAM (mode + DMA blocking) |
-| FEA0-FEFF | prohibited area (DMG: 00/FF; CGB-C: 24 B extra OAM RAM, 4× mirrored; AGB: nibble echo — Pan Docs) |
+| FEA0-FEFF | prohibited area ($FF while OAM is locked; otherwise DMG: 00; CGB-C: 24 B extra OAM RAM, 4× mirrored; CGB-E/AGB: nibble echo — Pan Docs) |
 | FF00 | `Joypad` |
 | FF01-FF02 | `Serial` |
 | FF04-FF07 | `Timer` |
@@ -292,8 +242,8 @@ it writes FF50 and is inert on every other path (`interconnect/boot_rom.rs`).
 
 `Model::Cgb` models **CPU CGB C** (the CGB-CPU-04 SoC); `Model::CgbE` models
 **CPU CGB E** (CGB-CPU-06). They share the boot hand-off and everything else
-except the per-revision deltas at the sites SameBoy splits on
-`CGB_C`/`CGB_D`/`CGB_E` (listed under *CgbE deltas* below). ROMs whose
+except the per-revision deltas at the sites SameBoy splits between
+revisions C, D and E (listed under *CgbE deltas* below). ROMs whose
 references name a revision neither model covers are model-skips, exactly like
 `-dmg0` ROMs on `Model::Dmg`.
 
@@ -360,10 +310,10 @@ speculative per-revision behavior tables for unbaselined behaviors.
 
 Ported (SameBoy 1.0.2 branch named): every APU split (table in
 docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
-writes, no extra OAM RAM (`memory.c` `GB_read_oam`/`write_oam`, `CGB_E` case);
-FF56 RP bit 4 reads 0 (`memory.c` GB_IO_RP, `model != CGB_E`); CGB palette
-writes take the `>= CGB_D` conflict class (`sm83_cpu.c:206`; `Bus::write`
-does not consume the class yet).
+writes, no extra OAM RAM (the area now reads $FF while OAM is locked, after
+Pan Docs); FF56 RP bit 4 reads 0; CGB palette writes take
+the write-conflict class of CGB D and later (`Bus::write` does not consume
+the class yet).
 
 Derived from CPU CGB E captures, not ported (the default line clock;
 [`docs/hardware-state/line-start-timeline.md`](hardware-state/line-start-timeline.md)
@@ -375,27 +325,26 @@ switch's DIV reset overtaking the divider step's carry above the 262 kHz
 stage (CPU CGB C: above the 16 kHz one), and the handler of a switch taken
 with an interrupt pending starting one M-cycle later
 ([`cpu-interrupts.md`](hardware-state/cpu-interrupts.md), "The switch's DIV
-reset").
+reset"; being re-derived).
 
 **Not ported** — `Model::CgbE` behaves as CGB C at these SameBoy splits, so
 its PPU/DMA timing is CGB C's:
 
-- `display.c:971/1000/1049` — the BG fetcher caches `fetcher_y` on `> C`
-  (no mid-line SCY tile mixing);
-- `display.c:648` — a halted OAM DMA blocks the mode-2 scan on `< E`;
-- `memory.c:318-327` — CPU VRAM reads in the fetcher's state 22 (C: 0 or the
-  last tile address; E: the VRAM bus latch);
-- `memory.c:1910-1913` — a CPU write that conflicts with OAM DMA also
-  performs the write on E (our DMA conflict engine is gambatte's);
-- `memory.c:2008` — the single-speed HDMA address-conflict corruption,
-  E-only ("unit specific" upstream);
-- `gb.c` `reset_ram` — per-revision power-on RAM patterns. slopgb's
+- the BG fetcher caches its tile row after revision C (no mid-line SCY
+  tile mixing);
+- a halted OAM DMA blocks the mode-2 scan before revision E;
+- CPU VRAM reads at one fetcher step (C: 0 or the last tile address; E:
+  the VRAM bus latch);
+- a CPU write that conflicts with OAM DMA also performs the write on E;
+- the single-speed HDMA address-conflict corruption, E-only ("unit
+  specific" upstream);
+- per-revision power-on RAM patterns. slopgb's
   power-on RAM is its own hardware-derived model (`ram_init.rs`,
   [`power-on-ram.md`](hardware-state/power-on-ram.md)), and it gives CPU
   CGB E the CGB C cells.
 
-The remaining `display.c`/`memory.c`/`timing.c`/`gb.c` splits (`<= E` /
-`> E`, `!= D`) separate the AGB or CGB-D from C and E alike.
+SameBoy's remaining revision splits separate the AGB or CGB-D from C and E
+alike.
 
 ## Mooneye test protocol (harness)
 
@@ -456,10 +405,10 @@ evidence, in that suite's module. The history of the former failure floor
 | CPU | `src/cpu/execute.rs`, `src/cpu/registers.rs`, `src/cpu/mod.rs` (the `Bus` trait) |
 | Timer/serial/joypad | `src/timer.rs`, `src/serial.rs`, `src/joypad.rs` |
 | Cartridge | `src/cartridge.rs` + `src/cartridge/` (`banking`/`header`/`mbc6`/`rtc`/`save`/`state`) |
-| PPU | `src/ppu/mod.rs` (struct + driver) + submodules below, `src/stat_update.rs` |
-| APU | `src/apu/mod.rs` + `envelope`/`length`/`noise`/`output`/`pulse`/`wave` |
+| PPU | `src/ppu/mod.rs` (struct + driver) + submodules below |
+| APU | `src/apu/mod.rs` + `clock`/`envelope`/`io`/`length`/`noise`/`output`/`pulse`/`sequencer`/`state`/`sweep`/`wave` |
 | Interconnect | `src/interconnect.rs` (struct + sub-dot machinery) + submodules below, `src/model.rs`, `src/lib.rs` + `src/lib/`, `tests/` |
-| SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`commands`/`transfer`/`border`/`defaults`/`bios`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
+| SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`hle`/`transfer`/`fade`/`defaults`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
 
 Each god-file split keeps the struct, its fields, and shared consts in the
 parent; every submodule is a second `impl` block (`use super::*`) owning one
@@ -470,30 +419,28 @@ concern. Module ownership (each file's `//!` header names its oracle suite):
 | `interconnect.rs` | `interconnect/bus.rs` | `impl Bus for Interconnect` (a trait impl cannot split across files, so its bodies live in the siblings below) |
 | | `interconnect/boot.rs` | power-on / post-boot state install |
 | | `interconnect/boot_rom.rs` | opt-in boot-ROM overlay (inert with none attached) |
-| | `interconnect/phase.rs` | the eighth-grid sub-cc phase model (`EdgeKind`, the edge-stamp helpers) |
-| | `interconnect/speed.rs` | STOP / speed switch, halt-wake samplers, IF ack, halt-entry view |
+| | `interconnect/speed.rs` | interrupt acknowledge, halt wake and entry, STOP / speed switch: boundary entry points only (being re-derived) |
 | | `interconnect/oam_dma.rs` | OAM DMA engine + bus conflicts |
-| | `interconnect/hdma.rs` | CGB VRAM (HBlank/General) DMA request engine |
+| | `interconnect/hdma.rs` | CGB VRAM (HBlank/General) DMA entry points (being re-derived) |
 | | `interconnect/memory.rs` | memory-map routing + IO register read/write |
 | | `interconnect/tick.rs` | per-M-cycle machine advance + HALT/STOP gate |
 | | `interconnect/state.rs` | save-state (de)serialization |
 | | `interconnect/accessors.rs`, `debug.rs`, `link.rs` | the golden-safe debug surface (see the golden-safe law above) |
 | `ppu/mod.rs` | `ppu/engine.rs` | the half-dot tick driver (`tick_half`) |
 | | `ppu/line_clock.rs` | the derived line timeline: FF41 (`derived_stat`), FF44, the LYC flag, the STAT write rules |
-| | `ppu/stat_irq.rs` | leading-edge mode view, mode-0 flip projection and halt-wake peeks, per-tick drains |
+| | `ppu/stat_irq.rs` | mode-0 flip projection and the halt-wake peek |
 | | `ppu/stat_write.rs` | FF41, FF45 and LCD on/off writes |
 | | `ppu/access_lock.rs` | the derived VRAM / OAM / palette access locks |
-| | `ppu/stat_irq/reclock.rs` | the production STAT IRQ engine (`stat_update_tick`, the `GB_STAT_update` port) |
-| | `ppu/stat_irq/ff0f.rs` | the FF0F read-view / squash family |
+| | `ppu/stat_engine.rs` | the STAT interrupt line (entry points only; being re-derived) |
 | | `ppu/blocking.rs` | mode/DMA access-block predicates |
-| | `ppu/access.rs` | accessibility queries + the HDMA trigger level |
+| | `ppu/access.rs` | accessibility queries |
 | | `ppu/oam_bug.rs` | the DMG OAM-corruption patterns (free fns, not an `impl` block) |
 | | `ppu/regs.rs` | FF40-FF4B read/write |
 | | `ppu/regs/stage.rs` | mode-3 write strobe (`stage_write`/`commit_eff`/`strobe_tick`) |
 | | `ppu/line_setup.rs` | per-line setup at a line boundary (`start_line`) |
 | | `ppu/render.rs` | mode-3 pipeline driver (struct + `render_step`) |
 | | `ppu/render/sprite.rs` | OAM scan + OBJ fetch/mix |
-| | `ppu/render/window.rs` | window machine |
+| | `ppu/render/window.rs` | window machine (entry points only; being re-derived) |
 | | `ppu/render/mode0.rs` | BG fetcher + mode-0/IRQ end-of-line grid |
 | | `ppu/state.rs` | save-state (de)serialization |
 

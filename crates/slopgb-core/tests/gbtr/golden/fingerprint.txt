@@ -5733,9 +5733,9 @@ gambatte/sprites/late_disable_group_image_6.gb [Dmg] | 9ab4e008dd5a4325 | b6b063
 gambatte/sprites/late_disable_group_image_7.gb [Cgb] | 1ee5a14160a3053d | b6b0632d997517d6
 gambatte/sprites/late_disable_group_image_7.gb [Dmg] | af3b5c95e8607e27 | b6b0632d997517d6
 gambatte/sprites/late_disable_group_image_8.gb [Cgb] | 8a224f24d343acb5 | b6b0632d997517d6
-gambatte/sprites/late_disable_group_image_8.gb [Dmg] | c490434a9a391987 | b6b0632d997517d6
+gambatte/sprites/late_disable_group_image_8.gb [Dmg] | 712874093d8f6465 | b6b0632d997517d6
 gambatte/sprites/late_disable_group_image_9.gb [Cgb] | 20537313f51f6a2d | b6b0632d997517d6
-gambatte/sprites/late_disable_group_image_9.gb [Dmg] | baa19014a5c59267 | b6b0632d997517d6
+gambatte/sprites/late_disable_group_image_9.gb [Dmg] | bdc58f9172128425 | b6b0632d997517d6
 gambatte/sprites/late_disable_scx5_1.gb [Cgb] | 436064c86b6618d5 | b6b0632d997517d6
 gambatte/sprites/late_disable_scx5_1.gb [Dmg] | 28ceffd1b2178f25 | b6b0632d997517d6
 gambatte/sprites/late_disable_scx5_2.gb [Cgb] | 436064c86b6618d5 | b6b0632d997517d6
@@ -8334,7 +8334,7 @@ mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Cgb] | ee12a1b9264e8
 mealybug-tearoom-tests/ppu/m3_lcdc_tile_sel_win_change2.gb [Dmg] | 6850c4e30aa0c3e2 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Cgb] | 023d73f9e5c6528d | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple.gb [Dmg] | dc635bce8a413ead | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Cgb] | beccbdb3140c7f16 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Cgb] | f03469ff5eeb3572 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb [Dmg] | 6e18ee2ef17ab77f | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Cgb] | 239d845b85c960c5 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_lcdc_win_map_change.gb [Dmg] | 8bf4244a34610345 | b6b0632d997517d6
@@ -8362,9 +8362,9 @@ mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb [Cgb] | 686d1ef945014e8e | 
 mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb [Dmg] | fa3f108bca602ddf | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_wx_5_change.gb [Cgb] | a4a75927678a6fa3 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_wx_5_change.gb [Dmg] | e1592a82dae311e2 | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/m3_wx_6_change.gb [Cgb] | b86855029ec00680 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/m3_wx_6_change.gb [Cgb] | 000f6f8093309254 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/m3_wx_6_change.gb [Dmg] | fa0104b588b2efac | b6b0632d997517d6
-mealybug-tearoom-tests/ppu/win_without_bg.gb [Cgb] | 2efc02e7535ece18 | b6b0632d997517d6
+mealybug-tearoom-tests/ppu/win_without_bg.gb [Cgb] | 991cb0615c874949 | b6b0632d997517d6
 mealybug-tearoom-tests/ppu/win_without_bg.gb [Dmg] | 1b436632bb8d1f5a | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/add_sp_e_timing.gb [Cgb] | f660101854b0c8b5 | b6b0632d997517d6
 mooneye-test-suite-wilbertpol/acceptance/add_sp_e_timing.gb [Dmg] | f660101854b0c8b5 | b6b0632d997517d6

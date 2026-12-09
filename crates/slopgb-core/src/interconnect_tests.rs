@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Unit tests for the interconnect (memory map, DMA engines, IO routing,
@@ -10,7 +10,7 @@ use super::*;
 
 // ---- halt-exit IE & IF sampling (Bus::pending_halt_wake) ------------
 
-// ---- dispatch-ack source sync-ahead (gambatte Memory::ackIrq) -------
+// ---- dispatch acknowledge ---------------------------------------------
 
 // ---- tick-then-access -----------------------------------------------
 
@@ -18,9 +18,8 @@ use super::*;
 
 // ---- OAM DMA bus-conflict writes and CGB quirks ----------------------
 //
-// Semantics mirrored from gambatte-core memory.cpp (nontrivial_read /
-// nontrivial_write OAM-DMA conflict blocks) and calibrated against the
-// hardware-recorded gambatte/oamdma expectation matrix; per-test
+// The bus-ownership rules of docs/rederivation/oam-dma.md §Specification,
+// against the hardware-recorded gambatte/oamdma expectation matrix; per-test
 // citations name the pinning ROMs.
 
 // ---- prohibited area ------------------------------------------------
@@ -142,8 +141,14 @@ fn park_before_oam_row(b: &mut Interconnect, row: u8) {
 #[path = "interconnect_tests/boot.rs"]
 mod boot;
 
+#[path = "interconnect_tests/halt_entry.rs"]
+mod halt_entry;
+
 #[path = "interconnect_tests/hdma.rs"]
 mod hdma;
+
+#[path = "interconnect_tests/hdma_halt_stop.rs"]
+mod hdma_halt_stop;
 
 #[path = "interconnect_tests/irq.rs"]
 mod irq;

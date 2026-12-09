@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Boot-ROM mapping on [`Interconnect`] (opt-in, golden-safe): a boot ROM

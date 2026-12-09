@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Dot-accurate PPU with pixel FIFO. PPU work package.
@@ -22,23 +22,15 @@
 //!
 //! | dot          | event |
 //! |--------------|-------|
-//! | 0            | LY := line; OAM reads blocked; LYC compare invalid (flag 0); STAT mode reads 0; **OAM (mode-2) IRQ pulse** on lines 1-143 — readable in the same M-cycle but a second-half commit: the halt-exit sampler *and* the running CPU's same-cycle interrupt sample miss it for one M-cycle (SameBoy display.c raises the OAM STAT interrupt 1 T-cycle before STAT changes; the mealybug per-line handlers and wilbertpol intr_2_timing pin the views). The OAM *blocking level* rises here and holds through mode 3, blocking mode-0/LYC edges under it (gambatte m2int_m0irq/lycm2int) |
-//! | 4            | STAT mode reads 2; OAM writes blocked; LYC compare valid (line 0's OAM pulse sits here, with its own dispatch-late/m1-blocked rules — see `stat_update_tick`) |
+//! | 0            | LY := line; OAM reads blocked; LYC compare invalid (flag 0); STAT mode reads 0; the STAT interrupt line's OAM source rises (the line-start pulse, `stat_engine.rs`) |
+//! | 4            | STAT mode reads 2; OAM writes blocked; LYC compare valid |
 //! | 80           | VRAM reads blocked (the serial scan's last entry latch sits at dot 81 — see §Dot-serial OAM scan) |
 //! | 84           | STAT mode reads 3; VRAM writes blocked |
-//! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden lines, whose OBJ fetches cost 6 dots each: the flip stays on its mooneye dot while the pixels shift — see `OBJ_FETCH_DOTS`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchors (HBlank-DMA trigger, CGB palette-RAM blocking) stay at P |
+//! | P − 2        | mode 0: STAT reads 0, mode-0 IRQ source asserts, OAM+VRAM unblock, OAM blocking level drops — two dots before the pipe end P = 256 + SCX%8 + sprite/window penalties (three on sprite-laden lines, whose OBJ fetches cost 6 dots each: the flip stays on its mooneye dot while the pixels shift — see `OBJ_FETCH_DOTS`); `m0_flip_events` in render/mode0.rs: the gbmicrotest hblank_int/int_hblank grids pin the IRQ dot, mooneye intr_2_mode0_timing/_sprites and the gbmicrotest ppu_sprite0/win*_b grids the flip — both at 254 + SCX%8 on a bare line. The pipe-end anchor (CGB palette-RAM blocking) stays at P |
 //!
-//! VBlank: line 144 dots 0-3 still read STAT mode 0 (the mode-0 IRQ source
-//! stays asserted, keeping the STAT line gapless for `stat_irq_blocking`);
-//! mode 1 and the VBlank IF bit assert at 144:4. The OAM IRQ source pulses
-//! at 144:0 on *both* families — one M-cycle before the vblank IF
-//! (wilbertpol intr_2_timing rounds 5-7 pin MGB and CGB alike; gbmicrotest
-//! line_144_oam_int_b/c/d pin DMG). The DMG commit is halt-late, which is
-//! how `vblank_stat_intr-GS` observes the pulse together with the vblank
-//! IF, while the CGB one is halt-visible in its own cycle
-//! (`misc/ppu/vblank_stat_intr-C`). On DMG the OAM source pulses again at
-//! dot 12 of every later vblank line (`intr_1_2_timing-GS` measures
-//! mode1→mode2 IRQ distance = 464 dots, i.e. one line + 8 dots).
+//! VBlank: line 144 dots 0-3 still read STAT mode 0; mode 1 and the VBlank IF
+//! bit assert at 144:4. The STAT line's sources there (line 144's 2-dot OAM
+//! pulse, the vblank latch) are `stat_engine.rs`'s.
 //!
 //! Line 153: LY reads 153 during dots 0-3 only, then 0; the LYC compare sees
 //! 153 during dots 4-7, is invalid during 8-11, and sees 0 from dot 12
@@ -73,47 +65,32 @@
 //! * **FF41 writes**: effective two dots after the write's sample (one in
 //!   double speed), landing between two dots' events
 //!   (`Ppu::derived_stat_write`).
-//! * Boot hand-off sits at frame dot 144·456+164 (AGB +4) — gambatte
-//!   initstate videoCycles, display_startstate (`model.rs`).
+//! * Boot hand-off position: `Model::post_boot_state` (`model.rs`).
 //!
 //! # Dot-serial OAM scan
 //!
 //! Sprite selection is spread across mode 2 — one OAM entry latched and
-//! evaluated per 2 dots (gbctr "OAM scan"; gambatte sprite_mapper.cpp
-//! `OamReader` latches (y,x) per entry at the same rate; SameBoy
-//! display.c's mode-2 loop), entry i on dot 2i+3 on every model (see
+//! evaluated per 2 dots (gbctr "OAM scan"), entry i on dot 2i+3 on every model (see
 //! `scan_latch_dot` in render.rs for the anchoring; the last entry lands
 //! on dot 81, before mode 3 consumes the result at dot 84). Consequences
 //! the test corpus pins:
 //!
 //! * An OAM mutation landing mid-scan reaches only entries the scan has
-//!   not yet consumed — a DMA byte (committed at its copy cycle's end,
-//!   `Interconnect::oam_dma_commit_pending`) or OAM-bug corruption row
-//!   ([`Ppu::oam_bug`], which by construction hits the row *at* the scan
-//!   position) never re-selects an already-latched entry. blargg's
-//!   oam_bug suite keeps checking the memory effect only; the corrupted
-//!   line's own selection is unpinned.
-//! * While the OAM DMA controller owns OAM — running or frozen by
-//!   HALT/STOP — the scan's reads are disconnected and latch $FF, a
-//!   disabled sprite ([`Ppu::oam_dma_active`]; gambatte memory.cpp
-//!   startOamDma/endOamDma switch its OamReader source to rdisabledRam).
-//!   The gambatte oamdma/late_sp00/01/02/39{x,y} `_1`/`_2` pairs pin both
-//!   window edges against individual slots' latch dots at M-cycle
-//!   granularity, oamdma_late_halt_stat the freeze persistence, and the
-//!   strikethrough.gb reference the per-slot vanishing (its residual
-//!   7-pixel glitch-sprite cell is undocumented DMA-driver residue —
-//!   see the note in tests/gbtr/smallsuites.rs). The `_ds` siblings pass on
-//!   the same window (docs/hardware-state/ppu-render.md "Dot-serial OAM
-//!   scan").
+//!   not yet consumed — an OAM-bug corruption row ([`Ppu::oam_bug`],
+//!   which by construction hits the row *at* the scan position) never
+//!   re-selects an already-latched entry. blargg's oam_bug suite keeps
+//!   checking the memory effect only; the corrupted line's own selection
+//!   is unpinned.
+//! * While an OAM DMA transfer has OAM (`oam_scan_cut`, one M-cycle behind
+//!   the CPU's OAM gate) every entry reads `$FF`, so none is selected.
 //! * The per-entry LCDC.2 sample (8×16 selection) happens at each
-//!   entry's latch dot (gambatte OamReader lsbuf_), which the gambatte
+//!   entry's latch dot, which the gambatte
 //!   sprites/late_sizechange* families race per slot.
 //! * On MGB with the transfer frozen mid-byte by the core-clock gate,
 //!   every entry reads as the documented glitch sprite instead
 //!   (madness/mgb_oam_dma_halt_sprites.s — `mgb_dma_freeze_glitch_entry`
 //!   in render/sprite.rs); the other models' frozen-DMA glitches are
-//!   unreferenced and keep the plain $FF disconnect, which the
-//!   dmg08-verified oamdma_late_halt_stat rows confirm for selection.
+//!   unreferenced.
 
 // Behavior-preserving submodules (each a second `impl Ppu` block, except
 // `oam_bug` which holds free fns). The struct, its fields, the `PipeRegs`/
@@ -125,32 +102,27 @@ mod engine;
 mod line_clock;
 mod line_setup;
 mod oam_bug;
-#[path = "stat_irq/reclock.rs"]
-mod reclock;
 mod regs;
 #[path = "regs/stage.rs"]
 mod regs_stage;
 mod render;
 mod sgb;
+mod stat_engine;
 mod stat_irq;
-#[path = "stat_irq/ff0f.rs"]
-mod stat_irq_ff0f;
 mod stat_write;
 mod state;
 
 use crate::SCREEN_PIXELS;
 use crate::model::Model;
 
-use render::Render;
+use render::{Render, Window};
 use sgb::SgbView;
+use stat_engine::StatEngine;
 
 // `OamBugKind` is referenced crate-wide as `crate::ppu::OamBugKind`; the
 // OAM-bug pattern fns are called bare from `blocking.rs` via its `use super::*`.
 pub(crate) use oam_bug::OamBugKind;
-use oam_bug::{
-    oam_bug_read_increase_pattern, oam_bug_read_pattern, oam_bug_row0_write_pattern,
-    oam_bug_write_pattern,
-};
+use oam_bug::{oam_bug_read_pattern, oam_bug_write_pattern};
 
 /// Dots per normal scanline.
 const LINE_DOTS: u16 = 456;
@@ -200,16 +172,6 @@ const IF_VBLANK: u8 = 0x01;
 /// IF bit 1: STAT interrupt.
 const IF_STAT: u8 = 0x02;
 
-/// Pending [`Ppu::eng_stat`] transition staged by a CGB FF41 write with the
-/// LCD on (see the [`Ppu::eng_stat_pending`] field doc).
-#[derive(Clone, Copy)]
-pub(crate) struct EngStatPending {
-    /// The written STAT-source enables.
-    pub phase1: u8,
-    /// Engine ticks elapsed since the deferred commit dot (the stage counter).
-    pub k: u8,
-}
-
 /// The pixel pipeline's live view of the rendering registers.
 ///
 /// Identical to the architectural registers except inside a write M-cycle:
@@ -229,8 +191,7 @@ struct PipeRegs {
     /// enables at the mixer. Tracks `lcdc` in lockstep outside a render; a
     /// mid-mode-3 write lands in it on one dot
     /// ([`line_clock::lcdc_pipe_lag`], through `render_lcdc_pending`), and
-    /// each consumer takes it at its own step. The window enable test reads
-    /// `lcdc` above.
+    /// each consumer takes it at its own step.
     render_lcdc: u8,
     scy: u8,
     scx: u8,
@@ -268,21 +229,6 @@ pub struct Ppu {
     lcdc: u8,
     /// STAT bits 3-6 (interrupt source enables).
     stat_en: u8,
-    /// The engine's FF41 enable view. Mirrors `stat_en` everywhere except
-    /// while a CGB FF41 write with the LCD on is on its way
-    /// ([`Self::eng_stat_pending`]). Read every dot by `stat_update_tick`
-    /// (the production STAT-IRQ dispatch run from `Ppu::tick`, `engine.rs`),
-    /// which gates the mode-0/mode-2/LYC IRQ sources against it.
-    eng_stat: u8,
-    /// Pending [`Self::eng_stat`] transition from a CGB FF41 write with the
-    /// LCD on: every bit takes effect two dots after the write's sample (one
-    /// in double speed), landing between two dots' events
-    /// (`docs/hardware-state/line-start-timeline.md`, D3; resolved by
-    /// `Ppu::land_staged_stat_write`).
-    eng_stat_pending: Option<EngStatPending>,
-    /// Previous engine tick's `mode_for_interrupt` (m0-flip detection for
-    /// the fast-forward above).
-    eng_mfi_prev: u8,
     scy: u8,
     scx: u8,
     /// The line number as the render uses it (row on lines 0-143). FF44 is
@@ -316,15 +262,10 @@ pub struct Ppu {
     /// (madness/mgb_oam_dma_halt_sprites.s — see
     /// `mgb_dma_freeze_glitch_entry` in render/sprite.rs).
     dma_freeze: Option<(u8, u8)>,
-    /// The OAM DMA controller owns OAM for the current M-cycle's dots: the
-    /// PPU's OAM view is disconnected and the mode-2 scan latches $FF — a
-    /// disabled sprite — instead of real entries (gambatte memory.cpp
-    /// startOamDma/endOamDma switch the OamReader's source to
-    /// rdisabledRam, all $FF, for exactly the copying window; the level
-    /// persists across HALT/STOP freezes, which is what
-    /// oamdma_late_halt_stat/late_speedchange_stat measure). Maintained
-    /// per M-cycle by `Interconnect::oam_dma_tick`.
-    oam_dma_active: bool,
+    /// An OAM DMA transfer has OAM: the scan reads `$FF` for every entry, so
+    /// no object is selected (Pan Docs "OAM DMA bus conflicts"). Set by the
+    /// interconnect at the head of each M-cycle (`set_oam_scan_cut`).
+    oam_scan_cut: bool,
 
     // Timing state.
     enabled: bool,
@@ -340,106 +281,54 @@ pub struct Ppu {
     /// work ran), `1` mid-dot (a DS read landing on an odd CPU-T resolves here —
     /// the sub-dot read position samples).
     dhalf: u8,
-    /// Shadow of SameBoy's `double_speed_alignment` (mod 8): the LCD
-    /// age in 8 MHz half-dots since the last enable (+2 per dot while the LCD
-    /// is on, reset at enable), with a −4 correction per STOP pause (the
-    /// measured SameBoy-vs-slopgb pause-length + freeze-withholding delta,
-    /// calibrated on the offset1 enter→leave segment: SameBoy Δdsa 24 vs
-    /// slopgb Δage 28 mod 8). The DS→SS leave shift depends on this
-    /// alignment (`2 + (sb_dsa8 & 4)`: dsa7=0 rows need +2, the dsa7=4
-    /// offset3 rows need +6 — build-measured). The increment (mod-8 counter)
-    /// runs every dot unconditionally; LIVE — read by [`Self::sb_dsa`], which
-    /// `interconnect::speed`'s STOP-leave shift math consults directly.
-    sb_dsa8: u8,
+    /// Half-dots the PPU has run since the LCD was last enabled, mod 8, with
+    /// each speed switch's adjustment (`Interconnect::stop_impl`). Leaving
+    /// double speed with the LCD off realigns the CPU by 6 half-dots when
+    /// this reads 4, else by 2. Oracle only: no test ROM observes it
+    /// (docs/rederivation/interrupts-halt-stop.md "LCD off").
+    lcd_half_dots: u8,
     /// First line after LCD enable (no OAM scan, shifted mode 3, 452 dots).
     glitch_line: bool,
     /// The frame currently being rendered is the first one after an LCD
     /// enable: hardware does not display it — the panel stays blank/white
-    /// for one frame (Pan Docs "LCDC.7"; SameBoy display.c
-    /// `GB_FRAMESKIP_LCD_TURNED_ON`). Cleared at the vblank that would have
+    /// for one frame (Pan Docs "LCDC.7"). Cleared at the vblank that would have
     /// presented it.
     frame_skip: bool,
     /// IF bits produced but not yet handed to the interconnect.
     pending_if: u8,
-    /// The STAT IF bit just produced was a second-half commit (a line-start
-    /// OAM pulse, or a mode-0 rise landing on a dot ≡ 3,0 mod 4): readable
-    /// immediately, but the halt-exit sampler misses it for one M-cycle —
-    /// the same shape as the timer's `if_late` mask (SameBoy `GB_cpu_run`
-    /// halt path; the gbmicrotest int_oam_*/int_hblank_halt_scx* grids and
-    /// the wilbertpol intr_2_timing halt roundings pin the law). Drained by
-    /// the interconnect via [`Self::take_stat_halt_late`].
-    stat_halt_late: bool,
     /// The externally visible mode-0 flip (STAT mode bits, OAM/VRAM
     /// unblock): rises with `m0_src` ahead of the pipe end (see
     /// `m0_flip_events` in render/mode0.rs), and can drop back mid-line when
     /// a late write arms a new stall (`m0_unflip`).
     line_render_done: bool,
-    /// The IRQ-side companion of [`Self::line_render_done`]. They move together
-    /// except on a WX = 0xA6 line, where the window renders nothing: the IRQ
-    /// latch flips at the bare-line end while the CPU-visible mode bits keep the
-    /// window's extension (SameBoy's `mode_for_interrupt` vs `STAT & 3`).
+    /// The IRQ-side companion of [`Self::line_render_done`]: the mode-0
+    /// interrupt's rise has happened (`Ppu::rise_projection`). It is set
+    /// before the flip on a line with a window, with objects on X 167, in
+    /// double speed and on a line whose window renders nothing
+    /// ([`Self::window_draws_nothing`], `Ppu::wx166_irq_latch`).
     irq_done: bool,
     /// The dot `line_render_done` fired on this line (0 =
     /// not fired yet / dropped by `m0_unflip`). Recorded on both fire paths
     /// (projection + the `advance_lx` pipe-end fallback); reset at line start,
-    /// `m0_unflip`, and LCD transitions. Read by the FF0F peeks
-    /// (`stat_irq/ff0f.rs`) and the halt-wake flip peek
-    /// ([`Self::m0_stat_flip_reached`]).
+    /// `m0_unflip`, and LCD transitions.
     flip_dot: u16,
-    /// The mode-0 STAT IRQ source level: rises on the visible flip's
+    /// The visible flip's level (the STAT engine's mode-0 source is
+    /// [`Self::irq_done`]): rises on the visible flip's
     /// dot — 2 dots before the pipe end on a bare line, 1 in double
-    /// speed and on window-stalled lines, 0 on DMG window-aborted lines
+    /// speed and on lines with a window
     /// (see `m0_flip_events` in render/mode0.rs) — taking over the OAM
     /// blocking level gaplessly, and drops at dot 4 of the next line
     /// when the mode-2 window becomes visible.
     m0_src: bool,
-    /// The **interrupt-facing** mode, decoupled from the FF41 mode bits
-    /// (SameBoy `mode_for_interrupt`, `gb.h:612`).
-    /// On a visible line it diverges from the visible mode in two one-dot
-    /// windows: the OAM (mode-2) IRQ mode goes to 2
-    /// **one dot before** the visible byte does (lines 1-143, `display.c:1787`
-    /// vs `:1792`), and the mode-0 IRQ mode goes to 0 **one dot after** the
-    /// visible byte does (`display.c:2108` vs `:2091`). That 2-dot relative
-    /// swing is what separates the `m2int`/`m0int` kernel pair. Consumed every
-    /// dot by the production [`StatUpdate`](crate::stat_update) engine
-    /// (`stat_update_tick`). Mirrors the visible mode on VBlank / glitch lines
-    /// (anchor swing not modelled there yet).
-    mode_for_interrupt: u8,
-    /// SameBoy's `GB_STAT_update` rising-edge STAT interrupt line
-    /// ([`StatUpdate`](crate::stat_update)), driven each dot from
-    /// `mode_for_interrupt` | the LYC latch. This is the production STAT IRQ
-    /// engine.
-    stat_update: crate::stat_update::StatUpdate,
-    /// SameBoy `lyc_interrupt_line` (`display.c:534`): the LYC==LY STAT source
-    /// as a *latch* — re-evaluated against `Ppu::derived_lyc_compare`
-    /// whenever that names a line, and HELD while the comparator holds (so a
-    /// match survives the line-boundary dots). LIVE: the LYC input
-    /// [`Self::stat_update`] consumes unconditionally every dot
-    /// (`stat_update_tick`).
-    lyc_interrupt_line: bool,
-    /// The STAT IF bit handed out by the last tick came from the mode-0
-    /// source rise. The interconnect drains this and applies the
-    /// half-cycle halt law: a rise landing in the second half of the
-    /// CPU's M-cycle is readable at once — and fully visible to the
-    /// running CPU's interrupt sample — but missed by the halt-exit
-    /// sampler for one M-cycle (the same shape as the line-start OAM
-    /// pulses' `stat_halt_late`). mooneye hblank_ly_scx_timing-GS and
-    /// gbmicrotest int_hblank_halt_scx0-7 pin all eight SCX phases.
-    m0_rise: bool,
+    /// The STAT interrupt line's state (`stat_engine.rs`).
+    stat_engine: StatEngine,
     /// A CGB FF45 write with the LCD on, on its way: `(value, dots)`, it
     /// lands as LYC when the count runs out (`line_clock::cgb_lyc_lag_dots`).
     lyc_ev_m_staged: Option<(u8, u8)>,
     /// Mode 3 actually finished (pixel 160 shipped, dot D). This is the
-    /// anchor the HBlank-DMA machinery and CGB palette-RAM blocking were
-    /// calibrated against (gambatte dma/hdma_start `_1`/`_2` pairs); the
-    /// visible flip above leads it by 3 dots and must not retime them.
+    /// anchor CGB palette-RAM blocking was calibrated against; the visible
+    /// flip above leads it by 3 dots and must not retime it.
     render_finished: bool,
-    /// Pixel 159 shipped: the HBlank DMA trigger leads the mode-3 end by
-    /// one dot (gambatte-core next_m0_time.cpp anchors `memevent_hdma` at
-    /// xpos `lcd_hres + 7`, one xpos before the 168 that ends mode 3 —
-    /// the dma/hdma_start and hdma_late_* `_1`/`_2` adjacent-cycle pairs
-    /// pin the lead). See [`Self::hdma_trigger_level`].
-    hdma_lead: bool,
     /// The dot the render pipe ended this line (pixel 160
     /// shipped, `render_finished` rise; 0 = not yet this line). The CGB
     /// palette-RAM read/write unblock trails it by 1 dot at single speed and
@@ -450,44 +339,14 @@ pub struct Ppu {
     /// probe); reset per line.
     pal_open_dot: u16,
 
-    // Window state.
-    /// The frame-sticky window-Y condition (SameBoy `wy_triggered`,
-    /// `display.c` `wy_check`): set whenever the window is enabled and WY
-    /// equals the PPU's comparison line, cleared at the frame top and at LCD
-    /// off. Every window activation gates on it (`window_trigger_step`,
-    /// `flip_projection`), so the mode-3 length it produces is the render's
-    /// own — there is no separate read-time shadow.
-    ///
-    /// The compare runs every fourth dot from the LY change
-    /// (`line_clock::wy_compare_dot`), so a mid-line WY write still reaches
-    /// this line's window.
-    wy_triggered: bool,
-    /// The dot [`Self::wy_triggered`] was latched on. A window activation whose
-    /// screen position runs ahead of slopgb's WX match (a mid-line SCX rewrite
-    /// the fine-scroll hunt never absorbed) needs to know whether the compare
-    /// beat the real instant or only the match.
-    wy_trig_dot: u16,
-    /// A CGB WY write or LCDC.5 enable on its way to the window-Y compare,
-    /// 0 = none: `engine::WY_LAG` / `engine::WIN_EN_LAG` plus the half-dots
-    /// left (`line_clock::cgb_write_lag_hd`).
-    wy_check_in: u8,
     /// CGB double speed is engaged (set by the interconnect at the STOP
     /// speed switch): the CPU's bus-access offset halves, so the mode-0
     /// flip/IRQ lead over the pipe end is 1 dot instead of 2 (see
     /// `m0_flip_events`; the gambatte *_ds STAT rows pin the halved
     /// lead the same way the write strobe's 1-dot staging is pinned).
     ds: bool,
-    /// Window internal line counter (gambatte winYPos): initialized to
-    /// 0xFF at frame start and incremented at each window *activation*
-    /// (gambatte ppu.cpp plotPixel/M3Start::f0), so a same-line retrigger
-    /// draws the next row (mattcurrie comprehensive-ppu-doc §WIN_EN).
-    win_line: u8,
-    /// DMG: a WX=166 match leaves its window-start request unconsumed past
-    /// the last pipeline dot (gambatte handleWinDrawStartReq only honors
-    /// requests at xpos >= 167 on CGB); the request survives to the next
-    /// line's mode-3 start, which begins with the window already drawing
-    /// (gambatte M3Start::f0).
-    win_start_pending: bool,
+    /// The window machine's state (see `render/window.rs`).
+    window: Window,
 
     /// Pipeline-view rendering registers (see [`PipeRegs`]).
     eff: PipeRegs,
@@ -525,10 +384,9 @@ pub struct Ppu {
     /// (golden-safe). Not serialized; the frontend re-applies it on load.
     sgb_mono: bool,
 
-    /// Super Game Boy presentation state (palettes / attribute map / window
-    /// mask), `Some` only on `Model::Sgb`/`Sgb2`. Drives the DMG-output
-    /// colorization in [`Self::dmg_shade`] and the MASK_EN frame handling in
-    /// [`Self::start_line`]. `None` on every other model, so their output is
+    /// Super Game Boy presentation state, `Some` only on `Model::Sgb`/`Sgb2`
+    /// (or a border-only view). Drives the DMG-output colorization in
+    /// [`Self::dmg_shade`] and the frame handling in [`Self::start_line`]. `None` on every other model, so their output is
     /// byte-identical to the pre-SGB core (see `docs/hardware-state/sgb.md`).
     sgb: Option<SgbView>,
 }

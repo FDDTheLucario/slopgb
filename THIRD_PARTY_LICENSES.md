@@ -8,16 +8,16 @@ downstream of that work in every sense, and this file records the debt: the
 licenses it is obliged to reproduce, and the projects it leaned on even where no
 license compels a word.
 
-No third-party source file, ROM image or asset is vendored here. What is
-committed that came from others is named below: code ported from SameBoy,
-gambatte and Shay Green's `snes_spc`, SPC700 corner cases that cite bsnes, the
-SPC700's 64-byte IPL boot ROM, and two tables and a volume formula from the
-Super Game Boy's N-SPC sound engine. Test ROMs are fetched separately by
-`test-roms/download.sh`.
+No third-party source file, ROM image or asset is vendored here, and no code
+ported from another emulator remains: every subsystem that was ported has been
+re-derived in a clean room (docs/rederivation/). Test ROMs are fetched
+separately by `test-roms/download.sh`.
 
-slopgb is licensed under the GNU General Public License, version 2 (see
-[`LICENSE`](LICENSE)) — because parts of the core are derived from gambatte,
-which is GPL-2.0. The gambatte section below explains where and why.
+slopgb is licensed under the MIT License (see [`LICENSE`](LICENSE)). Releases
+before the relicensing commit were GPL-2.0-only and stay so. The MIT grant
+covers the whole tree, including the SPC700 boot program and the N-SPC tables
+(the section "The SPC700 boot program and the N-SPC tables" below says how
+they were made).
 
 ---
 
@@ -25,13 +25,14 @@ which is GPL-2.0. The gambatte section below explains where and why.
 
 ### SameBoy — Lior Halphon
 
-The core's cycle-exact timing is a Rust port of SameBoy's model: the sub-dot PPU
-and SM83 implementation (`Core/display.c`, `Core/sm83_cpu.c`) and the SGB HLE
-layer (`Core/sgb.c`), with behaviour from `Core/memory.c`, `Core/timing.c`,
-`Core/mbc.c` and `Core/apu.c` ported or cited file by file in the comments. When
-this emulator disagrees with hardware, the usual cause is that the port drifted
-from SameBoy rather than that SameBoy was wrong. It is the reference the rest of
-the core is measured against.
+Earlier versions of slopgb ported several subsystems from SameBoy
+(`Core/apu.c`, `Core/display.c`, `Core/sm83_cpu.c`, `Core/sgb.c`). All of
+them have since been re-derived in a clean room and merged: the APU, the STAT
+engine, PPU pipeline and window, the interrupt / HALT / STOP engine, boot and
+power-on data, and the SGB HLE (`docs/rederivation/`). SameBoy remains a
+cross-check for verdicts, and tests and comments name its behaviour as a
+comparison. Its notice is kept below because releases before the rederivation
+contain ported code.
 
 SameBoy's Core is under the Expat License, which asks that its copyright and
 permission notice travel with the work:
@@ -62,115 +63,50 @@ and those are under the grant above.
 
 ### gambatte — Sindre Aamås
 
-The HDMA and OAM-DMA engine, the STAT interrupt and mode-event model, and
-several corners of the PPU fetch and window machinery were written with
-gambatte's source open. The comments say so throughout, and they quote it:
-`ioamhram_[0x155] = halted() ? ioamhram_[0x155] | 0x80` sits in
-`interconnect/hdma.rs`, and names like `haltHdmaState_`, `dmaSource_`,
-`eventTimes_` and `flagGdmaReq` appear across the interconnect. Those are
-gambatte's private internals. No amount of running test ROMs would have revealed
-them — that understanding came from reading Sindre's code, and the honest word
-for the result is derived.
+The HDMA and OAM-DMA engine, the STAT interrupt and mode-event model, the
+interrupt acknowledge / HALT / STOP engine and several corners of the PPU fetch
+and window machinery were written with gambatte's source open. Each of those
+has since been re-derived in a clean room from hardware evidence and the
+oracle's observable behaviour, and merged (plans and audits in
+`docs/rederivation/`); no gambatte-derived emulator code is known to remain on
+`rederive`, apart from the colour-conversion formulae the test harness uses as
+data. The history keeps the old code.
 
-gambatte is under the GNU General Public License, version 2, which asks that
-work built from it stay free on the same terms. That is why slopgb is GPL-2.0,
-and it seems a small thing to give back for what the source taught this project
-about the parts of the hardware nobody documented.
+gambatte is under the GNU General Public License, version 2. That is why
+releases before the relicensing commit are GPL-2.0-only; nothing derived from
+it remains for the MIT licence to conflict with.
 
 <https://github.com/sinamas/gambatte> — GPL-2.0. Its test ROMs are run through a
 harness written here against the documented `testrunner.cpp` protocol; no
 gambatte source files are vendored.
 
-### snes_spc — Shay Green (blargg)
+### snes_spc and bsnes: no longer used
 
-The S-DSP in `crates/slopgb-snes-apu/src/dsp/` is a Rust port of `SPC_DSP.cpp`
-from snes_spc 0.9.0: the BRR decode, the 512-entry Gaussian table and the
-interpolation, the envelope rate tables and ADSR/GAIN steps, the pitch counter
-and end/loop handling, the key-on re-arm. `crates/slopgb-sf2` holds a second
-copy of the BRR decode and the rate table (`src/brr.rs`,
-`src/mapping/adsr.rs`). The echo unit (`dsp/echo.rs`) cites "bsnes `dsp`"
-instead; see bsnes below. The [snes-audio](docs/rederivation/snes-audio.md)
-plan replaces all of it.
+The S-DSP (`crates/slopgb-snes-apu/src/dsp/`), the SPC700 corner opcodes (ADDW,
+SUBW, DIV, DAA, DAS, BRK) and the BRR/ADSR codec in `crates/slopgb-sf2` were
+rewritten on 2026-12-07 in an enforced clean room, from documents (fullsnes,
+anomie's S-DSP document), measured oracle behaviour and the SingleStepTests
+vectors. No code of Shay Green's `snes_spc` (LGPL-2.1-or-later) or of bsnes or
+higan (GPL-3.0-or-later) remains; no source file carries their notices. The
+audit and the clean-room records are in
+[snes-audio](docs/rederivation/snes-audio.md).
 
-Verified on 2026-12-07 from the distribution, `snes_spc-0.9.0.zip` (sha256
-`dbad8273973a26f1b0c2a07b61b68855b2d96526fbc2cdd237f9d4fb91083aed`), the
-archive <http://slack.net/~ant/libs/audio.html> links as
-`http://blargg.parodius.com/libs/snes_spc-0.9.0.zip`; that host is gone and the
-copy is the Internet Archive's
-(<https://web.archive.org/web/2011/http://blargg.parodius.com/libs/snes_spc-0.9.0.zip>).
-Its `readme.txt` says "License: GNU Lesser General Public License (LGPL)",
-`license.txt` is the LGPL version 2.1, and `SPC_DSP.cpp` carries:
+### The SPC700 boot program and the N-SPC tables
 
-> Copyright (C) 2007 Shay Green. This module is free software; you can
-> redistribute it and/or modify it under the terms of the GNU Lesser General
-> Public License as published by the Free Software Foundation; either version
-> 2.1 of the License, or (at your option) any later version. This module is
-> distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-> without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
-> PARTICULAR PURPOSE. See the GNU Lesser General Public License for more
-> details. You should have received a copy of the GNU Lesser General Public
-> License along with this module; if not, write to the Free Software
-> Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
-
-So: LGPL-2.1-or-later. Section 3 of the LGPL 2.1 lets a copy be placed under
-the GNU GPL version 2, or a later version, instead; the port is used here under
-GPL-2.0 by that section. It is **compatible with GPL-2.0-only and with
-GPL-3.0**. The copyright notice has to travel with it: each ported file names
-it, and this section reproduces it.
-
-### bsnes and higan — byuu (Near)
-
-Cited, not ported file-wide: the SPC700 corner cases in
-`crates/slopgb-snes-apu/src/spc700/` (ADDW/SUBW flags after bsnes
-`algorithmADW`/`algorithmSBW`, `DIV` "faithful to bsnes `instructionDivide`",
-DAA/DAS, BRK, the reset state, and the IPL bytes "verified against" bsnes), and
-the echo FIR and feedback in `dsp/echo.rs` ("bsnes `dsp`").
-
-Verified on 2026-12-07 from each repository's `LICENSE.txt`: bsnes
-(<https://github.com/bsnes-emu/bsnes> at `4412031b`, "Copyright © 2004-2020
-byuu et al") and higan (<https://github.com/higan-emu/higan> at `8f4df010`,
-"Copyright © 2004-2020 Near et al") are both under the GNU GPL "either version 3
-of the License, or (at your option) any later version": **GPL-3.0-or-later**,
-not GPL-3.0-only as the rederivation plans first assumed. Their libco, nall,
-ruby and hiro libraries are ISC; none of those is cited. The SPC700 routines
-named above are in bsnes's `bsnes/processor/spc700/` and `bsnes/sfc/smp/`,
-under GPL-3.0-or-later. bsnes's `bsnes/sfc/dsp/` is snes_spc 0.9.0's
-`SPC_DSP.cpp` with Shay Green's LGPL notice, wrapped by GPL-3.0-or-later glue;
-higan's `higan/sfc/dsp/` is a separate GPL-3.0-or-later implementation. ares
-(<https://github.com/ares-emulator/ares> at `99a40a48`, ISC) has routines of
-the same names in `ares/component/processor/spc700/`; that is a fact for a
-licence decision, not a grant this project uses.
-
-GPL-3.0-or-later is **compatible with GPL-3.0 and not with GPL-2.0-only**. To
-the extent the SPC700 corners are derived from bsnes, they conflict with
-slopgb's licence today, independent of the relicense. The echo unit is in the
-same position unless it came from the snes_spc file inside bsnes (LGPL, above),
-which its citation does not say. The SPC700 corners are pinned by the
-SingleStepTests vectors, and the snes-audio plan (tasks 5 and 6) rewrites both
-from documents and vectors.
-
-### Nintendo and Sony data: the SPC700 boot ROM and two N-SPC tables
-
-- `IPL_ROM` in `crates/slopgb-snes-apu/src/spc700/ram.rs` is the 64-byte boot
-  ROM of the SNES sound CPU (Sony/Nintendo firmware), mapped at `$FFC0-$FFFF`.
-  It is under no licence: this project cannot grant GPL-2.0 or GPL-3.0 terms
-  for it, and its own licence does not cover it, under either version. It is
-  a functional interface (a sound driver uploads itself through it, and
-  programs jump into it), and fullsnes prints it as a disassembly. bsnes (at
-  `4412031b`) does not embed it: `SMP` reads it from a system file. By the
-  user's decision of 2026-12-07 it is being replaced by a clean-room program
-  that behaves the same at the sound CPU's boundary (the comm ports, RAM and
-  the state handed to uploaded code; the snes-audio plan's IPL task). Until
-  that lands, the original 64 bytes remain in the tree under this note.
-- `veltab` and `quanttab` in `crates/slopgb-sgb-coprocessor/nspc/engine.asm`
-  (24 bytes) are equal to the tables the Super Game Boy system ROM's N-SPC
-  engine keeps at APU `$4C10`/`$4C18`, and the per-voice volume chain in
-  `nspc/spec/SPEC.md` was taken from a disassembly of that engine's volume
-  routine; SPEC.md says both. They are Nintendo's and unlicensed, like the IPL
-  ROM. The engine's code is this project's own, written from SPEC.md. By the
-  user's decision of 2026-12-07 the chain and the two tables are kept as
-  disassembled from the ROM engine, and this note says so; they are not
-  re-derived.
+- `ipl_rom` in `crates/slopgb-snes-apu/src/spc700/ram.rs` is the 64-byte boot
+  program of the SNES sound CPU, mapped at `$FFC0-$FFFF`. It was written in a
+  clean room from a behavioural specification (the comm ports, RAM and the
+  state handed to uploaded code), without the original firmware in view. It
+  equals the firmware byte for byte: that behaviour forces 58 of the 64 bytes,
+  and the other six landed on the same plain choices. It is this project's
+  work and MIT like the rest. The record is "IPL clean-room record" in
+  [snes-audio](docs/rederivation/snes-audio.md).
+- The N-SPC engine in `crates/slopgb-sgb-coprocessor/nspc/` was made the same
+  two-step way: `nspc/spec/SPEC.md` was written from a disassembly of the
+  Super Game Boy ROM's engine, and the engine, including the `veltab` and
+  `quanttab` tables (24 bytes) and the per-voice volume chain, was written
+  from SPEC.md alone. SPEC.md records which parts came from the
+  disassembly.
 
 ---
 
@@ -205,6 +141,28 @@ dmg-acid2 (Matt Currie), SameSuite (Lior Halphon), AGE (Christoph Sprenger),
 gbmicrotest (Austin Appleby), gambatte (Sindre Aamås) and wilbertpol. Links are
 in the README.
 
+Blargg's Game Boy test ROMs (cpu_instrs, instr_timing, mem_timing, dmg_sound
+and the rest) are fetched by `test-roms/download.sh` for testing only. They are
+never vendored or distributed with slopgb, so they do not bear on its licence.
+
+---
+
+## Fonts
+
+### DejaVu Sans Mono
+
+`crates/slopgb/src/ui/font.rs` is generated by `font_gen.py` from DejaVu Sans
+Mono: it holds 8-bit coverage maps rasterised from the font's glyphs, so a
+derivative of the font is embedded in every binary. The font is under the
+Bitstream Vera licence (Copyright (c) 2003 Bitstream, Inc., "Bitstream Vera" a
+trademark of Bitstream, Inc.), with DejaVu's own changes in the public domain.
+The licence permits use, copying, modification and redistribution (the font may
+not be sold by itself, and a modified font may not carry the names "Bitstream"
+or "Vera"), provided the copyright and permission notice is kept with copies of
+the font typefaces. It imposes no condition on the program around the font,
+and is GPL-compatible. Text: `LICENSE` in DejaVu's distribution,
+<https://dejavu-fonts.github.io/License.html>.
+
 ---
 
 ## Dependencies resolved by cargo
@@ -232,22 +190,10 @@ is std-only. Transitive dependencies are pinned in `Cargo.lock` and not
 enumerated here; generate that tree from the lock file when preparing a binary
 release.
 
-### Licence status: Apache-2.0-only crates (pending a decision)
+### Licence rule
 
-The project is GPL-2.0-only, and the Apache License 2.0 is not compatible with
-GPL-2.0. These crates in the frontend's dependency tree are licensed under
-Apache-2.0 alone (each crate's own manifest, at the version pinned in
-`Cargo.lock`):
-
-| Crate | Version | License | Reached through |
-|---|---|---|---|
-| `winit` | 0.30.13 | Apache-2.0 | `crates/slopgb`, direct |
-| `cpal` | 0.16.0 | Apache-2.0 | `crates/slopgb`, direct |
-| `dpi` | 0.1.2 | Apache-2.0 AND MIT | `winit`, every platform |
-| `ab_glyph`, `ab_glyph_rasterizer`, `owned_ttf_parser` | 0.2.32, 0.1.10, 0.25.1 | Apache-2.0 | `winit` → `sctk-adwaita` (Wayland window decorations), Linux |
-| `gethostname` | 1.1.0 | Apache-2.0 | `winit` → `x11rb`, Linux |
-
-No decision has been taken on how to resolve this. Until one is, these are
-recorded exceptions to the dependency licence rule in `CLAUDE.md` and
-`crates/slopgb/CLAUDE.md`, not approvals of Apache-2.0-only crates. The core,
-the plugin crates and `slopcam` have none in their trees.
+A new dependency's whole licence subtree must be permissive: MIT, Apache-2.0,
+BSD, ISC, Zlib, Unicode, Unlicense or 0BSD; no copyleft (`CLAUDE.md`,
+`crates/slopgb/CLAUDE.md`). The Apache-2.0-only crates in the frontend's tree
+(`winit`, `cpal`, `dpi`, `ab_glyph` and its two siblings, `gethostname`) fit
+it.

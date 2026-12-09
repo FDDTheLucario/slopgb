@@ -1,0 +1,30 @@
+# DMG LCDC.1 written while an object is matched (gambatte sprites/sprite_late_*,
+# late_disable_{1,2}; dmg08). m = instant the X counter reaches the object X on a bare
+# line (89 + X); stall = landing - m with landing = the write's sample p; the read is
+# FF41 at p_read, mode 0 iff p_read >= 256 + stall - 1.
+rom	object_x	lcdc_write	p_write	m	p_read	want_mode	stall_model	predicted	verdict
+late_disable_1_dmg08_out0.gb	8	clear	98	97	258	0	1	0	ok
+late_disable_2_dmg08_out3.gb	8	clear	102	97	258	3	5	3	ok
+sprite_late_disable_spx18_1_dmg08_out0.gb	24	clear	114	113	258	0	1	0	ok
+sprite_late_disable_spx18_2_dmg08_out3.gb	24	clear	118	113	258	3	5	3	ok
+sprite_late_disable_spx19_1_dmg08_out0.gb	25	clear	114	114	258	0	0	0	ok
+sprite_late_disable_spx19_2_dmg08_out3.gb	25	clear	118	114	258	3	4	3	ok
+sprite_late_disable_spx1A_1_dmg08_out0.gb	26	clear	118	115	258	0	3	0	ok
+sprite_late_disable_spx1A_2_dmg08_out3.gb	26	clear	122	115	258	3	7	3	ok
+sprite_late_disable_spx1B_1_dmg08_out0.gb	27	clear	118	116	258	0	2	0	ok
+sprite_late_disable_spx1B_2_dmg08_out3.gb	27	clear	122	116	258	3	6	3	ok
+sprite_late_enable_spx18_1_dmg08_out3.gb	24	set	110	113	258	3	11	3	ok
+sprite_late_enable_spx18_2_dmg08_out0.gb	24	set	114	113	258	0	0	0	ok
+sprite_late_enable_spx19_1_dmg08_out3.gb	25	set	110	114	258	3	10	3	ok
+sprite_late_enable_spx1A_1_dmg08_out3.gb	26	set	114	115	258	3	9	3	ok
+sprite_late_enable_spx1A_2_dmg08_out0.gb	26	set	118	115	258	0	0	0	ok
+sprite_late_enable_spx1B_1_dmg08_out3.gb	27	set	114	116	258	3	8	3	ok
+sprite_late_enable_spx1B_2_dmg08_out0.gb	27	set	118	116	258	0	0	0	ok
+sprite_late_late_disable_spx18_1_dmg08_out0.gb	24	clear	118	113	262	0	5	0	ok
+sprite_late_late_disable_spx18_2_dmg08_out3.gb	24	clear	122	113	262	3	9	3	ok
+sprite_late_late_disable_spx19_1_dmg08_out0.gb	25	clear	118	114	262	0	4	0	ok
+sprite_late_late_disable_spx19_2_dmg08_out3.gb	25	clear	122	114	262	3	8	3	ok
+sprite_late_late_disable_spx1A_1_dmg08_out0.gb	26	clear	122	115	262	0	7	0	ok
+sprite_late_late_disable_spx1A_2_dmg08_out3.gb	26	clear	126	115	262	3	9	3	ok
+sprite_late_late_disable_spx1B_1_dmg08_out0.gb	27	clear	122	116	262	0	6	0	ok
+sprite_late_late_disable_spx1B_2_dmg08_out3.gb	27	clear	126	116	262	3	8	3	ok

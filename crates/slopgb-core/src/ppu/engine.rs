@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 use super::*;
@@ -11,9 +11,6 @@ impl Ppu {
             lcd_regs_written: false,
             lcdc: 0,
             stat_en: 0,
-            eng_stat: 0,
-            eng_stat_pending: None,
-            eng_mfi_prev: 0,
             scy: 0,
             scx: 0,
             ly: 0,
@@ -36,34 +33,25 @@ impl Ppu {
                 .unwrap_or_else(|_| unreachable!()),
             oam: [0; 0xA0],
             dma_freeze: None,
-            oam_dma_active: false,
+            oam_scan_cut: false,
             enabled: false,
             line: 0,
             dot: 0,
             dhalf: 0,
-            sb_dsa8: 0,
+            lcd_half_dots: 0,
             glitch_line: false,
             frame_skip: false,
             pending_if: 0,
             m0_src: false,
-            mode_for_interrupt: 0,
-            stat_update: crate::stat_update::StatUpdate::new(),
-            lyc_interrupt_line: false,
-            m0_rise: false,
+            stat_engine: StatEngine::default(),
             lyc_ev_m_staged: None,
-            stat_halt_late: false,
             line_render_done: true,
             irq_done: true,
             flip_dot: 0,
             render_finished: true,
-            hdma_lead: false,
             pal_open_dot: 0,
-            wy_triggered: false,
-            wy_trig_dot: 0,
-            wy_check_in: 0,
             ds: false,
-            win_line: 0xFF,
-            win_start_pending: false,
+            window: Window::default(),
             eff: PipeRegs {
                 lcdc: 0,
                 render_lcdc: 0,
@@ -123,14 +111,7 @@ impl Ppu {
             } else {
                 self.dmg_lcdc_write_conflict(value, true);
             }
-            // A mid-mode-3 LCDC.5 clear's RENDER re-anchor fires here, at the
-            // deferred render frame, when the deferred bit5 view falls 1→0 (the
-            // flag half already fired in `regs.rs::commit_eff`). So the
-            // drawn window ends at the render dot, not cc+0
-            // (`m3_lcdc_win_en_change_multiple`).
-            if old & LCDC_WIN_ENABLE != 0 && value & LCDC_WIN_ENABLE == 0 && self.render.active {
-                self.window_abort_render();
-            }
+            self.window_render_lcdc_landed(old, value);
         }
         // A CGB LYC write takes effect when its stage counts out (see the
         // FF45 arm of `Ppu::write`); applied before this dot's events.
@@ -146,41 +127,28 @@ impl Ppu {
             // line still sees it (`Ppu::derived_lcd_off`).
             // A staged FF41 engine view must not survive an LCD-off
             // gap and apply at a stale tick after re-enable.
-            self.eng_stat = self.stat_en;
-            self.eng_stat_pending = None;
+            self.set_stat_enables(self.stat_en);
+            self.drop_staged_stat_write();
             return std::mem::take(&mut self.pending_if);
         }
-        // The SameBoy `double_speed_alignment` shadow (see `sb_dsa8`).
-        self.sb_dsa8 = (self.sb_dsa8 + 2) & 7;
         self.dot += 1;
         // A CGB WY write or LCDC.5 enable on its way lands before the line
         // wrap.
-        self.wy_check_scheduled_tick();
+        self.window_half_dot();
         let len = self.line_len();
         if self.dot == len {
             self.dot = 0;
             self.glitch_line = false;
-            // The window line counter advances at window *activation*
-            // (see `win_line`), not at line end.
-            self.render.win_active = false;
+            self.window_line_wrap();
             self.line = if self.line == 153 { 0 } else { self.line + 1 };
-            // Lives across the whole line: a mode-2 clear has to still be
-            // visible to the mode-3 re-enable deadline, which `render_init`
-            // (mode-3 start) would otherwise wipe.
-            self.render.win_disabled_line = false;
             self.start_line();
         }
         self.step_dot();
         // Close this dot's LCDC.2 snapshot for the next dot's OAM scan step
         // (see `scan_obj_size`).
         self.scan_obj_size = self.eff.lcdc & LCDC_OBJ_SIZE != 0;
-        // Maintain the decoupled interrupt-facing mode (`mode_for_interrupt`),
-        // consulted by the STAT engine on the very next line. Runs after
-        // step_dot so it sees this dot's `line_render_done` flip.
-        self.update_mode_for_interrupt();
-        // The SameBoy `GB_STAT_update` rising-edge engine (production STAT
-        // dispatch), off the decoupled `mode_for_interrupt` + the LYC latch.
-        self.stat_update_tick();
+        // Runs after step_dot so it sees this dot's render events.
+        self.stat_dot_events();
         std::mem::take(&mut self.pending_if)
     }
 
@@ -198,10 +166,13 @@ impl Ppu {
     /// known line/dot.) Returns the IF bits produced (0 on the non-completing
     /// half).
     pub(crate) fn tick_half(&mut self) -> u8 {
+        if self.enabled {
+            self.lcd_half_dots = (self.lcd_half_dots + 1) & 7;
+        }
         if self.dhalf == 0 {
             self.dhalf = 1;
             // The odd half-dot's position; the even one is taken by `tick`.
-            self.wy_check_scheduled_tick();
+            self.window_half_dot();
             // Advance the write STROBE on the non-completing half too, so a
             // staged mid-mode-3 register commit lands at its true half-dot, not
             // only at whole-dot boundaries (`stage_write` doubles `dots_left`
@@ -212,101 +183,14 @@ impl Ppu {
         self.dhalf = 0;
         self.tick()
     }
-
-    /// SameBoy `wy_check` (`display.c:508`): latch the frame-sticky
-    /// [`Self::wy_triggered`] when the window is enabled and WY equals the
-    /// line. Both operands are architectural (SameBoy reads `io_registers`),
-    /// so a write is visible to the very next compare.
-    fn wy_check(&mut self) {
-        if self.lcdc & LCDC_WIN_ENABLE == 0 || self.wy_check_in & WIN_EN_LAG != 0 {
-            return;
-        }
-        if self.wy == self.line {
-            if !self.wy_triggered {
-                self.wy_trig_dot = self.dot;
-            }
-            self.wy_triggered = true;
-        }
-    }
 }
 
-/// Marks [`Ppu::wy_check_in`] as counting a CGB WY write's lag (the low bits
-/// are half-dots left).
-pub(in crate::ppu) const WY_LAG: u8 = 0x80;
-/// The same for a CGB LCDC.5 enable the compare cannot see yet.
-pub(in crate::ppu) const WIN_EN_LAG: u8 = 0x40;
-
 impl Ppu {
-    /// Dots slopgb's WX comparator match leads SameBoy's window activation.
-    /// A WX <= 7 window matches during the prefill, and SameBoy's
-    /// `position_in_line` only reaches that position after the SCX fine-scroll
-    /// discard has been waited out, so its activation sits `SCX & 7` dots later
-    /// than slopgb's fixed `pos_dot == WX + 6` match. Dual-traced on
-    /// `gambatte/window/arg/late_wy_FFto2_ly2{,_scx2,_scx3,_scx5}`: SameBoy
-    /// activates a WX=7 window at dot 97, 99, 100, 102 for SCX&7 = 0, 2, 3, 5
-    /// where slopgb matches at 97 throughout. A WX >= 8 window matches on the
-    /// output position `lx`, which has already absorbed the discard, so it
-    /// leads by nothing (`..._wx0f`: both activate at 105).
-    pub(in crate::ppu) fn win_activation_lead(&self) -> u16 {
-        if self.eff.wx <= 7 {
-            // The discard the fine-scroll comparator actually locked in, not
-            // the read-time SCX: a mid-line SCX rewrite that missed the hunt
-            // does not move the window's fetch
-            // (`late_scx_late_wy_FFto4_ly4_wx00`). No WX < 7 column cut: the
-            // CGB write lag alone separates
-            // `late_scx_late_wy_FFto4_ly4_wx00_{1,2}` (effective on dots 86
-            // and 90, either side of the compare on 90).
-            u16::from(self.render.hunt_fine & 7)
-        } else {
-            0
-        }
-    }
-
-    /// The window-Y latch as the window logic sees it: it arrives
-    /// `WY_LATCH_LAG` dots after the compare that set it (`wy_trig_dot` is 0
-    /// for a latch carried in from an earlier line).
-    pub(super) fn wy_triggered_for_activation(&self) -> bool {
-        self.wy_triggered && self.wy_trig_dot + line_clock::WY_LATCH_LAG <= self.dot
-    }
-
-    /// Count a CGB WY write or LCDC.5 enable still on its way
-    /// ([`Self::wy_check_in`]) down one half-dot. It lands once the dot it
-    /// takes effect on has run, so a compare on that dot still saw the old
-    /// value.
-    pub(super) fn wy_check_scheduled_tick(&mut self) {
-        if self.wy_check_in == 0 {
-            return;
-        }
-        let lag = self.wy_check_in & (WY_LAG | WIN_EN_LAG);
-        let left = (self.wy_check_in & !lag).saturating_sub(1);
-        if left == 0 {
-            self.wy_check_in = 0;
-            if lag == WY_LAG {
-                self.wy = self.eff.wy;
-            }
-        } else {
-            self.wy_check_in = lag | left;
-        }
-    }
-
     /// Whether the half-dot just advanced by [`Self::tick_half`] completed a
     /// whole dot (the whole-dot body ran). The caller folds the PPU's IF /
     /// accessibility edges only on a completing half.
     pub(crate) fn dot_completed(&self) -> bool {
         self.dhalf == 0
-    }
-
-    /// The SameBoy `double_speed_alignment` shadow, mod 8 (see
-    /// [`Self::sb_dsa8`]). Read by the STOP leave shift; the −4-per-pause
-    /// correction is applied by [`Self::dsa_pause_correction`].
-    pub(crate) fn sb_dsa(&self) -> u8 {
-        self.sb_dsa8
-    }
-
-    /// Apply the per-STOP-pause alignment correction (−4 mod 8, the measured
-    /// SameBoy-vs-slopgb pause delta).
-    pub(crate) fn dsa_pause_correction(&mut self) {
-        self.sb_dsa8 = (self.sb_dsa8 + 4) & 7;
     }
 
     fn step_dot(&mut self) {
@@ -316,12 +200,11 @@ impl Ppu {
             // visible.
             self.m0_src = false;
         }
-        // The frame-sticky window-Y latch clears at the frame top
-        // (`display.c:1686`, the VBlank exit) and is compared on its own
-        // cadence (`line_clock::wy_compare_dot`).
+        // The window-Y compare runs on its own cadence
+        // (`line_clock::wy_compare_dot`).
         let compare = line_clock::wy_compare_dot(self.model.is_cgb(), self.line, self.dot);
         if compare {
-            self.wy_check();
+            self.window_y_compare();
         }
         if self.line <= 143 {
             if self.glitch_line {
@@ -351,10 +234,7 @@ impl Ppu {
         // VBlank IF: `p (3, 4]`.
         if self.line == 144 && self.dot == line_clock::LINE_IRQ_DOT {
             // VBlank interrupt: 4 dots after LY becomes 144, together with the
-            // visible mode 1 (TCAGBD; `vblank_stat_intr-GS`). A vblank-vector
-            // ack 1-2 dots earlier is merged by the interconnect's
-            // `ack_squash_dots` window, not here
-            // (`lycint_vblankirq_late_retrigger_2`).
+            // visible mode 1 (TCAGBD; `vblank_stat_intr-GS`).
             self.pending_if |= IF_VBLANK;
         }
     }

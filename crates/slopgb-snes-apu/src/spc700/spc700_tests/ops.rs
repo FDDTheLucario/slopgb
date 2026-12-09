@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Per-opcode / per-flag unit tests, with emphasis on the documented quirks.
@@ -231,7 +231,7 @@ fn mul_ya_high_byte_flags() {
     assert!(s.psw.n, "N from Y (0xFE)");
 }
 
-// -- DIV YA,X quirk (anomie SPC700 doc / bsnes instructionDivide) ----------
+// -- DIV YA,X quirk (anomie SPC700 doc) ----------
 
 #[test]
 fn div_ordinary() {
@@ -250,7 +250,7 @@ fn div_ordinary() {
 #[test]
 fn div_overflow_quirk() {
     // YA = 0x1100 (4352), X = 2. True quotient 2176 > 255 → overflow. The S-SMP
-    // produces A=0xF2, Y=0x1C via its non-restoring divider (bsnes formula).
+    // produces A=0xF2, Y=0x1C via its non-restoring divider.
     let (s, _) = run1(&[0x9E], |s| {
         s.y = 0x11;
         s.a = 0x00;
@@ -285,19 +285,103 @@ fn div_half_carry_flag() {
 
 #[test]
 fn div_by_zero_does_not_panic() {
-    // X = 0 routes to the else branch (divisor 256), never a real /0.
+    // X = 0: every step's comparison holds and nothing is subtracted, so YA
+    // = 8 moves up nine places with ones behind it (`div_steps_by_hand`).
     let (s, _) = run1(&[0x9E], |s| {
         s.y = 0x00;
         s.a = 0x08;
         s.x = 0x00;
     });
-    // a = 255 - (8 / 256) = 255; y = 0 + (8 % 256) = 8.
     assert_eq!(s.a, 0xFF);
     assert_eq!(s.y, 0x08);
     assert!(s.psw.v && s.psw.h);
 }
 
-// -- DAA / DAS (bsnes decimal-adjust) -------------------------------------
+/// The divider's working register after each of its nine steps from YA.
+fn div_trace(ya: u16, x: u8) -> Vec<u32> {
+    let mut r = u32::from(ya);
+    (0..9)
+        .map(|_| {
+            r = Spc700::div_step(r, x);
+            r
+        })
+        .collect()
+}
+
+/// (A, V, Y) as the divider leaves them: R bits 0-7, bit 8, bits 9-16.
+fn div_result(ya: u16, x: u8) -> (u8, bool, u8) {
+    let r = div_trace(ya, x)[8];
+    (r as u8, r & 0x100 != 0, (r >> 9) as u8)
+}
+
+#[test]
+fn div_steps_by_hand() {
+    // 10 / 3: quotient bits 0 0 0 0 0 0 0 1 1, the last two subtracting
+    // 3 * $200; A = 3, V = 0, Y = 1.
+    assert_eq!(
+        div_trace(0x000A, 3),
+        [0x14, 0x28, 0x50, 0xA0, 0x140, 0x280, 0x500, 0x401, 0x203]
+    );
+    // X = 0: bits 9-16 >= 0 always, so each quotient bit is the complement
+    // of the bit leaving bit 16; nothing is subtracted.
+    assert_eq!(
+        div_trace(0x0008, 0),
+        [0x11, 0x23, 0x47, 0x8F, 0x11F, 0x23F, 0x47F, 0x8FF, 0x11FF]
+    );
+    // YA = $3AF6, X = 0: ones leave bit 16 at steps 4, 5, 6 and 8 and
+    // come back in as zeros (spc700-corners.tsv 9E: the 609 such vectors).
+    // Bit 16 before steps 2-9 is bit 16 after steps 1-8.
+    let t = div_trace(0x3AF6, 0);
+    assert_eq!(t[..8].iter().filter(|&&r| r >> 16 == 1).count(), 4);
+    assert_eq!(t[8], 0xF6 << 9 | 0x1C5);
+}
+
+/// The boundary cases of spc700-corners.tsv row 9E, inputs and results
+/// from the SingleStepTests vectors named (`corners.rs` `DIV`).
+#[test]
+fn div_steps_on_the_boundary_cases() {
+    // (vector, Y, A, X, A out, V out, Y out)
+    #[rustfmt::skip]
+    let cases: [(&str, u8, u8, u8, u8, bool, u8); 8] = [
+        ("Y < X 9E 0001", 85, 233, 153, 143, false, 114),
+        ("Y < X 9E 0002", 136, 37, 221, 157, false, 156),
+        ("X <= Y < 2X 9E 0000", 128, 225, 83, 141, true, 42),
+        ("X <= Y < 2X 9E 0008", 231, 170, 181, 71, true, 119),
+        ("Y >= 2X 9E 0005", 209, 174, 82, 188, true, 118),
+        ("Y >= 2X 9E 0006", 173, 112, 2, 85, true, 198),
+        ("X = 0 9E 00D2", 58, 246, 0, 197, true, 246),
+        ("X = 0 9E 01C5", 190, 138, 0, 65, true, 138),
+    ];
+    for (name, y, a, x, a_out, v_out, y_out) in cases {
+        let ya = u16::from_le_bytes([a, y]);
+        assert_eq!(div_result(ya, x), (a_out, v_out, y_out), "{name}");
+    }
+}
+
+/// Every one of the 2^24 inputs against two checks that do not step: V =
+/// Y >= X always; for X != 0 and Y < 2X, V:A = YA / X and Y = YA mod X;
+/// otherwise the closed form the step divider replaced (A = 255 - (YA -
+/// 512X) / (256 - X), Y = X + (YA - 512X) mod (256 - X), 1000/1000 on
+/// `9e.json`).
+#[test]
+fn div_steps_equal_quotient_and_closed_form_on_every_input() {
+    for x in 0..=255u8 {
+        let xw = u32::from(x);
+        for ya in 0..=u16::MAX {
+            let (w, y) = (u32::from(ya), u32::from(ya >> 8));
+            let (a_want, y_want) = if y < 2 * xw {
+                (w / xw, w % xw)
+            } else {
+                let (rest, d) = (w - 512 * xw, 256 - xw);
+                (255 - rest / d, xw + rest % d)
+            };
+            let want = (a_want as u8, y >= xw, y_want as u8);
+            assert_eq!(div_result(ya, x), want, "YA={ya:#06X} X={x:#04X}");
+        }
+    }
+}
+
+// -- DAA / DAS (decimal adjust) -------------------------------------
 
 #[test]
 fn daa_boundaries() {

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Unit tests for the PPU renderer (OAM scan, fetcher, sprites, window,
@@ -150,6 +150,9 @@ mod sprite;
 
 #[path = "render_tests/obj_enable.rs"]
 mod obj_enable;
+
+#[path = "render_tests/pipeline.rs"]
+mod pipeline;
 
 #[path = "render_tests/window.rs"]
 mod window;

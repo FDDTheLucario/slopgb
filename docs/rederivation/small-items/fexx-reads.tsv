@@ -1,0 +1,14 @@
+model	header_0143	lcd_off_as_found	lcd_off_after_writing_addr_xor_5A	lcd_on_mode2_or_3	lcd_on_mode0	evidence
+dmg0	00	all 00	all 00	FEA0=FF	FEA0=00	oracle probe
+dmg	00	all 00	all 00	FEA0=FF	FEA0=00	oracle probe
+mgb	00	all 00	all 00	FEA0=FF	FEA0=00	oracle probe
+sgb	00	all 00	all 00	FEA0=FF	FEA0=00	oracle probe
+sgb2	00	all 00	all 00	FEA0=FF	FEA0=00	oracle probe
+cgb	00	all 00	8 cells per 32-byte group (address bits 3-4 ignored): E2 E3 E0 E1 E6 E7 E4 E5 | 82 83 80 81 86 87 84 85 | A2 A3 A0 A1 A6 A7 A4 A5	FEA0=FF	FEA0=E2	oracle probe
+cgbe	00	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	FEA0=AA	FEA0=AA	oracle probe
+agb	00	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	FEA0=AA	FEA0=AA	oracle probe
+cgb	80	all 00	8 cells per 32-byte group (address bits 3-4 ignored): E2 E3 E0 E1 E6 E7 E4 E5 | 82 83 80 81 86 87 84 85 | A2 A3 A0 A1 A6 A7 A4 A5	FEA0=FF	FEA0=E2	oracle probe
+cgbe	80	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	FEA0=AA	FEA0=AA	oracle probe
+agb	80	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	high nibble of the low address byte twice (FEAx=AA ... FEFx=FF)	FEA0=AA	FEA0=AA	oracle probe
+DMG (dmg08 capture)	80	all 00	all 00 (after writing 00, and after writing FF)			gambatte hwtests fexx_ffxx_dumper_dmg08.bin, fexx_read_reset_set_dumper_dmg08.bin (LCD off)
+CGB (cgb04c capture)	80	8 cells per 32-byte group: 08 01 EF DE 06 4A CD BD | 00 90 F7 7F C0 B1 BC FB | 24 13 FD 3A 10 10 AD 45	after 00: all 00; after FF: all FF			gambatte hwtests fexx_ffxx_dumper_cgb.bin, fexx_read_reset_set_dumper_cgb.bin (LCD off)

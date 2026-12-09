@@ -1,0 +1,51 @@
+# Common setup (unless a stream says otherwise): FLG $20 (unmuted, echo writes off), MVOL $7F,
+# DIR $02 (directory at $0200), entry 0 = $0300, a one-block End+Loop source; voices at
+# pitch $1000, VOL $7F, direct GAIN $7F. Volumes of $80 (-128) make L or R equal the voice's
+# 16-bit output exactly: (out * -128) >> 7 = -out, then (-out * -128) >> 7 = out.
+# muted: no FLG write: output 0 (power-on FLG $E0 mutes)
+stream muted 20
+ram 0 0000 22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222
+reg 0 0f 7f
+reg 0 2c 7f
+reg 0 3c 7f
+
+# echo-page-0: power-on ESA 0, EDL 0: the echo reads the word at $0000
+stream echo-page-0 20
+ram 0 0000 22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222
+reg 0 7f 7f
+reg 0 2c 7f
+reg 0 3c 7f
+reg 0 6c 20
+
+# unkeyed-voice: a voice never keyed on reads no BRR: no output, no ENDX
+stream unkeyed-voice 80
+ram 0 0000 c3777777777777777777
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 00 7f
+reg 0 01 7f
+reg 0 07 7f
+reg 0 02 00
+reg 0 03 10
+
+# noise-seed: noise rate 0: the noise value stays $4000 (-$4000 as 15-bit), output -32512 at GAIN $7F
+stream noise-seed 30
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 0c 80
+reg 0 1c 80
+reg 0 3d 01
+reg 2 4c 01

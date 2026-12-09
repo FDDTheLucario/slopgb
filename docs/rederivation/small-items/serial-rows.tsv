@@ -1,0 +1,83 @@
+rom	model	expected	oracle_read	pass	tap_bit	sc_writes (value@C)	div_writes (@C)	completion_mcycles_after_last_start	completion_C	completion_edge (advance = counter tap fall; divwrite = fall caused by a DIV write)	judged_read_minus_completion_mcycles	note
+div_write_start_wait_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44	reset-before-start	1013	4096	advance	-1	
+div_write_start_wait_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@44	reset-before-start	1013	4096	advance	-1	
+div_write_start_wait_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44	reset-before-start	1013	4096	advance	0	
+div_write_start_wait_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@44	reset-before-start	1013	4096	advance	0	
+nopx1_div_write_start_wait_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44	reset-before-start	1013	4096	advance	-1	
+nopx1_div_write_start_wait_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@44	reset-before-start	1013	4096	advance	-1	
+nopx1_div_write_start_wait_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44	reset-before-start	1013	4096	advance	0	
+nopx1_div_write_start_wait_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@44	reset-before-start	1013	4096	advance	0	
+nopx1_start83_wait_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	83@44048 83@48204		1005	52224	advance	-975	
+nopx1_start83_wait_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	2	83@7908 83@8108		31	8232	advance	-1	
+nopx1_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8	dmg	E0	E0	yes	7	83@44048 83@48204		1005	52224	advance	-974	
+nopx1_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8	cgb	E8	E8	yes	2	83@7908 83@8108		31	8232	advance	0	
+nopx1_start_wait_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48380		961	52224	advance	-1	
+nopx1_start_wait_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@12028		961	15872	advance	-1	
+nopx1_start_wait_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48380		961	52224	advance	0	
+nopx1_start_wait_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@12028		961	15872	advance	0	
+nopx2_start83_wait_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	83@44048 83@48208		1004	52224	advance	-973	
+nopx2_start83_wait_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	2	83@7908 83@8112		32	8240	advance	-1	
+nopx2_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8	dmg	E0	E0	yes	7	83@44048 83@48208		1004	52224	advance	-972	
+nopx2_start83_wait_read_if_2_dmg08_outE0_cgb04c_outE8	cgb	E8	E8	yes	2	83@7908 83@8112		32	8240	advance	0	
+nopx2_start_wait_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48384		1024	52480	advance	-1	
+nopx2_start_wait_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@12032		1024	16128	advance	-1	
+nopx2_start_wait_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48384		1024	52480	advance	0	
+nopx2_start_wait_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@12032		1024	16128	advance	0	
+start83_late_div_write_wait_read_if_1a_cgb04c_outE0	cgb	E0	E0	yes	2	83@44	reset-before-start, mid-transfer @80	31	88	advance	-1	
+start83_late_div_write_wait_read_if_1b_cgb04c_outE8	cgb	E8	E8	yes	2	83@44	reset-before-start, mid-transfer @80	31	88	advance	0	
+start83_late_div_write_wait_read_if_2a_cgb04c_outE0	cgb	E0	E0	yes	2	83@44	reset-before-start, mid-transfer @84	30	80	advance	-1	
+start83_late_div_write_wait_read_if_2b_cgb04c_outE8	cgb	E8	E8	yes	2	83@44	reset-before-start, mid-transfer @84	30	80	advance	0	
+start_late_div_write_wait_read_if_1a_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44	reset-before-start, mid-transfer @3708	1044	512	advance	-1	
+start_late_div_write_wait_read_if_1a_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@44	reset-before-start, mid-transfer @3708	1044	512	advance	-1	
+start_late_div_write_wait_read_if_1b_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3708	1044	512	advance	0	
+start_late_div_write_wait_read_if_1b_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3708	1044	512	advance	0	
+start_late_div_write_wait_read_if_2a_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44	reset-before-start, mid-transfer @3712	981	256	advance	-1	
+start_late_div_write_wait_read_if_2a_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@44	reset-before-start, mid-transfer @3712	981	256	advance	-1	
+start_late_div_write_wait_read_if_2b_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3712	981	256	advance	0	
+start_late_div_write_wait_read_if_2b_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3712	981	256	advance	0	
+start_late_div_write_wait_read_if_3a_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44	reset-before-start, mid-transfer @3964	1044	256	advance	-1	
+start_late_div_write_wait_read_if_3a_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@44	reset-before-start, mid-transfer @3964	1044	256	advance	-1	
+start_late_div_write_wait_read_if_3b_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3964	1044	256	advance	0	
+start_late_div_write_wait_read_if_3b_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3964	1044	256	advance	0	
+start_late_div_write_wait_read_if_4_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3968	982	4	divwrite	2	
+start_late_div_write_wait_read_if_4_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@44	reset-before-start, mid-transfer @3968	982	4	divwrite	2	
+start_wait_clear_if_read_if_1_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48196		1007	52224	advance	2	
+start_wait_clear_if_read_if_1_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@11844		1007	15872	advance	2	
+start_wait_clear_if_read_if_2_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48196		1007	52224	advance	3	
+start_wait_clear_if_read_if_2_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@11844		1007	15872	advance	3	
+start_wait_clear_if_read_if_ds_1_cgb04c_outE8	cgb	E8	E8	yes	7	81@56 81@4164		1007	8192	advance	2	
+start_wait_clear_if_read_if_ds_2_cgb04c_outE0	cgb	E0	E0	yes	7	81@56 81@4164		1007	8192	advance	3	
+start_wait_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48196		1007	52224	advance	-1	
+start_wait_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@11844		1007	15872	advance	-1	
+start_wait_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48196		1007	52224	advance	0	
+start_wait_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@11844		1007	15872	advance	0	
+start_wait_read_if_ds_1_cgb04c_outE0	cgb	E0	E0	yes	7	81@56 81@4164		1007	8192	advance	-1	
+start_wait_read_if_ds_2_cgb04c_outE8	cgb	E8	E8	yes	7	81@56 81@4164		1007	8192	advance	0	
+start_wait_read_sb_1_dmg08_cgb04c_out7F	dmg	7F	7F	yes	7	81@44048 81@48196		1007	52224	advance	-1	
+start_wait_read_sb_1_dmg08_cgb04c_out7F	cgb	7F	7F	yes	7	81@7908 81@11844		1007	15872	advance	-1	
+start_wait_read_sb_2_dmg08_cgb04c_outFF	dmg	FF	FF	yes	7	81@44048 81@48196		1007	52224	advance	0	
+start_wait_read_sb_2_dmg08_cgb04c_outFF	cgb	FF	FF	yes	7	81@7908 81@11844		1007	15872	advance	0	
+start_wait_read_sc_1_dmg08_outFF_cgb04c_outFD	dmg	FF	FF	yes	7	81@44048 81@48196		1007	52224	advance	-1	
+start_wait_read_sc_1_dmg08_outFF_cgb04c_outFD	cgb	FD	FD	yes	7	81@7908 81@11844		1007	15872	advance	-1	
+start_wait_read_sc_2_dmg08_out7F_cgb04c_out7D	dmg	7F	7F	yes	7	81@44048 81@48196		1007	52224	advance	0	
+start_wait_read_sc_2_dmg08_out7F_cgb04c_out7D	cgb	7D	7D	yes	7	81@7908 81@11844		1007	15872	advance	0	
+start_wait_restart_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48196 81@50228		1011	54272	advance	-1	
+start_wait_restart_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@11844 81@13876		1011	17920	advance	-1	
+start_wait_restart_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48196 81@50228		1011	54272	advance	0	
+start_wait_restart_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@11844 81@13876		1011	17920	advance	0	
+start_wait_sc80_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48196 80@52220		none				
+start_wait_sc80_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@11844 80@15868		none				
+start_wait_sc80_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48196 80@52224		1007	52224	advance	30	
+start_wait_sc80_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@11844 80@15872		1007	15872	advance	30	
+start_wait_stop_read_if_1_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48196 01@52220		none				
+start_wait_stop_read_if_1_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@11844 01@15868		none				
+start_wait_stop_read_if_2_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48196 01@52224		1007	52224	advance	30	
+start_wait_stop_read_if_2_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@11844 01@15872		1007	15872	advance	30	
+start_wait_trigger_int8_read_if_1_dmg08_cgb04c_outE8	dmg	E8	E8	yes	7	81@44048 81@48236		997	52224	advance	10	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock
+start_wait_trigger_int8_read_if_1_dmg08_cgb04c_outE8	cgb	E8	E8	yes	7	81@7908 81@11884		997	15872	advance	10	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock
+start_wait_trigger_int8_read_if_2_dmg08_outE8_cgb04c_outE0	dmg	E8	E8	yes	7	81@44048 81@48236		997	52224	advance	11	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock
+start_wait_trigger_int8_read_if_2_dmg08_outE8_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@11884		997	15872	advance	11	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock
+start_wait_trigger_int8_read_if_3_dmg08_cgb04c_outE0	dmg	E0	E0	yes	7	81@44048 81@48236		997	52224	advance	12	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock
+start_wait_trigger_int8_read_if_3_dmg08_cgb04c_outE0	cgb	E0	E0	yes	7	81@7908 81@11884		997	15872	advance	12	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock
+start_wait_trigger_int8_read_if_ds_1_cgb04c_outE8	cgb	E8	E8	yes	7	81@56 81@4204		997	8192	advance	10	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock
+start_wait_trigger_int8_read_if_ds_2_cgb04c_outE0	cgb	E0	E0	yes	7	81@56 81@4204		997	8192	advance	11	completion lands on the dispatch's IF acknowledge cycle (_2); outcome set by the acknowledge rule, not the serial clock

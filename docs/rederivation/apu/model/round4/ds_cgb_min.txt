@@ -1,0 +1,37 @@
+cgb 15 kept 2 33684:FF13=30 35763:FF12=8A /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_62da247122.gbc
+cgb 14 kept 3 3327:FF21=77 3596:FF23=DF 60320:FF22=71 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_54f1cfbdd5.gbc
+cgb 18 kept 3 18799:FF21=55 23334:FF23=D3 31543:FF22=36 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_ab831045e1.gbc
+cgb 12 kept 3 37888:FF21=8B 41832:FF23=98 46730:FF22=45 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_b133fba2ba.gbc
+cgb 21 kept 4 46951:FF22=59 50614:FF21=CB 53846:FF23=AA 54642:FF22=0B /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_baf6dea85f.gbc
+cgb 19 kept 5 106384:FF21=0D 107993:FF23=D4 109227:FF21=46 111303:FF22=05 112437:FF21=0F /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_584fbe4589.gbc
+cgb 32 kept 3 5131:FF21=38 7934:FF23=B7 8447:FF22=0E /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_e299a65de5.gbc
+cgb 3 kept 3 1727:FF21=A3 13485:FF23=EE 13962:FF22=02 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_d8b7588f90.gbc
+cgb 25 kept 3 641:FF21=5F 8823:FF23=92 11167:FF22=50 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_d2b39ee2a6.gbc
+cgb 34 kept 5 21673:FF21=B1 23224:FF17=68 24486:FF16=92 24555:FF19=C3 27997:FF23=82 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_03667fb596.gbc
+cgb 39 kept 3 58586:FF21=9B 59429:FF23=D4 60664:FF22=5E /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_6ce45a23c8.gbc
+cgb 49 kept 2 7758:FF10=D2 9472:FF14=C7 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_aed16faa65.gbc
+cgb 36 kept 3 55299:FF21=C7 64548:FF23=9D 66728:FF22=14 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_5f3f5dbc17.gbc
+cgb 33 kept 4 22925:FF21=1B 46649:FF22=24 52339:FF23=86 57576:FF22=75 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_72a0dface5.gbc
+cgb 35 kept 4 4215:FF17=F1 7056:FF04=09 13928:FF19=C3 25845:FF17=69 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_616d33a6f5.gbc
+cgb 41 kept 3 21966:FF21=95 26398:FF23=A0 46657:FF22=32 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_b5ebf01419.gbc
+cgb 44 kept 3 134443:FF17=09 139117:FF19=82 139761:FF16=B6 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_734814f6ce.gbc
+cgb 50 kept 3 33073:FF21=88 63898:FF23=B5 69915:FF22=56 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_30df27fdf0.gbc
+cgb 54 kept 3 71643:FF21=56 78862:FF23=B9 80261:FF22=72 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_d39cea710f.gbc
+cgb 56 kept 3 1325:FF21=FF 11976:FF23=DB 17944:FF22=80 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_a02edf6cda.gbc
+cgb 52 kept 4 25243:FF12=F0 30814:FF04=12 31952:FF14=B1 32013:FF12=2D /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_f226aac4d9.gbc
+cgb 53 kept 4 42739:FF22=53 49550:FF21=34 57764:FF23=FF 58720:FF22=0B /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_9d8910748a.gbc
+cgb 58 kept 4 21449:FF22=8F 24218:FF21=2B 24859:FF23=DE 39676:FF22=08 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_ae4a51bb93.gbc
+cgb 55 kept 3 39304:FF21=5C 62191:FF23=BA 80430:FF22=1E /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_7d3546b81b.gbc
+cgb 77 kept 3 12774:FF21=F3 17765:FF23=9A 28039:FF22=46 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_8ca62bee03.gbc
+cgb 72 kept 3 4596:FF21=68 5085:FF23=F6 10721:FF22=3D /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_9cf4845e43.gbc
+cgb 62 kept 3 56462:FF21=8C 57570:FF23=B4 63644:FF22=40 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_e8102d97db.gbc
+cgb 83 kept 3 81910:FF13=12 82894:FF13=34 86065:FF12=FC /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_fd32691b11.gbc
+cgb 70 kept 3 123557:FF21=D6 125855:FF23=E8 152186:FF22=92 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_d687a0fc13.gbc
+cgb 82 kept 3 148986:FF21=75 161886:FF23=CA 162833:FF22=64 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_dae1cfc01f.gbc
+cgb 9 kept 4 38138:FF22=D1 48298:FF21=B0 50073:FF23=BD 64245:FF22=01 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_4974c38f95.gbc
+cgb 91 kept 3 41988:FF21=1F 48828:FF23=80 55031:FF22=23 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_21c63efbd2.gbc
+cgb 98 kept 3 8108:FF21=25 15973:FF23=D0 44267:FF22=09 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_47f710a351.gbc
+cgb 80 kept 7 54998:FF16=A5 66908:FF17=5A 72848:FF19=86 77346:FF17=B0 78056:FF19=85 79378:FF17=39 80097:FF04=70 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_d37d06096c.gbc
+cgb 7 kept 6 62570:FF04=89 92227:FF12=68 93073:FF11=F6 93373:FF14=FB 98858:FF12=29 102851:FF04=D5 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_ffd0049159.gbc
+cgb 99 kept 3 118085:FF21=B3 118316:FF23=9E 131749:FF22=82 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_f31361367b.gbc
+cgb 92 kept 3 148482:FF21=1D 151026:FF23=DD 151103:FF22=64 /tmp/rd-4Wx8hT/claude-1000/slopgb-apu-fuzz/min_89f55f0b6d.gbc

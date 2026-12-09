@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! S-DSP / SGB-APU seam completion — state access the S-DSP and the SGB APU wiring

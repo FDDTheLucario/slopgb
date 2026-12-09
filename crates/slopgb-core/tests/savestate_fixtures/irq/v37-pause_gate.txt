@@ -1,0 +1,16 @@
+scenario=pause_gate model=cgb build=v37 version=37
+steps=509686
+regs=pc 02bb sp dff0 a 01 f 20 b 00 c 00 d ff e 56 h 07 l 29 ime=false ds=true
+io_ff00=cf007cff000000f8ffffffffffffffe180bff3ffbfff3f00ffbf7fff9fffbfffff0000bf77f3f1ffffffffffffffffff00ff00ff00ff00ff00ff00ff00ff00ff91800000790000e4d2000000fffefffeffffffffff2e3effffffffffffffffffffffffffffffffffc8ffc8fffefffffff9ff0000008f0000ffffffffffffffff
+ie=00
+ic_at=234471 ic_bytes=004ec4cb180000000001000000010000000000000000000000000000000000000000000000000000000000000000000010cd100d2e0200000000000000000000
+ppu_at=16762 ppu_bytes=00000179fe0000000000000000010000000000000000000000000000000001ff0091910000e4d200000000000000019e00aa00aa00000159000000000000c000
+pal_at=90
+field HBlank-DMA gate countdown: ic+13 = 01 sensitive=yes
+cont_steps=600
+steps8=9bacae7320aae0ee
+steps64=08ef76db506c6249
+steps512=3abf9fd5e202e631
+end600: dots=+2101420 regs=12b31d250585fbb0 wram=66bcc9315e1e7cf7 hram=8314e9413e2dc82d ie=00 log=ea225ae1150259e0
+end600.frame=762590b934e1f525
+live=same

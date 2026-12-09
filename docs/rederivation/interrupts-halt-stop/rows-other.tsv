@@ -1,0 +1,71 @@
+suite	rom	models	expected	mechanism	note
+gbmicrotest	halt_bug	dmg	test_finish_a 20	halt-entry	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	halt_op_dupe_delay	dmg	test_finish_div $55	halt-entry	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	halt_op_dupe	dmg	test_finish_a 2	halt-entry	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_bug_a	dmg	test_finish_a 1	halt-entry	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_bug_b	dmg	test_finish_a 2	halt-entry	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx0	dmg	test_finish_cycle 98	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx1	dmg	test_finish_cycle 98	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx2	dmg	test_finish_cycle 98	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx3	dmg	test_finish_cycle 99	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx4	dmg	test_finish_cycle 99	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx5	dmg	test_finish_cycle 99	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx6	dmg	test_finish_cycle 99	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_halt_scx7	dmg	test_finish_cycle 100	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx0	dmg	test_finish_a 61	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx1	dmg	test_finish_a 62	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx2	dmg	test_finish_a 62	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx3	dmg	test_finish_a 62	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx4	dmg	test_finish_a 62	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx5	dmg	test_finish_a 63	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx6	dmg	test_finish_a 63	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_incs_scx7	dmg	test_finish_a 63	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx0	dmg	test_finish_cycle 97	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx1	dmg	test_finish_cycle 98	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx2	dmg	test_finish_cycle 98	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx3	dmg	test_finish_cycle 98	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx4	dmg	test_finish_cycle 98	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx5	dmg	test_finish_cycle 99	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx6	dmg	test_finish_cycle 99	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_hblank_nops_scx7	dmg	test_finish_cycle 99	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_lyc_halt	dmg	test_finish_cycle 153	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_lyc_incs	dmg	test_finish_a 112	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_lyc_nops	dmg	test_finish_cycle 153	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_oam_halt	dmg	test_finish_cycle 148	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_oam_incs	dmg	test_finish_a 111	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_oam_nops	dmg	test_finish_cycle 147	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_timer_halt_div_a	dmg	test_finish_div 2	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_timer_halt_div_b	dmg	test_finish_div 3	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_timer_halt	dmg	test_finish_cycle 15	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_timer_incs	dmg	test_finish_a 9	dispatch,timer	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_timer_nops_div_a	dmg	test_finish_div 2	dispatch,timer	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_timer_nops_div_b	dmg	test_finish_div 3	dispatch,timer	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_timer_nops	dmg	test_finish_cycle 14	dispatch,timer	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_vblank1_halt	dmg	test_finish_cycle %01000010	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_vblank1_incs	dmg	test_finish_a 14	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_vblank1_nops	dmg	test_finish_cycle %01000010	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_vblank2_halt	dmg	test_finish_cycle %01000101	halt-wake	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_vblank2_incs	dmg	test_finish_a 14	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+gbmicrotest	int_vblank2_nops	dmg	test_finish_cycle %01000101	dispatch	running (incs/nops) vs halted (halt) sibling of the same source
+mooneye	acceptance/interrupts/ie_push	all	pass	dispatch	IE written by the PC-high push cancels the dispatch (vector chosen after the high push)
+mooneye	acceptance/intr_timing	all	pass	dispatch	dispatch is 5 M-cycles (DIV-timed)
+mooneye	acceptance/reti_intr_timing	all	pass	dispatch,ei-di	RETI enables IME with no EI delay
+mooneye	acceptance/ei_sequence	all	pass	ei-di	EI delay is one instruction
+mooneye	acceptance/ei_timing	all	pass	ei-di	EI then pending serial IRQ via IE/IF write
+mooneye	acceptance/rapid_di_ei	all	pass	ei-di	DI/EI sequences, IRQ count
+mooneye	acceptance/di_timing-GS	DMG family	pass	halt-wake,ei-di	header: fails round 2 on CGB/AGB; the HALT anchor wakes one M-cycle later on CGB (line-start-timeline D2), not a DI delay
+mooneye	acceptance/halt_ime0_ei	all	pass	halt-entry,ei-di	EI; HALT behaves as IME=1 HALT
+mooneye	acceptance/halt_ime0_nointr_timing	all	pass	halt-wake	IME=0 wake timing equals a NOP sled
+mooneye	acceptance/halt_ime1_timing	all	pass	halt-wake	IME=1 HALT services the IRQ; next instruction never runs
+mooneye	acceptance/halt_ime1_timing2-GS	DMG family	pass	halt-wake	header: fails on CGB/AGB (CGB halted wake one M-cycle later, D2)
+age	halt/ei-halt-dmgC-cgbBCE	dmg,cgb,cgbe	pass	halt-entry	EI; HALT with IRQ pending: handler return address = the HALT itself (one and two pending IRQs)
+age	halt/halt-m0-interrupt-dmgC-cgbBCE	dmg,cgb,cgbe	pass	halt-wake	mode-0 IRQ HALT wake over SCX 0-7: 02 02 02 01 01 01 01 01
+age	halt/halt-prefetch-dmgC-cgbBCE	dmg,cgb,cgbe	pass	halt-entry	halt bug at FF04: the byte after HALT (TIMA) is read twice, one M-cycle apart (06 06 / 06 07 / 07 07)
+age	speed-switch/spsw-div-cgbBCE	cgb,cgbe	pass (oracle 200 frames)	stop	DIV read 62 M-cycles after the first post-pause fetch = 00, 63 = 01; any pre-STOP phase, both directions
+age	speed-switch/spsw-tima-cgbBC	cgb	pass	stop,timer	divider cleared in STOP M-cycle 2 (TIMA immediate increment ladders); timer runs through the pause (4 KHz: TIMA 80 after the pause)
+age	speed-switch/spsw-tima-cgbE	cgbe	pass (fails on cgb, as on hardware)	stop,timer	as -cgbBC with the 65/16 KHz immediate increments one M-cycle later
+age	speed-switch/spsw-stop-prefetch-cgbBCE	cgb,cgbe	pass	stop	STOP at FF04: the byte after it (TIMA, 00 at the STOP, changing during the pause) never changes A or C
+age	speed-switch/spsw-mode0-cgbBCE	cgb,cgbe	pass	stop,ppu	LY/STAT ladders after SS->DS->SS->DS->SS from the aligned grid (LCD on)
+age	speed-switch/caution/spsw-interrupts-cgbBC	cgb	pass	stop,halt-wake,dispatch	timer IRQ ends the pause (ISR DIV 0F/10); immediate IRQ (IME=1, pending) at STOP: no pause, DIV cleared, ISR DIV 00/01 after DELAY 31/32
+age	speed-switch/caution/spsw-interrupts-cgbE	cgbe	pass (fails on cgb, as on hardware)	stop,dispatch	as -cgbBC with the immediate-IRQ ISR one M-cycle later (DELAY 30/31)
+age	speed-switch/spsw-ch2-lc-delay-cgbBCE	cgb,cgbe	pass	stop,apu	APU length counter across a switch (apu plan)

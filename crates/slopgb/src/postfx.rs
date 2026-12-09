@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Frontend-only presentation filters applied to the core's XRGB8888 frame just
@@ -105,16 +105,17 @@ pub fn contrast_px(px: u32, amount: f32) -> u32 {
 
 /// Push an 8-bit RGB pixel through the GBC LCD colour-correction curve so a DMG
 /// game takes on the washed-out GBC-screen look (bgb's "DMG on GBC LCD colors").
-/// The 8-bit channels are reduced to the 5-bit domain and run through SameBoy's
-/// `rgb15 → rgb32` matrix (`GB_convert_rgb15_to_rgb32`), then expanded back.
-/// ponytail: linear matrix only — SameBoy also applies a gamma pass; add it if
+/// The 8-bit channels are reduced to the 5-bit domain and run through the
+/// linear rgb15 → rgb32 formula the game-boy-test-roms howto publishes
+/// ("Screenshot Colors"), then expanded back.
+/// ponytail: linear matrix only, no gamma pass; add it if
 /// the tint reads too flat.
 #[must_use]
 pub fn gbc_lcd_px(px: u32) -> u32 {
     let r = ((px >> 16) & 0xFF) >> 3; // 8-bit -> 5-bit
     let g = ((px >> 8) & 0xFF) >> 3;
     let b = (px & 0xFF) >> 3;
-    // SameBoy's integer weights; the >>2 keeps the result in 0..=240 (the GBC
+    // Integer weights; the >>2 keeps the result in 0..=240 (the GBC
     // panel never hits full 255, which is what gives the muted look).
     let nr = (r * 26 + g * 4 + b * 2).min(960) >> 2;
     let ng = (g * 24 + b * 8).min(960) >> 2;

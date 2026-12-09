@@ -1,11 +1,11 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! End-to-end proof that a real Rust plugin — built with the `slopgb_plugin!`
 //! macro and the `GameBoyView` wrappers, compiled to wasm32 — round-trips
 //! through the host: its register/memory reads and its log all resolve against
-//! the live `GameBoy`. Builds the fixture on the fly; skips if wasm32 is
-//! unavailable (CI installs it — see the plugin-api plan).
+//! the live `GameBoy`. Builds the fixture on the fly; a failed wasm32 build
+//! fails the test (CI installs the target — see the plugin-api plan).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -13,7 +13,7 @@ use std::process::Command;
 use slopgb_core::{GameBoy, Model};
 use slopgb_plugin_host::PluginHost;
 
-fn build_fixture() -> Option<Vec<u8>> {
+fn build_fixture() -> Vec<u8> {
     let manifest = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/frame-probe/Cargo.toml"
@@ -31,21 +31,19 @@ fn build_fixture() -> Option<Vec<u8>> {
         ])
         .env("CARGO_TARGET_DIR", &target_dir)
         .status()
-        .ok()?
+        .expect("cargo runs")
         .success();
-    if !ok {
-        return None;
-    }
+    assert!(
+        ok,
+        "the wasm32 build failed (install the wasm32-unknown-unknown target)"
+    );
     let wasm = target_dir.join("wasm32-unknown-unknown/release/frame_probe.wasm");
-    std::fs::read(wasm).ok()
+    std::fs::read(wasm).expect("the built wasm is where cargo puts it")
 }
 
 #[test]
 fn fixture_round_trip() {
-    let Some(bytes) = build_fixture() else {
-        eprintln!("skipping fixture_round_trip: wasm32 build unavailable");
-        return;
-    };
+    let bytes = build_fixture();
 
     let gb = GameBoy::new(Model::Dmg, vec![0u8; 0x8000]).unwrap();
     let pc = gb.cpu_regs().pc;

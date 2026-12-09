@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Cheat engine, modeled on bgb's Cheat dialog (docs/bgb-reference/cheat/):

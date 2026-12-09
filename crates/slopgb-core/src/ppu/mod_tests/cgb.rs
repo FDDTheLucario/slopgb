@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `mod_tests` — cgb tests (split for file size).
@@ -51,10 +51,9 @@ fn eager_emergent_flip_releases_accessibility_at_the_projected_exit() {
 }
 
 /// The mode-3→0 OAM/VRAM read release runs on every rendered line, line 0
-/// and the LCD-enable line included: SameBoy's line loop clears
-/// `oam_read_blocked`/`vram_read_blocked` at the render end for lines
-/// 0..=143 alike, and the LCD-enable line jumps into the same render
-/// (`display.c` `mode_3_start`, the `!cgb_double_speed` unblock). Pinned by
+/// and the LCD-enable line included: the OAM/VRAM read blocks clear
+/// at the render end for lines 0..=143 alike, and the LCD-enable line jumps into the same render
+/// (the single-speed unblock). Pinned by
 /// age `vram-read-dmgC` / `oam-read-dmgC-cgbBC`: the line-0 read at the
 /// line-1 open position (SCX 3, dot 256) is open, and the LCD-enable line's
 /// SCX 1 read at dot 252 is open while SCX 2 still blocks.
@@ -87,8 +86,8 @@ fn access_release_covers_line_0_and_the_lcd_enable_line() {
     }
 }
 
-/// Line 0 is not special for CGB OAM writes: SameBoy's line loop raises
-/// `oam_write_blocked` at every line start, line 0 of a frame included, so a
+/// Line 0 is not special for CGB OAM writes: the OAM write block rises
+/// at every line start, line 0 of a frame included, so a
 /// write in its first dots is dropped (age oam-write-ncmBCE).
 #[test]
 fn cgb_line_0_start_blocks_oam_writes() {
@@ -131,9 +130,8 @@ fn ds_access_release_covers_line_0_and_the_lcd_enable_line() {
 }
 
 /// Line 0 of a frame opens the CGB line-start OAM read window like every
-/// other visible line: SameBoy's line loop raises `oam_read_blocked` only
-/// after `GB_SLEEP(35, 2)` + `(6, 1)` on line 0 too (age oam-read-dmgC-cgbBC
-/// [Cgb] reads OAM at the double-speed line-0 dot 0).
+/// other visible line (age oam-read-dmgC-cgbBC [Cgb] reads OAM at the
+/// double-speed line-0 dot 0).
 #[test]
 fn cgb_line_0_start_keeps_oam_readable() {
     let mut p = cgb();
@@ -146,9 +144,7 @@ fn cgb_line_0_start_keeps_oam_readable() {
 }
 
 /// CGB VRAM read blocking starts 3 dots later than DMG — a read at
-/// state(80) still returns data (gambatte vramReadable `lineCycles <
-/// 76 + 3*cgb`; SameBoy oam_search_index-37 `vram_read_blocked =
-/// !GB_is_cgb`; age vram-read-cgbBCE).
+/// state(80) still returns data (age vram-read-cgbBCE).
 #[test]
 fn cgb_vram_read_open_through_dot_82() {
     let mut p = cgb();
@@ -167,9 +163,7 @@ fn cgb_vram_read_open_through_dot_82() {
 }
 
 /// CGB OAM write blocking: line-start dots 0-3 block writes, and the DMG
-/// dots-80-83 writable gap does not exist (gambatte oamWritable's
-/// `lineCycles == 76` escape is DMG-only; SameBoy sets oam_write_blocked =
-/// GB_is_cgb at line start; age oam-write-cgbBCE).
+/// dots-80-83 writable gap does not exist (age oam-write-cgbBCE).
 #[test]
 fn cgb_oam_write_blocked_at_line_start_and_scan_end() {
     let mut p = cgb();
@@ -216,10 +210,11 @@ fn cgb_lyc_write_irq_is_one_mcycle_late() {
     d.write(0xFF41, 0x40);
     d.write(0xFF40, 0x81);
     run_to(&mut d, 5, 200);
-    // DMG: the next dot's compare sees the value, in time for the dispatch
-    // check that follows the write (lyc_ff45_trigger_delay_{1,2,3} [dmg08]).
+    // DMG: seen from the next dot and taken on dot 202, in time for the
+    // dispatch check that follows the write (lyc_ff45_trigger_delay_{1,2,3}
+    // [dmg08]).
     assert_eq!(d.write(0xFF45, 5), 0);
-    assert_eq!(d.tick() & IF_STAT, IF_STAT, "DMG: IF on the next dot");
+    assert_eq!(tick_n(&mut d, 2) & IF_STAT, IF_STAT, "DMG: IF on dot 202");
 }
 
 /// CGB FF45 writes near a line boundary: a write committing at the
@@ -315,9 +310,8 @@ fn cgb_glitch_line_vram_locks_carry_the_grace() {
     assert!(d.vram_write_blocked(), "DMG dot 80 VRAM write is dropped");
 }
 
-/// A window at WX >= 167 never starts (SameBoy activates it on
-/// `WX < 166 + GB_is_cgb`, and only the DMG's WX 166 carries into the next
-/// line), so its WY-triggered lines read STAT exactly like a window-off line
+/// A window at WX >= 167 never starts (only the DMG's WX 166 carries into
+/// the next line), so its WY-triggered lines read STAT exactly like a window-off line
 /// (age stat-mode-window WX 167 rows).
 #[test]
 fn wx167_window_lines_read_stat_as_bare_lines() {

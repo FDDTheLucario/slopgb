@@ -34,14 +34,14 @@ GPL-3.0-or-later, both verified ([snes-audio.md](snes-audio.md)).
 
 | Item | Main files (under `crates/slopgb-core/src/` unless noted) | From | Class | Live | Pinned by | gambatte | Plan |
 |---|---|---|---|---|---|---|---|
-| gambatte suite harness | `crates/slopgb-core/tests/gbtr/gambatte.rs`, `tests/common/framecmp.rs`, `examples/run_gambatte.rs` | gambatte `testrunner.cpp`, `initstate.cpp` | data, derived | live (judges 5259 rows) | itself | **yes** | [gambatte-suite-harness](gambatte-suite-harness.md) |
+| gambatte suite harness | `crates/slopgb-core/tests/gbtr/gambatte.rs`, `tests/common/framecmp.rs`, `examples/run_gambatte.rs` | gambatte `testrunner.cpp`, `initstate.cpp` | data, derived | live (judges 5259 rows) | itself | **yes**; replaced in `bb3cd450` (no audit yet) | [gambatte-suite-harness](gambatte-suite-harness.md) |
 | OAM DMA engine and bus conflicts | `interconnect/oam_dma.rs`, `interconnect/memory.rs`, `interconnect.rs` | gambatte `memory.cpp`, `memptrs.cpp` | port, data | live | `gambatte/oamdma` (811), mooneye `oam_dma*` | **yes** | [oam-dma](oam-dma.md) |
 | CGB VRAM DMA engine and its window edges | `interconnect/hdma.rs`, `interconnect/tick.rs`, `ppu/access.rs` | gambatte `memory.cpp` `dma()`, `video.cpp`; SameBoy for the service point | port, derived | live | `gambatte/dma` (229), same-suite `dma` (4), mealybug `dma` (2) | **yes** | [vram-dma](vram-dma.md) |
 | Acknowledge windows, HALT sampling and entry, STOP / speed switch, LCD-off alignment shadow | `interconnect/speed.rs`, `interconnect/tick.rs`, `interconnect/bus.rs`, `cpu/mod.rs` | gambatte `Memory::ackIrq`, `Memory::stop`; SameBoy `sm83_cpu.c` | port, derived | live; the alignment shadow unobserved | `gambatte/{halt, irq_precedence, lcdirq_precedence, speedchange, tima, serial}`, mooneye, gbmicrotest, age | **yes** | [interrupts-halt-stop](interrupts-halt-stop.md) |
 | Window machine | `ppu/render/window.rs`, `ppu/render.rs`, `ppu/engine.rs`, `ppu/line_setup.rs` | gambatte `ppu.cpp`; SameBoy `wy_check`, `check_window` | port, derived | live | `gambatte/window` (478), mealybug, acid tests | **yes** | [ppu-window](ppu-window.md) |
 | Pipeline sampling instants, object fetch and abort rules, CGB write delays, mode-3 end anchors | `ppu/render.rs`, `ppu/render/mode0.rs`, `ppu/render/sprite.rs`, `ppu/regs/stage.rs` | SameBoy `display.c`, `sm83_cpu.c`; gambatte for two pieces | port, derived | live | `gambatte/{sprites, scx_during_m3, scy, m0enable, …}`, mealybug photos | two pieces | [ppu-pipeline](ppu-pipeline.md) |
-| APU channels 1, 2, 4, envelope, frame sequencer; the granule grid | `apu/pulse.rs`, `apu/noise.rs`, `apu/envelope.rs`, `apu/mod.rs` | SameBoy `apu.c`; gambatte `sound.cpp` for the grid | port, data, derived | live | SameSuite `apu` (hardware on CPU CGB E; **SameBoy's verdict** on CPU CGB C, 43 ROMs), `gambatte/sound` (300), blargg | the grid: **yes** | [apu](apu.md) |
-| STAT interrupt engine, FF0F read arm | `stat_update.rs`, `ppu/stat_irq/reclock.rs`, `ppu/stat_irq/ff0f.rs` | SameBoy `GB_STAT_update` | port, derived | live (the read arm for one ROM) | `gambatte/{miscmstatirq, lycEnable, m1, m0enable, m2enable, …}`, mooneye, gbmicrotest | no | [stat-irq](stat-irq.md) |
+| APU channels 1, 2, 4, envelope, frame sequencer; the granule grid | apu/pulse.rs, apu/noise.rs, apu/envelope.rs, `apu/mod.rs` | SameBoy `apu.c`; gambatte `sound.cpp` for the grid | port, data, derived | live | SameSuite `apu` (hardware on CPU CGB E; **SameBoy's verdict** on CPU CGB C, 43 ROMs), `gambatte/sound` (300), blargg | the grid: **yes** | [apu](apu.md) |
+| STAT interrupt engine (the FF0F read arm deleted 2026-12-08: [stat-irq](stat-irq.md), Implementation status) | `ppu/stat_engine.rs` (boundary only) | SameBoy `GB_STAT_update` | port, derived | live | `gambatte/{miscmstatirq, lycEnable, m1, m0enable, m2enable, …}`, mooneye, gbmicrotest | no | [stat-irq](stat-irq.md) |
 | SGB packets, commands, border composite | `joypad.rs`, `ppu/sgb.rs`, `ppu/sgb/{commands,transfer,border}.rs` | SameBoy `sgb.c` | port | live on SGB | same-suite `sgb`, unit tests | no | [sgb-hle](sgb-hle.md) |
 | Serial clock, OAM-bug triggers, MBC30 and MBC1-multicart detection, bus corners | `serial.rs`, `cpu/execute.rs`, `ppu/blocking.rs`, `cartridge.rs`, `interconnect/memory.rs` | SameBoy; mooneye-gb; one quoted gambatte formula | port, derived | live | see the plan | one comment | [small-items](small-items.md) |
 | "DMG on GBC LCD" colour matrix | `crates/slopgb/src/postfx.rs` | gambatte's formula (comment says SameBoy) | formula | live (optional filter) | none | **yes** | [small-items](small-items.md) |
@@ -56,9 +56,8 @@ every mapper under `cartridge/`, the save-state code, `debug/`, the
 `boot/` ROM sources, and outside core `slopgb-w65c816`, `slopgb-snes-ppu`,
 `slopgb-sgb-coprocessor`'s Rust, `slopfp`, `slopscript`, `slopcam`, the
 plugin API and host, `xtask`. Two notes on the clean set: `line_clock.rs`
-reads the STAT engine's LYC latch and mode at two points
-(`line_144_oam_bridge`, `derived_lcd_on_stat`), so it is coupled to
-[stat-irq](stat-irq.md); and `ram_init.rs`'s method is this project's own
+reads the STAT engine's LYC register (`derived_lcd_on_stat`), so it is
+coupled to [stat-irq](stat-irq.md); and `ram_init.rs`'s method is this project's own
 while two of its inputs were published only inside gambatte source.
 
 Against the Provenance section of `docs/ARCHITECTURE.md` (as of `88dc3cc9`),
@@ -79,7 +78,7 @@ repeated.
 | Mutation | Census rows that fail | Golden | Mooneye | Reading |
 |---|---|---|---|---|
 | Cycle clock and conflict maps, `vis_*`, palette stamps and the line-0 pulse mask, neutralised together | 0 | same | pass | inert (review) |
-| FF0F read arm off | 1 (`window/m2int_wxA5_m0irq_2`) | n/a | n/a | live for one ROM (review) |
+| FF0F read arm off | 1 (`window/m2int_wxA5_m0irq_2`) | n/a | n/a | live for one ROM (review); the arm is deleted since, with the window line's rise moved to the dot it stood in for |
 | Timer/serial acknowledge window off | 4, all `[Cgb]` (`tima/tc00_irq_late_retrigger{,_ds}_2`, `serial/start_wait_trigger_int8_read_if{,_ds}_2`) | drifts | pass | pinned |
 | STAT/VBlank acknowledge window off | 13 (seven `late_*_retrigger_2` ROMs) | drifts | pass | pinned |
 | DMG halt-late masks off | 78 (35 mooneye2022, 28 wilbertpol, 9 gambatte, 6 gbmicrotest) | drifts | 2 functions fail | pinned |
@@ -128,6 +127,8 @@ The existing implementation, used as a black box.
   from a later tree. A plan that adds observables changes only
   `crates/slopgb-core/tests/oracle/trace.rs`, on a branch from the tag, and
   builds that into `target/oracle-<plan>/`: the emulator stays the tag's.
+  State with no public accessor gets a read-only `&self` one that advances
+  no cycle (`GameBoy::sgb_view_state`).
 - **What it emits** (`tests/oracle/trace.rs`). It runs a ROM on a model
   with the harness's pinned power-on RAM and prints a header naming the
   format, then one line per frame (a frame as `GameBoy::run_frame` ends it)
@@ -141,7 +142,14 @@ The existing implementation, used as a black box.
   WRAM, HRAM, cart RAM, the I/O page with IE, and CGB palette RAM. CPU
   registers are taken per instruction, not per M-cycle: mid-instruction
   values are not architectural state. `--dump <frame>` prints that frame's
-  steps and M-cycles in full, to locate a divergence.
+  steps and M-cycles in full, to locate a divergence. `--sgb` (the SGB HLE
+  plan's build, branch `rederive-tools/obs-trace-sgb`) marks the header
+  `sgb` and adds four hashes to every frame line: `sgb=` the SGB command
+  state (screen palettes, attribute map, mask, system palettes, attribute
+  files, border tiles, map and palettes), `snes=` the rest of the SGB view
+  (`GameBoy::sgb_view_state`), `p1=` the CPU's P1 reads, `border=` the
+  bordered 256×224 frame (`GameBoy::sgb_border`). Without it that build
+  prints the tag's traces byte for byte.
 - **How it is compared.** `crates/slopgb-core/tests/oracle.rs`, ignored
   unless run with `SLOPGB_ORACLE=<binary>`, runs each case in process and
   through the binary and compares the traces line for line, on all eight
@@ -149,6 +157,8 @@ The existing implementation, used as a black box.
   frames) and `oracle_fuzz` (seeded xorshift programs, as `tests/fuzz.rs`
   does, writing random values to random I/O registers at random M-cycle
   offsets; a plan's fuzzer calls `fuzz_rom` with its subsystem's registers).
+  The plans' own differentials sit beside them (`oracle_oam_dma`,
+  `oracle_sgb_fuzz` and the like).
   On the first differing frame both sides run again with that frame dumped,
   and the failure names the first differing step or M-cycle.
 - **Cross-version save states.** `--save-at <cycles> <file>` saves the
@@ -182,7 +192,23 @@ SLOPGB_REQUIRE_ROMS=1 SLOPGB_ORACLE=<repo>/target/oracle/debug/examples/obs_trac
 The build is the default profile (slopgb-core is optimised there), so an
 overflow in the old code panics instead of wrapping.
 
+Each test runs its cases in parallel on every hardware thread
+(`SLOPGB_ORACLE_JOBS=<n>` sets the count; `SLOPGB_ORACLE_MODEL=<name>` keeps
+one model) and lists its failures in case order. Each case holds one
+machine-wide CPU slot while it runs (`/tmp/slopgb-slot-<i>.lock`, one per
+hardware thread, `SLOPGB_SLOTS=<n>` overrides; shared with the gbtr matrices,
+`crates/slopgb-core/tests/common/par.rs`), so gates run at once, from any
+session or worktree, interleave case by case at about one busy case per core.
+Slot files are created if possible, else opened read-only (a sandbox that
+cannot open any runs unthrottled); `SLOPGB_GBTR_NO_LOCK=1` skips the slots.
+
 ## Clean-room procedure
+
+**Frontend compatibility (user rule, 2026-12-07).** The rederivation makes no
+code change in the frontend crates (`crates/slopgb`, `slopfp`, `slopscript`,
+`slopcam`, `slopgb-plugin-host`); comments may change. Every public item
+they use stays source-compatible, and `cargo test -p slopgb --bins` passes
+with the frontend unmodified. The gate checks both.
 
 Three roles, never combined in one session.
 
@@ -195,20 +221,36 @@ Three roles, never combined in one session.
 Rules:
 
 1. **Forbidden to the first two roles:** SameBoy and gambatte source, any
-   other emulator's source, and the text of the ported code being replaced
-   (each plan lists the ranges).
-2. **Enforcement.** The implementer works in a worktree from which the
-   ported ranges have been removed by a preparation commit (signatures and
-   `todo!()` bodies remain). The session's permission settings deny reads
-   of `target/oracle*` sources, of history (`git show`/`git log -p` on the
-   ported paths), and of emulator trees. The test-ROM source clones are
-   reduced first: `~/.cache/slopgb-test-rom-src/gambatte/` currently holds
-   the whole emulator (`libgambatte/`, `test/testrunner.cpp`) beside
-   `test/hwtests/`, and the wilbertpol `mooneye-gb/` clone holds an
-   emulator beside its tests; only the test directories may remain.
+   other emulator's source (gate-level ones such as GateBoy and MetroBoy
+   included: the schematics are evidence, a transcription of them into an
+   emulator is not), and the text of the ported code being replaced (each
+   plan lists the ranges).
+2. **Enforcement.** Each session runs in its own depth-1 clone of a
+   preparation branch, under sandboxed settings that deny the main
+   checkout, the quarantined emulator sources and the shared temp
+   directories: [cleanroom/README.md](cleanroom/README.md), as built and
+   checked. The preparation branch (`rederive-prep/<plan>`, on `rederive`)
+   keeps only the ported module's boundary: the entry points the rest of
+   the emulator calls (names and signatures as callers use them, with
+   `todo!("rederive: <plan>")` bodies and a contract comment) and the
+   save-state call sites, whose portion of the stream becomes
+   `todo!("rederive: <plan> state")` without the old field order.
+   Everything internal goes: private fields, types, helpers and their
+   signatures, constants, state layout, fields an outside struct held only
+   for the mechanism (replaced by one opaque placeholder type), and the
+   comments and docs that describe them. A grep of the clone for the
+   removed names finds nothing.
 3. **Evidence over oracle.** A constant in the specification cites the rows
    that bracket it from both sides. If only the oracle fixes it, the
    specification says "oracle only" and names what would settle it.
+   Derive mechanisms from hardware-level evidence first (die-shot netlists
+   and schematics such as furrtek's read directly, gbctr, Pan Docs,
+   datasheets, captures, test-ROM sources); do not adopt an existing
+   emulator's architecture, state machines, event scheduling or
+   terminology. Where several mechanisms fit equally, prefer the one that
+   follows the hardware's structure and say why. The Design sections of
+   these plans were written with knowledge of the ports: hypotheses to
+   re-derive, not the design.
 4. **No upstream names** in new code, comments or tests: fields are named
    for what they hold.
 5. **Differential testing is allowed** until the port is deleted: the oracle
@@ -216,6 +258,10 @@ Rules:
 6. **Audit before deletion.** The auditor compares the new module with the
    deleted one and with the upstream file; a module that mirrors either is
    sent back.
+7. **Where the work lands.** Sessions leave their work uncommitted in the
+   clone; the parent session reviews it and commits it, signed, on the
+   `rederive` branch. Rederivation work reaches `main` only when the user
+   decides.
 
 Limits, stated once: the people and models doing this work have seen public
 emulator source before. The procedure gives a specification written from
@@ -235,13 +281,13 @@ hardware evidence today. They are the honest remainder of "derived".
 | OAM-bug read-increase row guard; OAM bug during OAM DMA | unobserved | a blargg-style ROM over all rows |
 | FF0F write commit in double speed; line 0's OAM pulse and the halt | no row named | to be settled by the plan's mutation census, else a ROM |
 | VRAM DMA: invalid sources copy `$FF`; LCD back on resumes an arming | unit tests only | two small ROMs on a CGB |
-| OAM DMA: CGB `$E0-$FF` sources, the AGB extra-RAM skip | unit test only; no AGB capture | the `busyread` matrix extended; an AGB run |
-| PPU: SGB and MGB LCDC-write arms, the aborted-object rule, LCDC.0 against the window, CGB's unlagged LCDC.5 at activation, WX = 166 re-arm | source-only at the code | mealybug-style photos on those models |
-| SGB: stop-bit discard, the `$F1` single-packet rule, reserved border bits | no ROM, no capture | two small SGB ROMs |
+| OAM DMA: the AGB extra-RAM skip; the WRAM redirect's first and last M-cycle; bus conflicts off `dmg08`/`cgb04c` (the CGB `$E0-$FF` source is settled: [oam-dma](oam-dma.md) §De-bias) | no AGB capture; no row moves the redirect edges; no conflict row on the other models | an AGB run; pushes into `DFFF` at W+2/W+161; the `busy*` matrix on those models |
+| PPU: SGB and MGB LCDC-write arms (now the DMG's, no capture), LCDC.0 against the window, CGB's unlagged LCDC.5 at activation, WX = 166 re-arm; the object-fetch OAM read and the HBlank-DMA lead on an `E_mode > E_irq` line ([ppu-pipeline](ppu-pipeline.md#de-bias-rom-source-analysis)) | source-only at the code | mealybug-style photos on those models |
+| SGB: stop-bit discard, the `$F1` single-packet rule, reserved border bits; the pending command across a malformed packet (kept, against the oracle: [sgb-hle](sgb-hle.md) De-bias) | no ROM, no capture | two small SGB ROMs, and [sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm) |
 | RP bit 4 on CPU CGB E | no row | one read on hardware |
 | AGB WRAM and OBJ palette RAM statistics | one capture each, published only inside gambatte source | independent captures |
 | The DMG logo tile-map rows left out of post-boot VRAM | the rows that need it are judged against emulator-rendered reference PNGs | hardware photos of those ROMs |
-| S-DSP per-sample ordering | no hardware vector set in this tree | a register-log / sample vector set |
+| S-DSP per-sample ordering; the S-DSP items where anomie's document (and fullsnes) contradict the oracle: KON/KOFF poll, FIR and mix arithmetic, end-without-loop, FLG bit 7's mute ([snes-audio](snes-audio.md#de-bias-rom-source-analysis)); the IPL's port-sampling instants | no hardware vector set and no test ROM in this tree | a register-log / sample vector set; a capture of the APU port bus |
 
 ## Execution order
 
@@ -251,7 +297,7 @@ SameBoy-derived and the rest. Arrows are hard dependencies.
 | Step | Plan | Size | Depends on | Gates the relicense |
 |---|---|---|---|---|
 | 0a | [inert-deletion](inert-deletion.md) (done: the inventory rows are removed) | M | none | its gambatte-framed stamp and the tooling: yes |
-| 0b | the oracle, the provenance and SPDX checks (done: [as built](#step-0b-as-built); task 4 is a proposal) | S | 0a | enables everything |
+| 0b | the oracle, the provenance and SPDX checks, the clean-room kit (done: [as built](#step-0b-as-built)) | S | 0a | enables everything |
 | 1a | [gambatte-suite-harness](gambatte-suite-harness.md) | S | none (tests only) | yes |
 | 1b | [oam-dma](oam-dma.md) | M | 0b | yes |
 | 1c | [vram-dma](vram-dma.md) | M | 1b | yes |
@@ -323,15 +369,15 @@ line; 119 files today: 89 name SameBoy, 50 gambatte, 11 `snes_spc`, 6 bsnes,
 are its function names (`GB_` and a lowercase letter), its `GB_MODEL_` /
 `GB_CONFLICT_` / `GB_IO_` / `GB_FETCHER_` / `GB_FRAMESKIP_` / `GB_SQUARE_`
 families and a few other macros, its `Core/` file names, and the private
-names the plans list (`mode_for_interrupt`, `wy_check`, `pcm_mask`, ...);
+names the plans list (`wy_check`, ...);
 bsnes `instruction`/`algorithm` method names and `SMP::`; `snes_spc`
 `SPC_DSP`, `counter_rates`, `counter_offsets`, `new_kon`; mooneye-gb
 `prefetch_next`. Emulator names and test-ROM names are not markers, so the
 mooneye-gb multicart heuristic ([small-items](small-items.md) item 9) and
 the "no emulator name" check of [snes-audio](snes-audio.md) stay those
 plans' own checks. The search below was tightened to match: as first
-written, `[oO]amDma[A-Z_]` also caught this project's `OamDmaRun` and
-`BreakOamDmaBad`, and `memory\.h\b` the field path `l.memory.h`.
+written, `[oO]amDma[A-Z_]` also caught two of this project's own
+identifiers, and `memory\.h\b` the field path `l.memory.h`.
 
 **SPDX** (task 3). `spdx_headers_are_uniform` (same file): every Rust file
 starts with `// SPDX-License-Identifier: GPL-2.0-only` and every shell script
@@ -340,8 +386,9 @@ scripts that had none got it). The one exception is a skill's reference
 snippet (`SPDX_EXCEPTIONS`). Assembly, Python, TOML and Markdown carry no
 header and are not checked. The value is the `LICENSE` constant.
 
-**Clone reduction and permission denials** (task 4): a proposal, not
-applied. Nothing under `~/.cache` has been changed.
+**Clone reduction and permission denials** (task 4): applied on
+2026-12-07 as below; the session settings and their check are
+[cleanroom/README.md](cleanroom/README.md).
 
 The test-source clones in `~/.cache/slopgb-test-rom-src/` are depth-1 git
 clones, so each `.git/` holds the whole cloned tree too:
@@ -357,56 +404,13 @@ Elsewhere on disk: `~/.cache/sbbuild/` holds the SameBoy 1.0.2 source
 `ftrun.c`, `hramdump.c`, `sbaudio.c` at its root and its `make tester`
 build in `build/`) and the same source as `sb.tgz`; `~/.cache/yay/sameboy/`
 holds the AUR package's SameBoy 1.0.1-1.0.3 source tarballs. No bsnes or
-`snes_spc` source was found under the home directory. Proposed: move the
-removed parts and both SameBoy caches into one quarantine directory,
-`~/.cache/rederive-quarantine/`, which the denials cover (or delete them:
-all of it is re-downloadable), keeping only `build/bin/tester/sameboy_tester`
-and `build/bin/BootROMs/` copied to `~/.cache/sameboy-bin/` for the audit role.
+`snes_spc` source was found under the home directory. The removed parts
+and both SameBoy caches now sit in one quarantine directory,
+`~/.cache/rederive-quarantine/`, which the denials cover; the SameBoy boot
+ROMs are copied to `~/.cache/sameboy-bin/BootROMs/` for the audit role.
 
-The specification and implementation roles would run with this in the
-session's settings. The sandbox is what makes the `Read` denials hold for
-Bash as well as for the Read, Grep and Glob tools; Bash rules match
-command text and are easy to get around, so the history rules are a
-convenience, and the enforcement for history is that the implementer works
-in a shallow clone (`git clone --depth 1 file://<repo> --branch
-<preparation branch>`) whose only commit is the preparation commit with the
-ported ranges removed, outside the main checkout, with its own
-`test-roms/download.sh` run and the oracle binary copied to
-`~/.cache/slopgb-oracle/` (a sandbox read denial also stops a binary from
-being executed, so it cannot stay under the denied checkout):
-
-```json
-{
-  "sandbox": { "enabled": true },
-  "permissions": {
-    "deny": [
-      "Read(~/personal_repos/slopgb/**)",
-      "Read(~/.cache/rederive-quarantine/**)",
-      "Read(~/.cache/sameboy-bin/**)",
-      "Read(~/.cache/sbbuild/**)",
-      "Read(~/.cache/yay/sameboy/**)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/libgambatte/**)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/common/**)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/test/testrunner.cpp)",
-      "Read(~/.cache/slopgb-test-rom-src/gambatte/.git/**)",
-      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/src/**)",
-      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/.git/**)",
-      "Bash(git show *)",
-      "Bash(git log *)",
-      "Bash(git diff *)",
-      "Bash(git blame *)",
-      "Bash(git cat-file *)",
-      "Bash(git fetch *)",
-      "Bash(git worktree *)",
-      "WebFetch",
-      "WebSearch"
-    ]
-  }
-}
-```
-
-The `~/.cache/sbbuild` and `~/.cache/yay/sameboy` entries stay even after the
-move, in case either is recreated. What this breaks for those roles:
+The specification and implementation roles run under the settings in
+[cleanroom/](cleanroom/README.md). What the denials break for those roles:
 
 - The SameBoy tester (`sameboy_tester`), which
   `.claude/skills/rom-diff-weld/SKILL.md` uses to classify rows
@@ -422,82 +426,42 @@ move, in case either is recreated. What this breaks for those roles:
   "re-clone with `git clone --depth 1`" instruction: a re-clone brings the
   emulators back, so it becomes "re-clone, then strip as above", and the
   wilbertpol row's sources are `tests/` only (they already are).
-- Web access: Pan Docs is vendored (`docs/reference/`), the ROM bundles are
-  local; gbctr and datasheets must be fetched before the session starts.
+- Web access: Pan Docs (gitignored under `docs/reference/`) and the ROM
+  bundles are copied into the clone; gbctr and the schematics are fetched
+  before the session starts.
 - The main checkout, its history and `target/oracle*` are out of reach;
-  the parent session fetches the implementer's commits from the shallow
-  clone.
+  the parent session reviews and commits the work left in the clone.
 
 ## Relicense
 
-The last step, one commit, after every row marked "yes" above has landed.
+**Target: MIT** (decided 2026-12-08; the second contributor approved). One
+commit, last on `rederive`, made by `tools/relicense-mit.sh` (SPDX headers and
+`license` fields) plus the text changes the same branch carries
+(`rederive-tools/relicense`: `LICENSE`, `README.md` and
+`THIRD_PARTY_LICENSES.md` licence sections, the dependency rule in the
+`CLAUDE.md` files, the `LICENSE` constant of `tests/provenance.rs`). The
+Sony/Nintendo IPL bytes and N-SPC tables stay outside the grant, stated in
+both licence sections.
 
-**The gate** (all must hold at the relicensing commit):
+**Before applying:**
 
-1. The inventory's `gambatte` column: every **yes** row is replaced, with
-   the commit that deleted the port recorded beside it; the "decision" row
-   is decided in writing.
-2. The provenance test of step 0b passes with an **empty** gambatte
-   allowlist, and this search prints nothing:
+1. The APU clean-room version (`rederive-int/apu`) merges with its gate
+   green, so no SameBoy-ported code remains (until then the SameBoy notice
+   stays).
+2. The final integrated acceptance gate is green on the merged `rederive`.
+3. Re-run the script on that `rederive` and the checks below; rebuild the
+   branch rather than rebasing it.
 
-   ```sh
-   git grep -nIE 'ioamhram_|oamDma|OamDma(Src|ConflictMap|Update)|dmaSource_|dmaDestination_|gdmaReqFlagged|memevent_|intevent_|intreq_|lcd_\.|psg_\.|flag[HG]dmaReq|hdmaIsEnabled|(enable|disable)Hdma|lcdcChange|haltHdmaState_|hdma_requested|ackDmaReq|rdisabledRam|OamReader|agbFlag_|Memory::(stop|halt|event|ackIrq)|nontrivial_|updateTimaIrq|updateSerial|predictedNextM0Time|m0Time|cgbpAccessible|isHdmaPeriod|plotPixel|M3Start|M2_Ly0|winYPos|lcdcWinEn|handleWinDrawStartReq|win_draw_start|LoadSprites|mstat_irq|LycIrq|PSG::|cgbObjpDump|setInitial(AgbWram|Vram)|gbcToRgb32|tileFromChar|testrunner|memptrs|initstate|mem_dumps|next_m0_time|sprite_mapper|(^|[^.[:alnum:]_])(memory|video|ppu|sound)\.(cpp|h)\b' \
-     -- crates xtask boot roms docs ':!docs/rederivation' ':!THIRD_PARTY_LICENSES.md' \
-     ':!crates/slopgb-core/tests/provenance.rs'
-   ```
-
-   Test-ROM names (`gambatte/window/late_wx_1`) and the suite's name are
-   not markers and stay. The "gambatte source symbols" group of
-   `crates/slopgb-core/tests/doc_symbols.allow` is empty.
-3. The [acceptance gate](#acceptance-gate) is green at that commit.
-4. Each replaced gambatte-derived module has its audit report (role 3).
-5. Every contributor whose GPL-2.0-only contributions remain has agreed in
-   writing. `git shortlog -sne` shows two authors; the second
-   (55 commits, 2026-07-13 to 2026-10-06) contributed under MIT before
-   `b8f509a4` (2026-08-05) and under GPL-2.0-only after it (the headless
-   mode and `slopscript` among others).
-6. The upstream licences in [snes-audio](snes-audio.md) are confirmed, so
-   that nothing GPL-3.0-incompatible is known to remain.
-
-**The change** (a checklist, from the audit of 2026-12-07):
-
-- `Cargo.toml:28`: `license = "GPL-2.0-only"` → the chosen GPL-3.0
-  identifier. Eighteen crates inherit it through `license.workspace`.
-- Four manifests hard-code `license = "MIT"` while their sources carry a
-  GPL-2.0-only header (three plugin fixtures under
-  `crates/slopgb-plugin-host/tests/fixtures/`, and
-  `crates/slopgb/reference-tools`): make header and manifest agree.
-- `crates/slopgb-core/tests/savestate_fixtures/regen.sh` writes a manifest
-  with the licence string: update it.
-- `LICENSE`: the preamble (version 2, "as published", the FSF postal
-  address) and the GPLv2 text → GPLv3.
-- SPDX headers: every Rust file and shell script carries
-  `SPDX-License-Identifier: GPL-2.0-only`; change the value everywhere and
-  the `LICENSE` constant of `tests/provenance.rs` (`spdx_headers_are_uniform`)
-  with it. Files with no header today (assembly, Python, C, TOML, the
-  headless example script) get one or are listed as exceptions.
-- Dependency rules: `CLAUDE.md` (the GPL-2.0 compatibility rule and its
-  Apache-2.0 exception note), `crates/slopgb/CLAUDE.md`,
-  `crates/slopcam/CLAUDE.md`, the comments in `crates/slopgb/Cargo.toml` and
-  `crates/slopcam/Cargo.toml`, and `docs/ui-state/camera.md`'s licence
-  audit: Apache-2.0 becomes compatible, so the rule becomes "GPL-3.0
-  compatible" and the pending exception for the seven Apache-2.0-only crates listed in
-  `THIRD_PARTY_LICENSES.md` (winit, cpal and five in winit's subtree)
-  closes. No dependency in `Cargo.lock` is GPL-3.0-incompatible.
-- `THIRD_PARTY_LICENSES.md`: the opening statement and the gambatte section
-  (it becomes a reference credit; "derived" no longer applies); the SameBoy
-  Expat notice stays for as long as any SameBoy-ported code remains and
-  becomes a credit after phase 2; the "pending a decision" table is
-  resolved; add what is missing today (the DejaVu-derived UI font, the IPL
-  ROM while it is in the tree, any notice [snes-audio](snes-audio.md) task 1
-  finds due).
-- `README.md`: the licence section and the gambatte credit; the
-  "clean-room" wording for the SNES cores once it is true.
-- `docs/ARCHITECTURE.md`'s Provenance section: the ported table shrinks to
-  what phase 2 has not yet replaced.
+**Checks after applying:** the script exits 0 (it fails if a GPL-2.0 header
+or `license` field is left); `cargo test -p slopgb-core --test provenance
+--test doc_symbols --test source_size`, `cargo test -p slopgb --bins`,
+clippy and fmt pass.
 
 History is not rewritten: every commit before the relicensing commit stays
 under the licence it was published with.
+
+The earlier GPL-3.0 gate and checklist (this section before 2026-12-08) are
+superseded; the plans and records elsewhere keep that history.
 
 ## Decisions for the user
 
@@ -525,4 +489,6 @@ under the licence it was published with.
 8. **The SPC700 IPL ROM** ([snes-audio](snes-audio.md)): 64 bytes of
    Sony/Nintendo firmware under no licence. Decided 2026-12-07: replaced by
    a clean-room program with the same behaviour at the SPC700's boundary;
-   the original stays until that lands.
+   the original stays until that lands. The clean-room program came out
+   identical to the original; the user chose to ship it as written
+   (2026-12-07).

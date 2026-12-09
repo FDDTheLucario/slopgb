@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! bgb/rgbds-style `.sym` symbol files: one `BB:AAAA name` line per symbol

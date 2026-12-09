@@ -1,63 +1,15 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
-//! SGB VRAM transfers: the `*_TRN` commands capture the *rendered* Game Boy
-//! screen (never VRAM) and read its 2-bit shades as packed 4bpp data — 4096
-//! bytes per full-screen capture (Pan Docs "SGB Functions — VRAM Transfer";
-//! SameBoy `GB_sgb_render`'s `pixel_to_bits` packing). A command latches a
-//! destination and opens a [`TRN_CAPTURE_DELAY`] window; the capture + route
-//! happen when that machine-clocked window expires (`tick_trn`), one GB frame
-//! later, by which point [`SgbView::shade_buf`] holds the screen the SNES would
-//! have seen. Deliberately *not* the LCD frame boundary — an LCD-off stretch
-//! would skip it and silently lose a latched screen.
+//! SGB `*_TRN` capture-window clock and the SNES-side queues the host drains.
+//! A command opens a [`TRN_CAPTURE_DELAY`] window; the capture happens when
+//! that machine-clocked window expires (`tick_trn`), one GB frame later.
+//! Deliberately *not* the LCD frame boundary: an LCD-off stretch would skip
+//! it and silently lose a latched screen.
 
 use super::*;
 
-/// Decode `n_tiles` 8×8 tiles of the captured screen into `n_tiles * 16` bytes
-/// of standard 2bpp tile data (SameBoy `pixel_to_bits`): the screen is read as
-/// a 20-tile-wide grid, each tile row → two bitplane bytes (low then high, x=0
-/// = bit 7). This is the universal representation every consumer then reads.
-fn decode_tiles(shade: &[u8; SCREEN_PIXELS], n_tiles: usize) -> Vec<u8> {
-    let mut out = Vec::with_capacity(n_tiles * 16);
-    for tile in 0..n_tiles {
-        let tx = (tile % 20) * 8;
-        let ty = (tile / 20) * 8;
-        for y in 0..8 {
-            let (mut lo, mut hi) = (0u8, 0u8);
-            for x in 0..8 {
-                let px = shade.get((ty + y) * 160 + tx + x).copied().unwrap_or(0) & 3;
-                lo |= (px & 1) << (7 - x);
-                hi |= (px >> 1) << (7 - x);
-            }
-            out.push(lo);
-            out.push(hi);
-        }
-    }
-    out
-}
-
 impl SgbView {
-    /// Latch a `*_TRN` destination (`TR_*`) and open its capture window: the
-    /// screen is captured [`TRN_CAPTURE_DELAY`] cycles later, by
-    /// [`Self::tick_trn`]. That models the real capture clock — the SNES
-    /// side's own following frame. The GB's line-144 boundary is wrong (an
-    /// LCD-off window can skip it entirely, silently losing a latched
-    /// screen), and command time is wrong too (a game may still be streaming
-    /// the payload when the command completes — Space Invaders sends DATA_TRN
-    /// mid-redraw and relies on the following-frame capture).
-    pub(super) fn latch_transfer(&mut self, dest: u8) {
-        if self.pending_transfer.is_some() {
-            // A second command inside an open window: consume the pending
-            // capture rather than losing it.
-            if std::env::var_os("SLOPGB_TRNDBG").is_some() {
-                eprintln!("TRNDBG latch collision: early capture");
-            }
-            self.run_pending_transfer();
-        }
-        self.pending_transfer = Some(dest);
-        self.trn_countdown = TRN_CAPTURE_DELAY;
-    }
-
     /// Advance the `*_TRN` capture clock by `cycles` (ticked from the machine
     /// step on SGB models, whatever the GB LCD is doing); an expiring window
     /// captures the screen.
@@ -68,71 +20,6 @@ impl SgbView {
                 self.run_pending_transfer();
             }
         }
-    }
-
-    /// Consume a pending `*_TRN`: decode the just-rendered screen and route the
-    /// 4096 bytes (2176 for PCT_TRN) into the destination buffer. Called when the
-    /// capture window expires (`tick_trn`), or when a fresh latch supersedes an
-    /// unexpired one; a no-op when nothing is pending.
-    pub(super) fn run_pending_transfer(&mut self) {
-        let Some(dest) = self.pending_transfer.take() else {
-            return;
-        };
-        match dest {
-            TR_PAL => {
-                let d = decode_tiles(&self.shade_buf, 256); // 4096 B = 2048 colors
-                self.ram_palettes.copy_from_slice(&d[..4096]);
-            }
-            TR_ATTR => {
-                let d = decode_tiles(&self.shade_buf, 254); // 4064 B; files use 4050
-                self.attr_files.copy_from_slice(&d[..4050]);
-            }
-            TR_CHR0 | TR_CHR1 => {
-                let d = decode_tiles(&self.shade_buf, 256); // 4096 B = 128 SNES tiles
-                let bank = if dest == TR_CHR1 { 4096 } else { 0 };
-                self.border_tiles[bank..bank + 4096].copy_from_slice(&d[..4096]);
-                self.has_chr = true;
-                self.fade_pending = true; // cross-fade the new border in
-            }
-            TR_PCT => {
-                let d = decode_tiles(&self.shade_buf, 136); // 2176 B = map + palettes
-                self.border_raw.copy_from_slice(&d[..2176]);
-                self.has_pct = true;
-                self.fade_pending = true; // cross-fade the new border in
-            }
-            TR_OBJ => self.obj_data = Some(capture4096(&self.shade_buf)),
-            TR_SOU => self.sou_trn = Some(capture4096(&self.shade_buf)),
-            TR_DATA => {
-                self.data_trn = Some(capture4096(&self.shade_buf));
-                self.data_trn_seq += 1;
-            }
-            _ => {}
-        }
-    }
-
-    /// Stream one completed 8-line band of the rendered screen into the
-    /// ICD2 character-row queue: 20 tiles × 16 bytes of standard GB 2bpp
-    /// (fullsnes "SGB Port 7800h" — the format the SNES DMAs straight into
-    /// VRAM). `band` is the character row, 0-17.
-    pub(super) fn stream_char_row(&mut self, band: u8) {
-        let mut data = Box::new([0u8; 320]);
-        let y0 = usize::from(band) * 8;
-        for tile in 0..20 {
-            for ry in 0..8 {
-                let (mut lo, mut hi) = (0u8, 0u8);
-                for x in 0..8 {
-                    let px = self.shade_buf[(y0 + ry) * 160 + tile * 8 + x] & 3;
-                    lo |= (px & 1) << (7 - x);
-                    hi |= (px >> 1) << (7 - x);
-                }
-                data[tile * 16 + ry * 2] = lo;
-                data[tile * 16 + ry * 2 + 1] = hi;
-            }
-        }
-        if self.char_rows.len() >= 8 {
-            self.char_rows.pop_front();
-        }
-        self.char_rows.push_back((band, data));
     }
 
     pub(super) fn take_char_row(&mut self) -> Option<(u8, Box<[u8; 320]>)> {
@@ -180,14 +67,6 @@ impl SgbView {
             jump: self.jump,
         }
     }
-}
-
-fn capture4096(shade: &[u8; SCREEN_PIXELS]) -> Box<[u8; 4096]> {
-    decode_tiles(shade, 256)[..4096]
-        .to_vec()
-        .into_boxed_slice()
-        .try_into()
-        .unwrap_or_else(|_| unreachable!())
 }
 
 impl Ppu {

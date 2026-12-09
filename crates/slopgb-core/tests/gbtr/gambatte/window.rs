@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Window / render pixel-leg pinned-behavior tests.
@@ -6,8 +6,8 @@
 use super::*;
 
 /// DMG late-WY writes at the line boundary against the window-Y compare
-/// (`Ppu::wy_check` on `line_clock::wy_compare_dot`;
-/// `docs/hardware-state/ppu-window-wy.md`, "When it compares"). Pins the `_2`
+/// (`Ppu::window_y_compare` on `line_clock::wy_compare_dot`;
+/// `docs/hardware-state/ppu-window-wy.md`). Pins the `_2`
 /// rungs: `late_wy_10to0_ly1_2`/`FFto0_ly2_2`/`FFto1_ly2_2` (out3),
 /// `1toFF_2`/`2toFF_2` (out0).
 #[test]
@@ -45,7 +45,7 @@ fn eager_dmg_late_wy_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }
@@ -89,7 +89,7 @@ fn eager_dmg_late_wy1_rehost_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }
@@ -97,15 +97,13 @@ fn eager_dmg_late_wy1_rehost_passes() {
 /// Three DMG window-exit latch recalibrations. Each `_1`/`_2` (or `_0`/`_2`)
 /// sibling pair differs by a whole-M-cycle NOP that shifts a WRITE, latched as
 /// a representable render dot.
-///  (1) `late_reenable{,_wx0f}_2` (out0): arm-D5 reenable — the bare threshold
-///      takes +4 off `win_reenable_dot` (reen 94 + 4 > wxm 97 → bare).
-///  (2) `late_scx_late_disable_0` (out0): arm-D3 pre-draw abort — the mid-line
-///      SCX rewrite is admitted; the fetch-ship deadline K widens to 8 (fscx-4
-///      fine-scroll) and the bare exit back-dates one dot (253→252) so the
-///      early-abort `_0` reads mode 0.
-///  (3) `late_wy_FFto2_ly2_scx{2,3}_1` (out3): arm-2 shadow — the DMG
-///      first-window-line (`wy2 == ly`) trigger extends even when the render
-///      activated (`win_active`), on-screen WX only.
+///  (1) `late_reenable{,_wx0f}_2` (out0): the LCDC window re-enable write
+///      lands too late to show a window, so the line reads mode 0 on time.
+///  (2) `late_scx_late_disable_0` (out0): a window disabled before it draws,
+///      with a mid-line SCX rewrite, reads mode 0 early.
+///  (3) `late_wy_FFto2_ly2_scx{2,3}_1` (out3): the DMG line where WY is
+///      rewritten to equal LY still opens the window on the first window
+///      line, on-screen WX only.
 /// DMG-scoped.
 #[test]
 fn eager_dmg_window_latch_recalib_passes() {
@@ -139,7 +137,7 @@ fn eager_dmg_window_latch_recalib_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }
@@ -147,7 +145,7 @@ fn eager_dmg_window_latch_recalib_passes() {
 /// Five DMG STAT-source rows. Each `_1`/`_2` (or `_2`/`_3`) sibling pair
 /// differs by a whole-M-cycle NOP that shifts a write: the FF41 enables of
 /// `m2enable/late_enable_2`, `late_enable_after_lycint_disable_2` and
-/// `late_enable_m0disable_2` (`Ppu::stat_write_lands`), the LYC write of
+/// `late_enable_m0disable_2` (`Ppu::land_stat_enables`), the LYC write of
 /// `lycEnable/lycwirq_trigger_ly00_stat50_2` (`Ppu::derived_lyc_write`) and
 /// the SCX write of `m2int_m3stat/scx/late_scx4_2`. DMG-scoped.
 #[test]
@@ -182,7 +180,7 @@ fn eager_dmg_stat_relatch_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }
@@ -241,7 +239,7 @@ fn eager_cgb_ds_relatch_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager): {e}"));
     }
 }

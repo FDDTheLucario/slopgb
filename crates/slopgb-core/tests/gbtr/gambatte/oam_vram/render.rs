@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Mid-mode-3 pixel-render pinned-behavior tests (`*_m3_render_*`).
@@ -47,10 +47,10 @@ fn eager_dmg_m3_render_palette_passes() {
 /// un-shifted `eff.wx` lands the WX activation/reactivation change too early
 /// (the stage starts at cc+0). WX has the smallest render stage (dots=0 +1) so
 /// it carries the largest offset (12hd SS) to reach the ~14hd absolute commit
-/// the per-dot WX comparator wants (`regs/stage.rs::stage_write`). The
+/// the window start reads WX at (`regs/stage.rs::stage_write`). The
 /// render/read split keeps the FF41 mode-3-length reads untouched: the un-catch
-/// READ law's `wx_write_dot` is recorded in `Ppu::write` at cc+0, so the offset
-/// shifts only the render view. Pins the mealybug m3_wx_4/5/6_change + _sprites
+/// READ law keeps its cc+0 write dot, so the offset shifts only the render
+/// view. Pins the mealybug m3_wx_4/5/6_change + _sprites
 /// rows. (SCX FF43 is NOT offset — its `eff.scx` fine-scroll discard IS the
 /// mode-3 length, so a render offset would trade the
 /// `late_scx_late_disable_0`/`_1` SameBoy-PASS OCR sibling pair.)

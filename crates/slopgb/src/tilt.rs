@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! MBC7 tilt input (Options → Joypad → "MBC7 tilt"): turns the chosen host

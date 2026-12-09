@@ -1,8 +1,5 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
-// Portions from snes_spc 0.9.0 SPC_DSP.cpp, Copyright (C) 2007 Shay Green,
-// LGPL-2.1-or-later, used under GPL-2.0 by LGPL-2.1 section 3; translated
-// to Rust and modified. See THIRD_PARTY_LICENSES.md.
 
 //! SNES S-DSP `ADSR1`/`ADSR2`/`GAIN` <-> SF2 volume-envelope generators.
 //!
@@ -11,52 +8,68 @@
 //! linear-in-dB attack/decay/sustain/release model SF2 uses, so this is an
 //! approximation, not a bit-exact inverse.
 //!
-//! `RATE`/`OFFSET` are the classic SPC700 DSP envelope rate table (samples
-//! between steps, at the DSP's 32000 Hz sample clock), duplicated (not
-//! depended on — this crate is independently zero-dep) from
-//! `crates/slopgb-snes-apu/src/dsp/envelope.rs`, itself sourced from
-//! Blargg's `SPC_DSP.cpp` `counter_rates` / nocash *fullsnes* ("SNES APU DSP
-//! - ADSR / GAIN").
+//! Each SNES rate becomes the time its phase takes end to end, from the
+//! S-DSP's rate periods ([`RATE_PERIOD`], samples per step at 32 kHz): an
+//! attack climbs 0 → `$7FF` in 64 steps of +32 (2 steps of +1024 at A = 15);
+//! the decay rate and the sustain rate are timed as the whole exponential
+//! fall `$7FF` → 0. The sustain rate has no SF2 field of its own and becomes
+//! the release time. The inverse picks the nearest rate in timecents, so
+//! every ADSR setting round-trips exactly.
 
 use crate::reader::VolEnv;
+use slopgb_snes_apu::dsp::RATE_PERIOD;
 
-const RATE: [u16; 32] = [
-    0x7800, 2048, 1536, 1280, 1024, 768, 640, 512, 384, 320, 256, 192, 160, 128, 96, 80, 64, 48,
-    40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1,
-];
+/// Output samples per second (fullsnes "Low Level Timings").
+const SAMPLE_RATE: f64 = 32_000.0;
+/// SF2 timecent limits for the envelope times (SF2 2.04 §8.1.3).
+const TC_MIN: i16 = -12_000;
+const TC_MAX: i16 = 8_000;
 
-/// Attack ramps `0x20` per step from 0 to `0x7FF` (~`0x800`) — ~64 steps.
-const ATTACK_STEPS: f64 = 64.0;
-/// Decay/release/sustain-rate steps are a multiplicative ~1/256-per-step
-/// ramp (`level -= ((level-1)>>8)+1`); ~256 steps approximates its time
-/// constant. Not a physically exact "time to reach sustain" — an
-/// approximation stated as a documented ceiling.
-const DECAY_TAU_STEPS: f64 = 256.0;
+/// Steps of the exponential decrease, level - (((level - 1) >> 8) + 1), from
+/// `$7FF` to 0.
+const EXP_STEPS: u32 = {
+    let (mut level, mut steps) = (0x7FFi32, 0);
+    while level > 0 {
+        level -= ((level - 1) >> 8) + 1;
+        steps += 1;
+    }
+    steps
+};
 
-fn rate_seconds(rate_idx: u8) -> f64 {
-    f64::from(RATE[(rate_idx & 0x1F) as usize]) / 32000.0
-}
-
-fn seconds_to_timecents(s: f64) -> i16 {
-    (1200.0 * s.max(1e-6).log2())
+/// `steps` steps of rate `rate` in timecents; rate 0 (never) is the longest.
+fn rate_tc(rate: usize, steps: u32) -> i16 {
+    let period = RATE_PERIOD[rate];
+    if period == 0 {
+        return TC_MAX;
+    }
+    let seconds = f64::from(steps) * f64::from(period) / SAMPLE_RATE;
+    (1200.0 * seconds.log2())
         .round()
-        .clamp(-12000.0, 8000.0) as i16
+        .clamp(f64::from(TC_MIN), f64::from(TC_MAX)) as i16
 }
 
-fn timecents_to_seconds(tc: i16) -> f64 {
-    2f64.powf(f64::from(tc) / 1200.0)
+fn attack_tc(a: u8) -> i16 {
+    rate_tc(usize::from(a) * 2 + 1, if a == 15 { 2 } else { 64 })
 }
 
-/// Find the rate index (from `candidates`) whose `rate_seconds * scale`
-/// seconds is closest to `target_seconds`.
-fn closest_rate(target_seconds: f64, scale: f64, candidates: impl Iterator<Item = u8>) -> u8 {
-    candidates
-        .min_by(|&a, &b| {
-            let da = (rate_seconds(a) * scale - target_seconds).abs();
-            let db = (rate_seconds(b) * scale - target_seconds).abs();
-            da.partial_cmp(&db).unwrap()
-        })
-        .unwrap_or(0)
+fn decay_tc(d: u8) -> i16 {
+    rate_tc(usize::from(d) * 2 + 16, EXP_STEPS)
+}
+
+fn sustain_rate_tc(sr: u8) -> i16 {
+    rate_tc(usize::from(sr), EXP_STEPS)
+}
+
+/// Decay ends at level >> 8 <= SL, about (SL + 1)/8 of full scale.
+fn sustain_cb(sl: u8) -> i16 {
+    (-200.0 * ((f64::from(sl) + 1.0) / 8.0).log10()).round() as i16
+}
+
+/// The setting in `0..n` whose value under `f` is nearest `want`.
+fn nearest(n: u8, want: i16, f: impl Fn(u8) -> i16) -> u8 {
+    (0..n)
+        .min_by_key(|&v| (i32::from(f(v)) - i32::from(want)).abs())
+        .expect("n > 0")
 }
 
 /// `ADSR1`/`ADSR2`/`GAIN` -> a best-effort SF2 [`VolEnv`] (no `delayVolEnv`
@@ -65,30 +78,20 @@ fn closest_rate(target_seconds: f64, scale: f64, candidates: impl Iterator<Item 
 /// ADSR), this falls back to a flat instant-attack / full-sustain envelope —
 /// the GAIN ramp modes (linear/exponential increase or decrease) are not
 /// modeled at all.
+///
+/// Called by `export_sf2` in `mapping.rs`, once per instrument-table entry,
+/// with that entry's `ADSR1`/`ADSR2` bytes; the caller stores the returned
+/// envelope in the exported SF2 instrument's `vol_env`.
 pub fn adsr_to_vol_env(adsr1: u8, adsr2: u8) -> VolEnv {
     if adsr1 & 0x80 == 0 {
         return VolEnv::default();
     }
-    let ar = adsr1 & 0x0F;
-    let dr = (adsr1 >> 4) & 0x07;
-    let sr = adsr2 & 0x1F;
-    let sl = (adsr2 >> 5) & 0x07;
-
-    let attack_s = rate_seconds(ar * 2 + 1) * ATTACK_STEPS;
-    let decay_s = rate_seconds(dr * 2 + 0x10) * DECAY_TAU_STEPS;
-    let release_s = rate_seconds(sr) * DECAY_TAU_STEPS;
-    let sustain_frac = (f64::from(sl) + 1.0) / 8.0;
-    let sustain_cb = (-1000.0 * sustain_frac.max(1e-4).log10())
-        .round()
-        .clamp(0.0, 1000.0) as i16;
-
     VolEnv {
-        delay_tc: -12000,
-        attack_tc: seconds_to_timecents(attack_s),
-        hold_tc: -12000,
-        decay_tc: seconds_to_timecents(decay_s),
-        sustain_cb,
-        release_tc: seconds_to_timecents(release_s),
+        attack_tc: attack_tc(adsr1 & 0xF),
+        decay_tc: decay_tc(adsr1 >> 4 & 7),
+        sustain_cb: sustain_cb(adsr2 >> 5),
+        release_tc: sustain_rate_tc(adsr2 & 0x1F),
+        ..VolEnv::default()
     }
 }
 
@@ -96,21 +99,16 @@ pub fn adsr_to_vol_env(adsr1: u8, adsr2: u8) -> VolEnv {
 /// (`ADSR1` bit 7 set) — GAIN-mode envelopes are not synthesized on import.
 /// `delayVolEnv`/`holdVolEnv` have no SNES-hardware equivalent and are
 /// dropped (lossy).
+///
+/// Called by `import_sf2` in `mapping.rs`, once per parsed SF2 instrument; the
+/// caller writes the two bytes into that row's `ADSR1`/`ADSR2` slots of the
+/// N-SPC instrument table.
 pub fn vol_env_to_adsr(vol_env: &VolEnv) -> (u8, u8) {
-    let attack_s = timecents_to_seconds(vol_env.attack_tc);
-    let decay_s = timecents_to_seconds(vol_env.decay_tc);
-    let release_s = timecents_to_seconds(vol_env.release_tc);
-    let sustain_frac = 10f64.powf(-f64::from(vol_env.sustain_cb) / 1000.0);
-
-    let ar = closest_rate(attack_s, ATTACK_STEPS, (0u8..=15).map(|ar| ar * 2 + 1)) / 2;
-    let dr = closest_rate(decay_s, DECAY_TAU_STEPS, (0u8..=7).map(|dr| dr * 2 + 0x10));
-    let dr = (dr - 0x10) / 2;
-    let sr = closest_rate(release_s, DECAY_TAU_STEPS, 0u8..=31);
-    let sl = (sustain_frac * 8.0 - 1.0).round().clamp(0.0, 7.0) as u8;
-
-    let adsr1 = 0x80 | (dr << 4) | ar;
-    let adsr2 = (sl << 5) | sr;
-    (adsr1, adsr2)
+    let a = nearest(16, vol_env.attack_tc, attack_tc);
+    let d = nearest(8, vol_env.decay_tc, decay_tc);
+    let sl = nearest(8, vol_env.sustain_cb, sustain_cb);
+    let sr = nearest(32, vol_env.release_tc, sustain_rate_tc);
+    (0x80 | d << 4 | a, sl << 5 | sr)
 }
 
 /// `GAIN` -> `initialAttenuation` centibels: only meaningful for a direct

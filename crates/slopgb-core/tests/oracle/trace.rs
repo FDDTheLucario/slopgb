@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! The observable trace the rederivation oracle compares
@@ -12,7 +12,8 @@
 //! ([`GameBoy::set_mcycle_trace`] over [`MCYCLE_READS`]), of the framebuffer
 //! and each of its lines, the raw audio, VRAM, OAM, WRAM, HRAM, cartridge RAM,
 //! the I/O page with IE, and CGB palette RAM. A frame ends where
-//! [`GameBoy::run_frame`] ends it.
+//! [`GameBoy::run_frame`] ends it. [`Run::sgb`] adds the SGB observables
+//! ([`sgb_fields`]) to the header and every `F` line.
 //!
 //! Hashes are FNV-1a 64, fixed here so that builds on different toolchains
 //! agree. Change [`FORMAT`] with any change to what is hashed or printed: the
@@ -20,7 +21,7 @@
 
 use std::fmt::Write as _;
 
-use slopgb_core::{CYCLES_PER_FRAME, GameBoy, Model, RamInit, SCREEN_W};
+use slopgb_core::{CYCLES_PER_FRAME, GameBoy, Model, RamInit, SCREEN_PIXELS, SCREEN_W};
 
 /// Names the trace format; part of the header line.
 pub const FORMAT: &str = "obs-trace 1";
@@ -70,6 +71,8 @@ pub struct Run {
     /// print `save <cycles>`, and return the machine's state there. Frames
     /// then restart from that instant, as a run on the loaded state does.
     pub save_at: Option<u64>,
+    /// Mark the header `sgb` and end every `F` line with [`sgb_fields`].
+    pub sgb: bool,
 }
 
 pub struct Trace {
@@ -83,24 +86,37 @@ pub fn header() -> String {
 
 /// Trace `gb` as `run` says.
 pub fn trace(gb: &mut GameBoy, run: Run) -> Trace {
+    trace_with(gb, run, |_| {})
+}
+
+/// [`trace`], showing `after_step` the machine after each step (the trace
+/// itself is the same).
+pub fn trace_with(gb: &mut GameBoy, run: Run, mut after_step: impl FnMut(&GameBoy)) -> Trace {
     gb.set_mcycle_trace(Some(MCYCLE_READS.to_vec()));
     let mut lines = vec![header()];
+    if run.sgb {
+        lines[0].push_str(" sgb");
+    }
     let mut state = None;
     let mut audio = Vec::new();
     let mut n = 0;
     let mut left = run.frames;
     while left > 0 {
         let dumping = run.dump == Some(n);
-        let (mut steps, mut mcycles) = (Fnv::new(), Fnv::new());
+        let (mut steps, mut mcycles, mut p1) = (Fnv::new(), Fnv::new(), Fnv::new());
         let target = gb.frame_count() + 1;
         let deadline = gb.cycles() + u64::from(CYCLES_PER_FRAME);
         let mut cut = false;
         while gb.frame_count() != target && gb.cycles() < deadline && !cut {
             gb.step();
+            after_step(gb);
             let mc = gb.take_mcycle_trace();
             let st = step_record(gb);
             steps.write(st);
             mcycles.write(mc.iter().copied());
+            if run.sgb {
+                p1.write(p1_reads(&mc));
+            }
             if dumping {
                 lines.push(format!("S {}", hex(&st)));
                 lines.extend(mc.chunks(MCYCLE_READS.len() + 4).map(mcycle_line));
@@ -108,7 +124,11 @@ pub fn trace(gb: &mut GameBoy, run: Run) -> Trace {
             cut = state.is_none() && run.save_at.is_some_and(|t| gb.cycles() >= t);
         }
         gb.drain_audio_raw(&mut audio);
-        lines.push(frame_line(gb, steps.0, mcycles.0, &audio));
+        let mut line = frame_line(gb, steps.0, mcycles.0, &audio);
+        if run.sgb {
+            line.push_str(&sgb_fields(gb, p1.0));
+        }
+        lines.push(line);
         audio.clear();
         if cut {
             state = Some(gb.save_state());
@@ -195,6 +215,45 @@ fn frame_line(gb: &GameBoy, steps: u64, mcycles: u64, audio: &[(f32, f32)]) -> S
         fnv(gb.save_data().unwrap_or_default()),
         fnv((0xFF00..=0xFF7F).chain([0xFFFF]).map(|a| gb.debug_read(a))),
         fnv(bg.iter().chain(obj).copied()),
+    )
+}
+
+/// The values the CPU read from P1 (FF00) in one step's M-cycle records.
+fn p1_reads(mc: &[u8]) -> impl Iterator<Item = u8> + '_ {
+    mc.chunks(MCYCLE_READS.len() + 4)
+        .map(|rec| &rec[MCYCLE_READS.len()..])
+        .filter(|a| a[..3] == [1, 0x00, 0xFF])
+        .map(|a| a[3])
+}
+
+/// The SGB observables as ` sgb= snes= p1= border=` hashes: the command
+/// state ([`split_view`]), the rest of the SGB view, the frame's P1 reads
+/// ([`p1_reads`]) and the bordered 256×224 frame
+/// ([`GameBoy::sgb_border`]). 0 for a machine with no SGB view.
+fn sgb_fields(gb: &GameBoy, p1: u64) -> String {
+    let (sgb, snes) = gb.sgb_view_state().map_or((0, 0), |v| split_view(&v));
+    let border = gb
+        .sgb_border()
+        .map_or(0, |b| fnv(b.iter().flat_map(|p| p.to_le_bytes())));
+    format!(" sgb={sgb:016x} snes={snes:016x} p1={p1:016x} border={border:016x}")
+}
+
+/// [`GameBoy::sgb_view_state`] hashed as (command state, rest). The view
+/// state is, in order: the screen palettes (16 × u32), the attribute map
+/// (360), the mask, the last frame's shades, the pending `*_TRN` capture
+/// (presence byte and destination) and its countdown (u32), the system
+/// palettes (4096), the attribute files (4050), the border tiles (8192), the
+/// border map and palettes (2176), the two border-landed flags, then the
+/// SNES-side payloads, queues and flags. The command state is the palettes
+/// to the mask and the system palettes to the landed flags.
+fn split_view(v: &[u8]) -> (u64, u64) {
+    let (head, rest) = v.split_at(64 + 360 + 1);
+    let (shades, rest) = rest.split_at(SCREEN_PIXELS);
+    let (pending, rest) = rest.split_at(1 + usize::from(rest[0] != 0) + 4);
+    let (tail, snes) = rest.split_at(4096 + 4050 + 8192 + 2176 + 2);
+    (
+        fnv(head.iter().chain(tail).copied()),
+        fnv(shades.iter().chain(pending).chain(snes).copied()),
     )
 }
 

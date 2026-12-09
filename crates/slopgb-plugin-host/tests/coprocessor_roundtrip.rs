@@ -1,17 +1,17 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! End-to-end proof of the coprocessor (tier-3) plugin path: a real Rust
 //! coprocessor built with slopgb_coprocessor_plugin!, compiled to wasm32, is
-//! reset, clocked, and exchanges comm-port values with the host. Skips if
-//! wasm32 is unavailable.
+//! reset, clocked, and exchanges comm-port values with the host. A failed
+//! wasm32 build fails the test.
 
 use std::path::PathBuf;
 use std::process::Command;
 
 use slopgb_plugin_host::LoadedCoprocessor;
 
-fn build_fixture() -> Option<Vec<u8>> {
+fn build_fixture() -> Vec<u8> {
     let manifest = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/stub-coprocessor/Cargo.toml"
@@ -28,21 +28,19 @@ fn build_fixture() -> Option<Vec<u8>> {
         ])
         .env("CARGO_TARGET_DIR", &target_dir)
         .status()
-        .ok()?
+        .expect("cargo runs")
         .success();
-    if !ok {
-        return None;
-    }
+    assert!(
+        ok,
+        "the wasm32 build failed (install the wasm32-unknown-unknown target)"
+    );
     let wasm = target_dir.join("wasm32-unknown-unknown/release/stub_coprocessor.wasm");
-    std::fs::read(wasm).ok()
+    std::fs::read(wasm).expect("the built wasm is where cargo puts it")
 }
 
 #[test]
 fn coprocessor_round_trip() {
-    let Some(bytes) = build_fixture() else {
-        eprintln!("skipping coprocessor_round_trip: wasm32 build unavailable");
-        return;
-    };
+    let bytes = build_fixture();
 
     let mut cop = LoadedCoprocessor::load(&bytes).unwrap();
     cop.reset().unwrap();

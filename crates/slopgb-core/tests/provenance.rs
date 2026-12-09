@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Licence hygiene for the rederivation (`docs/rederivation/README.md`).
@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The workspace licence, as every SPDX header names it.
-const LICENSE: &str = "GPL-2.0-only";
+const LICENSE: &str = "MIT";
 
 /// Tracked sources of a header-carrying type without the header, and why.
 const SPDX_EXCEPTIONS: &[(&str, &str)] = &[(
@@ -309,13 +309,24 @@ fn provenance_allowlist_is_exact() {
         }
         let found = upstreams(&src);
         match allow.get(path.as_str()) {
-            Some((listed, _)) => {
+            Some((listed, plans)) => {
                 seen.insert(path.clone());
-                if found.is_empty() {
-                    problems.push(format!("  {path}: no marker left — delete its entry"));
-                } else if *listed != found {
+                // Preparation and the comment scrub remove markers before the
+                // code is replaced, so fewer is fine while a plan is open.
+                let landed = plans.iter().all(|p| plan_landed(p));
+                if !found.is_subset(listed) {
                     problems.push(format!(
                         "  {path}: listed {}, has {} — update its entry",
+                        join(listed),
+                        join(&found)
+                    ));
+                } else if landed && found.is_empty() {
+                    problems.push(format!(
+                        "  {path}: no marker left and its plans have landed — delete its entry"
+                    ));
+                } else if landed && *listed != found {
+                    problems.push(format!(
+                        "  {path}: listed {}, has {} and its plans have landed — update its entry",
                         join(listed),
                         join(&found)
                     ));
@@ -348,6 +359,15 @@ fn provenance_allowlist_is_exact() {
         "tests/provenance.allow is out of date:\n{}",
         problems.join("\n")
     );
+}
+
+/// A plan has landed once its doc carries a `## Status (<date>): replaced`
+/// heading, the line its merge adds.
+fn plan_landed(plan: &str) -> bool {
+    std::fs::read_to_string(root().join(format!("docs/rederivation/{plan}.md"))).is_ok_and(|doc| {
+        doc.lines()
+            .any(|l| l.starts_with("## Status") && l.contains("replaced"))
+    })
 }
 
 fn join(set: &BTreeSet<&str>) -> String {
@@ -390,7 +410,7 @@ fn markers_fit_names_not_neighbours() {
     assert!(!occurs("(l.memory.h / lh)", "memory.h", Whole));
     assert!(!occurs("video.html", "video.h", Whole));
     assert!(occurs("fn wy_check(&mut self)", "wy_check", Whole));
-    assert!(!occurs("self.wy_check_in", "wy_check", Whole));
+    assert!(!occurs("self.wy_check_lag", "wy_check", Whole));
     assert!(!occurs(
         "channel_1_restart_nrx2_glitch.gb",
         "nrx2_glitch",

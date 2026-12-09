@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `execute_tests` — load tests (split for file size).
@@ -127,8 +127,8 @@ fn ld_a_indirect_loads_and_stores() {
     assert_eq!(c.regs.hl(), 0xC703);
     b.take_log();
     step(&mut c, &mut b);
-    // The HL decrement shares the M-cycle with the read (SameBoy v0.12.1
-    // ld_a_dhld: an inc/dec-unit read, like the HL+ variant).
+    // The HL decrement shares the M-cycle with the read (an inc/dec-unit
+    // read, like the HL+ variant).
     assert_eq!(b.log, [Read(PC0 + 3, 0x3A), ReadInc(0xC703, 0x00)]);
     assert_eq!(c.regs.hl(), 0xC702);
 }
@@ -212,8 +212,7 @@ fn ld_sp_hl_has_internal_cycle() {
     c.regs.set_hl(0x1234);
     let mut b = bus(&[0xF9]);
     step(&mut c, &mut b);
-    // The internal cycle drives the new SP (= HL) onto the address bus
-    // (SameBoy ld_sp_hl: cycle_oam_bug on the HL value).
+    // The internal cycle drives the new SP (= HL) onto the address bus.
     assert_eq!(b.log, [Read(PC0, 0xF9), TickAddr(0x1234)]);
     assert_eq!(c.regs.sp, 0x1234);
 }
@@ -228,7 +227,7 @@ fn push_has_internal_cycle_before_writes() {
         b.log,
         [
             Read(PC0, 0xC5),
-            // The pre-decrement SP rides the address bus (SameBoy push_rr).
+            // The pre-decrement SP rides the address bus.
             TickAddr(SP0),
             Write(SP0 - 1, 0x12),
             Write(SP0 - 2, 0x34)

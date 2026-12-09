@@ -1,0 +1,71 @@
+rom	cgbe	cgb	agb	dmg	hardware_per_readme	in_cgb_c_43
+div_trigger_volume_10	pass	pass	pass	fail	passes CPU CGB C, D, E	no
+div_write_trigger_10	pass	pass	pass	pass	passes DMG-B, CPU CGB C, D, E	no
+div_write_trigger	pass	pass	pass	pass	passes DMG-B, CPU CGB C, D, E	no
+div_write_trigger_volume_10	pass	pass	pass	fail	passes CPU CGB C, D, E	no
+div_write_trigger_volume	pass	pass	pass	fail	passes CPU CGB C, D, E	no
+channel_1_align_cpu	pass	fail	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_align	pass	fail	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_delay	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_duty_delay	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_duty	pass	fail	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_extra_length_clocking-cgb0B	fail	fail	fail	no-verdict	revision-specific (CPU CGB 0/B); fails on E by design	no
+channel_1_freq_change	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_freq_change_timing-A	fail	fail	pass	no-verdict	AGB capture	no
+channel_1_freq_change_timing-cgb0BC	fail	pass	fail	no-verdict	CPU CGB 0/B/C capture	no
+channel_1_freq_change_timing-cgbDE	pass	fail	fail	no-verdict	CPU CGB D/E capture	no
+channel_1_nrx2_glitch	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_nrx2_speed_change	pass	pass	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_restart	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_restart_nrx2_glitch	pass	pass	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_stop_div	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_stop_restart	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_sweep	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_sweep_restart_2	pass	pass	pass	fail	passes CPU CGB E; fails CPU CGB D	yes
+channel_1_sweep_restart	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_volume_div	pass	pass	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_1_volume	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_align_cpu	pass	fail	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_align	pass	fail	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_delay	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_duty_delay	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_duty	pass	fail	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_extra_length_clocking-cgb0B	fail	fail	fail	no-verdict	revision-specific (CPU CGB 0/B); fails on E by design	no
+channel_2_freq_change	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_nrx2_glitch	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_nrx2_speed_change	pass	pass	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_restart	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_restart_nrx2_glitch	pass	pass	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_stop_div	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_stop_restart	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_volume_div	pass	pass	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_2_volume	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_3_and_glitch	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_extra_length_clocking-cgb0	fail	fail	fail	no-verdict	revision-specific (CPU CGB 0/B); fails on E by design	no
+channel_3_extra_length_clocking-cgbB	fail	fail	fail	no-verdict	revision-specific (CPU CGB 0/B); fails on E by design	no
+channel_3_first_sample	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_freq_change_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_restart_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_restart_during_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_restart_stop_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_shift_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_shift_skip_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_stop_delay	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_stop_div	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_3_wave_ram_dac_on_rw	pass	pass	pass	pass	passes CPU CGB C, D, E	no
+channel_3_wave_ram_locked_write	pass	pass	pass	pass	passes CPU CGB C, D, E	no
+channel_3_wave_ram_sync	pass	pass	pass	no-verdict	passes CPU CGB C, D, E	no
+channel_4_align	pass	fail	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_delay	pass	pass	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_equivalent_frequencies	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_extra_length_clocking-cgb0B	fail	fail	fail	no-verdict	revision-specific (CPU CGB 0/B); fails on E by design	no
+channel_4_freq_change	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_frequency_alignment	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_lfsr_15_7	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_lfsr15	pass	pass	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_lfsr_7_15	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_lfsr	pass	pass	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_lfsr_restart_fast	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_lfsr_restart	pass	fail	pass	fail	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes
+channel_4_volume_div	pass	pass	pass	no-verdict	passes CPU CGB D, E; CPU CGB C fails most (PCM read glitch)	yes

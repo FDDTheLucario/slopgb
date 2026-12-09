@@ -1,22 +1,17 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
-//! BG fetcher + FIFO + the mode-0/IRQ-flip end-of-line grid (pipe-end projection, SCX hunt, flip/IRQ dot leads). Oracle: gbtr bgtile*/m0enable, gbmicrotest hblank_int/int_hblank, mooneye intr_2_mode0_timing.
+//! BG fetcher + FIFO + the mode-0/IRQ-flip end-of-line grid (pipe-end projection, flip/IRQ dot leads). Oracle: gbtr bgtile*/m0enable, gbmicrotest hblank_int/int_hblank, mooneye intr_2_mode0_timing.
 
 use super::*;
 
 impl Ppu {
     /// Consume one stall dot. While a sprite fetch holds the pipeline
-    /// (prefill or mid-line), the BG fetcher keeps stepping in real time
+    /// (at the line start or mid-line), the BG fetcher keeps stepping in real time
     /// (`fetch_run`) until it parks with a completed row — see the field
     /// docs.
     pub(super) fn stall_tick(&mut self) {
-        // The object-fetch marker counts down here; a DMG-family LCDC.1 clear
-        // is applied where the write reaches the fetcher
-        // (`Ppu::dmg_lcdc_write_conflict`). A CGB fetch, once started, always
-        // completes (SameBoy memory.c:1562 aborts on `!GB_is_cgb` only).
-        self.render.obj_abort = self.render.obj_abort.saturating_sub(1);
-        self.sprite_plane_reads();
+        self.object_fetch_dot();
         self.render.stall -= 1;
         if self.render.fetch_run > 0 {
             self.render.fetch_run -= 1;
@@ -24,113 +19,14 @@ impl Ppu {
         }
     }
 
-    /// The DMG-family LCDC write as the pixel pipeline sees it (SameBoy
-    /// `GB_CONFLICT_DMG_LCDC`, sm83_cpu.c): one dot before the pipeline view
-    /// takes the new value (`last`, the commit), an LCDC.1 clear already
-    /// lands while an object fetch is running, or — DMG, not MGB — when the
-    /// next pixel out is pixel 0. Either way, a clear reaching a running
-    /// object fetch aborts it (memory.c:1561, `during_object_fetch` LCDC
-    /// write). The SGB has no early bit: it writes the new value and the old
-    /// back on that dot, which only aborts (`GB_CONFLICT_SGB_LCDC`).
-    ///
-    /// LCD on: LCDC.2 lands on that early dot, in both directions (the
-    /// object planes read it there, `sprite_row_addr`), and LCDC.0 does not:
-    /// mealybug `m3_lcdc_obj_size_change{,_scx}_dmg_blob.png` and
-    /// `m3_lcdc_bg_en_change_dmg_blob.png`
-    /// (`dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does`,
-    /// `dmg_bg_enable_lands_with_the_rest_of_the_write`). With the LCD off the
-    /// early view is `old | (new & BG_EN)`.
-    pub(in crate::ppu) fn dmg_lcdc_write_conflict(&mut self, value: u8, last: bool) {
-        let old = self.eff.render_lcdc;
-        let falls = old & LCDC_OBJ_ENABLE != 0 && value & LCDC_OBJ_ENABLE == 0;
-        let fetching = self.render.obj_abort > 0;
-        if last {
-            self.eff.render_lcdc = value;
-        } else if !matches!(self.model, Model::Sgb | Model::Sgb2) {
-            let r = &self.render;
-            let pixel0_next = r.lx == 0 && r.prefill_pos >= 8 && r.hunt_done && r.discard == 0;
-            let early_clear = falls && (fetching || (self.model != Model::Mgb && pixel0_next));
-            let obj = if early_clear {
-                0
-            } else {
-                old & LCDC_OBJ_ENABLE
-            };
-            self.eff.render_lcdc = if self.enabled {
-                (old & !(LCDC_OBJ_ENABLE | LCDC_OBJ_SIZE)) | obj | (value & LCDC_OBJ_SIZE)
-            } else {
-                (old & !LCDC_OBJ_ENABLE) | obj | (value & LCDC_BG_ENABLE)
-            };
-        }
-        if falls && fetching {
-            self.dmg_abort_obj_fetch();
-        }
-    }
-
-    /// Cancel the running object fetch: the pipeline resumes on this dot
-    /// (SameBoy cuts the fetch's sleep short and pops at once), and neither it
-    /// nor any later object queued at the same position reads its row — the
-    /// later ones never start, LCDC.1 now being clear. The objects stay
-    /// marked fetched, as SameBoy keeps an aborted object in its list (the
-    /// jump to display.c:2061 skips its `n_visible_objs--`), so the line
-    /// keeps its object-fetch flip lead.
-    fn dmg_abort_obj_fetch(&mut self) {
-        let slot = usize::from(self.render.obj_abort_slot);
-        self.render.obj_abort = 0;
-        self.render.stall = 0;
-        self.render.fetch_run = 0;
-        let Some(&Sprite { x, .. }) = self.render.sprites.get(slot) else {
-            return;
-        };
-        let r = &mut self.render;
-        let n = usize::from(r.n_sprites);
-        for (j, s) in r.sprites.iter().enumerate().take(n) {
-            if s.x == x {
-                r.obj_lo_at[j] = 0;
-                r.obj_hi_at[j] = 0;
-            }
-        }
-    }
-
-    /// Advance the output position and fire the pipe-end anchors:
-    ///
-    /// * lx 159 (gambatte xpos 167): the HBlank DMA trigger leads the
-    ///   pipe end by one dot (see [`Ppu::hdma_lead`]).
-    /// * lx 160 (xpos 168): the pipeline ends; `render_finished` anchors
-    ///   the HBlank-DMA window and CGB palette-RAM blocking (gambatte
-    ///   hdma_start/cgbpAccessible calibration — must not move with the
-    ///   visible flip, which leads it: see [`Ppu::m0_flip_events`]).
-    pub(super) fn advance_lx(&mut self) {
-        self.render.lx += 1;
-        match self.render.lx {
-            159 => self.hdma_lead = true,
-            160 => {
-                self.render.active = false;
-                self.render_finished = true;
-                // Record the pipe-end dot for the palette unblock law
-                // (see `Ppu::pal_open_dot`).
-                self.pal_open_dot = self.dot;
-                if !self.m0_src {
-                    // Zero-lead lines (DMG aborted windows) flip at the
-                    // pipe end itself; also the safety net for any
-                    // projection miss.
-                    self.m0_src = true;
-                    self.line_render_done = true;
-                    self.irq_done = true;
-                    self.flip_dot = self.dot;
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// The mode-0 STAT IRQ rise and the externally visible mode-0 flip
     /// (STAT mode bits read 0, OAM/VRAM unblock), evaluated once per
-    /// mode-3 dot (after the dot's render step). Both land on the same
-    /// dot, leading the pipe end *including every late stall* by 2 dots
-    /// on a bare line — 254 + SCX%8 + penalties — 1 dot in double speed
-    /// or after a window start, 0 after a DMG window abort (the `lead`
-    /// computation below; gambatte's xpos-166/167 event pair and its
-    /// cc+2 access offset fold to one dot in our end-sampled lattice).
+    /// mode-3 dot (after the dot's render step). The flip leads the pipe
+    /// end *including every late stall* by 2 dots on a bare line — 254 +
+    /// SCX%8 + penalties — 1 dot in double speed or on a line with a window
+    /// (the `lead` computation below). The rise keeps the bare line's 2 dots
+    /// at both speeds and on a line with a window ([`Self::rise_projection`]),
+    /// so on a bare single-speed line the two land on the same dot.
     /// The pins: the gbmicrotest hblank_int_scx0-7 dispatch
     /// grid and hblank_int_scx*_if_b/c FF0F-vs-dispatch races (IRQ),
     /// the wilbertpol intr_2_mode0_scx*_nops STAT polls and mooneye's
@@ -142,10 +38,7 @@ impl Ppu {
     /// while the FIFO drains its last pixels, a combinational condition
     /// — modelled here as a projection over the renderer's committed
     /// state: the line ends in `stall + refill + pixels-left` dots once
-    /// no sprite fetch or window start can intervene. The projection is
-    /// exact for every pinned case; window starts inside the final tile
-    /// (WX 164-166) can land it ±1 dot (the gambatte wx_166 rows judge
-    /// those).
+    /// no sprite fetch or window start can intervene.
     ///
     /// `m0_src` also takes over the OAM blocking level gaplessly so an
     /// enabled mode-2 source still blocks the edge (gambatte
@@ -155,23 +48,8 @@ impl Ppu {
             return;
         }
         let (proj, lead) = self.flip_projection();
-        // A WX = 0xA6 window renders nothing, so the IRQ-side latch flips where
-        // the line would have ended without it — the bare-line end, 254 + SCX&7
-        // — while the CPU-visible mode bits (`Ppu::derived_stat`) follow the
-        // render's own flip. SameBoy's two-latch split
-        // (`mode_for_interrupt` against `STAT & 3`) in the one configuration
-        // where the two genuinely separate.
-        // Pins gambatte/window/m2int_wxA6{,_spxA7}_m0irq*_2 and
-        // m0enable/enable_wxA6_2x_spxA7_ds_{1..4}, whose STAT reads straddle the
-        // raise: those rows bracket the base to 253..255, and 254 is the bare
-        // flip the rest of the PPU already uses.
-        if !self.irq_done
-            && self.render.win_active
-            && self.eff.wx >= 0xA6
-            && self.line < 144
-            && self.dot >= 254 + u16::from(self.eff.scx & 7)
-        {
-            self.irq_done = true;
+        if !self.irq_done && self.window_draws_nothing() && self.line < 144 {
+            self.wx166_irq_latch();
         }
         // Double speed: the mode-0 interrupt rises at
         // `p (254, 255] + SCX`, with the mode-0 reading and a dot before the
@@ -190,11 +68,8 @@ impl Ppu {
         // (`10spritesPrLine_10xposA7_m3stat_{1,2}`). One position earlier
         // the interrupt waits with the mode: `10xposA6_m0irq_{1,2}` are clear
         // at 306 and set at 310.
-        if !self.irq_done {
-            let (irq_proj, irq_lead) = self.projection(false);
-            if irq_proj <= irq_lead + u16::from(self.ds) {
-                self.irq_done = true;
-            }
+        if !self.irq_done && self.rise_projection() == 0 {
+            self.irq_done = true;
         }
         if proj <= lead {
             self.m0_src = true;
@@ -216,19 +91,48 @@ impl Ppu {
     /// [`Self::m0_flip_events`] evaluates it each mode-3 dot: the dispatch
     /// fires when `proj <= lead`, so the PROJECTED dispatch dot from any
     /// mid-render read position is `dot + proj - lead`. Split out so the
-    /// FF41 mode bits and the locks (`Ppu::m3_over`) and the FF0F / halt-wake
-    /// peeks (`Ppu::projected_flip_dot`) can see the render's own flip BEFORE
-    /// it fires — which tracks mid-line SCX writes through the fine-scroll hunt
+    /// FF41 mode bits and the locks (`Ppu::m3_over`) can see the render's own
+    /// flip BEFORE it fires — which tracks mid-line SCX writes while the discard is open
     /// (late_scx4 / scx_m3_extend) where a live-`scx` closed form cannot.
     /// Pure (`&self`).
     pub(in crate::ppu) fn flip_projection(&self) -> (u16, u16) {
+        self.projection(false)
+    }
+
+    /// The mode-0 interrupt's projection `(proj, lead)`: it rises on the
+    /// dot where `proj <= lead` plus one in double speed
+    /// ([`Self::m0_flip_events`]).
+    pub(in crate::ppu) fn irq_projection(&self) -> (u16, u16) {
         self.projection(true)
     }
 
-    /// [`Self::flip_projection`], with or without the fetches of objects
-    /// still ahead on the last pixel position (X 167), which the mode-0
-    /// interrupt does not wait for (`Ppu::m0_flip_events`).
-    fn projection(&self, last_position_objects: bool) -> (u16, u16) {
+    /// Dots from now to the mode-0 interrupt's rise (0: this dot or
+    /// earlier), as [`Self::m0_flip_events`] evaluates it each mode-3 dot:
+    /// the flip projection without the fetches of objects still ahead on
+    /// the last pixel position (X 167), which the interrupt does not wait
+    /// for, and with the bare line's lead over the pipe end on a line with
+    /// a window.
+    ///
+    /// The rise is the pixel counter reaching its end value, and the FF41
+    /// mode flip follows it by one dot (`docs/rederivation/stat-irq.md`,
+    /// Analysis of task 3, the die's item 3), so the rise keeps FF41's
+    /// relation to the pipe end, and FF41's mode-0 read (`Ppu::m3_over`)
+    /// has no window term. A window's first tile fetch stalls the counter
+    /// itself: the rise moves with the pipe end, to `260 + SCX mod 8` where
+    /// a bare line has `254 + SCX mod 8`. FF0F reads bracket it on both
+    /// captures: clear on dot 256 (`window/m2int_wxA5_m0irq_1` [dmg08,
+    /// cgb04c], `out0`), set on dot 260 (`m2int_wxA5_m0irq_2`, `out2`). No
+    /// row reads the flag on a line where an LCDC.5 clear ended the window
+    /// after its first tile loaded; the rise there takes the same relation.
+    /// Pure (`&self`).
+    pub(in crate::ppu) fn rise_projection(&self) -> u16 {
+        let (proj, lead) = self.irq_projection();
+        proj.saturating_sub(lead + u16::from(self.ds))
+    }
+
+    /// [`Self::flip_projection`], or with `irq` the interrupt's view
+    /// [`Self::irq_projection`].
+    fn projection(&self, irq: bool) -> (u16, u16) {
         let r = &self.render;
         let mut proj = r.stall + (160 - u16::from(r.lx));
         // Dots until the FIFO can pop again (it refills mid-fetch only
@@ -253,7 +157,7 @@ impl Ppu {
                     continue;
                 }
                 let x = r.sprites[i].x;
-                if x == 167 && !last_position_objects {
+                if x == 167 && irq {
                     continue;
                 }
                 if (8..168).contains(&x) && x - 8 >= r.lx {
@@ -266,39 +170,26 @@ impl Ppu {
                 }
             }
         }
-        // A window start still ahead: 6 dots (FIFO restart) plus the dot the
-        // WX comparator takes to see the pixel at `WX - 7` pop (it fires the
-        // dot after); a DMG WX 166 match holds nothing up
-        // (`Ppu::window_trigger_step`). A reactivation zero pixel (±1 dot,
-        // boundary-dependent) is not projected.
-        let wx = self.eff.wx;
-        if self.eff.lcdc & LCDC_WIN_ENABLE != 0
-            && self.wy_triggered
-            && (7..=166).contains(&wx)
-            && wx - 7 >= r.lx
-        {
-            let dmg_166 = !self.model.is_cgb() && wx == 166;
-            if !r.win_active && !dmg_166 {
-                proj += 7;
-            }
-        }
+        // A window start still ahead.
+        proj += self.window_flip_projection_dots();
         // Sprite-laden lines flip 3 dots before the pipe end: the 6-dot
         // object fetch (`OBJ_FETCH_DOTS`) puts the pixels a dot later than
         // the mode-0 flip the mooneye/gbmicrotest IRQ grids hold (the
         // photographs move the pixels, the IRQ grids hold the flip).
-        let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds))
-            .saturating_sub(u16::from(r.win_stalled) + u16::from(r.win_aborted));
+        // A window on the line shortens the visible flip's lead, not the
+        // interrupt's ([`Self::rise_projection`]).
+        let window = if irq { 0 } else { self.window_flip_lead_cut() };
+        let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds)).saturating_sub(window);
         (proj, lead)
     }
 
     /// A stall source engaged after the mode-0 flip already fired (a
-    /// late WY/WX/LCDC write armed a window start or sprite fetch inside
-    /// the final tile): the flip is a combinational level on hardware —
-    /// the fetcher waking back up drops STAT back to mode 3, re-blocks
-    /// OAM/VRAM and lowers the IRQ source until the projection re-fires
-    /// (gambatte window/late_wy_* and late_disable_* m3stat rows pin the
-    /// drop; an IF bit already latched stays latched, matching the
-    /// edge-pulse the hardware line produced).
+    /// late write armed a window start or sprite fetch inside the final
+    /// tile): the flip is a combinational level on hardware — the fetcher
+    /// waking back up drops STAT back to mode 3, re-blocks OAM/VRAM and
+    /// lowers the IRQ source until the projection re-fires (an IF bit
+    /// already latched stays latched, matching the edge-pulse the hardware
+    /// line produced).
     pub(super) fn m0_unflip(&mut self) {
         if self.m0_src && self.render.active {
             self.m0_src = false;
@@ -308,102 +199,28 @@ impl Ppu {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the background fetcher, one arm per fetch step"
-    )]
     pub(super) fn fetcher_step(&mut self) {
-        self.render.scx_ring_i = (self.render.scx_ring_i + 1) & 7;
-        let ri = self.render.scx_ring_i as usize;
-        self.render.scx_ring[ri] = self.eff.scx;
-        // The fetcher reads the pipeline view of LCDC (`render_lcdc`: bit 3 BG
-        // map, bit 4 tile data, bit 6 window map), which a mid-mode-3 write
-        // reaches on its landing dot. The DMG family reads it on each VRAM
-        // read's own dot. A CGB forms the address on the step's first dot
-        // (`Render::t_lcdc`).
-        if self.render.phase == FetchPhase::TileNoWait
-            && std::mem::take(&mut self.render.win_end_pending)
-        {
-            self.window_abort_render();
-        }
-        let lcdc = self.eff.render_lcdc;
-        self.render.scy_ring[ri] = self.eff.scy;
-        // CGB: each step forms its VRAM address on its first dot and reads on
-        // its second (SameBoy `GB_FETCHER_GET_TILE_T1` / `_DATA_LOWER_T1` /
-        // `_DATA_HIGH_T1`, display.c:945-1067): the map select and SCX are taken
-        // there at both speeds, SCY (`fetcher_y` afresh for every step on
-        // CGB-C) at single speed. The pipeline views land on SameBoy's write
-        // instants (`Ppu::stage_write`), so the fetch reads what SameBoy's does.
-        let t1_frame = self.model.is_cgb() && !self.ds;
-        // The line's first visible tile is fetched two dots late on our grid
-        // (see `map_scy_formed`), so its scroll comes from two dots back.
-        let first_tile = if self.render.fetch_x == 0 && !self.render.first_discard {
-            2
-        } else {
-            0
-        };
-        if t1_frame
-            && matches!(
-                self.render.phase,
-                FetchPhase::TileNoWait | FetchPhase::LoWait | FetchPhase::HiWait
-            )
-        {
-            self.render.t_scy = self.render.scy_ring[(ri + 8 - first_tile) & 7];
-        }
-        // CGB: the tile-data address is formed on the step's first dot too,
-        // area bit included. A write landing on the read dot does not move
-        // the address; it corrupts the read (`Ppu::tile_data_read`).
-        let cgb = self.model.is_cgb();
-        if cgb && matches!(self.render.phase, FetchPhase::LoWait | FetchPhase::HiWait) {
-            self.render.t_lcdc = lcdc;
-        }
-        let data_lcdc = if cgb { self.render.t_lcdc } else { lcdc };
-        if self.model.is_cgb() && self.render.phase == FetchPhase::TileNoWait {
-            self.render.t_lcdc = lcdc;
-            // Double speed takes the first tile's SCX two dots back as well;
-            // single speed reads it live (`scx_0761c0/scx_during_m3_3/_4` [Cgb]
-            // break with the lead, measured).
-            let lead = if self.ds { first_tile } else { 0 };
-            self.render.t_scx = self.render.scx_ring[(ri + 8 - lead) & 7];
-        }
-        let scy = if t1_frame {
-            self.render.t_scy
-        } else {
-            map_scy_formed(&self.render)
-        };
-        let scx = self.eff.scx;
+        self.window_fetch_begin();
+        let FetchSamples {
+            map_lcdc,
+            data_lcdc,
+            scy,
+            map_col,
+        } = self.fetch_samples();
         match self.render.phase {
             FetchPhase::TileNoWait => self.render.phase = FetchPhase::TileNo,
             FetchPhase::TileNo => {
                 // Tile number (+ attributes on CGB) from the tile map. The
                 // row is sampled from SCY here for the *map* address only;
                 // the data reads re-sample it (see `bg_tile_addr`).
-                let map_lcdc = if self.model.is_cgb() {
-                    self.render.t_lcdc
-                } else {
-                    lcdc
-                };
-                let map_scx = if self.model.is_cgb() {
-                    self.render.t_scx
-                } else {
-                    map_scx_formed(&self.render, self.obj_fetch_enabled())
-                };
-                let (map_bit, row, col) = if self.render.win_mode {
-                    (LCDC_WIN_MAP, self.win_line >> 3, self.render.fetch_x & 31)
-                } else {
+                let (map_bit, row, col) = if self.window_fetch_active() {
                     (
-                        LCDC_BG_MAP,
-                        self.ly.wrapping_add(scy) >> 3,
-                        bg_map_col(
-                            map_scx,
-                            self.render.lx,
-                            self.render.fetch_x,
-                            self.model.is_cgb(),
-                            self.render.stall == 0,
-                            self.render.hunt_done,
-                            scx & 7 != self.render.hunt_fine,
-                        ),
+                        LCDC_WIN_MAP,
+                        self.window_row() >> 3,
+                        self.render.fetch_x & 31,
                     )
+                } else {
+                    (LCDC_BG_MAP, self.ly.wrapping_add(scy) >> 3, map_col)
                 };
                 let base = if map_lcdc & map_bit != 0 {
                     0x1C00
@@ -422,14 +239,14 @@ impl Ppu {
             FetchPhase::LoWait => self.render.phase = FetchPhase::Lo,
             FetchPhase::Lo => {
                 let addr = self.bg_tile_addr(data_lcdc, scy);
-                self.render.t_lo = self.tile_data_read(addr);
+                self.render.t_lo = self.tile_data_read(addr, data_lcdc);
                 self.latch_tile_data(data_lcdc, addr);
                 self.render.phase = FetchPhase::HiWait;
             }
             FetchPhase::HiWait => self.render.phase = FetchPhase::Hi,
             FetchPhase::Hi => {
                 let addr = self.bg_tile_addr(data_lcdc, scy) + 1;
-                self.render.t_hi = self.tile_data_read(addr);
+                self.render.t_hi = self.tile_data_read(addr, data_lcdc);
                 self.latch_tile_data(data_lcdc, addr);
                 if self.render.first_discard {
                     // The first tile fetch of the line is thrown away and
@@ -473,12 +290,13 @@ impl Ppu {
     /// [Cgb] line 64, writes sampled at `p` = 130 and 146 landing on low
     /// reads: the clear gives the tile number `$55` (x 40), the set the last
     /// byte read from the $8000 area, `$00` (x 56).
-    pub(in crate::ppu) fn tile_data_read(&self, addr: usize) -> u8 {
+    /// `data_lcdc`: LCDC as the step formed its address (`FetchSamples`).
+    pub(in crate::ppu) fn tile_data_read(&self, addr: usize, data_lcdc: u8) -> u8 {
         if self.tile_sel_glitch != 1 {
             return self.vram[addr];
         }
         // The area the step formed its address in, before the change.
-        if self.render.t_lcdc & LCDC_TILE_DATA == 0 {
+        if data_lcdc & LCDC_TILE_DATA == 0 {
             self.render.sel_glitch_data
         } else if self.render.t_no < 0x80 {
             self.render.t_no
@@ -500,16 +318,14 @@ impl Ppu {
 
     /// The first push of a line waits for the pause-aware startup walk:
     /// the FIFO ships nothing before pause-aware dot 13 (pos_dot 12 is
-    /// the push dot of the bare 12-dot startup), so a prefill sprite
+    /// the push dot of the bare 12-dot startup), so an X<8 sprite
     /// stall whose free-running fetch completes early still pops pixel 0
     /// exactly `stall` dots late (the mooneye X=0 cost-10 anchor and the
     /// hblank_ly_scx grids). Mid-line pushes are never gated (pos_dot is
-    /// past 12 from the first shipped pixel on), and a window start
-    /// replaces the walk with its own 6-dot restart — its push ships at
-    /// trigger+6 even when the trigger sits inside the startup window
-    /// (m3_window_timing/m3_window_timing_wx_0: pixel 0 at dot 103).
+    /// past 12 from the first shipped pixel on), and a window fetch
+    /// replaces the walk with its own restart.
     fn push_allowed(&self) -> bool {
-        self.render.win_mode || self.render.pos_dot >= 12
+        self.window_fetch_active() || self.render.pos_dot >= 12
     }
 
     fn push_bg_row(&mut self) {
@@ -539,8 +355,8 @@ impl Ppu {
     /// `fetcher_step`).
     fn bg_tile_addr(&self, lcdc: u8, scy: u8) -> usize {
         let r = &self.render;
-        let fine = if r.win_mode {
-            self.win_line & 7
+        let fine = if self.window_fetch_active() {
+            self.window_row() & 7
         } else {
             self.ly.wrapping_add(scy) & 7
         };
@@ -561,88 +377,4 @@ impl Ppu {
         };
         bank + base + usize::from(fine) * 2
     }
-}
-
-/// BG tile-map column.
-///
-/// SameBoy `display.c` `GB_FETCHER_GET_TILE_T1` forms it as
-/// `(SCX + position_in_line + 8 - (is_cgb && !during_object_fetch)) / 8`: SCX
-/// summed with the pixel output position and divided **once**, so SCX's low
-/// bits carry into the tile index. Dividing the coarse part out first and
-/// counting tiles separately cannot express that carry, which is what the
-/// gambatte `scx_during_m3/scx_*c0` ladders measure.
-fn bg_map_col(
-    scx: u8,
-    lx: u8,
-    fetch_x: u8,
-    cgb: bool,
-    lead: bool,
-    hunted: bool,
-    fine_moved: bool,
-) -> u8 {
-    // The tile counter is exact unless the fine scroll has moved away from the
-    // value that fixed this line's discard: `lx == 0` is the pre-output band,
-    // `!lead` a running sprite stall (our BG fetcher free-runs there while the
-    // output position is frozen, where SameBoy parks its fetcher in `PUSH`).
-    if (lx == 0 && !hunted) || !lead || !fine_moved {
-        return (scx >> 3).wrapping_add(fetch_x) & 31;
-    }
-    // `lx` is the output position; the anchor is 6 because our `lx` sits at
-    // `8 * fetch_x - 6` at the tile-number read rather than a multiple of 8 —
-    // we re-fetch the discarded first tile where SameBoy pushes and pops it.
-    // The DMG blob's pipeline runs a dot behind the CGB's (6-dot OBJ fetches
-    // against the CGB's 5, mode-0 flip leading by 3 not 2), so its output
-    // position anchors one higher.
-    let anchor = if cgb { 6 } else { 7 };
-    let v = i32::from(scx) + i32::from(lx) + anchor;
-    (v.div_euclid(8) & 31) as u8
-}
-
-/// SCX as of N fetcher advances before the tile-number read, on DMG (CGB takes
-/// it on the step's first dot instead, see `fetcher_step`). `obj_fetch`: the
-/// fetcher would fetch objects ([`Ppu::obj_fetch_enabled`]).
-fn map_scx_formed(r: &Render, obj_fetch: bool) -> u8 {
-    // The BG map address is formed two fetcher steps before the VRAM access,
-    // so an SCX write inside that window cannot retarget the fetch already in
-    // flight — but not on a line that fetches sprites: an OBJ fetch stalls the
-    // BG fetcher and moves the address formation with it (gambatte
-    // `scx_during_m3_spx*`). With LCDC.1 clear a DMG selects objects but never
-    // fetches them, so the line forms its addresses like a bare one (gambatte
-    // `scx_during_m3` [dmg08]: OBJ off, and the reference unit's power-on OAM,
-    // `fexx_ffxx_dumper_dmg08.bin`, holds entry 37 at Y=14 on lines 0-5).
-    // Before the line's first pixel ships (`lx == 0`)
-    // the address forms one step earlier still (gambatte `scx_during_m3`
-    // rounds 4/5 of every `scx_03*` directory, whose first full tile must miss
-    // a write committing one dot after the CGB's cut-off).
-    let d = if r.n_sprites > 0 && obj_fetch {
-        0
-    } else if r.lx == 0 {
-        3
-    } else {
-        2
-    };
-    r.scx_ring[(usize::from(r.scx_ring_i) + 8 - d) & 7]
-}
-
-/// The SCY a DMG or double-speed BG fetch reads: live at the access, their
-/// FF42 commit already landing in the fetch's own frame (`stage_write_dots`).
-/// CGB single speed instead takes it on each step's first dot (`fetcher_step`).
-///
-/// The line's first visible tile takes two steps back: hardware fetches that
-/// tile once, where we throw the first fetch away and re-run it six dots later
-/// (`first_discard`), so its reads sit that much late on our grid.
-/// `fetch_x == 0` with the discard already spent is exactly the re-fetch; a
-/// window fetch rows off `win_line` and never reads this value.
-///
-/// It steps back at both speeds — gambatte `scy/scy_during_m3_ds_{2,3}`
-/// [cgb04c] put tile 0's cut-off between writes sampled at `p` = 87 and 89,
-/// eight dots before tile 1's (`_ds_{6,7}`: 95, 97), as in single speed
-/// (`scy_during_m3_{2,3}` and `_{4,5}`).
-fn map_scy_formed(r: &Render) -> u8 {
-    let d = if r.fetch_x == 0 && !r.first_discard {
-        2
-    } else {
-        0
-    };
-    r.scy_ring[(usize::from(r.scx_ring_i) + 8 - d) & 7]
 }

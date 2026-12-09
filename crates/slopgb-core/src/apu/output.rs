@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! APU output stage: the per-dot mix, the box-average resampler with its
@@ -43,8 +43,8 @@ impl Apu {
     /// Move the raw audio tap into `out`: one stereo sample per dot,
     /// captured in [`Self::output_cycle`] straight off the channel mixer
     /// *before* the box-average resampler and the high-pass "output
-    /// capacitor". This is the stream gambatte's testrunner inspects for
-    /// its `_outaudio` sample-equality verdicts — equality there must not
+    /// capacitor". This is the stream the gambatte harness judges for its
+    /// `_outaudio` sample-equality verdicts — equality there must not
     /// be broken by a decaying high-pass tail (false "sound") or created
     /// by the filter flattening distinct inputs (false "silence"). Capped
     /// at [`RAW_SAMPLE_CAP`]; drain right before the frame under test.
@@ -173,12 +173,7 @@ impl Apu {
     /// volume, so each recorded track is that one channel by itself. A DAC-off
     /// or frontend-muted channel reads 0, matching [`Self::mix_channel`].
     pub(super) fn channel_analog(&self, ch: usize) -> f32 {
-        let (dac, digital) = match ch {
-            0 => (self.ch1.dac, self.ch1.digital()),
-            1 => (self.ch2.dac, self.ch2.digital()),
-            2 => (self.ch3.dac, self.ch3.digital()),
-            _ => (self.ch4.dac, self.ch4.digital()),
-        };
+        let (dac, digital) = self.channel_output(ch);
         if !dac || self.mute_mask & (1 << ch) != 0 {
             return 0.0;
         }
@@ -186,15 +181,14 @@ impl Apu {
     }
 
     /// Instantaneous analog output of both terminals, each in [-1, 1].
-    /// Runs every T-cycle, hence the straight per-channel calls instead of
-    /// building per-call channel arrays.
+    /// Runs every T-cycle.
     pub(super) fn mix(&self) -> (f32, f32) {
         let mut left = 0.0f32;
         let mut right = 0.0f32;
-        self.mix_channel(self.ch1.dac, self.ch1.digital(), 0, &mut left, &mut right);
-        self.mix_channel(self.ch2.dac, self.ch2.digital(), 1, &mut left, &mut right);
-        self.mix_channel(self.ch3.dac, self.ch3.digital(), 2, &mut left, &mut right);
-        self.mix_channel(self.ch4.dac, self.ch4.digital(), 3, &mut left, &mut right);
+        for ch in 0..4 {
+            let (dac, digital) = self.channel_output(ch);
+            self.mix_channel(dac, digital, ch as u8, &mut left, &mut right);
+        }
         // NR50 master volume scales by (vol+1)/8 — it never mutes. The
         // extra /4 normalises the 4-channel sum into [-1, 1].
         let lvol = f32::from((self.nr50 >> 4) & 7) + 1.0;

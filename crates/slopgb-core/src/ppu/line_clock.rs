@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! The hardware-derived line-start timeline.
@@ -373,82 +373,6 @@ impl Ppu {
         self.enabled.then_some(if entering { 4 } else { -2 })
     }
 
-    /// A STAT write enabling the mode-0 source lands while the ending
-    /// line's HBlank still drives it: the source lasts to `p (3, 4]` of
-    /// lines 1-143, past the OAM rise at `(1, 2]`. Called on the dot whose
-    /// events follow the write.
-    ///
-    /// `m0enable/late_enable_lcdoffset1_{1,2}` [Cgb]: a write sampled at
-    /// `p = 1` (landing before dot 2's events) fires, one at `p = 5` does
-    /// not; `m0enable/late_enable_{1,2,3}`: the aligned CGB write at
-    /// `p = 2` (landing after dot 2's events) does not, the DMG one,
-    /// effective on its sample, does, and neither at `p = 6`. Line 144's
-    /// HBlank source ends on the same dot, where mode 1 begins
-    /// (`m1/ly143_late_m0enable{,_lcdoffset1}_{1,2}`).
-    ///
-    /// Double speed ends it a dot earlier, where STAT starts reading mode
-    /// 2: `m0enable/late_enable_ds_{1,2}` (sampled at `p = -1` fires, at 1
-    /// not), `late_enable_ds_lcdoffset1_{1,2}` (0 and 2).
-    pub(in crate::ppu) fn m0_source_tail(&self, stat: u8) -> bool {
-        stat & STAT_SRC_HBLANK != 0
-            && (1..=143).contains(&self.line)
-            && self.dot <= LINE_IRQ_DOT - u16::from(self.ds)
-    }
-
-    /// Double speed: a STAT write enabling the OAM source lands while line
-    /// 144's pulse still drives it, from `p (0, 1]` to the mode-1 start at
-    /// `(2, 3]`. `m1/ly143_late_m2enable_ds_{1,2}`: an enable sampled at
-    /// `p = 1` fires and one at 3 does not; `..._ds_lcdoffset1_{1,2}`: 0 and
-    /// 2. Called like [`Self::m0_source_tail`].
-    pub(in crate::ppu) fn line_144_oam_tail(&self, stat: u8) -> bool {
-        self.ds && self.line == 144 && self.dot <= LINE_IRQ_DOT && stat & STAT_SRC_OAM != 0
-    }
-
-    /// Line 144's OAM source holds the STAT line from its rise (`p (1, 2]`,
-    /// `(0, 1]` in double speed) until mode 1 starts, so with both sources
-    /// enabled the mode-1 start is not an edge. `mfi` is the mode source of
-    /// the dot being evaluated.
-    ///
-    /// - `m1/m2m1irq_ifw_{1,2,3}` (STAT=`30`, FF0F cleared at `p` = -2 / 2 /
-    ///   6): cleared after the OAM rise and before mode 1, FF0F then shows
-    ///   VBlank alone. `m2m1irq_ifw_ds_{1,2,3}` likewise.
-    /// - `m1/m1irq_m2disable_lycdisable_{1,2,3}` (LYC=143 held, STAT `70` to
-    ///   `10` at the same samples): the write that leaves the OAM source up
-    ///   through the mode-1 start gets no STAT flag, the earlier one does.
-    /// - `m1/m1irq_m2enable_lyc_{1,2,3}` (STAT `50` to `70`): the mirror
-    ///   image, and with STAT=`50` throughout the mode-1 start is an edge.
-    pub(in crate::ppu) fn line_144_oam_bridge(&self, mfi: u8) -> bool {
-        const BOTH: u8 = STAT_SRC_OAM | STAT_SRC_VBLANK;
-        self.line == 144
-            && self.dot == LINE_IRQ_DOT
-            && mfi == 1
-            && self.eng_stat & BOTH == BOTH
-            && !(self.eng_stat & STAT_SRC_LYC != 0 && self.lyc_interrupt_line)
-    }
-
-    /// Single-speed CGB, mid-line: the comparator takes a new LYC on its
-    /// next dot — every fourth, the cadence of the line's own compare at
-    /// `p (3, 4]` ([`LINE_IRQ_DOT`]) and of the window-Y compare
-    /// ([`wy_compare_dot`]) — whether the write ends a match or starts one.
-    ///
-    /// `m0enable/lycdisable_ff45{,_scx1,_scx2,_scx3}_{1,2,3}` [Cgb] write
-    /// LYC=`FF` under a held match with STAT=`48` just before the mode-0
-    /// rise at `p (255, 256] + SCX`; the rise raises the flag only if the
-    /// line fell first. A write sampled at `p = 246` (seen from 249, falls
-    /// at 252) gives a gap at SCX 0; one at 250 (seen from 253, falls at
-    /// 256) does not at SCX 0 — it falls with the rise — and does at SCX
-    /// 1, 2 and 3; one at 254 (falls at 260) at none of them.
-    ///
-    /// `lycEnable/lyc_ff45_trigger_delay_{1,2,3}` write a matching LYC with
-    /// STAT=`40` at `p = 78` of line 6 and time the handler by its FF41
-    /// read at the next line's start: `cgb04c` dispatches one M-cycle after
-    /// `dmg08` (modes 0, 2, 2 against 0, 0, 2). Seen from `p = 81`, the
-    /// match starts at 84, past the dispatch sample at 82; the DMG compare,
-    /// a dot after the write, is ahead of it.
-    pub(in crate::ppu) fn lyc_compare_waits(&self) -> bool {
-        self.model.is_cgb() && !self.ds && self.dot > LINE_IRQ_DOT && self.dot % 4 != LINE_IRQ_DOT
-    }
-
     /// FF44. It reads 0 with the LCD off and for the whole LCD-on line:
     /// line 1's LY change is 450 dots after the enabling M-cycle starts and
     /// 451 in double speed (`enable_display/frame0_ly_count{,_ds}_{1,2}`),
@@ -510,7 +434,7 @@ impl Ppu {
     /// m0stat_{1,2}`.
     fn derived_lcd_on_stat(&self) -> u8 {
         if !self.enabled {
-            return 0x80 | self.stat_en | (u8::from(self.lyc_interrupt_line) << 2);
+            return 0x80 | self.stat_en | (u8::from(self.lyc_latch()) << 2);
         }
         let mode = if self.dot < LCD_ON_MODE3_DOT || self.m3_over(0) {
             0

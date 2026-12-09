@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `ADC` and `SBC`, binary and decimal (BCD), 8- and 16-bit. Binary add/subtract

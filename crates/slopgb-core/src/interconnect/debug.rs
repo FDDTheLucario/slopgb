@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Debugger-only inherent methods on [`Interconnect`]: memory watchpoints (RM8),
@@ -38,9 +38,9 @@ impl Interconnect {
         }
         // While an OAM DMA is copying, the CPU can only reliably touch HRAM
         // (FF80-FFFE); any other access is contended with the DMA — bgb's "break
-        // on OAM DMA bad accesses". `dma_run` is Some only mid-transfer.
+        // on OAM DMA bad accesses".
         if self.exc_mask & EXC_OAM_DMA_BAD != 0
-            && self.dma_run.is_some()
+            && self.oam_dma_running()
             && !(0xFF80..=0xFFFE).contains(&addr)
         {
             self.exc_hit = Some(addr);

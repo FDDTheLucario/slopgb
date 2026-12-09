@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 # Every crate here is MIT, or dual/triple-licensed with MIT or Zlib:
-# GPL-2.0-compatible. docs/ui-state/camera.md has the audit.
+# permissive. docs/ui-state/camera.md has the audit.
 [target.'cfg(target_os = "windows")'.dependencies]
 # The version cpal and gilrs already pull in, so Windows adds no crate.
 windows = { version = "0.54", features = [

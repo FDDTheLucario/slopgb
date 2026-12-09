@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 use super::*;
@@ -6,8 +6,9 @@ use super::*;
 /// The clean-room coprocessor's built-in square-wave BRR block
 /// (`crates/slopgb-sgb-coprocessor/src/lib.rs`, `spc_firmware`): header
 /// `0x93` = shift 9, filter 0, loop + end set; eight `+7` nibbles then eight
-/// `-8` nibbles. Filter 0 / shift 9 decodes each nibble to `(nib << 9) >> 1 =
-/// nib << 8`, doubled at the end: `+7 -> 3584`, `-8 -> -4096`.
+/// `-8` nibbles. Expected PCM: eight samples of `3584` then eight of `-4096`
+/// (`nibble << shift` for filter 0, 7 << 9 and -8 << 9, fullsnes "BRR
+/// Samples"), with the loop flag reported.
 #[test]
 fn decodes_known_square_block() {
     let brr = [0x93u8, 0x77, 0x77, 0x77, 0x77, 0x88, 0x88, 0x88, 0x88];
@@ -19,8 +20,7 @@ fn decodes_known_square_block() {
 }
 
 /// A silent (all-zero) block round-trips exactly with zero error, and the
-/// encoder must pick shift 0 / filter 0 (the only combination that can
-/// reproduce silence exactly at any shift, and the cheapest).
+/// encoded header must carry shift 0 and filter 0.
 #[test]
 fn silent_block_round_trips_exactly() {
     let pcm = [0i16; 16];
@@ -34,10 +34,8 @@ fn silent_block_round_trips_exactly() {
 }
 
 /// A constant DC block (not just zero) also round-trips exactly, for a
-/// value the 4-bit-mantissa BRR format can represent exactly (a power of
-/// two — `nib=1` at some shift decodes to exactly `2^shift`). An arbitrary
-/// DC value (e.g. 1000) is NOT guaranteed exact: BRR's 16 discrete mantissa
-/// steps per shift cannot hit every integer.
+/// value (1024) that the BRR format is expected to reproduce exactly. An
+/// arbitrary DC value (e.g. 1000) is not guaranteed exact, so it is not tested.
 #[test]
 fn dc_block_round_trips_exactly() {
     let pcm = [1024i16; 16];
@@ -101,4 +99,18 @@ fn loop_point_rounds_to_block_boundary() {
 fn decode_errors_on_truncated_buffer() {
     let buf = [0x00u8; 5]; // header claims 9 bytes/block but buffer is shorter
     assert!(decode(&buf, 0).is_err());
+}
+
+/// The filter history carries from block to block, and the output is the
+/// DSP's 15-bit sample doubled: block 0 (shift 4, every nibble 7) decodes to
+/// 56 each; block 1 (filter 1, nibble 0) starts at 56 + (-56 >> 4) = 52.
+#[test]
+fn history_carries_across_blocks() {
+    let mut brr = [0x40u8, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77, 0x77].to_vec();
+    brr.extend([0x05, 0, 0, 0, 0, 0, 0, 0, 0]); // filter 1, end
+    let decoded = decode(&brr, 0).unwrap();
+    assert_eq!(decoded.pcm.len(), 32);
+    assert_eq!(decoded.pcm[15], 112);
+    assert_eq!(decoded.pcm[16], 104);
+    assert!(!decoded.loops);
 }

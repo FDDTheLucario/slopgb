@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "crossSessionInbound": "refuse",
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": {
+      "strictAllowlist": true
+    },
+    "filesystem": {
+      "denyRead": ["~/.ssh"]
+    }
+  },
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "allow": [
+      "Bash",
+      "Read(~/.cache/slopgb-evidence/**)",
+      "Read(~/.cache/slopgb-test-rom-src/**)",
+      "Read(~/.claude/projects/-home-soulcatcher-rederive-*/**)"
+    ],
+    "deny": [
+      "Read(~/personal_repos/slopgb/**)",
+      "Read(~/.cache/rederive-quarantine/**)",
+      "Read(~/.cache/sameboy-bin/**)",
+      "Read(~/.cache/sbbuild/**)",
+      "Read(~/.cache/yay/sameboy/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/libgambatte/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/common/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/scripts/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/test/testrunner.cpp)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/test/scripts/**)",
+      "Read(~/.cache/slopgb-test-rom-src/gambatte/.git/**)",
+      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/src/**)",
+      "Read(~/.cache/slopgb-test-rom-src/mooneye-gb/.git/**)",
+      "Read(//tmp/**)",
+      "Read(//var/tmp/**)",
+      "Read(~/.claude/projects/-home-soulcatcher-personal-repos-slopgb*/**)",
+      "Read(~/.claude/file-history/**)",
+      "Bash(git show *)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(git blame *)",
+      "Bash(git cat-file *)",
+      "Bash(git fetch *)",
+      "Bash(git worktree *)",
+      "WebFetch",
+      "WebSearch"
+    ]
+  }
+}

@@ -59,11 +59,9 @@ are pinned by `armed_debug_hooks_do_not_perturb_emulation` and
   (`crates/slopgb-plugin-api/CLAUDE.md`), and `crates/slopcam`, whose camera
   FFI holds the only `unsafe` blocks (`crates/slopcam/CLAUDE.md`).
 - No new deps in core; `wasmi` lives only in `crates/slopgb-plugin-host`;
-  frontend deps are listed in `crates/slopgb/CLAUDE.md`. A new dep's subtree
-  must be GPL-2.0 compatible (the project is GPL-2.0-only: no Apache-2.0-only
-  crates). `winit`, `cpal` and part of `winit`'s subtree are Apache-2.0-only:
-  pre-existing exceptions pending a licence decision
-  (`THIRD_PARTY_LICENSES.md`).
+  frontend deps are listed in `crates/slopgb/CLAUDE.md`. A new dep's licence
+  subtree must be permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode,
+  Unlicense, 0BSD): no copyleft.
 - File caps: `.rs` under 1000 lines; test-only files (`tests/`, `*_tests.rs`,
   `*_tests/`) under 2000 (`tests/source_size.rs`). Split at 800 / 1600, when the
   pre-commit hook notes it: `foo.rs` + `foo/` with a second `impl` via

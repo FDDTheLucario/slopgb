@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `interconnect_tests` — memory tests (split for file size).
@@ -86,9 +86,8 @@ fn dmg_has_no_cgb_registers() {
 
 /// CGB WRAM has its own bus: a WRAM-source transfer leaves the
 /// external bus alone, and a ROM-source transfer never puts its byte
-/// on the WRAM bus — a WRAM-region read mid-transfer goes through the
-/// conflict *redirect* (same cell here: FF46 bit 4 = 0, offset 0)
-/// rather than observing the ROM byte.
+/// on the WRAM bus: a WRAM-region read mid-transfer does not observe
+/// the ROM byte.
 #[test]
 fn cgb_wram_is_a_separate_bus() {
     let mut b = ic(Model::Cgb);
@@ -122,10 +121,10 @@ fn prohibited_area_dmg() {
 /// FEA0-FEFF on CPU CGB C (the silicon [`Model::Cgb`] pins, see
 /// ARCHITECTURE §CGB revision policy): extra OAM RAM whose low address
 /// bits 3-4 don't decode, so each of the 24 cells is mirrored 4 times
-/// across the region (Pan Docs "FEA0-FEFF range", revisions 0-D;
-/// gambatte-core memory.cpp indexes `ioamhram_[(p - 0xFE00) & 0xE7]`;
-/// pinned by gambatte oamdma_srcXXXX_busypushFEA1/FF01 cgb04c rows,
-/// whose markers written there survive a dropped mid-DMA push).
+/// across the region (Pan Docs "FEA0-FEFF range", revisions 0-D; the
+/// hwtests `fexx_ffxx_dumper_cgb.bin` dump repeats one 8-byte block through
+/// each 32-byte quarter; pinned by gambatte oamdma_srcXXXX_busypushFEA1/FF01
+/// cgb04c rows, whose markers written there survive a dropped mid-DMA push).
 #[test]
 fn prohibited_area_cgb_c_is_extra_ram_with_mirrors() {
     let mut b = ic(Model::Cgb);
@@ -141,9 +140,7 @@ fn prohibited_area_cgb_c_is_extra_ram_with_mirrors() {
     assert_eq!(b.read(0xFEA1), 0x00, "distinct cell untouched");
 }
 
-/// The extra RAM sits behind the same OAM gating as FE00-FE9F: $FF /
-/// dropped while a DMA byte is in flight (gambatte memory.cpp:
-/// `oamDmaPos_ < oam_size` guards both paths).
+/// The extra RAM during an OAM DMA transfer.
 #[test]
 fn cgb_extra_ram_blocked_during_oam_dma() {
     let mut b = ic(Model::Cgb);
@@ -158,8 +155,7 @@ fn cgb_extra_ram_blocked_during_oam_dma() {
 }
 
 /// AGB and CPU CGB E instead echo the high nibble of the low address byte
-/// twice and drop writes (Pan Docs "FEA0-FEFF range"; SameBoy `GB_read_oam` /
-/// `write_oam`, `CGB_E`/`AGB_A` cases).
+/// twice and drop writes (Pan Docs "FEA0-FEFF range").
 #[test]
 fn prohibited_area_agb_and_cgb_e_echo_high_nibble() {
     for model in [Model::Agb, Model::CgbE] {
@@ -168,6 +164,21 @@ fn prohibited_area_agb_and_cgb_e_echo_high_nibble() {
         assert_eq!(b.read(0xFEA3), 0xAA, "{model:?}");
         assert_eq!(b.read(0xFEB0), 0xBB, "{model:?}");
         assert_eq!(b.read(0xFEFF), 0xFF, "{model:?}");
+    }
+}
+
+/// While the PPU has OAM locked the area reads $FF on AGB and CPU CGB E
+/// too: Pan Docs "FEA0-FEFF range" says it "returns $FF when OAM is
+/// blocked, and otherwise the behavior depends on the hardware revision".
+#[test]
+fn prohibited_area_agb_and_cgb_e_read_ff_while_oam_blocked() {
+    for model in [Model::Agb, Model::CgbE] {
+        let mut b = ic(model);
+        b.write(0xFF40, 0x91);
+        // Mode 3 of line 1, as in `prohibited_area_dmg`.
+        ticks(&mut b, (452 + 120) / 4);
+        assert!(b.ppu.oam_read_blocked(), "{model:?}");
+        assert_eq!(b.read(0xFEA3), 0xFF, "{model:?}");
     }
 }
 

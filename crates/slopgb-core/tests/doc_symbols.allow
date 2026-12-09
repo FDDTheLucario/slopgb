@@ -4,33 +4,39 @@
 # under the reason it is external. An entry no doc uses any more fails the
 # test, so the list cannot outlive its references.
 
-# SameBoy source symbols and files (cross-check citations; the names
-# tests/provenance.rs lists as markers need no entry)
-CGB_D
-GB_CONFLICT_PALETTE_DMG
-GB_CONFLICT_STAT_CGB
-GB_display_run
-GB_random
-dma_sync
-reset_ram
+# Upstream source symbols the rederivation plans and docs/ARCHITECTURE.md name
+# on purpose (cross-check citations; no code or comment of the tree repeats them)
+bus_for_addr
+pixel_to_bits
+write_high_memory
+EventTimes
+GB_CONFLICT_DMG_LCDC
+GB_CONFLICT_SGB_LCDC
+GB_CONFLICT_WRITE_CPU
+GB_FETCHER_GET_TILE_T1
+GB_hdma_run
+GB_IO_RP
+GB_IO_SC
+GB_read_oam
+GB_serial_master_edge
+GB_sgb_load_default_data
+GB_sgb_render
+GB_sgb_write
+HdmaState
+memevent_hdma
+nontrivial_ff_write
+pal_command
+pending_cycles
+screen_buffer
+transfer_dest
 
 # gambatte source symbols
-dmgBgPaletteChange
 
 # Test-ROM names the shape rule in doc_symbols.rs does not catch
 _ds_lcdoffset1
-bgtiledata_spx09
-bgtilemap_spx09
 ch2_init_env_counter_timing
-channel_4_align
-channel_4_freq_change
-gdma_cycles_long
-gdma_cycles_short
 halt_op_dupe
 hblank_ly_scx_timing_nops
-hdma_late_disable
-hdma_late_enable
-hdma_transition_speedchange
 int_lyc_halt
 int_lyc_incs
 int_oam_halt
@@ -42,8 +48,6 @@ line_153_lyc0_int_inc_sled
 lyc8fint_m1stat
 m2irq_count
 m2stat_count
-m3_lcdc_obj_size_change_scx
-m3_scy_change2
 m3stat_count
 
 # Files and symbols inside the external ROM bundles or test-ROM sources
@@ -93,7 +97,6 @@ halt.md
 halt_ly_phase
 m0_access_edge
 m0_halt_hold
-wy2_delay
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
 # the theme loader refuses, the deleted port tooling)
@@ -111,3 +114,84 @@ camera_capture
 foo.rs
 sameboy_tester
 ssh_askpass
+
+# Names the small-items plan's docs cite
+call_a16
+ld_sp_hl
+
+# Names the snes-audio plan's docs cite
+IPL_ROM
+dsp/echo.rs
+
+# Names the sgb-hle plan's docs cite
+command_ready
+load_attribute_file
+ppu/sgb/bios.rs
+ppu/sgb/border.rs
+ppu/sgb/commands.rs
+
+# Names the ppu-pipeline plan's docs cite
+E_irq
+E_mode
+INT_HBL
+Window.md
+pixel_fifo.md
+
+# Names the vram-dma plan's docs cite
+dma_hiram_read
+gbc_dma_cont
+gdma_start
+gdma_weird
+hdma_disable_display
+hdma_disabled_display
+hdma_late_destl
+hdma_late_length
+hdma_late_wrambank
+hdma_m3halt_m1unhalt_hdma5
+hdma_vs_m0int_pc
+read_vram_dma_halt_state
+write_vram_dma_halt_state
+
+# Names the interrupts-halt-stop plan's docs cite
+EdgeKind
+W41
+Wif
+event_phase
+halt_exit_blocks_hdma
+interconnect/phase.rs
+speedchange_ly44_m3_ly
+
+# Names the sgb-hle plan's docs cite
+SgbWait
+_1_incrementing
+
+# Names the ppu-window plan's docs cite
+m3_lcdc_win_en_change_multiple
+wxA6_weoff_at_xposA6
+wxA6_wy01_weoff_ly02_weon_ly60
+
+# Names the stat-irq plan's docs cite
+an_ff0f_read_sees_a_rise_a_window_cut_lead_delays
+eager_ff0f_read_peek_passes
+eager_window_m0irq_deliver_passes
+ff0f_stat_peek
+intr_2_timing
+m0_stat_flip_reached
+stat_halt_late
+stat_m0_rise_within
+stat_update_tick
+win_aborted
+win_stalled
+
+# Names the apu plan's docs cite
+ch2_late_reset_nr52
+channel_1_align_cpu
+channel_1_delay
+channel_1_freq_change
+channel_1_restart
+channel_1_stop_div
+CH1_FREQ_UPD
+duty_delay
+late_reset_nr52
+pos6_to_pos7
+stop_restart

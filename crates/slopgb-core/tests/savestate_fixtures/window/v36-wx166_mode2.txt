@@ -1,0 +1,18 @@
+scenario=wx166_mode2 model=dmg build=v36 version=36
+steps=501169
+regs=pc 0750 sp dfe8 a 05 f 20 b 00 c 00 d 00 e d8 h 07 l 05 ime=false ds=false
+io_ff00=cf007eff020000f8ffffffffffffffe180bff3ffbfff3f00ffbf7fff9fffbfffff0000bf77f3f1ffffffffffffffffffa2925334d8c87cf78c18c96c917c54bff18a13058200ffe4d21b10a6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+ie=02
+ic_at=209895 ic_bytes=a14c56330000000000010200000000020000ff00000000000000000000000000000000000000000000000000000000000000000000ff00000000000000000000
+ppu_at=16762 ppu_bytes=0000018218000000000000000000000000ff000000000000000001000000007201f1f11305e4d21b10a60000000000a000b100b10005015e000000000060c000
+pal_at=90
+field carried request: ppu+32 = 01 sensitive=yes
+cont_steps=50000
+steps8=3461b4e96258302d
+steps64=890d965375b3b818
+steps512=fa75e40cba16e290
+frame1@982=42af7ae03f4cdbc5
+frame2@11420=42af7ae03f4cdbc5
+end50000: dots=+334876 regs=93bf347a04041fc0 wram=c9eaff9c3b10cd63 hram=8314e9413e2dc82d ie=02 log=06c8b1f4d194ef44
+end50000.frame=42af7ae03f4cdbc5
+live=same

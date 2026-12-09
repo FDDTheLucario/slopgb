@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `render_tests` — sprite tests (split for file size).
@@ -88,9 +88,9 @@ fn sprite_penalty_table() {
     assert_eq!(e(penalty(&[72, 64, 56, 48, 40, 32, 24, 16, 8, 0])), 27);
 }
 
-/// An OAM X 0 object is fetched before the fine-scroll discard: SameBoy's
-/// `x_for_object_match` reads 0 throughout the discard positions, so the
-/// object matches at the very first mode-3 slot, with the fetcher at the start
+/// An OAM X 0 object is fetched before the fine-scroll discard (age
+/// `stat-mode-sprites-dmgC-cgbBCE`), so the object matches at the very first
+/// mode-3 slot, with the fetcher at the start
 /// of its tile whatever SCX is, and the SCX&7 pixels drop afterwards. Its
 /// alignment penalty is therefore SCX-independent and the line grows by
 /// exactly SCX&7 (age stat-mode-sprites-dmgC-cgbBCE, lines 8-15). An X 1-7
@@ -531,34 +531,6 @@ fn oam_scan_consumes_entries_serially() {
     assert_eq!(p.render.sprites[1].idx, 30);
 }
 
-/// While the OAM DMA controller owns OAM, the scan's reads are
-/// disconnected from it and latch $FF — a disabled sprite (gambatte
-/// memory.cpp startOamDma: the OamReader's source switches to
-/// rdisabledRam, all $FF, until endOamDma).
-#[test]
-fn oam_scan_reads_disabled_while_dma_owns_oam() {
-    let mut p = dmg_on(0x93);
-    sprite(&mut p, 0, 18, 20, 4, 0x00);
-    sprite(&mut p, 30, 18, 40, 4, 0x00);
-    run_to(&mut p, 2, 40); // entry 0 latched, entry 30 not yet
-    p.set_oam_dma_active(true);
-    run_to(&mut p, 2, 83);
-    assert_eq!(p.render.n_sprites, 1, "entry 30's slot read $FF");
-    assert_eq!(p.render.sprites[0].idx, 0);
-    // A fully covered scan selects nothing.
-    run_to(&mut p, 3, 83);
-    assert_eq!(p.render.n_sprites, 0);
-    // Reconnect mid-scan: entries scanned after it read real OAM.
-    run_to(&mut p, 4, 40);
-    p.set_oam_dma_active(false);
-    run_to(&mut p, 4, 83);
-    assert_eq!(p.render.n_sprites, 1);
-    assert_eq!(p.render.sprites[0].idx, 30, "entry 0's slot read $FF");
-    // Fully reconnected: both select again.
-    run_to(&mut p, 5, 83);
-    assert_eq!(p.render.n_sprites, 2);
-}
-
 #[test]
 fn ten_sprite_limit_by_oam_order() {
     let mut p = dmg_on(0x93);
@@ -616,13 +588,11 @@ fn dmg_sprite_stall_shifts_palette_boundary_one_pixel() {
     assert_eq!(px(&p, 2, 149), WHITE, "px149 pops 255: committed");
 }
 
-/// Sprites with OAM X 0-7 are fetched during the 8-dot prefill walk
-/// (positions 0-7, before any pixel pops), and the fetch pauses the
-/// SCX comparator hunt: an SCX rewrite landing inside the sprite
-/// stall is seen by the *paused* comparator when it resumes, not
-/// missed (gambatte scx_during_m3 spx0/spx1).
+/// Sprites with OAM X 0-7 are fetched before any pixel pops, and an SCX
+/// rewrite landing inside that sprite stall still sets the line's discard
+/// (gambatte scx_during_m3 spx0/spx1).
 #[test]
-fn prefill_sprite_fetch_pauses_scx_hunt() {
+fn x0_sprite_stall_keeps_a_midstall_scx_write_effective() {
     // Baseline: scx=3 + one sprite at X=0 -> the SCX-independent X 0
     // stall plus a discard of 3 (`x0_sprite_penalty_ignores_fine_scroll`).
     let mut p = dmg_on(0x93);
@@ -630,21 +600,15 @@ fn prefill_sprite_fetch_pauses_scx_hunt() {
     sprite(&mut p, 0, 19, 0, 0, 0);
     let v0 = render_line(&mut p, 3);
     assert_eq!(v0, 267, "X 0 stall + discard 3, flip at end - 2");
-    // SCX rewritten from 7 to 2 during the sprite stall (the hunt frozen
-    // at position 0): the resumed hunt walks positions 1, 2 against the
-    // committed SCX=2 and matches at position 2 -> discard 2, one dot
-    // short of the baseline's 3. An unpaused hunt would have walked past
-    // index 2 before the commit, wrapped, and re-hunted through the pops.
+    // SCX rewritten from 7 to 2 during the sprite stall: the discard is 2,
+    // one dot short of the baseline's 3, not grown by 8.
     let mut p = dmg_on(0x93);
     p.write(0xFF43, 7);
     sprite(&mut p, 0, 19, 0, 0, 0);
     run_to(&mut p, 3, 88);
     mcycle_write(&mut p, 0xFF43, 2);
     let v0 = finish_line(&mut p);
-    assert_eq!(
-        v0, 266,
-        "paused hunt: X 0 stall + discard 2, flip at end - 2"
-    );
+    assert_eq!(v0, 266, "X 0 stall + discard 2, flip at end - 2");
 }
 
 #[test]
@@ -716,10 +680,14 @@ fn prefill_sprite_stall_free_runs_fetcher_with_eff_sampling() {
 /// (dots 123, 125) is 8x8 whole. `m3_lcdc_obj_size_change_scx_dmg_blob.png`,
 /// 8x16 → 8x8 at `p` = 138: the X 32 object of lines 0-15 (dots 136, 138)
 /// reads low 8x16 / high 8x8, that of lines 16-31 (dots 135, 137) 8x16 whole.
+/// The MGB and the SGB are taken to share the DMG's object fetcher: no
+/// capture separates them.
 #[test]
 fn dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does() {
-    fn shade(s: u16) -> u32 {
-        let mut p = dmg_on(0x97);
+    fn shade(model: Model, s: u16) -> u32 {
+        let mut p = Ppu::new(model);
+        p.write(0xFF48, 0xE4);
+        p.write(0xFF40, 0x97);
         set_tile_row(&mut p, 0, 2, 0, 0xFF, 0x00); // 8x8: colour 1
         set_tile_row(&mut p, 0, 3, 0, 0x00, 0xFF); // 8x16: colour 2
         sprite(&mut p, 0, 11, 24, 2, 0); // line 3 = row 8 tall, row 0 short
@@ -728,18 +696,16 @@ fn dmg_object_planes_see_lcdc2_a_dot_before_the_mixer_does() {
         finish_line(&mut p);
         px(&p, 3, 16)
     }
-    assert_eq!(shade(115), LIGHT, "reaches dot 121: both planes read 8x8");
-    assert_eq!(
-        shade(116),
-        WHITE,
-        "dot 122: low plane 8x16 (00), high plane 8x8 (00)"
-    );
-    assert_eq!(shade(117), WHITE, "dot 123: the high plane still reads 8x8");
-    assert_eq!(shade(118), DARK, "dot 124: both planes read 8x16");
+    for m in [Model::Dmg, Model::Mgb, Model::Sgb] {
+        assert_eq!(shade(m, 115), LIGHT, "{m:?} dot 121: both planes 8x8");
+        assert_eq!(shade(m, 116), WHITE, "{m:?} dot 122: low 8x16, high 8x8");
+        assert_eq!(shade(m, 117), WHITE, "{m:?} dot 123: high still 8x8");
+        assert_eq!(shade(m, 118), DARK, "{m:?} dot 124: both planes 8x16");
+    }
 }
 
 /// Objects at X >= 168 still take OAM-scan slots but never match a pixel
-/// position (SameBoy's `x_for_object_match` peaks at 167, display.c), so a
+/// position, so a
 /// line holding only such objects is a bare line: same mode-3 length and the
 /// same FF41 reads, dot for dot (wilbertpol intr_2_mode0_timing_sprites
 /// `_scx2/_scx3_nops`, ten objects at X 168).
@@ -767,4 +733,36 @@ fn offscreen_x168_objects_leave_the_line_bare() {
         };
         assert_eq!(trace(true), trace(false), "{model:?}");
     }
+}
+
+/// While an OAM DMA transfer has OAM the scan reads `$FF` for every byte, a
+/// Y no line matches: nothing is selected (Pan Docs "OAM DMA bus
+/// conflicts"; `gambatte/oamdma/late_sp*` rows). Released, the same entry
+/// is selected again.
+#[test]
+fn oam_dma_scan_cut_selects_no_object() {
+    let mut p = dmg_on(0x93);
+    sprite(&mut p, 0, 0x10, 0x10, 0, 0);
+    p.ly = 0;
+    p.set_oam_scan_cut(true);
+    p.oam_scan();
+    assert_eq!(p.render.n_sprites, 0, "cut: every entry reads $FF");
+    p.set_oam_scan_cut(false);
+    p.oam_scan();
+    assert_eq!(p.render.n_sprites, 1, "released: the entry is seen");
+}
+
+/// The MGB's frozen-transfer glitch (madness/mgb_oam_dma_halt_sprites.s) is
+/// what the scan sees during a freeze, although the transfer still has OAM.
+#[test]
+fn mgb_frozen_glitch_overrides_the_scan_cut() {
+    let mut p = mgb_on(0x93);
+    sprite(&mut p, 1, 0x98, 0x00, 0x09, 0x00); // minimal magic entry
+    p.oam[8] = 0x21;
+    p.oam[9] = 0x05;
+    p.set_oam_scan_cut(true);
+    p.set_oam_dma_freeze(Some((8, 0x18)));
+    p.ly = 40;
+    p.oam_scan();
+    assert_eq!(p.render.n_sprites, 10);
 }

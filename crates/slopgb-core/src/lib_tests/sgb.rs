@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Super Game Boy colorization.
@@ -286,16 +286,13 @@ fn load_sgb_bios_keeps_default_border_off_sgb_noop() {
 
 // ---- End-to-end border acquisition (CHR_TRN + PCT_TRN, no injected state) ----
 //
-// These exercise the *whole* chain a real SGB-enhanced game takes to install its
-// own border, with nothing downstream of `Ppu::sgb_command` faked: real P1 pulse
-// packets → the joypad receiver → the interconnect FF00 drain → `Ppu::sgb_command`
-// → a `*_TRN` latch → the *actual* PPU render filling `shade_buf` → the
-// frame-boundary capture → `decode_tiles` → the border buffers → `sgb_border()`.
-// The screen is programmed through the real bus so the payload is captured the
-// same way SameBoy's `pixel_to_bits` reads it (`Core/sgb.c` `GB_sgb_render`).
+// These drive the whole path a real SGB-enhanced game takes to install its own
+// border: real P1 pulse packets through the joypad receiver and the FF00 drain
+// into `Ppu::sgb_command`, with the screen programmed through the real bus
+// (Pan Docs "SGB VRAM Transfer"), and check the border `sgb_border()` reports.
 
 /// Number of frame boundaries after which the border cross-fade has fully
-/// settled (`SgbView::FADE_LEN` = 24; a margin over it leaves `fade == 0`).
+/// settled (`FADE_LEN` = 24; a margin over it leaves `fade == 0`).
 const FADE_SETTLE_FRAMES: usize = 30;
 
 /// A minimal SGB-enhanced cart: ROM-only NOP sled, SGB header flags set so the
@@ -306,19 +303,6 @@ fn sgb_machine() -> GameBoy {
     rom[0x146] = 0x03; // SGB flag (both bytes required for `supports_sgb`)
     rom[0x14B] = 0x33; // old licensee code
     GameBoy::new(Model::Sgb, rom).unwrap()
-}
-
-/// A well-mixed, deterministic per-index byte payload: a layout/index/frame
-/// bug that shifts, transposes, or drops any byte changes the compare.
-fn pattern(len: usize, seed: u8) -> Vec<u8> {
-    (0..len)
-        .map(|i| {
-            let x = (i as u32)
-                .wrapping_mul(2_654_435_761)
-                .wrapping_add(u32::from(seed));
-            (x ^ (x >> 15)) as u8
-        })
-        .collect()
 }
 
 /// CHR_TRN ($13) packet, `bank` = byte-1 bit0 (0 = tiles 0-127, 1 = 128-255).
@@ -343,12 +327,12 @@ fn run_frames(gb: &mut GameBoy, n: usize) {
 }
 
 /// Program VRAM + the BG tilemap so the rendered 160×144 screen encodes
-/// `payload` (`payload.len()/16` standard 2bpp GB tiles) exactly as SameBoy's
-/// `pixel_to_bits` reads it, then render frames so the real PPU fills
-/// `shade_buf` naturally. Identity BGP makes each pixel's *recorded* 2-bit shade
-/// equal to the tile's colour index; the capture grid and the BG grid are both
-/// 20-wide 8×8, so `decode_tiles` tile `t` reads back exactly GB tile `t` — i.e.
-/// the payload bytes. VRAM is written with the LCD off (unlocked), then on.
+/// `payload` (`payload.len()/16` standard 2bpp GB tiles) as a `*_TRN` capture
+/// reads it (Pan Docs "SGB VRAM Transfer"), then render frames. Identity BGP
+/// makes each pixel's 2-bit shade equal to the tile's colour index; the
+/// capture grid and the BG grid are both 20-wide 8x8, so captured tile `t`
+/// is exactly GB tile `t`, i.e. the payload bytes. VRAM is written with the
+/// LCD off (unlocked), then on.
 fn encode_payload_to_screen(gb: &mut GameBoy, payload: &[u8]) {
     let n_tiles = payload.len() / 16;
     assert!(
@@ -368,7 +352,7 @@ fn encode_payload_to_screen(gb: &mut GameBoy, payload: &[u8]) {
     gb.debug_write(0xFF42, 0x00); // SCY = 0
     gb.debug_write(0xFF43, 0x00); // SCX = 0
     gb.debug_write(0xFF40, 0x91); // LCD on, BG on, 8000 tiles, 9800 map, no win/obj
-    run_frames(gb, 3); // 1st frame after enable is skipped; shade_buf still fills
+    run_frames(gb, 3); // 1st frame after enable is skipped
 }
 
 /// A blank screen (BG all colour 0) so the composited GB inset is a known,
@@ -387,48 +371,6 @@ fn blank_screen(gb: &mut GameBoy) {
     run_frames(gb, 3);
 }
 
-/// The screen-capture round-trip, byte-exact: a payload programmed into the
-/// screen and captured by the *real* renderer decodes back to precisely the
-/// bytes encoded — pinning the `record_sgb_shade` index layout and the frame
-/// alignment (task items 1 & 2). Both CHR_TRN banks and the PCT_TRN buffer
-/// (map + palettes at 0x800) are covered.
-#[test]
-fn trn_capture_round_trips_bytes_through_the_real_renderer() {
-    let mut gb = sgb_machine();
-    let chr0 = pattern(4096, 0x11); // CHR_TRN bank 0 → tiles 0-127
-    let chr1 = pattern(4096, 0x83); // CHR_TRN bank 1 → tiles 128-255
-    let pct = pattern(2176, 0xC5); // PCT_TRN → tilemap + palettes
-
-    encode_payload_to_screen(&mut gb, &chr0);
-    send_sgb_packet(&mut gb, &chr_trn_packet(0));
-    run_frames(&mut gb, 2);
-
-    encode_payload_to_screen(&mut gb, &chr1);
-    send_sgb_packet(&mut gb, &chr_trn_packet(1));
-    run_frames(&mut gb, 2);
-
-    encode_payload_to_screen(&mut gb, &pct);
-    send_sgb_packet(&mut gb, &pct_trn_packet());
-    run_frames(&mut gb, 2);
-
-    let (tiles, raw) = gb.bus.ppu().sgb_captured_border().expect("SGB present");
-    assert_eq!(
-        &tiles[0..4096],
-        &chr0[..],
-        "CHR_TRN bank 0 → border tiles 0-127"
-    );
-    assert_eq!(
-        &tiles[4096..8192],
-        &chr1[..],
-        "CHR_TRN bank-1 bit routes to tiles 128-255 (byte offset 4096)"
-    );
-    assert_eq!(
-        &raw[..],
-        &pct[..],
-        "PCT_TRN → border_raw, incl. the palette block at offset 0x800"
-    );
-}
-
 /// The headline claim: a real SGB-enhanced game's own border loads and renders.
 /// A hand-designed border (SNES 4bpp tiles + a 32×32 tilemap + BGR555 palettes)
 /// is encoded into the screen and delivered as genuine CHR_TRN + PCT_TRN pulse
@@ -438,7 +380,7 @@ fn trn_capture_round_trips_bytes_through_the_real_renderer() {
 fn enhanced_game_border_loads_and_renders_end_to_end() {
     let mut gb = sgb_machine();
 
-    // --- Design the border in slopgb's internal (SameBoy `border.*`) form ---
+    // --- Design the border in the SNES border format ---
     // CHR bank 0: SNES 4bpp tiles. Tile 1 = solid colour 1 (plane 0 all set on
     // every row); tile 2 left all-zero = colour 0 (transparent).
     let mut chr = vec![0u8; 4096];

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Branches, jumps, calls/returns, `CBNE`/`DBNZ`.
@@ -59,18 +59,18 @@ impl Spc700 {
         self.pc = self.pull16();
     }
 
-    /// `BRK` (`0F`): push PC and PSW, jump to `[$FFDE]`, set B, clear I. The
-    /// pushed PSW holds the pre-BRK flags (B set only afterwards). (bsnes
-    /// `instructionBRK`.)
+    /// `BRK` (`0F`): push the address after the opcode (high, then low),
+    /// then PSW; B = 1, I = 0; PC = the word at `$FFDE` (fullsnes "Push
+    /// $+1,PSW,PC=[FFDE]", flags "...1.0.."). SingleStepTests `0f.json`,
+    /// 1000/1000.
     pub(super) fn brk(&mut self) {
-        let vector = self.read16(0xFFDE);
         let pc = self.pc;
         self.push16(pc);
         let p = self.psw.to_byte();
         self.push(p);
         self.psw.b = true;
         self.psw.i = false;
-        self.pc = vector;
+        self.pc = self.read16(0xFFDE);
     }
 
     /// `CBNE dp,rel` / `CBNE dp+X,rel`: branch if `[dp(+X)] != A`. No flags.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! DMG palette writes during mode 3
@@ -105,12 +105,14 @@ fn dmg_first_pixel_shows_no_bgp_blend() {
     assert_eq!(black(bgp_line(1, 0x00, 0xFF, 98)), "################");
 }
 
-/// The first-pixel latch is BGP's alone: no capture puts an object-palette
-/// bit on pixel 0, so OBP keeps the `old | new` blend there. An X 8 object
-/// holds the line eleven dots, so pixel 0 pops on dot 108: an OBP0 write
-/// sampled there blends on pixel 0.
+/// The first pixel is latched past the write of its own dot for every
+/// palette it reads: an OBP0 write whose blend falls on pixel 0 shows the
+/// written value there, as BGP does (`dmg_first_pixel_shows_no_bgp_blend`).
+/// No capture puts an object-palette bit on pixel 0; the latch is the
+/// pixel's, not one register's. An X 8 object holds the line eleven dots, so
+/// pixel 0 pops on dot 108.
 #[test]
-fn dmg_first_pixel_obp_keeps_the_blend() {
+fn dmg_first_pixel_takes_obp_past_its_dot_write() {
     let row = |start: u16| {
         let mut ppu = dmg_on(0x93);
         ppu.write(0xFF47, 0x00);
@@ -122,8 +124,13 @@ fn dmg_first_pixel_obp_keeps_the_blend() {
     };
     assert_eq!(
         row(102),
-        "#...............",
-        "sampled at 108: pixel 0 blends"
+        "................",
+        "sampled at 108: pixel 0 shows the written value"
+    );
+    assert_eq!(
+        row(101),
+        "................",
+        "sampled at 107: written before pixel 0"
     );
     assert_eq!(
         row(103),

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! ALU: arithmetic/logic primitives + the RMW, 16-bit word, `MUL`/`DIV`,
@@ -178,35 +178,44 @@ impl Spc700 {
 
     // -- 16-bit word ops (operand = a dp byte; word at dp / dp+1) ----------
 
-    /// `ADDW YA, dp`. Two 8-bit adds so `H`/`V` come from the *high* byte add
-    /// (H = carry out of bit 11), C = carry out of bit 15, N = bit 15, Z = whole
-    /// 16-bit == 0. (bsnes `algorithmADW`.)
+    /// `ADDW YA, dp` (`7A`): YA + the word at dp/dp+1, no carry in. C out of
+    /// bit 15, H out of bit 11 (fullsnes: "carry from bit11 to bit12"), V
+    /// signed overflow, N Z on 16 bits. SingleStepTests `7a.json`, 1000/1000.
     pub(super) fn op_addw(&mut self) {
         let off = self.fetch();
         let m = self.read_word_dp(off);
-        let ya = (self.y as u16) << 8 | self.a as u16;
-        self.psw.c = false;
-        let lo = self.adc8(ya as u8, m as u8);
-        let hi = self.adc8((ya >> 8) as u8, (m >> 8) as u8);
-        let r = (hi as u16) << 8 | lo as u16;
-        self.psw.z = r == 0;
-        self.a = lo;
-        self.y = hi;
+        let ya = self.ya();
+        let r = ya.wrapping_add(m);
+        self.psw.c = r < ya;
+        self.psw.h = (ya & 0xFFF) + (m & 0xFFF) > 0xFFF;
+        self.psw.v = !(ya ^ m) & (ya ^ r) & 0x8000 != 0;
+        self.set_ya(r);
     }
 
-    /// `SUBW YA, dp`. Two 8-bit subtracts; flags mirror `ADDW` (C=1 → no borrow).
-    /// (bsnes `algorithmSBW`.)
+    /// `SUBW YA, dp` (`9A`): YA - the word at dp/dp+1, no borrow in. C = no
+    /// borrow, H = no borrow out of bit 11, V signed overflow, N Z on 16 bits.
+    /// SingleStepTests `9a.json`, 1000/1000.
     pub(super) fn op_subw(&mut self) {
         let off = self.fetch();
         let m = self.read_word_dp(off);
-        let ya = (self.y as u16) << 8 | self.a as u16;
-        self.psw.c = true;
-        let lo = self.sbc8(ya as u8, m as u8);
-        let hi = self.sbc8((ya >> 8) as u8, (m >> 8) as u8);
-        let r = (hi as u16) << 8 | lo as u16;
-        self.psw.z = r == 0;
-        self.a = lo;
-        self.y = hi;
+        let ya = self.ya();
+        let r = ya.wrapping_sub(m);
+        self.psw.c = ya >= m;
+        self.psw.h = ya & 0xFFF >= m & 0xFFF;
+        self.psw.v = (ya ^ m) & (ya ^ r) & 0x8000 != 0;
+        self.set_ya(r);
+    }
+
+    /// YA as one word (Y high).
+    fn ya(&self) -> u16 {
+        u16::from_le_bytes([self.a, self.y])
+    }
+
+    /// Store a word to YA; N Z from all 16 bits.
+    fn set_ya(&mut self, w: u16) {
+        [self.a, self.y] = w.to_le_bytes();
+        self.psw.n = w & 0x8000 != 0;
+        self.psw.z = w == 0;
     }
 
     /// `CMPW YA, dp`: 16-bit compare, sets N Z C only.
@@ -266,53 +275,66 @@ impl Spc700 {
         self.set_nz(y);
     }
 
-    /// `DIV YA, X`: `A = YA / X`, `Y = YA % X`, with the S-SMP's documented
-    /// overflow quirk. `V` set when the quotient won't fit in 8 bits; `H` set
-    /// when `(Y & 15) >= (X & 15)`; N,Z from the final `A` even on overflow.
-    /// Faithful to bsnes `instructionDivide` (which reproduces the hardware's
-    /// non-restoring-divider behaviour in the overflow case). Never divides by
-    /// zero: `X == 0` routes to the `else` branch (divisor `256 - X = 256`).
+    /// `DIV YA, X` (`9E`), one divider for every input, overflow and X = 0
+    /// included, as specified in docs/rederivation/snes-audio.md "SPC700
+    /// corners", DIV, and spc700-corners.tsv row 9E (their source: fullsnes
+    /// "SPC700 Division Overflow/Result (DIV YA,X opcode)"): a 17-bit R
+    /// starts as YA and takes nine [`Self::div_step`]s; then A = R bits 0-7,
+    /// V = R bit 8, Y = R bits 9-16, N Z from A, H = (Y & $F) >= (X & $F) on
+    /// the inputs, P B I C kept. 12 cycles ([`CYCLES`]). SingleStepTests
+    /// `9e.json`, 1000/1000.
     pub(super) fn op_div(&mut self) {
-        let ya = (self.y as u16) << 8 | self.a as u16;
-        let xw = self.x as u16;
-        self.psw.v = self.y >= self.x;
-        self.psw.h = (self.y & 0x0F) >= (self.x & 0x0F);
-        if (self.y as u16) < (xw << 1) {
-            // Quotient fits: ordinary division (x != 0 here, since y < 2x ⇒ x≥1).
-            self.a = (ya / xw) as u8;
-            self.y = (ya % xw) as u8;
-        } else {
-            // Overflow case: emulate the divider's wrap. Divisor is 256 - x ≥ 1.
-            let ya = ya as i32;
-            let x = xw as i32;
-            self.a = (255 - (ya - (x << 9)) / (256 - x)) as u8;
-            self.y = (x + (ya - (x << 9)) % (256 - x)) as u8;
-        }
+        let x = self.x;
+        self.psw.h = self.y & 0xF >= x & 0xF;
+        let r = (0..9).fold(u32::from(self.ya()), |r, _| Self::div_step(r, x));
+        self.a = r as u8;
+        self.psw.v = r & 0x100 != 0;
+        self.y = (r >> 9) as u8;
         let a = self.a;
         self.set_nz(a);
     }
 
-    /// `DAA`: decimal adjust after addition. (bsnes `instructionDecimalAdjustAdd`.)
+    /// One step of `DIV`'s divider on its 17-bit register `r`, X lined up
+    /// with bits 9-16: rotate left within 17 bits (the bit leaving bit 16
+    /// comes back in at bit 0); the quotient bit, that bit XOR (bits 9-16 >=
+    /// X), replaces bit 0; when it is 1, X * $200 is subtracted modulo 2^17.
+    pub(super) fn div_step(r: u32, x: u8) -> u32 {
+        let out = (r >> 16) & 1;
+        let r = (r << 1) & 0x1_FFFE;
+        let q = out ^ u32::from(r >> 9 >= u32::from(x));
+        let r = r | q;
+        if q == 1 {
+            r.wrapping_sub(u32::from(x) << 9) & 0x1_FFFF
+        } else {
+            r
+        }
+    }
+
+    /// `DAA A` (`DF`), after a BCD addition: if C or A > $99, A += $60 and C
+    /// = 1; then if H or A's low digit > 9, A += 6. N Z from A, H kept.
+    /// SingleStepTests `df.json`, 1000/1000.
     pub(super) fn op_daa(&mut self) {
         if self.psw.c || self.a > 0x99 {
             self.a = self.a.wrapping_add(0x60);
             self.psw.c = true;
         }
-        if self.psw.h || (self.a & 0x0F) > 0x09 {
-            self.a = self.a.wrapping_add(0x06);
+        if self.psw.h || self.a & 0xF > 9 {
+            self.a = self.a.wrapping_add(6);
         }
         let a = self.a;
         self.set_nz(a);
     }
 
-    /// `DAS`: decimal adjust after subtraction. (bsnes `instructionDecimalAdjustSub`.)
+    /// `DAS A` (`BE`), after a BCD subtraction: if not C or A > $99, A -= $60
+    /// and C = 0; then if not H or A's low digit > 9, A -= 6. N Z from A, H
+    /// kept. SingleStepTests `be.json`, 1000/1000.
     pub(super) fn op_das(&mut self) {
         if !self.psw.c || self.a > 0x99 {
             self.a = self.a.wrapping_sub(0x60);
             self.psw.c = false;
         }
-        if !self.psw.h || (self.a & 0x0F) > 0x09 {
-            self.a = self.a.wrapping_sub(0x06);
+        if !self.psw.h || self.a & 0xF > 9 {
+            self.a = self.a.wrapping_sub(6);
         }
         let a = self.a;
         self.set_nz(a);

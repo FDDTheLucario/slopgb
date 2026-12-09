@@ -37,8 +37,8 @@
   `RamInit::PowerOn(PINNED_RAM_SEED)` (`tests/common/mod.rs`); twenty DMG ROMs
   that depend on OAM they never write get an OAM-only clear (gbmicrotest
   `OAM_CLEARED`, age `DMG_OAM_CLEARED`), and the gambatte suite starts
-  CGB-flagged carts on its reference unit's OBJ palette RAM
-  (`REFERENCE_OBJ_PALETTE_RAM`). `SLOPGB_RAM_SEED` re-runs at
+  CGB-flagged carts with the one OBJ palette colour its references show
+  (`SHOWN_OBJ_COLOURS`). `SLOPGB_RAM_SEED` re-runs at
   another seed: [`power-on-ram.md`](power-on-ram.md) §Seed sweep lists the
   rows that move.
 - The counts are the hardware-derived line clock's
@@ -77,7 +77,7 @@ hand.
 
 ## Unit tests & ROM availability
 
-- All subsystems implemented; 1119 core unit tests (`cargo test -p slopgb-core --lib`, 2026-12-07).
+- All subsystems implemented; 1102 core unit tests (`cargo test -p slopgb-core --lib`, 2026-12-07, after the OAM DMA rederivation).
 - Missing test ROMs skip silently unless `SLOPGB_REQUIRE_ROMS=1` (set in CI) — run `test-roms/download.sh` first.
 
 ## The age ladders — decoded

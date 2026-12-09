@@ -1,0 +1,49 @@
+image_KiB	header_0147	header_0148	logo_banks_with_full_logo_at_0104	variant	wiring	evidence
+1024	01	05	-	logo bytes and header checksum valid in each listed bank	regular	oracle probe (dmg)
+1024	01	05	00	logo bytes and header checksum valid in each listed bank	regular	oracle probe (dmg)
+1024	01	05	10	logo bytes and header checksum valid in each listed bank	regular	oracle probe (dmg)
+1024	01	05	00,10	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	20	logo bytes and header checksum valid in each listed bank	regular	oracle probe (dmg)
+1024	01	05	00,20	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	10,20	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	00,10,20	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	30	logo bytes and header checksum valid in each listed bank	regular	oracle probe (dmg)
+1024	01	05	00,30	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	10,30	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	00,10,30	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	20,30	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	00,20,30	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	10,20,30	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	00,10,20,30	logo bytes and header checksum valid in each listed bank	multicart	oracle probe (dmg)
+1024	01	05	00,10,20,30	banks 00,10,20,30; banks 10/20/30 logo byte 0104 bit0 flipped	regular	oracle probe (dmg)
+1024	01	05	00,10,20,30	banks 00,10,20,30; banks 10/20/30 logo byte 0105 bit0 flipped	regular	oracle probe (dmg)
+1024	01	05	00,10,20,30	banks 00,10,20,30; banks 10/20/30 logo byte 011B bit0 flipped	regular	oracle probe (dmg)
+1024	01	05	00,10,20,30	banks 00,10,20,30; banks 10/20/30 logo byte 011C bit0 flipped	regular	oracle probe (dmg)
+1024	01	05	00,10,20,30	banks 00,10,20,30; banks 10/20/30 logo byte 0133 bit0 flipped	regular	oracle probe (dmg)
+1024	01	05	00,10,20,30	banks 10/20/30 logo valid, header checksum 0	multicart	oracle probe (dmg)
+1024	01	05	10	logo only at bank 10	regular	oracle probe (dmg)
+512	01	04	00,10	reads 11 02 10	regular (512 KiB: BANK2 does not reach ROM)	oracle probe (dmg)
+512	01	04	00,08,10,18	reads 11 02 10	regular (512 KiB: BANK2 does not reach ROM)	oracle probe (dmg)
+2048	01	06	00,10,20,30	reads 11 22 10 20	regular	oracle probe (dmg)
+2048	01	06	00,20,40,60	reads 11 22 10 20	regular	oracle probe (dmg)
+1024	01	06	00,10,20,30	reads 01 12 00 10	multicart	oracle probe (dmg)
+1024	01	04	00,10,20,30	reads 01 12 00 10	multicart	oracle probe (dmg)
+2048	01	05	00,10,20,30	reads 11 22 10 20	regular	oracle probe (dmg)
+1024	01	05	00,10,20,30	reads 01 12 00 10	multicart	oracle probe (dmg)
+768	01	05	00,10,20	reads 11 22 10 20	regular	oracle probe (dmg)
+1040	01	05	00,10,20,30	reads 11 22 10 20	regular	oracle probe (dmg)
+1008	01	05	00,10,20,30	reads 11 22 10 20	regular	oracle probe (dmg)
+1024	02	05	00,10,20,30	header_0149=02	multicart	oracle probe (dmg)
+1024	03	05	00,10,20,30	header_0149=03	multicart	oracle probe (dmg)
+1024	03	05	00,10,20,30	header_0149=00	multicart	oracle probe (dmg)
+1024	01	05	00,10	model dmg0	multicart	oracle probe
+1024	01	05	00,10	model mgb	multicart	oracle probe
+1024	01	05	00,10	model sgb	multicart	oracle probe
+1024	01	05	00,10	model sgb2	multicart	oracle probe
+1024	01	05	00,10	model cgb	multicart	oracle probe
+1024	01	05	00,10	model cgbe	multicart	oracle probe
+1024	01	05	00,10	model agb	multicart	oracle probe
+1024	01	05	00	mooneye emulator-only/mbc1/rom_8Mb.gb	regular	ROM row (expected bank table, wiring)
+1024	01	05	all 64 banks	mooneye emulator-only/mbc1/multicart_rom_8Mb.gb (logo + header checksum in banks 1-63)	multicart	ROM row (expected bank table, wiring)
+512	01	04	00	mooneye emulator-only/mbc1/rom_4Mb.gb	regular	ROM row
+2048	01	06	00	mooneye emulator-only/mbc1/rom_16Mb.gb	regular	ROM row

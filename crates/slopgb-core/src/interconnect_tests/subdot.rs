@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `interconnect_tests` — subdot tests (split for file size).
@@ -90,75 +90,6 @@ fn debug_ff41_view_equals_the_cpu_read() {
             assert_eq!(b.debug_read(0xFF41), cpu, "{model:?} ds={ds}");
         }
     }
-}
-
-/// The eighth-grid sub-cc phase comparator (`obs_pre_edge` / `edge_eighth`)
-/// expresses each per-M-cycle event/observer timing in eighths of an M-cycle
-/// (8 eighths = 4 cc; MID = cc+2, END = cc+4), bit-exact equivalent to the
-/// plain `2 * (i + 1) > dots` half-split. Expressing it this way lets a later
-/// change give an edge its own sub-dot commit offset and a read chain its own
-/// sampling phase. This test pins that equivalence: every value agrees with
-/// the boolean half-split.
-#[test]
-fn eighth_grid_predicate_matches_half_split() {
-    assert_eq!(MID_PHASE, 4, "cc+2 observer = M-cycle midpoint (eighths)");
-    // The dot-END commit eighth of an edge firing on dot `i`; the last
-    // dot commits at 8 eighths = cc+4, the full M-cycle (tick-then-access).
-    let ss: Vec<u8> = (0..4u64).map(|i| edge_eighth(i, 4)).collect();
-    assert_eq!(ss, [2, 4, 6, 8], "single speed: dot-end eighths");
-    let ds: Vec<u8> = (0..2u64).map(|i| edge_eighth(i, 2)).collect();
-    assert_eq!(ds, [4, 8], "double speed: dot-end eighths");
-    // Bit-identical to the legacy half-split for every dot of both speeds:
-    // an observer sampling at MID precedes (is blocked by) an edge whose
-    // dot-end commit eighth exceeds MID.
-    for dots in [2u64, 4] {
-        for i in 0..dots {
-            assert_eq!(
-                obs_pre_edge(MID_PHASE, edge_eighth(i, dots)),
-                2 * (i + 1) > dots,
-                "dots={dots} i={i}"
-            );
-        }
-    }
-}
-
-/// `event_phase` generalizes `edge_eighth` over an [`EdgeKind`] so one
-/// boundary event can take its own sub-dot offset. The halt-exit mode-0 rise
-/// (`M0Rise`) and the HBlank-DMA trigger (`HdmaTrigger`) ride the dot-END
-/// commit eighth, for both speeds and every dot.
-#[test]
-fn event_phase_commits_at_the_dot_end() {
-    // The dot-clocked kinds commit at their cc's `cc_eighth` for every cc on
-    // the 1..=4 grid (there is no `i`/`dots` parameter).
-    for kind in [EdgeKind::M0Rise, EdgeKind::HdmaTrigger] {
-        for cc in 1..=4u8 {
-            assert_eq!(
-                event_phase(kind, cc, 0),
-                cc_eighth(cc),
-                "kind={kind:?} cc={cc}"
-            );
-        }
-    }
-}
-
-/// A non-zero `lead_eighths` shifts an event's commit phase by that many
-/// eighths (signed — negative pulls it earlier toward unblock, positive
-/// later), clamped to `0..=END_PHASE`. This is the per-event sub-dot offset
-/// used (e.g. the per-SCX CGB palette unblock) WITHOUT moving the whole-dot
-/// pixel pipe; `lead_eighths == 0` is the identity already pinned by
-/// `event_phase_commits_at_the_dot_end`. The clamp keeps the result a valid
-/// phase: `0` never blocks a [`MID_PHASE`] observer, `END_PHASE` blocks the
-/// whole straddle M-cycle (the stamp resets each tick, so a larger lead is
-/// indistinguishable from `END_PHASE`).
-#[test]
-fn event_phase_lead_shifts_and_clamps() {
-    // cc_eighth(4) == 8: a negative lead pulls a dot-END kind earlier.
-    assert_eq!(event_phase(EdgeKind::M0Rise, 4, 0), 8);
-    assert_eq!(event_phase(EdgeKind::M0Rise, 4, -2), 6);
-    assert_eq!(event_phase(EdgeKind::M0Rise, 4, -4), 4);
-    // Clamp below 0 (cc_eighth(1) == 2; 2 - 8 -> 0) and above END (8 + 4 -> 8).
-    assert_eq!(event_phase(EdgeKind::M0Rise, 1, -8), 0);
-    assert_eq!(event_phase(EdgeKind::M0Rise, 4, 4), END_PHASE);
 }
 
 /// The debugger's LCD-off exception asks `Ppu::derived_stat` for the mode: it

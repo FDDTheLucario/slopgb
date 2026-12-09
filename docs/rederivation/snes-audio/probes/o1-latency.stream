@@ -1,0 +1,161 @@
+# Common setup (unless a stream says otherwise): FLG $20 (unmuted, echo writes off), MVOL $7F,
+# DIR $02 (directory at $0200), entry 0 = $0300, a one-block End+Loop source; voices at
+# pitch $1000, VOL $7F, direct GAIN $7F. Volumes of $80 (-128) make L or R equal the voice's
+# 16-bit output exactly: (out * -128) >> 7 = -out, then (-out * -128) >> 7 = out.
+# kof-v0: KOFF before 20: release step already in sample 20
+stream kof-v0 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 20 5c 01
+
+# voll-v0: VOLL before 20: L changes in sample 20
+stream voll-v0 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 20 00 40
+
+# gain-v0: GAIN before 20: ENVX, OUTX and L change in sample 20
+stream gain-v0 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 2 4c 01
+reg 20 07 40
+
+# kof-v7: KOFF before 20: release step already in sample 20
+stream kof-v7 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 70 7f
+reg 0 71 7f
+reg 0 72 00
+reg 0 73 10
+reg 0 74 00
+reg 0 75 00
+reg 0 76 00
+reg 0 77 7f
+reg 2 4c 80
+reg 20 5c 80
+
+# voll-v7: VOLL before 20: L changes in sample 20
+stream voll-v7 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 70 7f
+reg 0 71 7f
+reg 0 72 00
+reg 0 73 10
+reg 0 74 00
+reg 0 75 00
+reg 0 76 00
+reg 0 77 7f
+reg 2 4c 80
+reg 20 70 40
+
+# gain-v7: GAIN before 20: ENVX, OUTX and L change in sample 20
+stream gain-v7 40
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444
+reg 0 70 7f
+reg 0 71 7f
+reg 0 72 00
+reg 0 73 10
+reg 0 74 00
+reg 0 75 00
+reg 0 76 00
+reg 0 77 7f
+reg 2 4c 80
+reg 20 77 40
+
+# pitch: pitch $1000 -> $0800 before 100: sample 100's position already advanced by $0800
+stream pitch 200
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 a3024676420eca9ace
+reg 0 00 7f
+reg 0 01 7f
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 7f
+reg 0 4c 01
+reg 100 02 00
+reg 100 03 08
+
+# esa-at-10: ESA $40 -> $50 before 10: the echo read of sample 10 uses the new page
+stream esa-at-10 20
+reg 0 6c 20
+reg 0 6d 40
+reg 0 7d 01
+reg 0 7f 7f
+reg 0 2c 80
+reg 0 3c 80
+ram 0 4000 f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4
+ram 0 5000 3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c
+reg 10 6d 50
+
+# esa-at-11: ESA $40 -> $50 before 11: the echo read of sample 11 uses the new page
+stream esa-at-11 20
+reg 0 6c 20
+reg 0 6d 40
+reg 0 7d 01
+reg 0 7f 7f
+reg 0 2c 80
+reg 0 3c 80
+ram 0 4000 f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4
+ram 0 5000 3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c
+reg 11 6d 50

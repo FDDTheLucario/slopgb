@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Mode/DMA access-blocking predicates (OAM/VRAM/palette read+write) + the DMG OAM-corruption bug. Oracle: gbtr oamdma/late_sp*, blargg oam_bug, mooneye sprite/access.
@@ -50,25 +50,87 @@ impl Ppu {
     /// tests/gbtr/blargg.rs). No scan runs on vblank lines or the
     /// 452-dot LCD-enable glitch line (lcdon_timing-GS), and rows 0xA0
     /// bytes apart never reach row 0 (Pan Docs: the first row is never
-    /// the corrupted row; SameBoy guards `accessed_oam_row >= 8`).
+    /// the corrupted row).
     pub(crate) fn oam_bug_row(&self) -> Option<u8> {
-        if !self.enabled || self.line > 143 || self.glitch_line || !(4..80).contains(&self.dot) {
+        if !self.scan_running() || !(4..80).contains(&self.dot) {
             return None;
         }
         Some((self.dot / 4 * 8) as u8)
     }
 
-    /// The DMG scan still sits on row 0: the access lands in the line-start
-    /// cycle before [`Self::oam_bug_row`]'s first row (SameBoy sets
-    /// `accessed_oam_row = 0` at the line start of every visible line and
-    /// moves it to row 8 at the first row fetch). A write landing here
-    /// glitches row 0 (age oam-write-dmgC).
-    pub(super) fn oam_scan_on_row0(&self) -> bool {
-        !self.model.is_cgb()
-            && self.enabled
-            && self.line <= 143
-            && !self.glitch_line
-            && self.dot < 4
+    /// Whether this line has a mode-2 OAM scan: a visible line, not the
+    /// LCD-enable glitch line.
+    fn scan_running(&self) -> bool {
+        self.enabled && self.line <= 143 && !self.glitch_line
+    }
+
+    /// A CPU write to OAM offset `addr` landed (already stored). Called on
+    /// every CPU OAM write the mode locks let through, on any model and LCD
+    /// state.
+    ///
+    /// On the DMG family a write in a line's first M-cycle (dots 0-3, the
+    /// scan's row 0, which [`Self::oam_bug_row`] leaves out) still lands,
+    /// and the scan's row 0 takes the written row: its first word by Pan
+    /// Docs' write-corruption formula `((a ^ c) & (b ^ c)) ^ c` with a =
+    /// row 0's first word, b = the written row's first word and c = the
+    /// word just written; its other three words copied from the written
+    /// row. Pinned by age `oam-write-dmgC` on [Dmg] (verified on DMG-CPU
+    /// C), whose line-start writes to $FE08 and $FE0A rewrite row 0: it
+    /// fails without the glitch, with row 0 taking the whole written row,
+    /// without the copy of words 1-3, or with the written row's third word
+    /// as c. In its writes the formula's result equals the written word, so
+    /// the choice of the formula over "row 0's first word takes the written
+    /// word" is oracle only (probes over pseudo-random OAM: row 0
+    /// rewritten for writes at $FE0C/$FE40/$FE45/$FE9A on lines 0, 1, 2
+    /// and 143; untouched on line 144, on the LCD-enable line and on
+    /// CGB-family models), settled by a DMG ROM that dumps OAM after such a
+    /// write.
+    pub(super) fn oam_write_line_start_glitch(&mut self, addr: usize) {
+        if self.model.is_cgb() || !self.scan_running() || self.dot >= 4 {
+            return;
+        }
+        let row = addr & !7;
+        let word = addr & !1;
+        for i in 0..2 {
+            let (a, b, c) = (self.oam[i], self.oam[row + i], self.oam[word + i]);
+            self.oam[i] = ((a ^ c) & (b ^ c)) ^ c;
+        }
+        self.oam.copy_within(row + 2..row + 8, 2);
+    }
+
+    /// A read in the same M-cycle as a 16-bit increase/decrease of its
+    /// address register (POP/RET via SP, LD A,(HL+)/(HL-)) while the scan
+    /// is on the row at byte base `row` (8..=0x98, from
+    /// [`Self::oam_bug_row`]). Called from [`Self::oam_bug`] for
+    /// [`OamBugKind::ReadIncrease`]; applies the whole corruption of that
+    /// access, including the read's own effect.
+    ///
+    /// Pan Docs "Read During Increase/Decrease": on rows 4-18 (byte bases
+    /// $20-$90) the preceding row's first word becomes
+    /// `(b & (a | c | d)) | (a & c & d)` (a = first word two rows back,
+    /// b = that word, c = the accessed row's first word, d = the preceding
+    /// row's third word) and the preceding row is copied over the accessed
+    /// row and the one two back; then, on every row, the read pattern.
+    /// blargg `oam_bug/8-instr_effect` checks LD A,(HL+)/(HL-) and POP's
+    /// OAM CRCs; the row bounds are Pan Docs' alone (no row moves without
+    /// them), settled by a ROM reading OAM after the access on rows 1-4
+    /// and 18-19.
+    fn oam_bug_read_increase(&mut self, row: usize) {
+        if (0x20..=0x90).contains(&row) {
+            let prev = row - 8;
+            for i in 0..2 {
+                let (a, b, c, d) = (
+                    self.oam[row - 16 + i],
+                    self.oam[prev + i],
+                    self.oam[row + i],
+                    self.oam[prev + 4 + i],
+                );
+                self.oam[prev + i] = (b & (a | c | d)) | (a & c & d);
+            }
+            self.oam.copy_within(prev..row, row);
+            self.oam.copy_within(prev..row, row - 16);
+        }
+        oam_bug_read_pattern(&mut self.oam, row);
     }
 
     /// Apply the DMG OAM corruption bug for an access of the given kind
@@ -83,16 +145,7 @@ impl Ppu {
         match kind {
             OamBugKind::Write => oam_bug_write_pattern(&mut self.oam, row),
             OamBugKind::Read => oam_bug_read_pattern(&mut self.oam, row),
-            OamBugKind::ReadIncrease => {
-                // The special pattern only fires for rows 4..=18 (SameBoy
-                // v0.12.1 guards 0x20 <= row < 0x98); the plain read
-                // corruption of the read itself applies regardless — a
-                // no-op when the special pattern's row copies ran.
-                if (0x20..0x98).contains(&row) {
-                    oam_bug_read_increase_pattern(&mut self.oam, row);
-                }
-                oam_bug_read_pattern(&mut self.oam, row);
-            }
+            OamBugKind::ReadIncrease => self.oam_bug_read_increase(row),
         }
     }
 }

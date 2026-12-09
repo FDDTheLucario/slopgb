@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! The write rules of `stat_write.rs`, one test per captured row set. Each
@@ -205,19 +205,23 @@ fn line_144s_compare_comes_before_its_mode_1_rise() {
 }
 
 #[test]
-fn a_dmg_lyc_write_is_seen_by_the_next_dots_compare() {
-    // m0enable/lycdisable_ff45_* [dmg08]: the match ends on the dot after
-    // the write's sample.
+fn a_dmg_lyc_write_is_taken_on_the_registers_next_dot() {
+    // m0enable/lycdisable_ff45_* [dmg08]: seen from the dot after the
+    // write's sample, taken on the next dot `2 mod 4`.
     let mut p = on(Model::Dmg);
     p.write(0xFF41, 0x40);
     run_to(&mut p, 5, 100);
     p.write(0xFF45, 5);
-    assert!(!p.lyc_interrupt_line);
-    assert_eq!(p.tick() & IF_STAT, IF_STAT);
+    assert!(!p.lyc_latch());
+    assert_eq!(p.tick() & IF_STAT, 0, "dot 101: seen, not taken");
+    assert_eq!(p.tick() & IF_STAT, IF_STAT, "dot 102: taken");
+    run_to(&mut p, 5, 104);
     p.write(0xFF45, 0xFF);
-    assert!(p.lyc_interrupt_line);
+    assert!(p.lyc_latch());
     p.tick();
-    assert!(!p.lyc_interrupt_line);
+    assert!(p.lyc_latch());
+    p.tick();
+    assert!(!p.lyc_latch());
 }
 
 #[test]
@@ -228,30 +232,14 @@ fn the_cgb_comparator_takes_a_new_lyc_every_fourth_dot() {
     run_to(&mut p, 5, 76);
     p.write(0xFF45, 5);
     run_to(&mut p, 5, 81);
-    assert!(
-        !p.lyc_interrupt_line,
-        "seen from dot 79, not taken before 82"
-    );
+    assert!(!p.lyc_latch(), "seen from dot 79, not taken before 82");
     p.tick();
-    assert!(p.lyc_interrupt_line);
+    assert!(p.lyc_latch());
     p.write(0xFF45, 0xFF);
     run_to(&mut p, 5, 85);
-    assert!(p.lyc_interrupt_line);
+    assert!(p.lyc_latch());
     p.tick();
-    assert!(!p.lyc_interrupt_line);
-}
-
-#[test]
-fn a_window_disable_counts_from_the_mode_2_reading() {
-    let mut p = on(Model::Cgb);
-    run_to(&mut p, 5, line_clock::MODE2_DOT - 1);
-    assert!(!p.scanning_or_drawing());
-    p.tick();
-    assert!(p.scanning_or_drawing());
-    run_to(&mut p, 5, 120);
-    assert!(p.scanning_or_drawing());
-    run_to(&mut p, 5, 400);
-    assert!(!p.scanning_or_drawing());
+    assert!(!p.lyc_latch());
 }
 
 #[test]
@@ -280,9 +268,9 @@ fn the_mode_1_source_lasts_into_line_0_up_to_its_oam_rise() {
         p.write(0xFF41, 0x10);
         run_to(&mut p, 153, 400);
         run_to(&mut p, 0, 1);
-        assert!(p.stat_update_line(), "{model:?}: high at (0,1)");
+        assert!(p.stat_line_high(), "{model:?}: high at (0,1)");
         p.tick();
-        assert!(!p.stat_update_line(), "{model:?}: low from (0,2)");
+        assert!(!p.stat_line_high(), "{model:?}: low from (0,2)");
     }
 }
 
@@ -293,17 +281,17 @@ fn lcd_off_drops_the_mode_sources_and_keeps_the_match_on_the_line() {
     p.write(0xFF45, 0xFF);
     p.write(0xFF41, 0x10);
     run_to(&mut p, 150, 40);
-    assert!(p.stat_update_line());
+    assert!(p.stat_line_high());
     p.write(0xFF40, 0x00);
     tick_n(&mut p, 8);
-    assert!(!p.stat_update_line());
+    assert!(!p.stat_line_high());
     // A held match: the line stays high across the LCD off
     // (lycEnable/lcdoff_lycirqen_3: no edge from STAT=40 over 40).
     for model in [Model::Dmg, Model::Cgb] {
         let mut p = off_with_match(model);
         tick_n(&mut p, 40);
-        assert!(p.stat_update_line(), "{model:?}");
-        assert!(p.lyc_interrupt_line, "{model:?}");
+        assert!(p.stat_line_high(), "{model:?}");
+        assert!(p.lyc_latch(), "{model:?}");
     }
 }
 
@@ -317,6 +305,6 @@ fn a_cgb_lyc_write_with_the_lcd_off_lands_at_once_and_compares_nothing() {
     assert_eq!(p.read(0xFF41) & 0x04, 0x04, "the stopped match is kept");
     // The enable compares the new value against LY 0, and line 7 matches.
     assert_eq!(p.write(0xFF40, 0x91), 0);
-    assert!(!p.lyc_interrupt_line);
+    assert!(!p.lyc_latch());
     assert_ne!(run_to(&mut p, 7, 8) & IF_STAT, 0);
 }

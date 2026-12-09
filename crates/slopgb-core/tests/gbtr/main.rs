@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Harness binary for the c-sp/game-boy-test-roms v7.0 collection
@@ -16,6 +16,8 @@
 #[allow(dead_code)]
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../common/par.rs"]
+mod par;
 
 mod acid;
 mod age;

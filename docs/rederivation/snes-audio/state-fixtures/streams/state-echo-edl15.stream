@@ -1,0 +1,24 @@
+# Echo at EDL 15 (ESA $80, writes on, the first 16 entries non-zero), then EDL 0 written mid-buffer: the latched length stays $7800 until the offset wraps at sample 7680.
+stream state-echo-edl15 8000
+reg 0 6c 00    # FLG: unmuted, echo writes on
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 2c 40    # EVOLL
+reg 0 3c c0    # EVOLR
+reg 0 0d 40    # EFB
+reg 0 0f 60    # FIR0
+reg 0 7f 20    # FIR7
+reg 0 4d 01    # EON V0
+reg 0 6d 80    # ESA $80: buffer $8000-$F7FF
+reg 0 7d 0f    # EDL 15
+ram 0 8000 0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc0126    # 16 non-zero entries at the start of the buffer
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003    # entry 0: two blocks, the second loops to the first
+ram 0 0300 b07654321076543210b389abcdef89abcdef
+reg 0 00 7f    # V0 VOLL
+reg 0 01 50    # V0 VOLR
+reg 0 03 10    # V0 pitch $1000
+reg 0 07 7f    # V0 GAIN direct $7F
+reg 0 4c 01    # KON V0
+reg 1000 5c 01 # KOF V0
+reg 3000 7d 00 # EDL 0 mid-buffer

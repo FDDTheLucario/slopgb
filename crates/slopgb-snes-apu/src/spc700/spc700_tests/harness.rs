@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Cycle-timing / conformance checks:
@@ -61,7 +61,7 @@ fn opcode_cycle_table_smoke() {
 
 /// SPC700 base-cycle counts transcribed *independently* from the published
 /// opcode timing table (nocash **fullsnes** "SPC700 Opcodes" / anomie's SPC700
-/// doc — the base counts bsnes and blargg's SPC_DSP also use). A second,
+/// doc — the base counts other SPC700 emulators also use). A second,
 /// hand-entered copy: since `execute()` returns `CYCLES[op]` verbatim for the
 /// unconditional opcodes, only an outside reference like this can catch a wrong
 /// `CYCLES` entry without the SingleStepTests dataset. Conditional ops list the
@@ -118,7 +118,7 @@ fn cycle_table_matches_documented_source() {
 // ---- minimal JSON parser (std-only; tailored to the SingleStepTests shape) --
 
 #[derive(Debug)]
-enum Json {
+pub(super) enum Json {
     Null,
     Num(i64),
     Str(String),
@@ -257,12 +257,12 @@ impl<'a> Parser<'a> {
     }
 }
 
-fn parse(data: &[u8]) -> Json {
+pub(super) fn parse(data: &[u8]) -> Json {
     Parser { b: data, i: 0 }.value()
 }
 
 /// Run one SingleStepTests case; `Ok` on an exact match, `Err(details)` else.
-fn run_case(t: &Json) -> Result<(), String> {
+pub(super) fn run_case(t: &Json) -> Result<(), String> {
     let init = t.get("initial");
     let fin = t.get("final");
     let cycles = t.get("cycles").arr().len();

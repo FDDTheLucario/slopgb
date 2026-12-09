@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! PPU register read/write dispatch (FF40-FF4B) + LCDC.7 enable/disable. The
@@ -72,22 +72,11 @@ impl Ppu {
         // expired into it — see `stage_write`; writes that never went
         // through the staging path land in both views here).
         //
-        // A staged mid-mode-3 render write (SCY/SCX/BGP/OBP) SURVIVES the
-        // architectural write and strobe-commits at the render frame instead of
-        // the leading edge (the io write lands at the write M-cycle's END —
-        // `GB_advance_cycles` runs the display coroutine BEFORE the write commits,
-        // memory.c / sm83_cpu.c — so the pixel pipe sees the new value only from
-        // the next dot). Collapsing it here onto the write's edge would merge the
-        // late_scx/late_disable/late_wx render-length legs SameBoy separates by
-        // whether the commit lands before/after the fine-scroll comparator's first
-        // sample (`late_scx4`). LCDC lands via the split `render_lcdc` view.
-        // The render-frame debt ([`Ppu::stage_write`]) keeps the staged commit
-        // alive past the write's own `tick_machine` (its `dots_left` exceeds the
-        // M-cycle's half-dots), so the stage is still present here and this
-        // survive-check holds, letting the debt-delayed strobe commit at the read
-        // frame instead of a redundant M-cycle-END (D+4) re-commit clobbering it.
-        // On the un-shifted DMG path (debt 0) the stage drains inside
-        // `tick_machine`, so this is false and the M-cycle-END commit still runs.
+        // A staged mid-mode-3 render write (SCY/SCX/BGP/OBP) survives the
+        // architectural write and commits when its strobe counts out
+        // ([`Ppu::stage_write`]), not at the write's own edge. LCDC lands via
+        // the split `render_lcdc` view. Where the stage has already drained
+        // (no debt) the commit here still runs.
         let staged_pending = matches!(addr, 0xFF42 | 0xFF43 | 0xFF47..=0xFF49 | 0xFF4B)
             && !self.glitch_line
             && self
@@ -110,9 +99,7 @@ impl Ppu {
                 if !self.oam_write_blocked() {
                     let i = usize::from(addr - 0xFE00);
                     self.oam[i] = value;
-                    if self.oam_scan_on_row0() {
-                        oam_bug_row0_write_pattern(&mut self.oam, i);
-                    }
+                    self.oam_write_line_start_glitch(i);
                 }
             }
             0xFF40 => self.write_lcdc(value),
@@ -121,17 +108,7 @@ impl Ppu {
             0xFF43 => self.scx = value,
             0xFF44 => {} // LY is read-only.
             0xFF4A => {
-                // The window-Y compare (`line_clock::wy_compare_dot`) sees
-                // the new WY, so a mid-line write can still trigger — or
-                // un-trigger — this line's window.
-                if self.model.is_cgb() && self.enabled {
-                    // CGB: effective two dots on (FF4A reads the old value
-                    // until then — no read can land inside).
-                    self.wy_check_in = engine::WY_LAG | line_clock::cgb_write_lag_hd(self.ds);
-                } else {
-                    // DMG: effective at once; the next compare dot sees it.
-                    self.wy = value;
-                }
+                self.window_wy_write(value);
             }
             // CGB: LYC takes effect two dots after the write's
             // sample, with no write-time trigger — the dot-clocked compare
@@ -148,16 +125,7 @@ impl Ppu {
             0xFF48 => self.obp0 = value,
             0xFF49 => self.obp1 = value,
             0xFF4B => {
-                // Latch a mid-line WX rewrite for the un-catch (see
-                // `Render::wx_write_dot`; DMG too) at the cc+0 write dot HERE, NOT
-                // in `commit_eff`: the render-VIEW `eff.wx` defers to the strobe
-                // dot (a WX survive-stage for the window activation comparator —
-                // `late_wx_ds`, m3_wx_*), while the un-catch is calibrated to the
-                // write's cc+0 dot, so its input stays here.
-                if self.render.active {
-                    self.render.wx_write_dot = self.dot;
-                }
-                self.window_wx_uncatch();
+                self.window_wx_write(value);
                 self.wx = value;
             }
             0xFF4F if self.model.is_cgb() => self.vbk = value & 1,
@@ -189,16 +157,9 @@ impl Ppu {
 
     fn write_lcdc(&mut self, value: u8) {
         let was_on = self.lcdc & LCDC_ENABLE != 0;
-        let win_on = self.lcdc & LCDC_WIN_ENABLE == 0 && value & LCDC_WIN_ENABLE != 0;
+        let old = self.lcdc;
         self.lcdc = value;
-        // Enabling the window mid-line lets the window-Y compare catch this
-        // line, like a WY write.
-        if self.model.is_cgb() && win_on && was_on {
-            // CGB: the window-Y compare sees LCDC.5 two dots
-            // on, like a WY write (`late_enable_afterVblank_{1,2,3}`: an
-            // enable at the line's dot 448 arms it, at 452 only on DMG).
-            self.wy_check_in = engine::WIN_EN_LAG | line_clock::cgb_write_lag_hd(self.ds);
-        }
+        self.window_lcdc_write(old, value);
         let now_on = value & LCDC_ENABLE != 0;
         if was_on && !now_on {
             let held = self.derived_lcd_off_match();
@@ -218,11 +179,9 @@ impl Ppu {
             self.flip_dot = 0;
             self.render_finished = true;
             self.m0_src = false;
-            self.hdma_lead = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;
-            self.render.win_active = false;
-            self.win_start_pending = false;
+            self.window_lcd_switch(false);
             let white = self.white();
             self.front.fill(white);
             self.derived_lcd_off(held);
@@ -234,9 +193,7 @@ impl Ppu {
             self.line = 0;
             self.dot = 0;
             self.ly = 0;
-            // The alignment shadow re-anchors at enable, like
-            // SameBoy's `double_speed_alignment = 0` (memory.c:1510).
-            self.sb_dsa8 = 0;
+            self.lcd_half_dots = 0;
             self.glitch_line = true;
             // Hardware keeps the panel blank for the whole first frame
             // after enabling (see `frame_skip`).
@@ -246,13 +203,9 @@ impl Ppu {
             self.flip_dot = 0;
             self.render_finished = false;
             self.m0_src = false;
-            self.hdma_lead = false;
             self.lyc_ev_m_staged = None;
             self.render.active = false;
-            self.wy_triggered = false;
-            self.wy_check_in = 0;
-            self.win_line = 0xFF;
-            self.win_start_pending = false;
+            self.window_lcd_switch(true);
             self.derived_lcd_on();
         }
     }

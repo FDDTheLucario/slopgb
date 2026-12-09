@@ -1,20 +1,16 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Speedchange / serial / timer / HDMA / engine misc pinned-behavior tests.
 
 use super::*;
 
-/// The kernel pair: both ROMs reduce to the *same* `ldh a,(FF41)`, and the
-/// cycle-exact frame separates them with no CPU-call-stack discriminator
-/// (one read instant + a decoupled `mode_for_interrupt` + the
-/// mode-2(−1)/mode-0(+1) anchor swing):
+/// The kernel pair: both ROMs reduce to the *same* `ldh a,(FF41)`, with no
+/// CPU-call-stack discriminator:
 ///   - `m2int_m3stat_1` → out3 (mode 3) — anchored off a *mode-2* STAT IRQ;
 ///   - `m0int_m3stat_2` → out0 (mode 0) — anchored off a *mode-0* STAT IRQ.
 ///
-/// The post-tick FF41 read (`Ppu::derived_stat`) + the `StatUpdate` engine +
-/// the halt-late masks separate the pair (`m2int`→3 ∧ `m0int`→0) on both
-/// models while the mooneye `intr_2_mode0_timing` timing holds.
+/// Both models, with mooneye `intr_2_mode0_timing` passing alongside.
 #[test]
 fn kernel_pair_matches_sameboy_target() {
     let Some(root) = common::gbtr_root() else {
@@ -41,19 +37,16 @@ fn kernel_pair_matches_sameboy_target() {
             // Same 16-frame protocol + OCR as `run_case`'s `Check::Hex` arm.
             let mut gb = harness::boot(&rom, model);
             run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-            check_hex_screen(gb.frame(), expect, model.is_cgb()).unwrap_or_else(|e| {
+            check_hex_screen(&rom, gb.frame(), expect).unwrap_or_else(|e| {
                 panic!("{rel} [{model:?}] expected out{expect} (flag-on): {e}")
             });
         }
     }
 }
 
-/// The IME=1 halt-entry rewind (`halt_entry_rewind_impl`).
-///
-/// SameBoy's `halt()` (sm83_cpu.c:1043-1047) does not enter HALT when
-/// `IE & IF` is already nonzero at the entry view: it clears `halted` and
-/// decrements PC, so the dispatched ISR returns *into* the HALT and it
-/// re-executes with the IF bit consumed.
+/// The IME=1 halt-entry rewind (`halt_entry_rewind_impl`): a HALT with
+/// `IE & IF` already set does not halt, and the dispatched handler returns
+/// into it.
 ///
 /// `ifandie_ei_halt_sra` exercises it: `EI; HALT` with `IE & IF` already set,
 /// so the entry view must rewind (out0A both models).
@@ -72,25 +65,19 @@ fn eager_halt_entry_rewind_passes() {
     for model in [Model::Dmg, Model::Cgb] {
         let mut gb = harness::boot(&rom, model);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), "0A", model.is_cgb())
+        check_hex_screen(&rom, gb.frame(), "0A")
             .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out0A (eager): {e}"));
     }
 }
 
-/// The halt-entry `t0+4` VALUE peek (`Ppu::stat_m0_rise_within`).
-///
-/// SameBoy's `halt()` samples `IE & IF` *after* the prefetch `cycle_read` walked
-/// the machine through the HALT fetch M-cycle (t0+4), so a mode-0 STAT rise
-/// landing inside the fetch must arm the rewind. Reconstructing the rise's
-/// VALUE at t0+4 rather than advancing the clock keeps machine time honest
-/// (advancing would tick the timers 4 T early and break the TIMA-counted
-/// `int_hblank_halt` rows). DMG-scoped: see the note in `halt_entry_impl` on
-/// the CGB `_3b` skip-path.
+/// A mode-0 STAT rise landing inside HALT's own fetch M-cycle must arm the
+/// halt-entry decision (DMG; the TIMA-counted `int_hblank_halt` rows pin that
+/// the clock is not advanced to see it).
 #[test]
-fn eager_halt_entry_m0_peek_passes_dmg() {
+fn eager_halt_entry_m0_rise_passes_dmg() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_halt_entry_m0_peek",
+            "eager_halt_entry_m0_rise",
             "game-boy-test-roms collection not present",
         );
         return;
@@ -126,7 +113,7 @@ fn eager_halt_entry_m0_peek_passes_dmg() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }
@@ -175,23 +162,19 @@ fn eager_ds_mode3_entry_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager): {e}"));
     }
 }
 
-/// The FF0F read-frame peek (`interconnect/bus.rs`, read-frame slice).
-///
-/// The CGB LYC/STAT engine rise lands beyond the cc+0 FF0F read, so the raw
-/// `intf` misses the deterministically-imminent bit; the read ORs in
-/// `Ppu::ff0f_stat_peek()` — the same VALUE-at-cc+4
-/// shape as the halt-entry peek. Covers the CGB LYC/STAT rows plus their DMG
-/// legs.
+/// FF0F reads on the instant of a STAT rise (a plain read of IF as the
+/// M-cycle's dots left it, `docs/rederivation/stat-irq.md`): the CGB LYC/STAT
+/// rows plus their DMG legs.
 #[test]
-fn eager_ff0f_read_peek_passes() {
+fn eager_ff0f_read_passes() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_ff0f_read_peek",
+            "eager_ff0f_read",
             "game-boy-test-roms collection not present",
         );
         return;
@@ -234,16 +217,16 @@ fn eager_ff0f_read_peek_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, model);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, model.is_cgb())
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out{expect} (eager): {e}"));
     }
 }
 
 /// A DMG bare line whose SCX is rewritten mid-mode-3 is as long as the fine
-/// scroll its comparator resolved. `scx_m3_extend_1` writes SCX=5 with
-/// `hunt_fine == 5`, so its length is legitimate and the read must still see
+/// scroll the line resolved. `scx_m3_extend_1` writes SCX=5 with
+/// the lock at 5, so its length is legitimate and the read must still see
 /// mode 3 one M-cycle before its `_2` sibling sees mode 0; `late_scx4_2` has
-/// the hunt at 0 against `eff.scx & 7 == 4` and is pinned here alongside it.
+/// a locked fine scroll of 0 against `eff.scx & 7 == 4` and is pinned here alongside it.
 #[test]
 fn eager_dmg_scx_m3_extend_bare_exit_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -275,7 +258,7 @@ fn eager_dmg_scx_m3_extend_bare_exit_passes() {
             "0",
             Model::Cgb,
         ),
-        // The siblings the back-out exists for — hunt_fine 0 vs eff.scx&7 4.
+        // The siblings the back-out exists for — lock at 0 vs eff.scx&7 4.
         (
             "gambatte/m2int_m3stat/scx/late_scx4_1_dmg08_cgb04c_out3.gbc",
             "3",
@@ -291,18 +274,17 @@ fn eager_dmg_scx_m3_extend_bare_exit_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, model);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, model.is_cgb())
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out{expect}: {e}"));
     }
 }
 
-/// The mid-mode-3 SCX BG map column: the DMG pre-output fetch lead
-/// (`map_scx_formed`) and the never-matched-hunt column holdback
-/// (`render.rs`, at `prefill_pos == 8`).
+/// The mid-mode-3 SCX BG map column: the DMG pre-output fetch lead and
+/// the column holdback when the fine scroll never locks on the written value.
 ///
 /// `scx_0363c0/_4` pins the lead — its first full tile must miss a write that
 /// commits one dot after the CGB cut-off. `scx_0360c0/_2` and `scx_0761c0/_4`
-/// pin the holdback: when an SCX write moves `SCX & 7` behind the comparator,
+/// pin the holdback: when an SCX write moves `SCX & 7` behind the discard already taken,
 /// the whole first tile is dropped and must not advance the map counter.
 /// The two double-speed rows pin the speed gate from both sides:
 /// `scx_0360c0/_ds_3` requires the holdback on lines >= 1, and
@@ -382,8 +364,7 @@ fn eager_scx_during_m3_map_column_passes() {
         ),
         (
             // A double-speed SCX write landing ON the fine-scroll comparator
-            // lock takes the POST-lock commit debt (`stage_write_dots`
-            // `dot >= hunt_match_dot`): raw dot 92 == the lock, and its
+            // lock takes the POST-lock commit debt (`stage_write_dots`): raw dot 92 == the lock, and its
             // dot-98 first-tile read must see it. With `>` it commits a dot
             // late and the tile lands on an odd column.
             "gambatte/scx_during_m3/scx_0360c0/scx_during_m3_ds_6.gbc",
@@ -411,7 +392,7 @@ fn eager_scx_during_m3_map_column_passes() {
     }
 }
 
-/// The mid-mode-3 SCY read frame (`map_scy_formed`): the CGB fetch forms the
+/// The mid-mode-3 SCY read frame: the CGB fetch forms the
 /// map row two fetcher steps early (one on a sprite-selected line), the DMG
 /// samples live, and the line's first visible tile takes two further steps on
 /// both models (our discarded-then-re-fetched first tile).
@@ -468,8 +449,8 @@ fn eager_scy_during_m3_read_frame_passes() {
 
 /// The dispatch's IF sample position (`cpu/execute.rs` `dispatch_interrupt`).
 ///
-/// SameBoy latches IE right after the PC-high push but reads IF only after the
-/// PC-low push (sm83_cpu.c, the interrupt block), so a source raising its flag
+/// IE is latched right after the PC-high push but IF is read only after the
+/// PC-low push, so a source raising its flag
 /// inside the low-push M-cycle still wins the vector, and a low push landing on
 /// FF0F itself supplies the value the acknowledge then clears a bit out of.
 ///
@@ -511,7 +492,7 @@ fn eager_dispatch_samples_if_after_the_low_push() {
         for model in [Model::Dmg, Model::Cgb] {
             let mut gb = harness::boot(&rom, model);
             run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-            check_hex_screen(gb.frame(), expect, model.is_cgb())
+            check_hex_screen(&rom, gb.frame(), expect)
                 .unwrap_or_else(|e| panic!("{rel} [{model:?}] expected out{expect}: {e}"));
         }
     }
@@ -519,10 +500,9 @@ fn eager_dispatch_samples_if_after_the_low_push() {
 
 /// The dispatch's VRAM-DMA hold (`Bus::set_dispatching`).
 ///
-/// SameBoy calls `GB_hdma_run` only from `GB_cpu_run`'s run branch, after an
-/// opcode fetch — never inside the interrupt-dispatch branch — so an HBlank
-/// block flagged while the dispatch is pushing PC waits for the handler's first
-/// opcode fetch and copies the *pushed* bytes.
+/// A block is served after an opcode fetch, never inside the interrupt
+/// dispatch, so an HBlank block flagged while the dispatch is pushing PC
+/// waits for the handler's first opcode fetch and copies the *pushed* bytes.
 ///
 /// The `late_hdma_vs_{ei,ie,tima}` kernels point HDMA1/2 at the stack slot the
 /// dispatch pushes into: `_scx1_1` prints the pushed 0x102E instead of the
@@ -551,7 +531,7 @@ fn eager_dispatch_holds_the_vram_dma_block() {
         let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect}: {e}"));
     }
 }

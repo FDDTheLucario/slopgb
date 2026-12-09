@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Memory-map routing: WRAM/echo/HRAM indexing, prohibited area, OAM-bug trigger, the untimed read_no_tick/write_no_tick + IO register read/write dispatch. Oracle: full mooneye + gbtr matrix.
@@ -56,7 +56,9 @@ impl Interconnect {
 
     /// WRAM read for a CPU or DMA access: the DMG-family WRAM chip sits on
     /// the cartridge bus, so its reads drive it; CGB/AGB WRAM is on the SoC's
-    /// own bus (SameBoy `bus_for_addr`).
+    /// own bus (the CGB schematic wires the work RAM to the SoC, not to the
+    /// cartridge connector), so the cartridge bus keeps its last value. The
+    /// `gambatte/oamdma` rows with a WRAM DMA source on CGB see it.
     pub(super) fn read_wram_bus(&mut self, addr: u16) -> u8 {
         let value = self.wram[self.wram_index(addr)];
         if self.model.is_cgb() {
@@ -72,35 +74,28 @@ impl Interconnect {
     /// `addr` is the bus value: the access address for reads/writes, the
     /// 16-bit inc/dec unit's register value for internal cycles
     /// ([`Bus::tick_addr`]). The whole page triggers, including the
-    /// FEA0-FEFF prohibited area (SameBoy keys on `addr < 0xFF00`; blargg
+    /// FEA0-FEFF prohibited area (blargg
     /// oam_bug/8-instr_effect pops from $FEF0). Suppressed
     ///
     /// * on CGB/AGB — the bug is DMG-family-only,
     /// * while the core clock is gated off — the halted CPU performs no
     ///   bus accesses on hardware, keeping the discarded halt prefetch
     ///   (see `cpu::execute::step`) phantom-free, and
-    /// * while the OAM DMA engine owns OAM — the interplay is untested on
-    ///   hardware (SameBoy carries the same Todo), so the conservative
-    ///   gate wins; `dma_conflict` is `Some` exactly in the M-cycles a
-    ///   DMA byte copies.
+    /// * while the OAM DMA takes the access ([`Self::oam_dma_claims`]) —
+    ///   the scan does not touch OAM then: on the DMG-CPU-B die trace
+    ///   (furrtek, DMG-CPU-Inside "OAM" page) ACYL, which enables the
+    ///   scan's OAM address and its share of the OAM clock, is BESU AND NOT
+    ///   DMA_RUN, so a CPU address in $FExx meets no scan access. No row
+    ///   runs the bug during a transfer.
     pub(super) fn maybe_oam_bug(&mut self, addr: u16, kind: OamBugKind) {
         if !(0xFE00..=0xFEFF).contains(&addr)
             || self.model.is_cgb()
             || self.cpu_halted
-            || self.dma_conflict.is_some()
+            || self.oam_dma_claims(addr)
         {
             return;
         }
         self.ppu.oam_bug(kind);
-    }
-
-    /// Cell of [`Self::extra_oam`] a FEA0-FEFF access decodes to: bits 3-4
-    /// of the low address byte are ignored (gambatte-core memory.cpp masks
-    /// the OAM-relative offset with $E7), leaving 24 cells — offsets
-    /// $A0-$A7/$C0-$C7/$E0-$E7 — each mirrored 4 times.
-    pub(super) fn extra_oam_index(addr: u16) -> usize {
-        let masked = usize::from(addr & 0xE7);
-        (masked >> 5) * 8 + (masked & 7) - 40
     }
 
     /// FEA0-FEFF "prohibited" reads (Pan Docs "FEA0-FEFF range").
@@ -110,20 +105,20 @@ impl Interconnect {
     ///   [`Self::maybe_oam_bug`]).
     /// * CPU CGB C ([`Model::Cgb`], ARCHITECTURE §CGB revision policy):
     ///   extra OAM RAM behind the same lockout as OAM proper
-    ///   ([`Self::extra_oam`]; gambatte oamdma busypushFEA1/FF01 rows).
+    ///   ([`Self::cgb_extra_oam_read`]).
     /// * AGB and CPU CGB E ([`Model::CgbE`]): the high nibble of the low
-    ///   address byte twice (SameBoy `GB_read_oam`, `CGB_E`/`AGB_A` case).
+    ///   address byte twice (Pan Docs "FEA0-FEFF range", by revision;
+    ///   `docs/rederivation/small-items/fexx-reads.tsv`).
+    ///
+    /// On the CGB family the area reads $FF while the PPU has OAM locked,
+    /// the "returns $FF when OAM is blocked" that Pan Docs states for
+    /// every revision. The CPU CGB C extra RAM is pinned by gambatte
+    /// `oamdma_src*_busypush{FEA1,FF01}` cgb04c; no row reads the area on
+    /// AGB or CPU CGB E.
     fn prohibited_read(&self, addr: u16) -> u8 {
         match self.model {
-            Model::Cgb => {
-                // The CGB FEA0-FEFF extra OAM RAM mirrors OAM read
-                // blocking.
-                if self.ppu.oam_read_blocked() {
-                    0xFF
-                } else {
-                    self.extra_oam[Self::extra_oam_index(addr)]
-                }
-            }
+            Model::Cgb | Model::CgbE | Model::Agb if self.ppu.oam_read_blocked() => 0xFF,
+            Model::Cgb => self.cgb_extra_oam_read(addr),
             Model::CgbE | Model::Agb => {
                 let lo = addr as u8;
                 (lo & 0xF0) | (lo >> 4)
@@ -134,40 +129,16 @@ impl Interconnect {
     }
 
     /// Write counterpart of [`Self::prohibited_read`]: only the CGB-C
-    /// extra OAM RAM is writable, under the same gating as OAM proper
-    /// (dropped while the PPU scans or a DMA byte is in flight; the
-    /// in-flight gate is gambatte memory.cpp's `oamDmaPos_ < oam_size`).
+    /// extra OAM RAM is writable, dropped while the PPU has OAM locked.
     fn prohibited_write(&mut self, addr: u16, value: u8) {
-        if self.model == Model::Cgb && self.dma_conflict.is_none() && !self.ppu.oam_write_blocked()
-        {
-            self.extra_oam[Self::extra_oam_index(addr)] = value;
+        if self.model == Model::Cgb && !self.ppu.oam_write_blocked() {
+            self.cgb_extra_oam_write(addr, value);
         }
     }
 
     pub(super) fn read_no_tick(&mut self, addr: u16) -> u8 {
-        if let Some(c) = self.dma_conflict {
-            // OAM (and the prohibited area behind it) reads $FF while a DMA
-            // byte is in flight (gbctr OAM DMA).
-            if (0xFE00..=0xFEFF).contains(&addr) {
-                return 0xFF;
-            }
-            // Reads on conflicting pages see the DMA engine's bus, except
-            // the CGB WRAM-region redirect (gambatte-core memory.cpp
-            // nontrivial_read's OAM-DMA conflict block).
-            if self.in_dma_conflict_area(c.kind, addr) {
-                if self.model.is_cgb() && c.kind != DmaSrcKind::Wram && addr >= 0xC000 {
-                    return self.wram[self.dma_redirect_wram_index(&c, addr)];
-                }
-                if self.model.is_cgb() && c.kind == DmaSrcKind::Vram {
-                    // CGB quirk: the conflicted read also clears the
-                    // in-flight OAM byte (gambatte memory.cpp:
-                    // `ioamhram_[oamDmaPos_] = 0` after a vram-source
-                    // conflict read) — replacing the cycle's pending
-                    // byte, like a derailed write.
-                    self.dma_pending_oam = Some((c.idx, 0));
-                }
-                return c.byte;
-            }
+        if self.oam_dma_claims(addr) {
+            return self.oam_dma_cpu_read(addr);
         }
         match addr {
             // Boot ROM overlays the low cart region while mapped (opt-in);
@@ -192,38 +163,8 @@ impl Interconnect {
     }
 
     pub(super) fn write_no_tick(&mut self, addr: u16, value: u8) {
-        // A CPU write on a conflicting page derails: the addressed memory
-        // (including MBC registers) never sees it. On DMG the byte lands
-        // in the in-flight OAM slot — wire-ANDed with the DMA byte for
-        // WRAM sources, as-is otherwise; CGB additionally zeroes the data
-        // for VRAM sources and redirects WRAM-region writes to WRAM
-        // instead of OAM (gambatte-core memory.cpp nontrivial_write's
-        // OAM-DMA conflict block; pinned by the gambatte
-        // oamdma_srcXXXX_busypush/busypop matrix).
-        if let Some(c) = self.dma_conflict
-            && self.in_dma_conflict_area(c.kind, addr)
-        {
-            // The derailed byte rides the transfer's own OAM write
-            // slot, so it replaces the cycle's pending byte and lands
-            // at the same end-of-cycle commit point
-            // ([`Self::oam_dma_commit_pending`]).
-            if self.model.is_cgb() {
-                if addr < 0xC000 {
-                    let byte = if c.kind == DmaSrcKind::Vram { 0 } else { value };
-                    self.dma_pending_oam = Some((c.idx, byte));
-                } else if c.kind != DmaSrcKind::Wram {
-                    let i = self.dma_redirect_wram_index(&c, addr);
-                    self.wram[i] = value;
-                }
-                // WRAM source + WRAM region: the write is swallowed.
-            } else {
-                let byte = if c.kind == DmaSrcKind::Wram {
-                    c.byte & value
-                } else {
-                    value
-                };
-                self.dma_pending_oam = Some((c.idx, byte));
-            }
+        if self.oam_dma_claims(addr) {
+            self.oam_dma_cpu_write(addr, value);
             return;
         }
         match addr {
@@ -234,12 +175,7 @@ impl Interconnect {
                 let i = self.wram_index(addr);
                 self.wram[i] = value;
             }
-            0xFE00..=0xFE9F => {
-                // CPU OAM writes are dropped while DMA owns OAM.
-                if self.dma_conflict.is_none() {
-                    self.intf |= self.ppu.write(addr, value) & IF_MASK;
-                }
-            }
+            0xFE00..=0xFE9F => self.intf |= self.ppu.write(addr, value) & IF_MASK,
             0xFEA0..=0xFEFF => self.prohibited_write(addr, value),
             0xFF00..=0xFF7F => self.io_write(addr, value),
             0xFF80..=0xFFFE => self.hram[usize::from(addr - 0xFF80)] = value,
@@ -340,13 +276,11 @@ impl Interconnect {
             }
             // VBK reads $FE|bank on CGB even in DMG mode (boot_hwio-C).
             0xFF4F => self.ppu.read(addr),
-            // FF55 reads the live register verbatim: remaining blocks - 1
-            // while a HBlank transfer runs, bit 7 set when none is
-            // registered (gambatte ioamhram_[0x155]).
-            0xFF55 if self.cgb_mode => self.hdma5,
-            // RP: bits 2-5 unimplemented (1, except bit 4 on CPU CGB E —
-            // SameBoy memory.c GB_IO_RP `model != CGB_E`), bit 1 = received
-            // signal, active low — no peer, so never receiving.
+            0xFF55 if self.cgb_mode => self.vram_dma_read_ff55(),
+            // RP: bits 2-5 unimplemented (1, except bit 4, which reads 0 on
+            // CPU CGB E), bit 1 = received signal, active low — no peer, so
+            // never receiving. The bit 4 revision split is oracle-only: no
+            // test ROM reads it (`docs/rederivation/small-items.md`).
             0xFF56 if self.cgb_mode => {
                 let unused = if self.model == Model::CgbE {
                     0x2C
@@ -386,11 +320,11 @@ impl Interconnect {
                     // reset pulse. Gated (inert unless armed) — golden-safe.
                     self.sgb_transfer_exception();
                 }
-                // On SGB the ICD2 snoops the P1 write; a completed
-                // presentation command (palettes / attributes / mask) is
-                // forwarded to the PPU here. `None` unless the joypad is an
-                // SGB receiver, and `Ppu::sgb_command` is a no-op off SGB
-                // models — so this is inert on every DMG/CGB path.
+                // On SGB the ICD2 snoops the P1 write; a completed command
+                // for the presentation layer is forwarded to the PPU here.
+                // `None` unless the joypad is an SGB receiver, and
+                // `Ppu::sgb_command` is a no-op off SGB models — so this is
+                // inert on every DMG/CGB path.
                 if let Some(cmd) = self.joypad.take_sgb_command() {
                     self.ppu.sgb_command(&cmd);
                 }
@@ -408,8 +342,8 @@ impl Interconnect {
                     // start83_late_div_write_*).
                     let iff = self.serial.div_write(self.timer.div_counter());
                     self.intf |= iff & IF_MASK;
-                    // Same for the frame sequencer: the reset's DIV-APU
-                    // falling edge lands in this cycle (`Apu::div_write`).
+                    // Same for the APU: it is told of the reset in this
+                    // cycle (`Apu::div_write`).
                     self.apu.div_write(self.double_speed);
                 }
                 self.timer.write(addr, value)
@@ -418,20 +352,7 @@ impl Interconnect {
             0xFF10..=0xFF3F => self.apu.write(addr, value),
             0xFF46 => {
                 self.dma_reg = value;
-                let src = u16::from(value) << 8;
-                // A rewrite mid-flight retargets the running transfer
-                // immediately: the handover copies before the new
-                // transfer's byte 0 read the NEW source at the old
-                // indices, and conflict like it (gambatte-core memory.cpp
-                // FF46 handler updates ioamhram_[0x146] and re-runs
-                // oamDmaInitSetup before the next copy; pinned by gambatte
-                // oamdma_src8000_srcchange0000_busyread0000_1/2 — mooneye
-                // oam_dma_restart restarts with the same page and cannot
-                // discriminate).
-                if let Some(run) = &mut self.dma_run {
-                    run.src = src;
-                }
-                self.dma_start = Some(OamDmaStart { src, delay: 1 });
+                self.oam_dma_ff46_write(value);
             }
             // PPU register writes can raise the STAT line in this very
             // cycle (stat_lyc_onoff round 4): `Ppu::write` returns the IF
@@ -440,49 +361,12 @@ impl Interconnect {
                 let was_on = self.ppu.lcd_enabled();
                 self.intf |= self.ppu.write(addr, value) & IF_MASK;
                 let now_on = self.ppu.lcd_enabled();
-                if was_on && !now_on && self.hdma_mode == HdmaMode::ArmedLcdOn {
-                    // Display disabled while HBlank DMA is armed: the
-                    // arming dies with the LCD — FF55 keeps reading
-                    // "active" but no further block ever copies until
-                    // FF55 is rewritten (gambatte video.cpp lcdcChange:
-                    // the disable branch sets every memevent, including
-                    // memevent_hdma, to disabled_time).
-                    self.hdma_mode = HdmaMode::Disabled;
-                    self.vram_dma_req = Some(VramDmaReq::Hblank);
-                } else if !was_on && now_on && self.hdma_mode == HdmaMode::ArmedLcdOff {
-                    // HBlank DMA armed while the LCD was off resumes at
-                    // the new frame's mode-0 entries (gambatte
-                    // lcdcChange enable branch: `if (hdmaIsEnabled())
-                    // setm<memevent_hdma>(predictedNextM0Time())`).
-                    self.hdma_mode = HdmaMode::ArmedLcdOn;
-                }
+                self.vram_dma_lcd_change(was_on, now_on);
             }
             0xFF41..=0xFF45 | 0xFF47..=0xFF4B => self.intf |= self.ppu.write(addr, value) & IF_MASK,
             0xFF4D if self.cgb_mode => self.key1_armed = value & 1 != 0,
             0xFF4F if self.cgb_mode => self.intf |= self.ppu.write(addr, value) & IF_MASK,
-            // FF51-FF54 are the *live* DMA address counters, not start
-            // latches: `hdma_src`/`hdma_dst` advance as blocks copy, and a
-            // register write merges into the current counter value
-            // (gambatte memory.cpp cases 0x51-0x54; SameBoy GB_IO_HDMA1-4
-            // agree). The high-byte writes keep the counter's full low
-            // byte and apply no destination mask — the dest counter is a
-            // full 16-bit register, masked only at the VRAM write
-            // (`hdma_partial_src_rewrite_blends_live_counter`,
-            // `gdma_continues_from_incremented_addresses`,
-            // `gdma_terminates_at_dest_0x10000_crossing`).
-            0xFF51 if self.cgb_mode => {
-                self.hdma_src = (self.hdma_src & 0x00FF) | (u16::from(value) << 8)
-            }
-            0xFF52 if self.cgb_mode => {
-                self.hdma_src = (self.hdma_src & 0xFF00) | u16::from(value & 0xF0)
-            }
-            0xFF53 if self.cgb_mode => {
-                self.hdma_dst = (self.hdma_dst & 0x00FF) | (u16::from(value) << 8)
-            }
-            0xFF54 if self.cgb_mode => {
-                self.hdma_dst = (self.hdma_dst & 0xFF00) | u16::from(value & 0xF0)
-            }
-            0xFF55 if self.cgb_mode => self.hdma5_write(value),
+            0xFF51..=0xFF55 if self.cgb_mode => self.vram_dma_write(addr, value),
             0xFF56 if self.cgb_mode => self.rp = value & 0xC1,
             0xFF68 | 0xFF6A => self.intf |= self.ppu.write(addr, value) & IF_MASK,
             0xFF69 | 0xFF6B if self.cgb_mode => self.intf |= self.ppu.write(addr, value) & IF_MASK,

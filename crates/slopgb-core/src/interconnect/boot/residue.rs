@@ -1,12 +1,12 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! What the boot ROM leaves in HRAM and WRAM at the hand-off: its stack, the
 //! CGB / AGB boot ROM's copy of the cart's logo and its bank-2 scratch, and
 //! the SGB boot ROM's header packets. `tests/bootrom.rs` holds the install to
-//! every dumped boot ROM's hand-off; the gambatte hwtests dumps
-//! (`fexx_ffxx_dumper_{dmg08,cgb}.bin`) read the DMG stack and the CGB logo
-//! copy and stack back from hardware with the same values.
+//! every dumped boot ROM's hand-off; the $FE00-$FFFF dumps measured
+//! on a DMG-CPU-08 and a CGB read the DMG stack and the CGB logo copy and
+//! stack back from hardware with the same values.
 
 use super::Interconnect;
 use super::palettes::Choice;

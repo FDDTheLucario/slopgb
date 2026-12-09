@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 use super::*;
@@ -7,7 +7,7 @@ use crate::spc700::Spc700;
 
 #[test]
 fn header_registers_and_regions_land_at_the_spec_offsets() {
-    let mut spc = Spc700::new();
+    let mut spc = Spc700::blank();
     spc.a = 0x11;
     spc.x = 0x22;
     spc.y = 0x33;

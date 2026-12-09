@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! End-to-end oracle for the clean-room SGB boot ROM (`boot/slopgb_sgb_boot.bin`,

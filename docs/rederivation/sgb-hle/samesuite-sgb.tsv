@@ -1,0 +1,33 @@
+rom	row	stimulus_since_previous_row	P15_rises	mode_and_index_before_read	expected	oracle_sgb	oracle_sgb2	spec_law
+sgb/command_mlt_req	1	M1	5	mode 1 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	2	I	1	mode 1 index 1	FE	FE	FE	FE
+sgb/command_mlt_req	3	M0 M1	9	mode 1 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	4	M0 M2	9	mode 2 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	5	I	1	mode 2 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	6	M0 M3	10	mode 3 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	7	I	1	mode 3 index 1	FE	FE	FE	FE
+sgb/command_mlt_req	8	I	1	mode 3 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	9	I	1	mode 3 index 3	FC	FC	FC	FC
+sgb/command_mlt_req	10	M0 M3 M1	15	mode 1 index 1	FE	FE	FE	FE
+sgb/command_mlt_req	11	M0 M3 I M1	16	mode 1 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	12	M0 M3 I I M1	17	mode 1 index 1	FE	FE	FE	FE
+sgb/command_mlt_req	13	M0 M3 I I I M1	18	mode 1 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	14	M0 M3	10	mode 3 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	15	M3	6	mode 3 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	16	M0 M3 M2	15	mode 2 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	17	M0 M3 I M2	16	mode 2 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	18	M0 M3 I I M2	17	mode 2 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	19	M0 M3 I I I M2	18	mode 2 index 0	FF	FF	FF	FF
+sgb/command_mlt_req	20	M0 M3 M2 I	16	mode 2 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	21	I	1	mode 2 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	22	M0 M3 I M2 I	17	mode 2 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	23	I	1	mode 2 index 2	FD	FD	FD	FD
+sgb/command_mlt_req	24	M0 M3 I I M2 I	18	mode 2 index 0	FF	FF	FF	FF
+sgb/command_mlt_req_1_incrementing	1	M1 w:10,30	6	mode 1 index 1	FE	FE	FE	FE
+sgb/command_mlt_req_1_incrementing	2	w:20,30	0	mode 1 index 1	FE	FE	FE	FE
+sgb/command_mlt_req_1_incrementing	3	w:10,20,30	1	mode 1 index 0	FF	FF	FF	FF
+sgb/command_mlt_req_1_incrementing	4	w:10,20,10,30	2	mode 1 index 0	FF	FF	FF	FF
+sgb/command_mlt_req_1_incrementing	5	w:10,10,30	1	mode 1 index 1	FE	FE	FE	FE
+sgb/command_mlt_req_1_incrementing	6	w:00,10,30	1	mode 1 index 0	FF	FF	FF	FF
+sgb/command_mlt_req_1_incrementing	7	w:10,00,30	1	mode 1 index 1	FE	FE	FE	FE
+sgb/command_mlt_req_1_incrementing	8	w:00,30	1	mode 1 index 0	FF	FF	FF	FF

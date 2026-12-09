@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! SM83 CPU core: registers, decode/execute, interrupt dispatch.
@@ -85,129 +85,85 @@ pub trait Bus {
     fn check_incdec16(&mut self, _addr: u16) {}
     /// `IF & IE & 0x1F` right now. Takes no time.
     fn pending(&self) -> u8;
-    /// `IE & 0x1F` right now — the interrupt dispatch latches it after the
-    /// PC-high push. Takes no time. Required (not defaulted) alongside
-    /// [`iflags`](Bus::iflags): the dispatch ANDs the two, so a bus that
-    /// supplied only one would pick a vector its IE never enabled.
+    /// `IE & 0x1F` right now. The dispatch latches it after the PC-high
+    /// push. Takes no time.
     fn ie(&self) -> u8;
-    /// `IF & 0x1F` right now — the dispatch samples it after the PC-low push.
-    /// Takes no time. See [`ie`](Bus::ie).
+    /// `IF & 0x1F` right now. The dispatch samples it after the PC-low push.
+    /// Takes no time.
     fn iflags(&self) -> u8;
-    /// `IF & IE & 0x1F` as seen by the halted CPU's wake check (both the
-    /// IME=1 dispatch and the IME=0 resume). Takes no time; defaults to
-    /// [`pending`](Bus::pending).
-    ///
-    /// The SM83's halt-exit logic samples IE & IF earlier *within* the
-    /// M-cycle than the end-of-cycle view [`pending`](Bus::pending)
-    /// models (mid-cycle on DMG, start-of-cycle on CGB): an IF bit committed after that point — in
-    /// practice the timer reload's IF, which lands on the last T-substep —
-    /// is missed until the next cycle, waking the CPU one M-cycle later
-    /// than a running-CPU dispatch would (gambatte tima/tc*_irq_*;
-    /// wilbertpol acceptance/timer/timer_if rounds 5/6 vs 3/4). The
-    /// running CPU's end-of-fetch sampling keeps using
-    /// [`pending`](Bus::pending) — that contract is frozen.
+    /// `IF & IE & 0x1F` as the halted CPU's wake check sees it. Takes no
+    /// time; defaults to [`pending`](Bus::pending).
     fn pending_halt_wake(&self) -> u8 {
         self.pending()
     }
-    /// The sub-M-cycle WAKE clock — the halt loop's wake sample, allowed to
-    /// advance the machine to its true sample T first.
-    /// The DMG halt loop advances 2 T, samples IE & IF, then advances the
-    /// remaining 2, so the halt-exit check runs on a HALF-M-cycle grid and a
-    /// wake resumes the CPU — and its whole dispatch + handler read stream —
-    /// at that sub-M-cycle T, holding the 2-T offset until the machine
-    /// re-aligns. The default (the base impl and every
-    /// non-interconnect test bus) is the plain end-sampled
-    /// [`pending_halt_wake`](Bus::pending_halt_wake). The interconnect's
-    /// override (`halt_wake_mid_impl`) differs only on the DMG family, for the
-    /// M-cycle after HALT's prefetch: that cycle's wake takes only the flags
-    /// that stood when the prefetch ended (`halt_entry_if`).
+    /// The halt loop's wake sample for one idle M-cycle, allowed to advance
+    /// the machine to its sample instant first. Nonzero wakes the CPU.
+    /// Defaults to [`pending_halt_wake`](Bus::pending_halt_wake).
     fn pending_halt_wake_mid(&mut self) -> u8 {
         self.pending_halt_wake()
     }
-    /// `IF & IE & 0x1F` as seen by HALT's own entry decision (the
-    /// halt-bug / no-halt arm. The entry decision observes the machine at the
-    /// end of the HALT prefetch M-cycle (t0+4), one M-cycle past the view
-    /// `pending()` gives. The default (non-interconnect buses) keeps
-    /// `pending()`; the interconnect overrides it.
+    /// `IF & IE & 0x1F` as HALT's own entry decision sees it (nonzero with
+    /// IME clear: do not halt, arm the halt bug). Defaults to
+    /// [`pending`](Bus::pending).
     fn pending_halt_entry(&mut self) -> u8 {
         self.pending()
     }
-    /// `IF & IE & 0x1F` as seen by the running CPU's end-of-fetch
-    /// dispatch check. The fetch advances the machine through the opcode-fetch
-    /// M-cycle before the interrupt check reads IF, so a rise landing INSIDE
-    /// the fetch M-cycle still dispatches at that boundary. The default's
-    /// plain `pending()` sees every rise before it and needs no interconnect
-    /// override: only the m0-rise visibility deadline (the same frame offset
-    /// the halt samples consult) would apply on top.
+    /// `IF & IE & 0x1F` as the running CPU's end-of-fetch dispatch check
+    /// sees it. Defaults to [`pending`](Bus::pending).
     fn pending_dispatch(&mut self) -> u8 {
         self.pending()
     }
-    /// Whether HALT executed with IME set (or EI-pending) while
-    /// IE & IF is already nonzero at the entry view should NOT halt and
-    /// instead rewind PC into the HALT (SameBoy `halt()`
-    /// sm83_cpu.c:1043-1047), so the dispatched ISR returns into the halt.
-    /// Default false; the interconnect enables it.
+    /// Whether HALT executed with IME set (or EI pending) must not halt and
+    /// instead rewind PC onto the HALT, so the dispatched handler returns
+    /// into it. Defaults to false.
     fn halt_entry_rewind(&mut self) -> bool {
         false
     }
     /// The running CPU's interrupt dispatch sequence has started (`true`) or
-    /// finished (`false`). SameBoy's `GB_cpu_run` services a flagged VRAM DMA
-    /// block only in its run branch, after an opcode fetch — never inside the
-    /// dispatch branch — so a block flagged while the dispatch is pushing PC
-    /// waits for the handler's first opcode fetch (gambatte
+    /// finished (`false`). A flagged VRAM DMA block is not served inside the
+    /// dispatch, so a block flagged while the dispatch is pushing PC waits for
+    /// the handler's first opcode fetch (gambatte
     /// irq_precedence/late_hdma_vs_{ei,ie,tima}). The halt-wake dispatch is
-    /// deliberately NOT wrapped: its block is already serviced at the wake
-    /// (`vram_dma_unhalt`), which is where the `*_halt` rows of that family
+    /// deliberately NOT wrapped: the wake itself services the block
+    /// ([`Bus::run_dma`]), which is where the `*_halt` rows of that family
     /// want it. Takes no time; default no-op.
     fn set_dispatching(&mut self, _on: bool) {}
-    /// Service any flagged VRAM-DMA block. SameBoy calls `GB_hdma_run` only
-    /// from `GB_cpu_run`'s run branch, right after an opcode fetch, so the
-    /// copy is anchored to the instruction stream rather than to the bus
-    /// cycle the trigger fired in. Takes no time itself; the block's stolen
+    /// Service any flagged VRAM-DMA block. Called right after an opcode
+    /// fetch and at the halt wake. Takes no time itself; the block's stolen
     /// cycles do. Default no-op.
     fn run_dma(&mut self) {}
     /// An opcode fetch. It samples before any flagged VRAM-DMA block takes
-    /// the bus — SameBoy's `GB_cpu_run` reads the opcode and only then calls
-    /// `GB_hdma_run` — so the block lands after it ([`Bus::run_dma`]).
+    /// the bus, so the block lands after it ([`Bus::run_dma`]).
     /// Defaults to a plain read.
     fn fetch(&mut self, addr: u16) -> u8 {
         self.read(addr)
     }
     /// Re-sample an opcode already fetched this M-cycle, without spending
     /// another one. The halt wake folds the resumed fetch into the idle cycle
-    /// that observed the wake, but the unhalt's VRAM-DMA block reaches the bus
-    /// first (gambatte `Memory::event` intevent_unhalt), so a block copying
-    /// over the resume address changes the byte the CPU runs
-    /// (`hdma_transition_halt_hdmadst_unhalt` halts at `$7FFF` and resumes at
-    /// `$8000`, inside the block's destination; that row's wake is a held
-    /// prefetch, which does not re-sample — see
+    /// that observed the wake and calls this after [`Bus::run_dma`], so the
+    /// byte the CPU runs is the one at `addr` once the wake's VRAM DMA service
+    /// has run (`hdma_transition_halt_hdmadst_unhalt` resumes at `$8000`; that
+    /// row's wake is a held prefetch, which does not re-sample — see
     /// [`halt_prefetch_held`](Bus::halt_prefetch_held)). Default keeps
     /// `current`.
     fn refetch(&mut self, _addr: u16, current: u8) -> u8 {
         current
     }
-    /// Clear bit `bit` (0..=4) of IF. Takes no time.
+    /// Clear bit `bit` (0..=4) of IF: the dispatch acknowledges it after
+    /// both pushes. Takes no time.
     fn ack(&mut self, bit: u8);
-    /// CPU executed STOP: if a speed switch is armed (CGB KEY1.0), perform
-    /// it and return true; otherwise return false and the CPU enters stop
-    /// mode, sleeping until [`pending`](Bus::pending) becomes non-zero
-    /// (joypad wake).
+    /// The CPU executed STOP. `skipped_addr` is the byte after the opcode
+    /// and `interrupt_pending` the caller's end-of-fetch
+    /// [`pending`](Bus::pending) sample. If a speed switch is armed (CGB
+    /// KEY1.0) the bus performs it and returns true; otherwise it returns
+    /// false and the CPU enters stop mode, sleeping until
+    /// [`pending`](Bus::pending) becomes non-zero.
     ///
-    /// Takes *time*: the bus runs STOP's whole tail so it can sequence the
-    /// machine cycles against the speed toggle. With `interrupt_pending`
-    /// false (the caller's end-of-fetch [`pending`](Bus::pending) sample)
-    /// the skipped byte at `skipped_addr` costs one real read M-cycle
-    /// (SameBoy sm83_cpu.c `stop()`: `cycle_read(gb, gb->pc++)` happens
-    /// only without a pending interrupt), and an armed switch then pauses
-    /// the CPU for ~0x8000 M-cycles on the new clock while the rest of the
-    /// machine keeps running (gambatte-core memory.cpp `Memory::stop`:
-    /// `intreq_.setEventTime<intevent_unhalt>(cc + 0x20000 + 4)`). With
-    /// `interrupt_pending` true STOP stays a 1-byte opcode and an armed
-    /// switch happens with no pause (SameBoy gates both on
-    /// `!interrupt_pending`; age caution/spsw-interrupts), after one M-cycle
-    /// on CPU CGB E.
+    /// Takes time: the bus runs STOP's whole tail (the skipped byte's read
+    /// when no interrupt is pending, the DIV reset, the switch and its
+    /// pause) so it can sequence the machine cycles against the switch.
     fn stop(&mut self, skipped_addr: u16, interrupt_pending: bool) -> bool;
-    /// Whether the halt about to end took an HBlank-DMA request in the
+    /// Whether the halt about to end took a VRAM DMA request in the
     /// M-cycle after the HALT opcode (its prefetch): the prefetched byte
     /// then runs as read, with PC still on it, and the opcode fetch that
     /// follows — run again, or aborted by a dispatch — reads the same
@@ -217,19 +173,16 @@ pub trait Bus {
         false
     }
     /// The operand byte of the [`stop`](Bus::stop) just performed, if it is
-    /// to run as an opcode instead of being skipped (an HBlank-DMA request
+    /// to run as an opcode instead of being skipped (a VRAM DMA request
     /// met the operand's M-cycle; see `Interconnect::stop_impl`). One-shot;
     /// takes no time.
     fn stop_operand_kept(&mut self) -> Option<u8> {
         None
     }
     /// Halt/stop mode gated the CPU core clock off (`true`) or the CPU woke
-    /// up (`false`). The OAM DMA controller runs on that clock and freezes
-    /// with it (madness/mgb_oam_dma_halt_sprites.s; see
-    /// `Interconnect::set_cpu_halted`). The CPU engages the gate only
-    /// *after* the post-HALT prefetch M-cycle (see `execute::step`). Takes
-    /// no time; calls are idempotent. Defaults to a no-op for `Bus`
-    /// implementations that do not model the DMA engine.
+    /// up (`false`). The CPU engages the gate only *after* the post-HALT
+    /// prefetch M-cycle (see `execute::step`). Takes no time; calls are
+    /// idempotent. Defaults to a no-op.
     fn set_halted(&mut self, _halted: bool) {}
 }
 

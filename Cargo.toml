@@ -25,7 +25,7 @@ members = [
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
-license = "GPL-2.0-only"
+license = "MIT"
 repository = "https://github.com/FDDTheLucario/slopgb"
 
 [workspace.lints.rust]
@@ -49,4 +49,11 @@ codegen-units = 1
 opt-level = 2
 
 [profile.test.package.slopgb-core]
+opt-level = 2
+
+# The S-DSP oracle differential runs 100 000 streams of 4096 samples.
+[profile.dev.package.slopgb-snes-apu]
+opt-level = 2
+
+[profile.test.package.slopgb-snes-apu]
 opt-level = 2

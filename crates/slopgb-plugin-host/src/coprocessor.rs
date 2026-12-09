@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Coprocessor plugins (tier 3): a whole chip a plugin hosts (the SGB SPC700 or

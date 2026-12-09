@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `interconnect_tests` — boot tests (split for file size).
@@ -7,11 +7,11 @@ use super::*;
 
 /// The boot ROM leaves its logo graphics in VRAM at hand-off: the
 /// header logo decompressed into tiles $01-$18 (even bytes — one
-/// bitplane), the (R) trademark tile at $19, and on DMG-family models
-/// the two logo tile-map rows (gambatte initstate.cpp setInitialVram
-/// hardware dump; the expected bytes below are that dump's prefix for
-/// the standard Nintendo logo). mealybug m3_scx_low_3_bits renders
-/// the leftover (R) tile.
+/// bitplane) and the (R) trademark tile at $19 (the expected bytes below
+/// are a hardware VRAM dump's prefix for the standard Nintendo logo); the
+/// DMG family's two logo tile-map rows are left clear (see
+/// `install_boot_logo_vram`). mealybug m3_scx_low_3_bits renders the
+/// leftover (R) tile.
 #[test]
 fn post_boot_vram_boot_logo_leftovers() {
     // The fixed logo applies regardless of the cart header (the boot
@@ -54,6 +54,20 @@ fn post_boot_vram_boot_logo_leftovers() {
         // reference PNGs encode a cleared map.
         assert_eq!(b.ppu().vram_read_raw(0x9904), 0x00, "{model:?}");
         assert_eq!(b.ppu().vram_read_raw(0x9910), 0x00, "{model:?}");
+    }
+}
+
+/// The DMG0 boot ROM has no ® (Pan Docs, Power Up Sequence: "The DMG0 boot
+/// ROM also lacks the ® symbol next to the Nintendo logo"), so tile $19 keeps
+/// the cleared VRAM while the logo tiles are there as on the other models.
+/// No test ROM reads tile $19 on a DMG0.
+#[test]
+fn dmg0_boot_rom_leaves_no_trademark_tile() {
+    let mut b = ic(Model::Dmg0);
+    b.apply_post_boot_state();
+    assert_eq!(b.ppu().vram_read_raw(0x8010), 0xF0, "logo tile $01");
+    for addr in 0x8190..0x81A0 {
+        assert_eq!(b.ppu().vram_read_raw(addr), 0, "{addr:#06X}");
     }
 }
 
@@ -148,8 +162,7 @@ fn post_boot_io_cgb_dmg_cart() {
 /// the CGB boot ROM installs the *default* compatibility palette
 /// combination — BG palette 0 = $7FFF/$1BEF/$6180/$0000, OBJ palettes 0
 /// and 1 = $7FFF/$421F/$1CF2/$0000 (Pan Docs "Compatibility palettes";
-/// SameBoy BootROMs/cgb_boot.asm default combination OBJ0=4, OBJ1=4,
-/// BG=29). Pins that the BG table differs from the OBJ table and that
+/// the boot ROM's default combination OBJ0=4, OBJ1=4, BG=29). Pins that the BG table differs from the OBJ table and that
 /// *both* OBJ slots receive it.
 #[test]
 fn post_boot_cgb_compat_palettes_are_boot_defaults() {
@@ -188,8 +201,7 @@ fn post_boot_io_cgb_mode_cart() {
 }
 
 /// CPU CGB E reads RP bit 4 as 0 where every other CGB revision and the AGB
-/// read 1 (SameBoy memory.c GB_IO_RP: `if (model != GB_MODEL_CGB_E) ret |=
-/// 0x10`).
+/// read 1.
 #[test]
 fn cgb_e_rp_bit_4_reads_clear() {
     let mut rom = test_rom();

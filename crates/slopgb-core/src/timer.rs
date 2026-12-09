@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! DIV/TIMA timer (FF04-FF07). Timer work package.
@@ -38,9 +38,8 @@ pub struct TimerTick {
     pub iff: u8,
     /// The reload + IF commit fired in the *second half* of this M-cycle
     /// (T-substep 2 or 3). The SM83's halt-exit logic samples IE & IF
-    /// mid-cycle — after 2 of the 4 T-cycles (SameBoy sm83_cpu.c,
-    /// `GB_cpu_run`'s halted path) — not at the end-of-cycle point the
-    /// running CPU's prefetch sampling models, so it misses such a commit
+    /// mid-cycle (after 2 of the 4 T-cycles), not at the end-of-cycle point
+    /// the running CPU's prefetch sampling models, so it misses such a commit
     /// until the next cycle (gambatte tima/tc*_irq_*; wilbertpol
     /// acceptance/timer/timer_if rounds 5/6 vs 3/4); see
     /// `Bus::pending_halt_wake`. IF *reads* in the commit cycle do see the
@@ -131,7 +130,7 @@ impl Timer {
 
     /// Advance one T-cycle (one of the 4 substeps of an M-cycle), returning the
     /// IF bit set this T (bit 2 = timer) and whether it committed in the
-    /// M-cycle's second half (`substep >= 2`, the `late` halt-wake mask). The
+    /// M-cycle's second half (`substep >= 2`, the `late` flag). The
     /// per-substep primitive [`Self::tick`] composes from; `reloaded` is reset
     /// once per M-cycle by the caller (`tick` inlines it).
     pub fn tick_substep(&mut self, substep: u8) -> (u8, bool) {

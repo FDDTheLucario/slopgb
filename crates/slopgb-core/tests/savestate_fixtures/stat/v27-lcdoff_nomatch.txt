@@ -1,0 +1,16 @@
+scenario=lcdoff_nomatch model=dmg build=v27 version=27
+steps=500020
+regs=pc 0299 sp dff0 a 0a f 20 b 00 c 00 d 00 e d8 h 07 l 0a ime=false ds=false
+io_ff00=cf007effe50000f8ffffffffffffffe080bff3ffbfff3f00ffbf7fff9fffbfffff0000bf77f3f1ffffffffffffffffff844043aa2d78923c605959b034b82eda008000000045ffe4d2ff0000ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+ie=00
+ic_at=209958 ic_bytes=0000000000000000000000000000000000000000000000000000000000000000000000000000000000ff00000000000000000000000000000000000000000000
+ppu_at=16771 ppu_bytes=0000000000000000000000000000000000000000000001010000000000000001000000000000000000ffff450000004500000001000001000000000000000200
+pal_at=99
+field stopped comparator: ppu+14 = 00 sensitive=no
+cont_steps=20000
+steps8=fcdf76d748dc4a08
+steps64=ab1a2f1843dba577
+steps512=04295cd7c88bbc96
+end20000: dots=+118364 regs=efb0a21e5e418cdc wram=c5a21e726c89bd4a hram=8314e9413e2dc82d ie=00 log=f7a16ba0d2184b25
+end20000.frame=00e9c7f1d1b2b325
+live=same

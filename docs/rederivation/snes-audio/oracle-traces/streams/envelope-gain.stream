@@ -1,0 +1,55 @@
+# GAIN: direct, linear and exponential decrease, linear and bent increase, release from GAIN (ENVX columns 0-5).
+stream envelope-gain 1024
+reg 0 6c 20    # FLG: unmuted, echo writes off, noise rate 0
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444    # constant +4 at shift 11, End+Loop to itself
+reg 0 00 18    # V0 VOLL: GAIN direct $40, $7F at 512
+reg 0 01 18    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 10    # V0 PITCHH: pitch $1000
+reg 0 04 00    # V0 SRCN
+reg 0 05 00    # V0 ADSR1
+reg 0 07 40    # V0 GAIN
+reg 0 10 18    # V1 VOLL: direct $7F, linear decrease rate 28 at 64
+reg 0 11 18    # V1 VOLR
+reg 0 12 00    # V1 PITCHL
+reg 0 13 10    # V1 PITCHH: pitch $1000
+reg 0 14 00    # V1 SRCN
+reg 0 15 00    # V1 ADSR1
+reg 0 17 7f    # V1 GAIN
+reg 0 20 18    # V2 VOLL: direct $7F, exponential decrease rate 28 at 64
+reg 0 21 18    # V2 VOLR
+reg 0 22 00    # V2 PITCHL
+reg 0 23 10    # V2 PITCHH: pitch $1000
+reg 0 24 00    # V2 SRCN
+reg 0 25 00    # V2 ADSR1
+reg 0 27 7f    # V2 GAIN
+reg 0 30 18    # V3 VOLL: linear increase rate 24
+reg 0 31 18    # V3 VOLR
+reg 0 32 00    # V3 PITCHL
+reg 0 33 10    # V3 PITCHH: pitch $1000
+reg 0 34 00    # V3 SRCN
+reg 0 35 00    # V3 ADSR1
+reg 0 37 d8    # V3 GAIN
+reg 0 40 18    # V4 VOLL: bent increase rate 26
+reg 0 41 18    # V4 VOLR
+reg 0 42 00    # V4 PITCHL
+reg 0 43 10    # V4 PITCHH: pitch $1000
+reg 0 44 00    # V4 SRCN
+reg 0 45 00    # V4 ADSR1
+reg 0 47 fa    # V4 GAIN
+reg 0 50 18    # V5 VOLL: direct $7F, key-off at 700
+reg 0 51 18    # V5 VOLR
+reg 0 52 00    # V5 PITCHL
+reg 0 53 10    # V5 PITCHH: pitch $1000
+reg 0 54 00    # V5 SRCN
+reg 0 55 00    # V5 ADSR1
+reg 0 57 7f    # V5 GAIN
+reg 0 4c 3f    # KON V0-V5
+reg 64 17 9c    # V1 GAIN: linear decrease, rate 28
+reg 64 27 bc    # V2 GAIN: exponential decrease, rate 28
+reg 512 07 7f    # V0 GAIN direct $7F
+reg 700 5c 20    # KOF V5

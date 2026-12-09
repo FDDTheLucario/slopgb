@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! `interconnect_tests` — speed tests (split for file size).
@@ -8,9 +8,8 @@ use super::*;
 #[test]
 fn key1_speed_switch_via_stop() {
     // Register semantics only: `interrupt_pending = true` takes the
-    // instantaneous-switch path (SameBoy gates the pause and the
-    // skipped-byte read on !interrupt_pending), keeping the pause
-    // machinery out of this test (covered separately below).
+    // instantaneous-switch path, keeping the pause out of this test
+    // (covered separately below).
     let mut b = ic_cgb_mode();
     assert_eq!(b.read(0xFF4D), 0x7E);
     assert!(!b.stop(0x0000, true), "not armed: deep stop");
@@ -27,8 +26,7 @@ fn key1_speed_switch_via_stop() {
 }
 
 /// With IE & IF pending an armed switch is instantaneous — no
-/// skipped-byte read, no pause (SameBoy sm83_cpu.c stop() gates both
-/// on !interrupt_pending; age caution/spsw-interrupts).
+/// skipped-byte read, no pause (age caution/spsw-interrupts).
 #[test]
 fn speed_switch_with_pending_interrupt_takes_no_time() {
     let mut b = ic_cgb_mode();
@@ -49,8 +47,7 @@ fn stop_resets_div_on_dmg() {
 }
 
 /// STOP's skipped byte costs one real read M-cycle when no interrupt
-/// is pending (SameBoy sm83_cpu.c stop(): `cycle_read(gb, gb->pc++)`),
-/// and none when one is (1-byte-opcode path).
+/// is pending, and none when one is (1-byte-opcode path).
 #[test]
 fn stop_skipped_byte_costs_one_read_cycle() {
     let mut b = ic(Model::Dmg);
@@ -62,62 +59,7 @@ fn stop_skipped_byte_costs_one_read_cycle() {
     assert_eq!(b.cycles() - c0, 0, "pending interrupt: no read");
 }
 
-/// The STOP-triggered switch pauses the CPU while the rest of the
-/// machine runs: ~0x8000 M-cycles measured on the *new* clock
-/// (gambatte memory.cpp Memory::stop:
-/// `intreq_.setEventTime<intevent_unhalt>(cc + 0x20000 + 4)` with cc
-/// counting 4 per M-cycle at either speed — so the dot cost doubles
-/// when leaving double speed; the gambatte speedchange LY families
-/// pin that asymmetry against SameBoy's flat 0x20008 8-MHz countdown).
-#[test]
-fn speed_switch_pause_advances_machine_on_the_new_clock() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF4D, 0x01);
-    let c0 = b.cycles();
-    assert!(b.stop(0x0000, false));
-    // Read + internal cycle at the old pace (4 dots each, gambatte
-    // re-paces the LCD at cc + 8 when entering), pause at the new.
-    assert_eq!(b.cycles() - c0, 2 * 4 + 0x7FFF * 2);
-    // Switching back re-paces from the read cycle on (cc + 0). The post-switch
-    // CPU↔PPU realignment advances k half-dots on the leave (here k=6,
-    // dsa7=4), adding k/2 = 3 machine cycles.
-    b.write(0xFF4D, 0x01);
-    let c0 = b.cycles();
-    assert!(b.stop(0x0000, false));
-    assert_eq!(b.cycles() - c0, 0x8001 * 4 + 3);
-}
-
-/// DIV restarts from the STOP reset and TIMA keeps counting M-cycles
-/// through the pause: TAC=$04 (4096 Hz, +1 per 256 M-cycles) over
-/// 0x8001 M-cycles yields exactly 0x80 (gambatte speedchange_tima00_1a
-/// expects $80).
-#[test]
-fn speed_switch_pause_ticks_tima_from_div_reset() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF07, 0x04);
-    b.write(0xFF4D, 0x01);
-    assert!(b.stop(0x0000, false));
-    assert_eq!(b.read_no_tick(0xFF05), 0x80);
-}
-
-/// The PPU keeps running through the pause: entering double speed
-/// costs 65542 dots = 143 lines + 334 dots (speedchange_ly44_m3_ly:
-/// LY 0x44 reads 0x39 = 0x44 + 143 mod 154 after the switch).
-#[test]
-fn speed_switch_pause_runs_the_ppu() {
-    let mut b = ic_cgb_mode();
-    b.write(0xFF40, 0x91);
-    ticks(&mut b, 113); // glitched enable line is 452 dots: line 1 dot 0
-    assert_eq!(b.read_no_tick(0xFF44), 1);
-    b.write(0xFF4D, 0x01); // +4 dots (line 1 dot 4)
-    assert!(b.stop(0x0000, false));
-    // 65542 more dots: 143 full lines + 338 dots into line 144.
-    assert_eq!(b.read_no_tick(0xFF44), 144);
-}
-
-/// IE & IF != 0 ends the pause early, exactly like halt mode
-/// (gambatte's pause is a halt: the halted intevent_interrupts path
-/// unhalts it).
+/// IE & IF != 0 ends the pause early, exactly like halt mode.
 #[test]
 fn speed_switch_pause_cut_short_by_interrupt() {
     let mut b = ic_cgb_mode();
@@ -127,8 +69,11 @@ fn speed_switch_pause_cut_short_by_interrupt() {
     b.write(0xFF4D, 0x01);
     let c0 = b.cycles();
     assert!(b.stop(0x0000, false));
-    let elapsed_m = (b.cycles() - c0 - 8) / 2; // pause M-cycles
-    assert!(elapsed_m < 0x100, "TIMA IRQ after ~64 M, got {elapsed_m}");
+    let elapsed = b.cycles() - c0;
+    assert!(
+        elapsed < 0x200,
+        "TIMA IRQ after ~64 M-cycles, got {elapsed} dots"
+    );
     assert_ne!(b.pending(), 0);
 }
 
@@ -265,4 +210,150 @@ fn pending_irq_speed_switch_div_reset_survives_a_save_state() {
         .unwrap();
     ticks(&mut c, 2);
     assert_eq!(c.timer.div_counter(), 0);
+}
+
+/// A switch with nothing pending: `F+1` at the old speed, then 2^15 machine
+/// M-cycles of pause (2^17 divider counts), entering with its first M-cycle
+/// still at single speed. With the LCD on, entering, the PPU and the cycle
+/// count take 2 more dots at the release (`Ppu::derived_switch_hd`); with it
+/// off, leaving realigns the CPU by 1 or 3 dots (oracle only). The divider
+/// then reads as if cleared in the M-cycle before the first fetch
+/// (`speedchange{,2}_div_{1,2}`).
+#[test]
+fn the_speed_switch_pause_lasts_2_pow_17_divider_counts() {
+    for lcd_on in [false, true] {
+        let mut b = ic_cgb_mode();
+        if lcd_on {
+            b.write(0xFF40, 0x91);
+        }
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, false));
+        let entering = 4 + 4 + 32767 * 2 + if lcd_on { 2 } else { 0 };
+        assert_eq!(b.cycles() - c0, entering, "entering, LCD on {lcd_on}");
+        assert_eq!(
+            b.timer.div_counter(),
+            0,
+            "the divider wrapped at the release"
+        );
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, false));
+        let leaving = b.cycles() - c0;
+        if lcd_on {
+            assert_eq!(leaving, 4 + 32768 * 4, "leaving, LCD on");
+        } else {
+            assert!([4 + 32768 * 4 + 1, 4 + 32768 * 4 + 3].contains(&leaving));
+        }
+    }
+}
+
+/// Leaving double speed with the LCD off realigns the CPU by 3 dots when
+/// the PPU's half-dot count since the LCD was enabled reads 4, else by 1,
+/// and every switch but an LCD-on leave moves that count by 4 (oracle only:
+/// the LCD enable re-anchors the PPU, so no row sees it).
+#[test]
+fn an_lcd_off_leave_realigns_by_the_half_dot_count() {
+    for count in 0..8u8 {
+        let mut b = ic_cgb_mode();
+        b.write(0xFF4D, 0x01);
+        assert!(b.stop(0x0000, false));
+        b.ppu.set_lcd_half_dots(count);
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, false));
+        let realign = if count == 4 { 3 } else { 1 };
+        assert_eq!(b.cycles() - c0, 4 + 32768 * 4 + realign, "count {count}");
+        assert_eq!(b.ppu.lcd_half_dots(), (count + 4) & 7, "count {count}");
+    }
+}
+
+/// An immediate switch on CPU CGB E and the AGB holds one extra new-speed
+/// M-cycle inside STOP (age `caution/spsw-interrupts-cgbE`; the AGB as the
+/// oracle has it).
+#[test]
+fn an_immediate_switch_takes_one_extra_m_cycle_on_later_revisions() {
+    for (model, cost) in [(Model::Cgb, 0), (Model::CgbE, 2), (Model::Agb, 2)] {
+        let mut b = ic_cgb_mode_on(model);
+        b.write(0xFF4D, 0x01);
+        let c0 = b.cycles();
+        assert!(b.stop(0x0000, true));
+        assert_eq!(b.cycles() - c0, cost, "{model:?}");
+    }
+}
+
+/// The pause ends in the M-cycle whose tick raises `IE AND IF`, with no
+/// wake lag (age `caution/spsw-interrupts` timer cases; oracle only to the
+/// M-cycle).
+#[test]
+fn the_pause_ends_on_the_rise_itself() {
+    let mut b = ic_cgb_mode();
+    b.write(0xFFFF, 0x04);
+    b.write(0xFF07, 0x05);
+    b.write(0xFF05, 0xF0);
+    b.write(0xFF4D, 0x01);
+    assert!(b.stop(0x0000, false));
+    assert_eq!(b.pending(), 0x04);
+    assert_eq!(
+        b.pending_halt_wake(),
+        0,
+        "the bit rose in the pause's last M-cycle"
+    );
+}
+
+/// v36-v38 streams carry the HBlank-DMA gate and the deferred divider clear
+/// in bytes 2 and 3 of their seven-byte block; the gate goes to the VRAM DMA
+/// engine's unheld-HALT countdown.
+#[test]
+fn a_v36_block_keeps_the_gate_and_the_deferred_clear() {
+    let old = [0x00, 0x80, 0x01, 0x02, 0x04, 0x00, 0x00];
+    let mut b = ic_cgb_mode();
+    let mut r = crate::state::Reader::new(&old);
+    r.set_version(36);
+    b.read_irq_halt_stop_state(&mut r).unwrap();
+    assert_eq!(r.remaining(), 0);
+    assert_eq!(b.vram_dma.unheld_halt, 1);
+    ticks(&mut b, 2);
+    assert_eq!(b.timer.div_counter(), 0, "the clear landed");
+}
+
+/// Byte 1 of a v36-v37 block is IF as HALT entered, held only at the
+/// boundary after HALT's `P` (on DMG with bit 7 set, so it is non-zero
+/// whatever IF holds): the instant the first gated M-cycle is still ahead.
+/// Read off oracle states of `halt/late_m0int_halt_m0stat_scx2_1a` [dmg]: `80`
+/// at the boundary after `P`, `00` one M-cycle earlier and later.
+#[test]
+fn a_v36_halt_entry_snapshot_is_the_first_gated_cycle() {
+    for (snapshot, fresh) in [(0x80, 1), (0x82, 1), (0x00, 0)] {
+        let mut b = ic(Model::Dmg);
+        let old = [0x00, snapshot, 0x00, 0x00, 0x02, 0x00, 0x00];
+        let mut r = crate::state::Reader::new(&old);
+        r.set_version(37);
+        b.read_irq_halt_stop_state(&mut r).unwrap();
+        let mut w = crate::state::Writer::new();
+        b.write_irq_halt_stop_state(&mut w);
+        assert_eq!(w.into_vec()[2], fresh, "snapshot {snapshot:02x}");
+    }
+}
+
+/// Every stream version's block has its own length; all-absent optional
+/// fields (each a 0 tag) make the shortest: v1 8 bytes, v2-v18 and v28-v35
+/// 40, v19-v27 39 (the `savestate_fixtures` streams).
+#[test]
+fn old_blocks_are_read_to_their_end() {
+    for (version, len) in [
+        (1, 8),
+        (2, 40),
+        (18, 40),
+        (19, 39),
+        (27, 39),
+        (28, 40),
+        (35, 40),
+    ] {
+        let old = vec![0u8; len];
+        let mut r = crate::state::Reader::new(&old);
+        r.set_version(version);
+        ic(Model::Dmg).read_irq_halt_stop_state(&mut r).unwrap();
+        assert_eq!(r.remaining(), 0, "v{version}");
+    }
 }

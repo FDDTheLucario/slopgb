@@ -1,0 +1,22 @@
+mutation	gbtr rows that fail	golden	mooneye	oracle fuzzer	reading
+serial: SC-write shift on a high toggle removed	0	same	pass	oracle_serial_fuzz: 5 of 64 cases differ	unobserved by the corpus; oracle only
+serial: DIV-write tap edge removed	5 (gambatte serial start_late_div_write_wait_read_if_2b dmg+cgb, _4 dmg+cgb, start83_late_div_write_wait_read_if_2b cgb)	not run	not run	not run	pinned
+OAM: line-start write glitch removed	1 (age oam-write-dmgC [Dmg])	not run	not run	not run	pinned one-sided; operands oracle only
+OAM: CALL internal cycle as a plain cycle	0 (blargg_oam_bug only)	not run	not run	not run	no blargg row; oracle only
+OAM: RST internal cycle as a plain cycle	0 (blargg_oam_bug only)	not run	not run	not run	no blargg row; oracle only
+OAM: LD SP,HL internal cycle as a plain cycle	0 (blargg_oam_bug only)	not run	not run	not run	no blargg row; oracle only
+OAM: read-increase row guard widened to rows 2-19	not run (README Probes: guard removed moves no row)	same (README)	pass (README)	oracle_oam_bug_fuzz: 35 of 64 cases differ	oracle only; the fuzzer pins it
+(2026-12-08) serial: SC-write edge shifts SB, counter held in reset (die trace; now the code)	0	same	pass	oracle_serial_fuzz identical	D1: count was an artefact; adopted
+(2026-12-08) serial: CGB in DMG mode stores and obeys SC bit 1 (reads 1)	0	not run	not run	not run	D2: unpinned; Pan Docs "Internal Clock" says 8192 Hz only
+(2026-12-08) OAM: CALL, RST and LD SP,HL internal cycles all plain (full census)	0	not run	not run	not run	D5: unpinned; gbctr address-bus rows
+(2026-12-08) OAM: read-increase guard widened to rows 2-19 (full census)	0	not run	not run	not run	D6: unpinned; Pan Docs bounds
+(2026-12-08) OAM: bug not suppressed during OAM DMA	0	not run	not run	not run	D8: unpinned; die trace ACYL excludes DMA_RUN
+(2026-12-08) FEA0-FEFF: CPU CGB C reads like the DMG family	26 (gambatte oamdma_src*_busypush{FEA1,FF01} [Cgb])	not run	not run	not run	D9: CGB C extra RAM pinned
+(2026-12-08) FEA0-FEFF: AGB and CPU CGB E read like the DMG family	0	not run	not run	not run	D9: unpinned
+(2026-12-08) FEA0-FEFF: AGB and CPU CGB E read $FF while OAM is locked (Pan Docs; now the code)	0	same	pass	oracle_oam_bug_fuzz: 16 of 64 cases differ (cgbe, agb)	D9: adopted
+(2026-12-08) RP: CPU CGB E reads bit 4 set ($3E)	0	not run	not run	not run	D10: unpinned; undecided
+(2026-12-08) line-start glitch: row 0 takes the whole written row	1 (age oam-write-dmgC [Dmg]; age matrix only)	not run	not run	not run	D7: excluded
+(2026-12-08) line-start glitch: first word only, words 1-3 not copied	1 (age oam-write-dmgC [Dmg]; age matrix only)	not run	not run	not run	D7: copy pinned
+(2026-12-08) line-start glitch: c = the written row's third word	1 (age oam-write-dmgC [Dmg]; age matrix only)	not run	not run	not run	D7: excluded
+(2026-12-08) line-start glitch: row 0's first word takes the written word	0 (age matrix only)	not run	not run	not run	D7: operands undecided
+(2026-12-08) MBC30 and MBC1M detection both off	3 (mooneye2022 emulator-only/mbc1/multicart_rom_8Mb [Dmg] [Cgb], mbc3-tester [Dmg])	not run	not run	not run	D11: pinned

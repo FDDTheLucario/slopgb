@@ -1,20 +1,19 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
-//! CGB single-speed dispatch/IRQ web pins. A CGB `GB_CONFLICT_WRITE_CPU`
-//! engine write (FF41 STAT / FF0F IF / FF45 LYC) commits its engine-visible
-//! effect one T into the M-cycle — [`Interconnect::write`] lands the commit at
-//! the WriteCpu dot (M-cycle boundary + 1).
+//! CGB single-speed dispatch/IRQ web pins: ROM rows where a FF41 STAT /
+//! FF0F IF / FF45 LYC write, or an interrupt dispatch's IF clear, lands on
+//! the same dot as an STAT source rise.
 
 use super::*;
 
-/// CGB single-speed FF41/FF0F/FF45 engine writes commit at the WriteCpu dot
-/// (M-cycle boundary + 1), not the boundary. Covers both divergence directions:
-/// a *missing* STAT bit — a disable that must NOT kill the source before its
-/// latch (`ff41_disable_2` want 2, `lyc0_ff41_disable_2` want E2) — and a
-/// *spurious* STAT bit — a disable/IF-clear that must land after/at the rise
-/// (`lycdisable_ff41_2` want 0, `m2int_m0irq_scx3_ifw_2` want 0 via the
-/// co-instant rise fold + squash, `lycint152_lyc153irq_ifw_2` want E0).
+/// CGB single-speed FF41/FF0F/FF45 write timing against a STAT rise. Covers
+/// both divergence directions: a *missing* STAT bit — a disable that must NOT
+/// kill the source before its latch (`ff41_disable_2` want 2,
+/// `lyc0_ff41_disable_2` want E2) — and a *spurious* STAT bit — a
+/// disable/IF-clear that must land after/at the rise (`lycdisable_ff41_2`
+/// want 0, `m2int_m0irq_scx3_ifw_2` want 0, `lycint152_lyc153irq_ifw_2`
+/// want E0).
 #[test]
 fn eager_write_conflict_commit_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -53,7 +52,7 @@ fn eager_write_conflict_commit_passes() {
             "gambatte/m0enable/lycdisable_ff41_2_dmg08_out2_cgb04c_out0.gbc",
             "0",
         ),
-        // FF45 (LYC) WriteCpu.
+        // FF45 (LYC) write.
         (
             "gambatte/m0enable/lycdisable_ff45_3_dmg08_out2_cgb04c_out0.gbc",
             "0",
@@ -62,7 +61,7 @@ fn eager_write_conflict_commit_passes() {
             "gambatte/m2enable/lyc0_late_m2enable_lycdisable_2_dmg08_out2_cgb04c_out0.gbc",
             "0",
         ),
-        // FF0F (IF) WriteCpu + the co-instant-rise squash.
+        // FF0F (IF) write against a co-instant rise.
         (
             "gambatte/m2int_m0irq/m2int_m0irq_scx3_ifw_2_dmg08_cgb04c_out0.gbc",
             "0",
@@ -84,14 +83,13 @@ fn eager_write_conflict_commit_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager): {e}"));
     }
 }
 
 /// Double-speed FF0F: a CGB DS bit1-clearing FF0F write must consume the mode-0
-/// STAT rise landing 1-2 dots later: the IF write is committed a dot after its
-/// sample (`Bus::write`), so it clears the rise for the `_ds_2` rows while the
+/// STAT rise landing 1-2 dots later for the `_ds_2` rows (want 0), while the
 /// `_ds_1` siblings survive. CGB + DS scoped.
 #[test]
 fn eager_ds_write_conflict_commit_passes() {
@@ -111,20 +109,19 @@ fn eager_ds_write_conflict_commit_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), "0", true)
+        check_hex_screen(&rom, gb.frame(), "0")
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out0 (eager DS): {e}"));
     }
 }
 
-/// A post-ack mode-0 STAT retrigger must stay CONSUMED by its dispatch's IF
-/// clear. The `ack_squash_dots` LCD-bit window (SS 6, DS 3) re-consumes the
-/// retrigger for the `_2` rows while the one-M-cycle-later `_1` siblings land
-/// outside and DELIVER.
+/// A post-dispatch mode-0 STAT retrigger must stay CONSUMED by its dispatch's
+/// IF clear for the `_2` rows, while the one-M-cycle-later `_1` siblings
+/// DELIVER.
 #[test]
-fn eager_ack_squash_retrigger_passes() {
+fn eager_dispatch_retrigger_passes() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_ack_squash_retrigger",
+            "eager_dispatch_retrigger",
             "game-boy-test-roms collection not present",
         );
         return;
@@ -157,19 +154,17 @@ fn eager_ack_squash_retrigger_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager): {e}"));
     }
 }
 
-/// DMG FF0F IF-clear write-commit. DMG is single-speed with the same 4-dot
-/// M-cycle and 1-T WriteCpu commit as CGB SS, so a bit1-clearing FF0F write
-/// (`Interconnect::write`, FF0F-only on DMG) commits at the WriteCpu dot and
-/// folds a co-instant STAT rise into `intf` first, then squashes it. Recovers
-/// the mode-0 IF-clear straddle (`m2int_m0irq_scx3_ifw_2` /
-/// `m2int_m0irq_scx3_ifw_4` want 0) and the line-153 LYC IF-write
-/// (`lycint152_lyc153irq_ifw_2` want E0). The FF41/FF45 WriteCpu commit is
-/// CGB-only.
+/// DMG FF0F IF-clear write timing. DMG is single-speed with the same 4-dot
+/// M-cycle as CGB SS, so a bit1-clearing FF0F write consumes a STAT rise
+/// landing on its own dot. Rows: the mode-0 IF-clear straddle
+/// (`m2int_m0irq_scx3_ifw_2` / `m2int_m0irq_scx3_ifw_4` want 0) and the
+/// line-153 LYC IF-write (`lycint152_lyc153irq_ifw_2` want E0). The
+/// FF41/FF45 write timing is CGB-only.
 #[test]
 fn eager_dmg_ff0f_write_commit_passes() {
     let Some(root) = common::gbtr_root() else {
@@ -197,7 +192,7 @@ fn eager_dmg_ff0f_write_commit_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }
@@ -254,78 +249,53 @@ fn eager_halt_wake_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Cgb);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, true)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Cgb] expected out{expect} (eager halt-wake): {e}"));
     }
 }
 
-/// WINDOW mode-0 STAT-IF read-frame deliver. With a window active the mode-0
-/// STAT source rises 2 dots (half an M-cycle) before the window-elevated
-/// mode-0 flip R; a single-speed FF0F read landing in the `[R-2, R)` gap must
-/// fold the bit ([`Ppu::ff0f_stat_peek`], `win_active`-gated) so
-/// `m2int_wxA5/A6_m0irq_2` (read R-1) deliver 2/E2. The `win_active` gate is
-/// the discriminator: non-window `m0irq` rows keep R at the rise, so their
-/// `_1` polls (`m2int_m0irq_1`, `m2int_wxA6_m0irq_1`, want 0) must NOT deliver.
-/// DS takes the same peek arm.
+/// The sixteen rows that read a window line's mode-0 STAT flag
+/// (`docs/rederivation/stat-irq.md`, Analysis of task 3, "Verdict on the FF0F
+/// read arm"), every planned model, with FF0F read as IF stands: the rise is
+/// on dot `260 + SCX mod 8` where the window started
+/// (`window/m2int_wxA5_m0irq_{1,2}` read dots 256 and 260), the bare line's
+/// with WX = 166, and up through the fetches of objects on X = 167.
 #[test]
-fn eager_window_m0irq_deliver_passes() {
+fn window_m0irq_rows_pass_with_a_plain_ff0f_read() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "eager_window_m0irq_deliver",
+            "window_m0irq_rows_plain_read",
             "game-boy-test-roms collection not present",
         );
         return;
     };
-    // (rel, expect, is_cgb). The `_2` targets DELIVER; the `_1`/non-window
-    // guards must stay CLEAR (the win_active + [R-2, R) scope).
     let rows = [
-        // Targets — the window `m0irq` reads land in the [R-2, R) deliver gap.
-        (
-            "gambatte/window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            true,
-        ),
-        (
-            "gambatte/window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            false,
-        ),
-        (
-            "gambatte/window/m2int_wxA6_m0irq_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            false,
-        ),
-        (
-            "gambatte/window/m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2.gbc",
-            "2",
-            false,
-        ),
-        // Scope guards (want 0): a window `_1` poll (below R-2) and a
-        // non-window poll (win_active off) must NOT deliver.
-        (
-            "gambatte/window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0.gbc",
-            "0",
-            false,
-        ),
-        (
-            "gambatte/m2int_m0irq/m2int_m0irq_1_dmg08_cgb04c_out0.gbc",
-            "0",
-            false,
-        ),
-        (
-            "gambatte/m2int_m0irq/m2int_m0irq_scx2_1_dmg08_cgb04c_out0.gbc",
-            "0",
-            true,
-        ),
+        "window/m2int_wxA5_m0irq_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA5_m0irq_2_dmg08_cgb04c_out2",
+        "window/m2int_wxA6_m0irq_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA6_m0irq_2_dmg08_cgb04c_out2",
+        "window/m2int_wxA6_m0irq2_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA6_m0irq2_2_dmg08_cgb04c_out2",
+        "window/m2int_wxA6_spxA7_m0irq_1_dmg08_cgb04c_out0",
+        "window/m2int_wxA6_spxA7_m0irq_2_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_1_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_2_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_3_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_4_dmg08_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_1_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_2_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_3_cgb04c_out2",
+        "m0enable/enable_wxA6_2x_spxA7_ds_4_cgb04c_out2",
     ];
-    for (rel, expect, is_cgb) in rows {
-        let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
-        let model = if is_cgb { Model::Cgb } else { Model::Dmg };
-        let mut gb = harness::boot(&rom, model);
-        run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, is_cgb).unwrap_or_else(|e| {
-            panic!("{rel} [{model:?}] expected out{expect} (eager window m0irq): {e}")
-        });
+    for stem in rows {
+        let path = root.join(format!("gambatte/{stem}.gbc"));
+        let rom = std::fs::read(&path).unwrap_or_else(|e| panic!("read {stem}: {e}"));
+        let cases = rom_cases(&path);
+        assert!(!cases.is_empty(), "{stem}: no planned case");
+        for (model, check) in cases {
+            run_case(&rom, model, &check, &path)
+                .unwrap_or_else(|e| panic!("{stem} [{model:?}]: {e}"));
+        }
     }
 }
 
@@ -365,14 +335,14 @@ fn dmg_ly0_oam_entry_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager ly0 oam): {e}"));
     }
 }
 
 /// DMG line-153 FF41 write: the held LYC=153 match keeps the STAT line high
 /// across the VBlank disable → no fresh edge (want E0). The CGB siblings land
-/// through the staged write (`eng_stat_pending`, pinned in
+/// through a staged write (pinned in
 /// `eager_write_conflict_commit_passes`); this is the DMG twin. Pins
 /// `lyc153_late_m1disable_3` / `lyc153_late_enable_m1disable_3` (out E0).
 #[test]
@@ -392,7 +362,7 @@ fn eager_dmg_lyc153_m1disable_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), "E0", false).unwrap_or_else(|e| {
+        check_hex_screen(&rom, gb.frame(), "E0").unwrap_or_else(|e| {
             panic!("{rel} [Dmg] expected outE0 (eager line-153 m1disable): {e}")
         });
     }
@@ -400,7 +370,7 @@ fn eager_dmg_lyc153_m1disable_passes() {
 
 /// CGB double-speed mid-mode-3 SCX (FF43) render commit. These 4
 /// `scx_during_m3_ds` rows write SCX twice per line, both POST-match (after
-/// this line's fine-scroll comparator lock `hunt_done` at `hunt_match_dot`=89;
+/// this line's fine-scroll comparator lock (at dot 89);
 /// write dots 90/232 and 96/226) — a pure coarse/tile shift with no
 /// mode-3-length effect. The post-match commit uses render debt 2 (6hd) so it
 /// lands on the correct dot (`regs/stage.rs`); post-match-scoped (the `_ds_1`
@@ -440,7 +410,7 @@ fn eager_dmg_lyc153_cluster_passes() {
         return;
     };
     let rows = [
-        // Mechanism 1: the dot-4 IF-emission decouple.
+        // Mechanism 1: the LYC=153 IF rise.
         ("gambatte/miscmstatirq/m1statwirq_3_dmg08_out2.gb", "2"),
         // Mechanism 2: the mid-line late-WY `_2` extend / `_3` bare re-split.
         (
@@ -455,7 +425,7 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/window/arg/late_wy_FFto2_ly2_wx0f_3_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // Mechanism 3: the cross-line/head-write `wy_xline_trig` re-classify.
+        // Mechanism 3: the cross-line/head-write window-Y re-classify.
         (
             "gambatte/window/arg/late_wy_FFto0_ly2_3_dmg08_cgb04c_out0.gbc",
             "0",
@@ -473,14 +443,14 @@ fn eager_dmg_lyc153_cluster_passes() {
             "gambatte/window/arg/late_wy_FFto2_ly2_wx00_3_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // The line-153 retrigger ack-squash window (speed.rs): `_2` squashes
-        // (E0) while `_1` still delivers (E2).
+        // The line-153 retrigger: `_2` is consumed by the acknowledge (E0)
+        // while `_1` still delivers (E2).
         (
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_late_retrigger_2_dmg08_cgb04c_out0.gbc",
             "0",
         ),
-        // The DMG ly0 dot-4 OAM co-instant mask disable (ff0f.rs): `_2` reads
-        // the pulse (out2), `_1` stays clear.
+        // The DMG line-0 OAM pulse through an FF0F read: `_2` reads it
+        // (out2), `_1` stays clear.
         (
             "gambatte/lyc153int_m2irq/lyc153int_m2irq_2_dmg08_cgb04c_out2.gbc",
             "2",
@@ -496,7 +466,7 @@ fn eager_dmg_lyc153_cluster_passes() {
         let rom = std::fs::read(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
         let mut gb = harness::boot(&rom, Model::Dmg);
         run_to_dot(&mut gb, RUN_DOTS + u64::from(CYCLES_PER_FRAME));
-        check_hex_screen(gb.frame(), expect, false)
+        check_hex_screen(&rom, gb.frame(), expect)
             .unwrap_or_else(|e| panic!("{rel} [Dmg] expected out{expect} (eager): {e}"));
     }
 }

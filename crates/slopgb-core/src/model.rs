@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! Hardware model selection and per-model post-boot state.
@@ -32,7 +32,7 @@ pub enum Model {
     /// also map here.
     Cgb,
     /// Game Boy Color, CPU CGB E (CGB-CPU-06): [`Model::Cgb`] with the
-    /// revision-E deltas at the sites SameBoy splits on `CGB_C`/`CGB_E`
+    /// revision-E deltas at the sites where CGB C and E differ
     /// (docs/ARCHITECTURE.md §CGB revision policy lists which are modelled).
     /// Same boot ROM hand-off as [`Model::Cgb`] (mooneye
     /// `misc/boot_*-cgbABCDE`).
@@ -76,30 +76,20 @@ pub struct PostBootState {
     /// Initial values for FF00..=FF7F and FFFF where they differ from the
     /// peripheral reset defaults: (address, value) pairs applied in order.
     pub hwio: &'static [(u16, u8)],
-    /// 2 MHz cycles of extra channel-1 duty advance at hand-off, on top of
-    /// the fixed envelope-decay warmup: the boot ROM's chime plays millions
-    /// of cycles before PC=$0100 and leaves the beep mid-duty-cycle. The
-    /// DMG-cart value on CGB, like `lcd_phase_dots`.
+    /// 2 MHz cycles of extra channel-1 duty advance the install passes to
+    /// the APU at hand-off: the boot ROM's chime leaves the beep
+    /// mid-duty-cycle. The DMG-cart value on CGB, like `lcd_phase_dots`.
     ///
-    /// Pinned two-sided on both models by gambatte `sound/ch1_init_pos_1..8`,
-    /// which retriggers the still-running beep (freezing its duty position,
-    /// since the retrigger period is far shorter than the `freq = $7C1`
-    /// step) and reads the frozen output level: each of the ladder's four
-    /// rung pairs is one machine cycle wide, and DMG wants sound on rungs
-    /// 2-5 where CGB wants it on 8-3.
+    /// Pinned two-sided on both models by gambatte `sound/ch1_init_pos_1..8`:
+    /// DMG wants sound on rungs 2-5 where CGB wants it on 8-3.
     pub beep_duty_advance: u16,
-    /// Frame-sequencer step (`Apu::div_divider`) at hand-off on the DMG
-    /// family. The DIV-APU divider has been counting since the boot ROM
-    /// powered the APU on, so it is not 0 at PC=$0100 and the phase decides
-    /// every envelope/length/sweep race a game sets up in its first frame.
-    /// The CGB / AGB install derives it from DIV instead
+    /// Frame-sequencer step (`Apu::set_post_boot_div_step`) the install
+    /// passes at hand-off on the DMG family; it is not 0 at PC=$0100. The
+    /// CGB / AGB install derives it from DIV instead
     /// (`Interconnect::apply_post_boot_state`), which this field leaves unused.
     ///
-    /// Pinned two-sided by gambatte `sound/ch2_init_env_counter_timing_1..4`,
-    /// whose four one-machine-cycle rungs straddle the volume step of a
-    /// period-1 envelope: DMG wants the step before rung 2 and CGB before
-    /// rung 4, and on each model the neighbouring step values fail on
-    /// opposite sides.
+    /// Pinned two-sided by gambatte `sound/ch2_init_env_counter_timing_1..4`:
+    /// DMG wants step before rung 2 and CGB before rung 4.
     pub apu_div_step: u8,
     /// PPU position at hand-off, in dots from the start of a steady frame
     /// (line = dots / 456, dot-in-line = dots % 456). The boot ROM enabled
@@ -198,7 +188,69 @@ const HWIO_SGB: &[(u16, u8)] =
 const HWIO_CGB: &[(u16, u8)] =
     hwio_table!(p1: 0x30, beep: 0xC1, 0x87, wave: WAVE_RAM_CGB, obp: 0x00, dma: 0x00);
 
+/// The colour boot ROM's hand-off of a CGB-flagged cart, line 144 dot 164,
+/// as a frame dot. The read sample of the hand-off M-cycle is `p` 170 on
+/// line 144's clock (dot + 6, `docs/hardware-state/line-start-timeline.md`).
+/// Pinned on CPU CGB C by gambatte `display_startstate`:
+/// `stat_1_cgb04c_out87` (mode 3 at line 0 `p` 254, so `p` ≤ 170) and
+/// `stat_scx3_2_cgb04c_out84` (mode 0 at `p` 258 with SCX 3, so `p` ≥ 170);
+/// the other six `stat*_cgb04c` rows fall inside. CPU CGB E runs the same
+/// boot ROM.
+const CGB_CART_HANDOFF_DOT: u32 = 144 * 456 + 164;
+
+/// The compatibility tail a DMG cart runs after the colour boot ROM's last
+/// LCD wait (KEY0, OPRI, the compatibility palettes: Pan Docs, Power Up
+/// Sequence), in dots. It moves the PPU and the divider together, so it is
+/// the same 2012 the caller (`Interconnect::apply_post_boot_state`)
+/// subtracts as `0x7DC` for a CGB-flagged cart. Pinned two-sided through
+/// the AGS: gbmicrotest `002-vram_locked.s` AGS note 474 (LY `$99` at line
+/// 153 `p` 6, so `p` ≤ 362) and `000-oam_lock.s` AGS note 586 (OAM locked at
+/// line 0 `p` 2, so `p` ≥ 362) put a DMG cart at line 148 `p` 362, 2012 dots
+/// after the AGB's CGB-cart hand-off (line 144 `p` 174: CPU CGB C's plus
+/// [`AGB_INC_B_DOTS`]). The divider agrees:
+/// gambatte `div/start_inc_{1,2}_cgb04c` (CGB cart) and mooneye
+/// `misc/boot_div-cgbABCDE` (DMG cart, licensee `$33`) differ by 2008. The
+/// licensee check runs for every cart before the boot ROM switches the LCD
+/// on, so it moves the divider and not the PPU, and licensee `$00` takes one
+/// M-cycle more than `$33`: without that M-cycle the licensee-`$00`
+/// CGB-flagged rows `div/start_inc_2`, `tima/tc00_start_2` and ten
+/// `sound/*_counter_timing_*` [cgb04c] fail; gbmicrotest
+/// `004-tima_boot_phase` (AGS, a DMG cart) agrees mod 4 M-cycles.
+const DMG_CART_TAIL_DOTS: u32 = 2012;
+
+/// The AGB boot ROM's one extra instruction after the last LCD wait: an
+/// `inc b` that marks the AGB in B, one M-cycle. Pan Docs (Power Up
+/// Sequence) calls it "the last operation to touch the flags", so it follows
+/// every polling wait. mooneye `misc/boot_div-A` reads the divider 4
+/// T-cycles ahead of `misc/boot_div-cgbABCDE`'s ladder on the same header.
+/// The PPU moves with it for a DMG cart: the AGS notes above put the AGB at
+/// `p` 362, and the wilbertpol `acceptance/gpu/stat_irq_blocking` [Cgb]
+/// fails a CPU CGB C there (`model_tests`). No row compares the CGB-cart
+/// positions: the `display_startstate` `stat*` ROMs on an AGB would, reading
+/// 84 for every `_1` ROM.
+const AGB_INC_B_DOTS: u32 = 4;
+
 impl Model {
+    /// PPU position at hand-off of a DMG-mode cart on a CGB-family model,
+    /// in dots from the start of a steady frame (the `lcd_phase_dots`
+    /// convention). Called by [`Model::post_boot_state`] for `Cgb`, `CgbE`
+    /// and `Agb` only; the caller warms the PPU up to exactly this position,
+    /// less `0x7DC` dots for a CGB-flagged cart.
+    ///
+    /// One clock runs the PPU and the divider through the boot ROM, so each
+    /// boot path is the CGB-cart hand-off plus the instructions it runs after
+    /// the last LCD wait: the DMG cart's compatibility tail and the AGB's
+    /// `inc b`. CPU CGB C and E land at line 148 dot 352 (`p` 358), the AGB
+    /// at dot 356.
+    fn cgb_lcd_phase_dots(self) -> u32 {
+        let inc_b = if self == Model::Agb {
+            AGB_INC_B_DOTS
+        } else {
+            0
+        };
+        CGB_CART_HANDOFF_DOT + DMG_CART_TAIL_DOTS + inc_b
+    }
+
     /// Post-boot state table for this model.
     ///
     /// CPU registers come from the mooneye `boot_regs-*` assertions.
@@ -229,21 +281,13 @@ impl Model {
     /// **DMG cart with the mooneye header** (the boot ROM hands a
     /// CGB-flagged cart off 0x7DC T-cycles earlier, and its palette choice
     /// moves DIV, and a DMG cart's hand-off, with the header — see
-    /// `Interconnect::apply_post_boot_state`):
-    /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A, and
-    /// the CGB-cart LCD dot by gambatte's hardware-calibrated init state
-    /// (initstate.cpp
-    /// `videoCycles = cgb ? 144*456 + 164 + agb*4 : 153*456 + 396` — the
-    /// DMG value equals the gbmicrotest-pinned 70164 exactly, anchoring
-    /// the unit conversion), which the gambatte display_startstate
-    /// cgb04c rows measure ($143=$C0 carts): line 144 ($90) dot 164, AGB
-    /// 4 dots later. A DMG cart is handed off 0x7DC dots after that:
-    /// line 148 ($94) dot 352, dot 356 on the AGB — inside the
-    /// pandocs#426 window. The AGB dot is read off an AGS (the `.ifdef
-    /// AGS` notes of gbmicrotest `tests/002-vram_locked.s` and
-    /// `tests/000-oam_lock.s`); the CGB dot is where the boot ROM itself,
-    /// run from power-on, leaves a DMG cart, and mooneye
-    /// `ppu/stat_irq_blocking` fails one M-cycle earlier. Derivation:
+    /// `Interconnect::apply_post_boot_state`).
+    ///
+    /// `div_counter` is pinned by mooneye misc/boot_div-cgbABCDE/-A. The CGB/AGB
+    /// `lcd_phase_dots` comes from [`Model::cgb_lcd_phase_dots`]; the LCD
+    /// position of a CGB-flagged cart is measured by the gambatte
+    /// display_startstate cgb04c rows, and a DMG cart is handed off 0x7DC dots
+    /// after it (`Interconnect::apply_post_boot_state`). Evidence:
     /// docs/hardware-state/ppu-timing.md, "Post-boot LCD phase";
     /// `tests/bootrom.rs` holds both.
     #[expect(
@@ -357,7 +401,7 @@ impl Model {
                 l: 0x7C,
                 div_counter: 0x2674,
                 hwio: HWIO_CGB,
-                lcd_phase_dots: 67840,
+                lcd_phase_dots: self.cgb_lcd_phase_dots(),
                 beep_duty_advance: 1300,
                 ..base
             },
@@ -373,7 +417,7 @@ impl Model {
                 l: 0x7C,
                 div_counter: 0x2678,
                 hwio: HWIO_CGB,
-                lcd_phase_dots: 67844,
+                lcd_phase_dots: self.cgb_lcd_phase_dots(),
                 beep_duty_advance: 1300,
                 ..base
             },

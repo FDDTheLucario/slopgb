@@ -1,0 +1,23 @@
+dumper	model	hardware_dump	oam_bytes_compared	oracle_differs_at
+oamdma_src80_oambusy_dumper_1	cgb	oamdma_src80_oambusy_dumper_1.dump	160	06 07 08 09 0A 0B 0C 0D 0E 0F 10 11 12 13 14 15 16 17 18 19 1A 1B 1C 1D 1E 1F 20 21 22 23 24 25 26 27 28 29 2A 2B 2C 2D 2E 2F 78 79 7A 7B 7C 7D 7E 7F 80 81 82 83 84 85 86 87 88 89 8A 8B 8C 8D 8E 8F 90 91 92 93 94 95 96 97 98 99 9A 9B 9C 9D 9E 9F
+oamdma_srcC0_oambusy_dumper_1	cgb	oamdma_srcC0_oambusy_dumper_1.dump	160	none
+oamdmasrc8000_gdmasrcC000_2xgdmalen09_oamdumper_1	cgb	oamdmasrc8000_gdmasrcC000_2xgdmalen09_oamdumper_1.dump	160	01 03 05 07 13 15 19 25
+oamdmasrc8000_gdmasrcC000_2xgdmalen09_vramdumper_1	cgb	oamdmasrc8000_gdmasrcC000_2xgdmalen09_vramdumper_1.dump	160	none
+oamdmasrcC000_gdmasrc0000_gdmalen04_oamdumper_1	cgb	oamdmasrcC000_gdmasrc0000_gdmalen04_oamdumper_1.dump	160	none
+oamdmasrcC000_gdmasrc0000_gdmalen04_oamdumper_ds_1	cgb	oamdmasrcC000_gdmasrc0000_gdmalen04_oamdumper_ds_1.dump	160	none
+oamdmasrcC000_gdmasrc0000_gdmalen13_oamdumper_ds_1	cgb	oamdmasrcC000_gdmasrc0000_gdmalen13_oamdumper_ds_1.dump	160	none
+oamdmasrcC000_gdmasrc0000_gdmalen13_vramdumper_ds_1	cgb	oamdmasrcC000_gdmasrc0000_gdmalen13_vramdumper_ds_1.dump	512	140 142 144 146 148 14A 14C 14E 150 152 154 156 158 15A 15C 15E 160 162 164 166 168 16A 16C 16E 170 172 174 176 178 17A 17C 17E 180 182 184 186 188 18A 18C 18E 190 192 194 196 198 19A 19C 19E
+oamdmasrcC000_gdmasrcC000_2xgdmalen09_oamdumper_1	cgb	oamdmasrcC000_gdmasrcC000_2xgdmalen09_oamdumper_1.dump	160	01 03 05 07 15 19 25
+oamdmasrcC000_gdmasrcC000_2xgdmalen09_vramdumper_1	cgb	oamdmasrcC000_gdmasrcC000_2xgdmalen09_vramdumper_1.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen09_oamdumper_1	cgb	oamdmasrcC000_gdmasrcC000_gdmalen09_oamdumper_1.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen09_vramdumper_1	cgb	oamdmasrcC000_gdmasrcC000_gdmalen09_vramdumper_1.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_1	cgb	oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_1.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_2	cgb	oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_2.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_ds_1	cgb	oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_ds_1.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_ds_2	cgb	oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_ds_2.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_ds_3	cgb	oamdmasrcC000_gdmasrcC000_gdmalen13_oamdumper_ds_3.dump	160	none
+oamdmasrcC000_gdmasrcC000_gdmalen13_vramdumper_1	cgb	oamdmasrcC000_gdmasrcC000_gdmalen13_vramdumper_1.dump	512	140 142 144 146 148 14A 14C 14E 150 152 154 156 158 15A 15C 15E 160 162 164 166 168 16A 16C 16E 170 172 174 176 178 17A 17C 17E 180 182 184 186 188 18A 18C 18E 190 192 194 196 198 19A 19C 19E
+oamdmasrcC000_gdmasrcC000_gdmalen13_vramdumper_ds_1	cgb	oamdmasrcC000_gdmasrcC000_gdmalen13_vramdumper_ds_1.dump	512	140 142 144 146 148 14A 14C 14E 150 152 154 156 158 15A 15C 15E 160 162 164 166 168 16A 16C 16E 170 172 174 176 178 17A 17C 17E 180 182 184 186 188 18A 18C 18E 190 192 194 196 198 19A 19C 19E
+oamdmasrcC000_gdmasrcC0F0_gdmalen13_oamdumper_1	cgb	oamdmasrcC000_gdmasrcC0F0_gdmalen13_oamdumper_1.dump	160	01 03 05 07 11 15
+oamdmasrcC000_gdmasrcC0F0_gdmalen13_vramdumper_1	cgb	oamdmasrcC000_gdmasrcC0F0_gdmalen13_vramdumper_1.dump	512	110 111 112 113 114 115 116 117 118 121 125 136 140 142 144 146 148 14A 14C 14E 150 152 154 156 158 15A 15C 15E 160 162 164 166 168 16A 16C 16E 170 172 174 176 178 17A 17C 17E 180 182 184 186 188 18A 18C 18E 190 192 194 196 198 19A 19C 19E
+oamdma_src80_oambusy_dumper_1	dmg	oamdma_src80_oambusy_dumper_1_dmg08.dump	160	04 08 0A 10 12 18 1A 20 22 28 2A 76 78 7A 7C 80 82 84 88 8A 8C 90 92 94 98 9A 9C

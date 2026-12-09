@@ -1,0 +1,38 @@
+# ADSR: four voices with different attack, decay, sustain level and rate (ENVX columns 0-3), key-off at 700.
+stream envelope-adsr 1024
+reg 0 6c 20    # FLG: unmuted, echo writes off, noise rate 0
+reg 0 0c 7f    # MVOLL
+reg 0 1c 7f    # MVOLR
+reg 0 5d 02    # DIR: directory at $0200
+ram 0 0200 00030003
+ram 0 0300 b34444444444444444    # constant +4 at shift 11, End+Loop to itself
+reg 0 00 20    # V0 VOLL: attack 15, decay 0, SL 7, SR 0
+reg 0 01 20    # V0 VOLR
+reg 0 02 00    # V0 PITCHL
+reg 0 03 10    # V0 PITCHH: pitch $1000
+reg 0 04 00    # V0 SRCN
+reg 0 05 8f    # V0 ADSR1
+reg 0 06 e0    # V0 ADSR2
+reg 0 10 20    # V1 VOLL: attack 14, decay 7, SL 2, SR 28
+reg 0 11 20    # V1 VOLR
+reg 0 12 00    # V1 PITCHL
+reg 0 13 10    # V1 PITCHH: pitch $1000
+reg 0 14 00    # V1 SRCN
+reg 0 15 fe    # V1 ADSR1
+reg 0 16 5c    # V1 ADSR2
+reg 0 20 20    # V2 VOLL: attack 13, decay 3, SL 4, SR 20
+reg 0 21 20    # V2 VOLR
+reg 0 22 00    # V2 PITCHL
+reg 0 23 10    # V2 PITCHH: pitch $1000
+reg 0 24 00    # V2 SRCN
+reg 0 25 bd    # V2 ADSR1
+reg 0 26 94    # V2 ADSR2
+reg 0 30 20    # V3 VOLL: attack 12, decay 0, SL 7, SR 31
+reg 0 31 20    # V3 VOLR
+reg 0 32 00    # V3 PITCHL
+reg 0 33 10    # V3 PITCHH: pitch $1000
+reg 0 34 00    # V3 SRCN
+reg 0 35 8c    # V3 ADSR1
+reg 0 36 ff    # V3 ADSR2
+reg 0 4c 0f    # KON V0-V3
+reg 700 5c 0f    # KOF V0-V3: release

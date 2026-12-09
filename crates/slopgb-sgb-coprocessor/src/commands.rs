@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
 //! SGB command routing: the teed raw packets, SOUND/DATA_SND/DATA_TRN/JUMP
