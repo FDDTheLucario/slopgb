@@ -120,10 +120,6 @@ these projects is bundled here.
 - [Pan Docs](https://gbdev.io/pandocs/) and Gekkio's
   [Game Boy: Complete Technical Reference](https://github.com/Gekkio/gb-ctr)
   are the main hardware references.
-- [SameBoy](https://github.com/LIJI32/SameBoy) (Lior Halphon),
-  [gambatte](https://github.com/sinamas/gambatte) (Sindre Aamås) and
-  [mooneye-gb](https://github.com/Gekkio/mooneye-gb) (Joonas Javanainen) were
-  used as cross-checks.
 - [bgb](https://bgb.bircd.org/) (beware): the debugger UI copies its layout
   from screenshots, not its code.
 - The test ROMs come from the
