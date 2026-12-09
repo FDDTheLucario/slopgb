@@ -74,10 +74,10 @@ impl Revision {
 /// (65547.5, 65548.5) and (131076.5, 131077.5)). Its machine cycles come to
 /// 65546 entering (three single-speed cycles and 0x7FFF double-speed ones)
 /// and 131078 leaving (a double-speed fetch, two single-speed cycles and
-/// 0x7FFF more): the APU runs the difference in the pause's first cycle
-/// entering and in the operand read's leaving (oracle only, the dot's
-/// place inside the pause: the in-pause PCM12 of a channel running through
-/// a switch).
+/// 0x7FFF more): the APU runs the difference in the pause's first
+/// double-speed cycle entering and in the first cycle after the leave
+/// (`Apu::leave_double_speed`) leaving (oracle only, the dots' place: the
+/// in-pause PCM12 of a channel running through a switch would settle it).
 const ENTER_EXTRA_DOTS: i8 = 2;
 const LEAVE_EXTRA_DOTS: i8 = -1;
 

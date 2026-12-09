@@ -4,7 +4,7 @@
 //! Noise channel 4 (docs/rederivation/apu.md §Noise channel; die sheet 20;
 //! Pan Docs NR43). A divider of the 2 MHz clock counts down the period NR43's
 //! r selects (2 MHz cycles: 2 for r = 0, else 4r) and each time it runs out
-//! clocks a 16-bit ripple counter. The LFSR shifts when counter bit s (NR43
+//! clocks a 14-stage ripple counter. The LFSR shifts when counter bit s (NR43
 //! bits 4-7) rises; s = 14 or 15 selects nothing. Each shift writes
 //! XNOR(bit 0, bit 1) into bit 14, and into bit 6 too in 7-bit mode; the
 //! output is the volume while bit 0 is 1.

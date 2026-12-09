@@ -83,16 +83,11 @@ source.
 | Boot / power-on data and small items | `interconnect/boot.rs`, `docs/rederivation/boot-and-power-on-data.md`, `docs/rederivation/small-items.md` |
 | SGB command packets, screen composite and MLT_REQ joypad | `ppu/sgb.rs`, `joypad.rs` |
 | SNES audio (S-DSP, SPC700 corners, BRR / ADSR) | `crates/slopgb-snes-apu/`, `crates/slopgb-sf2/` |
+| APU channels 1, 2 and 4, envelope, sweep, frame sequencer and clock | `apu/` |
 | The gambatte suite harness | `tests/gbtr/gambatte*` |
 
 Each has a plan with its clean-room record and audit under
 `docs/rederivation/`.
-
-| Still a port, replacement pending | From | Where |
-|---|---|---|
-| APU: noise LFSR, channel-1 sweep, envelope write glitch, power-on DIV-event skip | SameBoy `apu.c` | `apu/noise.rs`, `apu/pulse.rs`, `apu/envelope.rs`, `apu/mod.rs` |
-
-The clean-room APU is on branch `rederive-int/apu` and is not merged yet.
 
 The full inventory and the per-subsystem plans to replace the ported pieces
 are in [`rederivation/README.md`](rederivation/README.md).
@@ -411,7 +406,7 @@ evidence, in that suite's module. The history of the former failure floor
 | Timer/serial/joypad | `src/timer.rs`, `src/serial.rs`, `src/joypad.rs` |
 | Cartridge | `src/cartridge.rs` + `src/cartridge/` (`banking`/`header`/`mbc6`/`rtc`/`save`/`state`) |
 | PPU | `src/ppu/mod.rs` (struct + driver) + submodules below |
-| APU | `src/apu/mod.rs` + `length`/`output`/`wave` |
+| APU | `src/apu/mod.rs` + `clock`/`envelope`/`io`/`length`/`noise`/`output`/`pulse`/`sequencer`/`state`/`sweep`/`wave` |
 | Interconnect | `src/interconnect.rs` (struct + sub-dot machinery) + submodules below, `src/model.rs`, `src/lib.rs` + `src/lib/`, `tests/` |
 | SGB presentation | `src/ppu/sgb.rs` + `src/ppu/sgb/` (`hle`/`transfer`/`fade`/`defaults`), `src/sgb/` (the SNES-side seams), `src/lib/sgb_api.rs` |
 

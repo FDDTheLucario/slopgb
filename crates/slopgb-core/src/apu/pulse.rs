@@ -198,7 +198,8 @@ impl Pulse {
     }
 
     /// A write of the period at a tick's reload: the counter runs on from
-    /// the tick toward the new period.
+    /// the tick toward the new period, with at least one 2 MHz cycle left
+    /// when the new period is already past (oracle only).
     pub(super) fn retarget(&mut self) {
         if self.on && self.since_tick != u8::MAX {
             self.countdown = self

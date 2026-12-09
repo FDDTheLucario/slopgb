@@ -153,7 +153,7 @@ impl Envelope {
         self.since_step = 0;
         self.step_from = self.volume;
         // A 4-bit up/down counter: only the rail latch holds it at a rail
-        // (die sheet 20, the stop latch FYNO beside the volume counters), so
+        // (die sheet 20, channel 4's: DMG-CPU-Inside `20_CHANNEL4.png`), so
         // one that reached a rail through an NRx2 write after its last
         // arming steps across it (oracle only: register fuzz seed 233 on
         // `dmg`, NR42 = `$4D` then `$12` on a running channel with the step
