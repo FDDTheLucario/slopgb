@@ -8,6 +8,10 @@ names, retired save-state slots and test comments remain, and
 
 Paths are under `crates/slopgb-core/src/`.
 
+## Status (2026-12-08): replaced
+
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is committed on the `int-stat-debias` worktree's branch (4a1791ee) and not merged yet.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

@@ -11,6 +11,10 @@ The pipeline's skeleton is this project's own: a seven-state fetcher at two
 dots per read, an eight-pixel shift FIFO, a stall counter. What is ported is
 *when each consumer samples its register* and a handful of rules.
 
+## Status (2026-12-08): replaced
+
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

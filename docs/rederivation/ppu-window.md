@@ -8,6 +8,10 @@ SameBoy `display.c` (Expat). Shared rules: [README](README.md).
 Paths are under `crates/slopgb-core/src/ppu/`. Lands with or after
 [ppu-pipeline.md](ppu-pipeline.md): both rewrite parts of the same fetcher.
 
+## Status (2026-12-08): replaced
+
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is on branch `rederive-debias/ppu-window` and not merged yet. The module audit's comment and citation follow-ups are open.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

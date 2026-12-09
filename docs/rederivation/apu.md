@@ -6,6 +6,10 @@ Inventory at `433a06a0`. Blocks the relicense: **yes, for the granule grid**
 
 Paths are under `crates/slopgb-core/src/apu/`.
 
+## Status (2026-12-08): replaced
+
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Open: `oracle_irq_halt_stop` differs from the oracle in 12 CPU CGB C cases (gambatte `speedchange*_ch1*_duty0_pos6_to_pos7_timing*_2`): one M-cycle's PCM12 read gives `0C` where the oracle gives `00`. The census and golden do not see it. It needs a fifth implementation round.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

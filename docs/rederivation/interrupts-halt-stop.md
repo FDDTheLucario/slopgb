@@ -19,6 +19,10 @@ boundary, `interconnect/speed.rs`: the `Bus` entry points
 (`irq_halt_gate_changed`, `halt_exit_blocks_hdma`) and the save-state pair,
 all `todo!` with their contracts.
 
+## Status (2026-12-08): replaced
+
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is committed on branch `rederive-debias/interrupts-halt-stop` and not merged yet: it must land after the VRAM DMA de-bias, with its VRAM DMA hand-over at the HALT prefetch deleted (records: interrupts-halt-stop-debias audit). Tasks 8 and 9 stay open.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class | Probe (2026-12-07) |
