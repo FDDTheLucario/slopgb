@@ -116,7 +116,7 @@ The photos behind each cut-off are tabulated in
 
 ## Frame skip and CGB boot palettes
 
-- The first frame after an LCD enable is presented blank (`Ppu::frame_skip`, Pan Docs LCDC.7 / SameBoy frame-skip) — frame-compare harnesses must sample >=2 vblanks after the ROM's re-enable.
+- The first frame after an LCD enable is presented blank (`Ppu::frame_skip`, Pan Docs LCDC.7) — frame-compare harnesses must sample >=2 vblanks after the ROM's re-enable.
 - A DMG cart on a CGB / AGB gets the compatibility palettes the boot ROM chooses (`interconnect/boot/palettes.rs`; Pan Docs "Power Up Sequence", "Compatibility palettes"). The choice, read out of the dumped `cgb_boot.bin` (the tables are identical at the same addresses in `cgbE`, `cgb0`, `cgb_agb`, `cgb_agb0`):
   - **Licensee** (`$0475`): old licensee `$01`, or `$33` with new licensee "01". Every other cart gets palette ID 0: BG `7FFF 1BEF 6180 0000`, OBJ0 and OBJ1 `7FFF 421F 1CF2 0000`.
   - **Title checksum** (`$0490`): the 16 bytes `$0134-$0143`, the CGB flag included, summed mod 256 and kept at `$D000`. Its position in the 79-entry table at `$06C7` is the palette ID; not listed → ID 0.

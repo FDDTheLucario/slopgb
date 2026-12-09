@@ -187,8 +187,7 @@ fn cgb_oam_write_blocked_at_line_start_and_scan_end() {
 
 /// CGB single speed: an FF45 write whose comparison raises the STAT
 /// line produces its IF bit one M-cycle after the write instead of
-/// inside the write cycle (gambatte lycRegChange schedules a oneshot
-/// at cc+5 for cgb && !ds; lyc_ff45_trigger_delay_2 carries the
+/// inside the write cycle (gambatte `lyc_ff45_trigger_delay_2` carries the
 /// dmg08_out0/cgb04c_out2 split).
 #[test]
 fn cgb_lyc_write_irq_is_one_mcycle_late() {

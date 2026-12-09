@@ -35,8 +35,8 @@
 //! finishes"), which would force a timed-screenshot fallback. Verified
 //! empirically instead (90 emulated seconds, $A000 sampled once per
 //! emulated second): both ROMs settle at status $00 right at the howto's
-//! 36 s / 37 s exit marks and hold it — the same footnotes note SameBoy
-//! "terminates the test correctly", and so does this emulator — so the
+//! 36 s / 37 s exit marks and hold it — the same footnotes say the
+//! test terminates correctly, and so does this emulator — so the
 //! signature protocol applies to the combined sound ROMs as well.
 //!
 //! # Model matrix

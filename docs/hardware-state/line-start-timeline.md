@@ -4,8 +4,7 @@ State date: 2026-12-07. The derivation, the plan, and — in
 [Implementation status](#implementation-status-2026-12-06) — the part of it
 that runs as the line clock. Every number below comes from hardware-captured test
 ROMs (gambatte `cgb04c` / `dmg08` captures, gbmicrotest HRAM verdicts); no
-emulator source was used to obtain a number. SameBoy appears only in the
-cross-check column of the summary table.
+emulator source was used to obtain a number.
 
 - [Method and conventions](#method-and-conventions)
 - [The CPU side](#the-cpu-side)
@@ -205,23 +204,23 @@ give the same value for every aligned-grid rung in these families unless noted),
 `DS` = CGB double speed. DMG has only the aligned grid, so on DMG each row is
 known only as "between the `p = 2 mod 4` samples that bracket the SS interval".
 
-| event | SS `p` | DS `p` | SameBoy (cross-check only) |
-|---|---|---|---|
-| LY register changes | `0` (CGB reads `old & new` at 0 and, single speed, at 1) | `0` | — |
-| LYC flag of the previous line clears | `(1, 2]` | `(1, 2]` | — |
-| OAM (mode-2) interrupt rise, lines 1..143 and the CGB/DMG line-144 pulse | `(1, 2]` | `(0, 1]` | dot 3 of its own clock, 1 before LYC |
-| STAT reads mode 2 | `(2, 3]` | `(1, 2]` | — |
-| LYC interrupt rise (lines 1..152, and LYC=153 on line 153) | `(3, 4]` | `(2, 3]` | dot 4 |
-| LYC flag sets | `(2, 6]` | `(1, 3]` | — |
-| line 0: STAT stops reading mode 1 (reads 0) | `(1, 2]` | `(1, 2]` | — |
-| line 0: OAM interrupt rise | `(3, 4]` | `(2, 3]` | dot 4 |
-| line 144: VBlank IF, STAT mode-1 interrupt, STAT reads mode 1 | `(3, 4]` | `(2, 3]` | — |
-| line 153: LY reads 0 | `(5, 6]` | `(5, 6]` | — |
-| line 153: LYC=153 flag clears | `(6, 10]` | `(9, 11]` | — |
-| line 153: LYC=0 flag sets and its interrupt rises | `(10, 14]` | `(9, 11]` | — |
-| STAT reads mode 3 | `(82, 83]` | `(81, 82]` | — |
-| STAT reads mode 0, bare line | `(254, 255] + SCX&7` | `(254, 255] + SCX&7` | — |
-| mode-0 interrupt rise, bare line | `(255, 256] + SCX&7` | `(254, 255] + SCX&7` | 1 dot after the visible flip |
+| event | SS `p` | DS `p` |
+|---|---|---|
+| LY register changes | `0` (CGB reads `old & new` at 0 and, single speed, at 1) | `0` |
+| LYC flag of the previous line clears | `(1, 2]` | `(1, 2]` |
+| OAM (mode-2) interrupt rise, lines 1..143 and the CGB/DMG line-144 pulse | `(1, 2]` | `(0, 1]` |
+| STAT reads mode 2 | `(2, 3]` | `(1, 2]` |
+| LYC interrupt rise (lines 1..152, and LYC=153 on line 153) | `(3, 4]` | `(2, 3]` |
+| LYC flag sets | `(2, 6]` | `(1, 3]` |
+| line 0: STAT stops reading mode 1 (reads 0) | `(1, 2]` | `(1, 2]` |
+| line 0: OAM interrupt rise | `(3, 4]` | `(2, 3]` |
+| line 144: VBlank IF, STAT mode-1 interrupt, STAT reads mode 1 | `(3, 4]` | `(2, 3]` |
+| line 153: LY reads 0 | `(5, 6]` | `(5, 6]` |
+| line 153: LYC=153 flag clears | `(6, 10]` | `(9, 11]` |
+| line 153: LYC=0 flag sets and its interrupt rises | `(10, 14]` | `(9, 11]` |
+| STAT reads mode 3 | `(82, 83]` | `(81, 82]` |
+| STAT reads mode 0, bare line | `(254, 255] + SCX&7` | `(254, 255] + SCX&7` |
+| mode-0 interrupt rise, bare line | `(255, 256] + SCX&7` | `(254, 255] + SCX&7` |
 
 Readings that follow directly:
 
@@ -774,7 +773,6 @@ and x 13 darker than either shade (lines 16-31: 104 and 98 against 116-121
 for the eleven pixels between and 167 past them): an OR of the two values,
 which no single instant draws. Age's author compared at one pixel: the unclipped
 pulse of line 52 is x 5-17 on `-dmgC`, 6-17 on `-ncmBC` and 5-16 on `-ncmE`.
-SameBoy stages the same OR for one cycle.
 
 A `_dmg08.png` is not a capture. In the history of
 pokemon-speedrunning/gambatte-core, which keeps the SVN log:
@@ -791,8 +789,8 @@ pokemon-speedrunning/gambatte-core, which keeps the SVN log:
   the 2007 binary (in `dmgpalette_during_m3_4` the set-up's `ld a, 00` /
   `dec a` is `ld a, ff` / `inc a`, and the handler's `inc a` at `$100E` and
   `dec a` at `$1032` change places). One picture for the DMG and the GBA.
-- gambatte moves a DMG palette at one instant (it renders up to the write,
-  then applies the new value), so its frame cannot hold the blend.
+- A `_dmg08.png` shows a DMG palette moving at one instant (rendered up to
+  the write, then the new value), so its frame cannot hold the blend.
 
 What the eye checks on such a picture is whether a black strip stands at
 the screen edge, and there every rung agrees with the rule: a strip
@@ -1463,7 +1461,7 @@ Retired fields are no longer written; older streams are read and skipped
   and `lcd_offset/offset{1,3}_lyc8fint_m1stat_1` bracket the clear to `(1,2]`;
   wilbertpol `gpu/ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C` need it still set.
   Resolved as a revision difference: the wilbertpol `-C` builds carry the
-  CGB D/E values (SameBoy fails them at CGB C and passes them at CGB E and on
+  CGB D/E values (they fail at CGB C and pass at CGB E and on
   the AGB) and run on `Model::CgbE` + `Agb`, where the flag clears a dot
   later ([CGB E and the AGB](#cgb-e-and-the-agb)).
 - *Line 0's dot before mode 2 on CGB.* `ly0/lycint152_ly0stat_2`,
@@ -1476,7 +1474,7 @@ Retired fields are no longer written; older streams are read and skipped
   where line 0's mode 1 ends a dot later
   ([CGB E and the AGB](#cgb-e-and-the-agb)). The mooneye row is CPU CGB C's
   (the test was written against a fleet whose only CGB was CPU CGB C:
-  mooneye-gb README at the test's creating commit ccd2b8d, 2016-06-05) and
+  the mooneye test-suite README at the test's creating commit ccd2b8d, 2016-06-05) and
   is no conflict either: mooneye ROMs run in non-CGB mode (`$0143 = $00`)
   and this one never re-enables the LCD, so where its poll lands is set by
   the boot ROM's hand-off of a DMG cart. That position had been taken as

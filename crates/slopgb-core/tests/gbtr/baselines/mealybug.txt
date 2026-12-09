@@ -15,7 +15,7 @@
 # DMG window start against LCDC.5.
 
 # --- CGB palette commit ---
-# On CGB single speed all three DMG-compat palettes land on SameBoy's
+# On CGB single speed all three DMG-compat palettes land on one
 # instant (one T-cycle before the write M-cycle ends), with every object fetch
 # costing 6 dots. See docs/hardware-state/ppu-render.md "CGB single speed:
-# SameBoy's object fetch and address-forming dots".
+# the object fetch and address-forming dots".

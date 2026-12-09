@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Richard Moch
 
-//! same-suite — SameBoy's SameSuite ROMs (`same-suite/` in the collection).
+//! same-suite — the SameSuite ROMs (`same-suite/` in the collection).
 //!
 //! Protocol (same-suite/game-boy-test-roms-howto.md): every ROM executes
 //! `LD B,B` when finished; pass ⇔ B,C,D,E,H,L = 3,5,8,13,21,34 — the
@@ -16,7 +16,7 @@
 //!   channel 3 tests and non-channel-specific tests", so `apu/channel_3/`
 //!   and the top-level `apu/*.gb` also run on [`Model::Cgb`]. The channel
 //!   1/2/4 ones fail on CPU-CGB-C through its PCM12/PCM34 read glitch;
-//!   `same_suite_cgb_c_matches_sameboy` pins that leg against SameBoy;
+//!   `same_suite_cgb_c_known_verdicts` pins that leg against the known verdicts;
 //! * `-cgb<revs>` names the CGB revision set a ROM passes on: `C` in the set
 //!   runs on [`Model::Cgb`], else `E` on [`Model::CgbE`]; a set with neither
 //!   (`-cgb0`, `-cgb0B`, `-cgbB` — the extra_length_clocking hole) is a
@@ -134,12 +134,12 @@ fn run_case(path: &Path, model: Model) -> Result<(), String> {
 /// discovered by running the full matrix; shrinking it is progress,
 /// growing it a regression. Empty: every routed case passes.
 ///
-/// The APU legs pass through SameBoy 1.0.2's countdown machinery (src/apu/)
-/// with its CGB-revision splits — CPU CGB C and E differ in the noise
+/// The APU legs pass through the countdown machinery (src/apu/) with its
+/// CGB-revision splits — CPU CGB C and E differ in the noise
 /// trigger/NR43 tables, the NRx2 zombie write, the sweep and NRx4 trigger
 /// paths and the PCM12/PCM34 read glitch (docs/hardware-state/apu.md has the
 /// table). `channel_1_sweep_restart_2` passes on CgbE although the README
-/// says even SameBoy-E fails it (SameBoy 1.0.2 passes it).
+/// lists it as failing there.
 const BASELINE: &[&str] = &[];
 
 /// Full breakpoint-protocol matrix: every routed rom×model case runs to
@@ -178,10 +178,10 @@ fn same_suite_breakpoint_matrix() {
     harness::assert_against_baseline("same-suite", &results, BASELINE);
 }
 
-/// The unsuffixed channel 1/2/4 ROMs SameBoy 1.0.2 passes at CPU CGB C
-/// (`mooneyerun --cgbc`); it fails the other 32. Real CPU-CGB-C fails "most"
-/// of them (apu/README.md) through the PCM12/PCM34 read glitch.
-const SAMEBOY_CGB_C_PASSES: &[&str] = &[
+/// The unsuffixed channel 1/2/4 ROMs known to pass at CPU CGB C; the other 32
+/// fail. Real CPU-CGB-C fails "most" of them (apu/README.md) through the
+/// PCM12/PCM34 read glitch.
+const CGB_C_PASSES: &[&str] = &[
     "same-suite/apu/channel_1/channel_1_nrx2_speed_change.gb",
     "same-suite/apu/channel_1/channel_1_restart_nrx2_glitch.gb",
     "same-suite/apu/channel_1/channel_1_sweep_restart_2.gb",
@@ -196,15 +196,15 @@ const SAMEBOY_CGB_C_PASSES: &[&str] = &[
 ];
 
 /// CPU CGB C on the channel 1/2/4 ROMs the README verifies only on CGB-E:
-/// no hardware verdict exists per ROM, so `Model::Cgb` is pinned to SameBoy
-/// 1.0.2's CGB-C verdict on every one of them, passes and failures alike —
+/// no hardware verdict exists per ROM, so `Model::Cgb` is pinned to the
+/// known CGB-C verdict on every one of them, passes and failures alike —
 /// the check that the CGB-C revision splits (above all the PCM read glitch)
-/// land on the same 2 MHz cycles as SameBoy's.
+/// land on the same 2 MHz cycles.
 #[test]
-fn same_suite_cgb_c_matches_sameboy() {
+fn same_suite_cgb_c_known_verdicts() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
-            "same_suite_cgb_c_matches_sameboy",
+            "same_suite_cgb_c_known_verdicts",
             "test-roms/game-boy-test-roms-v7.0 not present",
         );
         return;
@@ -221,14 +221,14 @@ fn same_suite_cgb_c_matches_sameboy() {
         }
         checked += 1;
         let pass = run_case(&path, Model::Cgb).is_ok();
-        if pass != SAMEBOY_CGB_C_PASSES.contains(&rel.as_str()) {
+        if pass != CGB_C_PASSES.contains(&rel.as_str()) {
             mismatches.push(format!("{rel}: ours {pass}"));
         }
     }
     assert_eq!(checked, 43, "unsuffixed channel 1/2/4 ROM count drift");
     assert!(
         mismatches.is_empty(),
-        "Model::Cgb disagrees with SameBoy 1.0.2 CGB-C: {mismatches:#?}"
+        "Model::Cgb disagrees with the known CGB-C verdicts: {mismatches:#?}"
     );
 }
 

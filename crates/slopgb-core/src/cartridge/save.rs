@@ -91,10 +91,10 @@ impl Cartridge {
     /// The RAM prefix is loaded whenever `data` is at least RAM-sized; the
     /// trailing block is then interpreted as RTC state if the cartridge has
     /// an RTC: either our own 16-byte block ([`Self::save_data`]) or the
-    /// 44/48-byte footer written by VBA/mGBA/BGB/SameBoy (five 4-byte LE
+    /// 44/48-byte footer written by VBA-compatible tools (five 4-byte LE
     /// live registers, five 4-byte LE latched registers, 32/64-bit
     /// timestamp). An unknown trailer size skips only the RTC restore, so
-    /// e.g. a Pokemon G/S/C save imported from another emulator never loses
+    /// e.g. a Pokemon G/S/C save imported from another tool never loses
     /// its RAM. MBC6, MBC7, HuC3 and TAMA5 trailers parse the same way (see
     /// [`Self::save_data`]). Data shorter than the RAM is rejected.
     pub fn load_save_data(&mut self, data: &[u8]) -> bool {
@@ -190,7 +190,7 @@ impl Cartridge {
                 rtc.latch_prev = trailer[14];
                 true
             }
-            // De-facto VBA footer (also mGBA/BGB/SameBoy): each register is
+            // De-facto VBA footer (shared by the VBA-compatible tools): each register is
             // stored as a 4-byte LE word (only the low byte is meaningful),
             // five live then five latched, then a 32- or 64-bit host
             // timestamp we ignore (our RTC is deterministic and never reads

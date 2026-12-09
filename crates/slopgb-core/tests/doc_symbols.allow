@@ -195,3 +195,8 @@ duty_delay
 late_reset_nr52
 pos6_to_pos7
 stop_restart
+
+# Names the docs/rederivation audit trail cites from before the 2026-12-08 scrub (renamed or deleted since)
+.claude/skills/rom-diff-weld/SKILL.md
+same_suite_cgb_c_matches_sameboy
+kernel_pair_matches_sameboy_target

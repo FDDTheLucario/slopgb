@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Richard Moch
 
 //! VBA-compatible RTC footer for the `.sav` (Options → System → "Save RTC in
-//! SAV file (VBA compatible)"). Lets VBA / mGBA / SameBoy read an MBC3 cart's
+//! SAV file (VBA compatible)"). Lets VBA-compatible tools read an MBC3 cart's
 //! clock out of a slopgb save. The byte layout is exactly what
 //! `slopgb_core`'s `load_save_data` parses back: five 4-byte-LE live registers,
 //! five 4-byte-LE latched registers, then an 8-byte-LE host timestamp — which

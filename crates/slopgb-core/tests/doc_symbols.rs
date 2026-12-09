@@ -9,7 +9,7 @@
 //! has. Identifiers are looked up as whole words in the workspace's source,
 //! manifests and scripts; paths against the files on disk.
 //!
-//! Comments count as source: the test-ROM and SameBoy / gambatte names that
+//! Comments count as source: the test-ROM names that
 //! code comments cite pass that way, and so does a removed name a stale code
 //! comment still carries. Keep code comments fresh (CLAUDE.md) and this
 //! catches the rest.
@@ -17,8 +17,8 @@
 //! Fenced code blocks and spans with whitespace (commands, expressions) are
 //! not checked, nor are snake-case names shaped like test-ROM names (a
 //! `_<digits>` / `_ds` / `_a`-`_f` suffix, or `scx<N>`, `dmg08`, `cgb04c`).
-//! Names that are real but not in this tree (SameBoy / gambatte source, test
-//! ROMs, JSON fields, external tools) go in `doc_symbols.allow`, one per
+//! Names that are real but not in this tree (test ROMs,
+//! JSON fields, external tools) go in `doc_symbols.allow`, one per
 //! line, grouped under a comment that gives the reason.
 //!
 //! Run: `cargo test -p slopgb-core --test doc_symbols`.

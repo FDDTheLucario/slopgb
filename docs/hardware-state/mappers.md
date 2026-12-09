@@ -104,8 +104,7 @@ MBC7 game, is not in the test library, so nothing is cross-checked with it.
   - Ax8x bits 2-5 (and 1, 6, 7): never read (unknown).
 - **Battery image:** the 256-byte EEPROM, each word high byte first: the
   order the chip shifts bits out and mGBA's MBC7 `.sav` layout (Kirby's
-  signature reads "TAMA" in it). SameBoy stores words low byte first, so its
-  saves load byte-swapped. Only an exact 256-byte image is accepted.
+  signature reads "TAMA" in it). Only an exact 256-byte image is accepted.
 - **Rumble:** the type byte says "+RUMBLE", but no source names a rumble
   register, and Kirby's driver touches only Ax0x, Ax1x, Ax2x-Ax5x and Ax8x
   (no B000-BFFF access either); none is modelled.

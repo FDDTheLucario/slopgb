@@ -60,7 +60,7 @@ pub fn gambatte_rgb(px: u32) -> u32 {
 /// Compare an emulator frame (XRGB8888, X byte ignored) against a reference
 /// image's RGB triples, pixel for pixel, after mapping the emulator pixel
 /// per `map` (for [`CgbColorMap::Gambatte`] the mismatch report therefore
-/// shows both sides in gambatte's color space).
+/// shows both sides in that color space).
 ///
 /// Errors carry the total mismatch count plus up to 8 sample pixels; a
 /// frame/image length mismatch is an `Err` too, never a panic.
@@ -226,7 +226,7 @@ mod tests {
 
     #[test]
     fn gambatte_asymmetric_triples_match_hand_computed_values() {
-        // Hand-computed through gambatte's formulae:
+        // Hand-computed through the howto's formulae:
         //   (31, 0, 0): r=(31*13)/2=201        g=0                b=(31*3)/2=46
         //   ( 0,31, 0): r=(31*2)/2=31          g=(31*3)*2=186     b=(31*2)/2=31
         //   ( 0, 0,31): r=31/2=15              g=31*2=62          b=(31*11)/2=170

@@ -39,7 +39,7 @@ Consult in order:
 | Pan Docs | everything else |
 | The test's asm: mooneye in `test-roms-src/`; gambatte, age, mealybug, gbmicrotest and SameSuite clones in `~/.cache/slopgb-test-rom-src/` (`docs/hardware-state/hardware-pass-plan.md` §Test ROM sources) | what a failing test checks |
 | `<suite>/game-boy-test-roms-howto.md` in the ROM bundle | each gbtr suite's pass protocol and verified devices |
-| SameBoy / gambatte / mooneye-gb source | cross-check only |
+| Another emulator's source | never read or ported; run it only as a black box |
 
 ## Test
 

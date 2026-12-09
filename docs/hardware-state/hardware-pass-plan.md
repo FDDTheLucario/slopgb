@@ -1,8 +1,8 @@
-# Plan: the failing cases hardware passes and SameBoy does not
+# Plan: the failing cases hardware passes
 
 The plan covered every row of the floor census
-([`floor-census.tsv`](floor-census.tsv)) whose SameBoy verdict was `FAIL`,
-each with a hardware-captured expectation (51 rows on 2026-12-06). Every one
+([`floor-census.tsv`](floor-census.tsv)) that carry a hardware-captured expectation,
+(51 rows on 2026-12-06). Every one
 now passes or is exempt with its evidence, and the census is empty:
 
 | provenance | rows |
@@ -15,7 +15,7 @@ now passes or is exempt with its evidence, and the census is empty:
 So hardware passes all of them, with one correction found in workstream B:
 twelve of the seventeen PNG rows are not captures of the model they are run
 on (eight are gambatte's own frames for a `dmg08` console, four are CGB
-pictures judged on the DMG). SameBoy is no oracle here and no reference
+pictures judged on the DMG). No reference
 port exists. Each workstream derives the mechanism from the captures the way
 [`line-start-timeline.md`](line-start-timeline.md) did: sibling ladders
 (`_1`/`_2`/… differ by one NOP, `cmp -l`), `lcd_offset` / `_ds` / `scxN`
@@ -54,7 +54,7 @@ missing):
 | gbmicrotest | `gbmicrotest/` (aappleby) | `.s` per ROM |
 | same-suite | `SameSuite/` (LIJI32) | `.asm` |
 | mooneye | `mooneye-test-suite/` (Gekkio); also `test-roms-src/` in the repo | `.s` |
-| wilbertpol | `mooneye-gb/` (wilbertpol fork) | `tests/` |
+| wilbertpol | the wilbertpol fork of the mooneye test suite | `tests/` |
 
 ## Workstreams
 
@@ -217,7 +217,7 @@ deleted.
 ## Tasks
 
 ```xml
-<plan goal="lift the hardware-pass rows SameBoy fails">
+<plan goal="lift the hardware-pass rows">
   <analysis id="A0" model="fable" deps="none" status="done">
     <do>derive the APU duty-step, frame-sequencer, counter-reload and NR52 instants from the passing sibling ladders</do>
     <done>instants + evidence table in docs/hardware-state/apu.md; unit tests named per instant</done>

@@ -48,10 +48,9 @@ are pinned by `armed_debug_hooks_do_not_perturb_emulation` and
 - Never special-case a test ROM; emulate the hardware and cite the source inline.
 - No row-fitted laws. A timing rule is a mechanism derived from hardware
   evidence (captures, test-ROM sources, Pan Docs, gbctr), not a predicate or
-  offset that happens to match the failing rows. SameBoy and gambatte source
-  are a cross-check: never port new behaviour from them. The subsystems that
-  are ports (`docs/ARCHITECTURE.md` §Provenance) get replaced by derived
-  mechanisms over time, never extended. A row with no derivable mechanism
+  offset that happens to match the failing rows. Never port behaviour from
+  another emulator's source; other emulators may only be run as black boxes
+  for comparison. A row with no derivable mechanism
   stays baselined, with the reason documented.
 - No `unsafe` (workspace `forbid`). Seven crates set `unsafe_code = "deny"`
   instead: `slopgb-plugin-api` and the five `slopgb-*-plugin` wasm wrappers,

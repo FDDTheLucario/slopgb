@@ -275,7 +275,7 @@ fn corrected_fixtures_pass() {
 /// bare-line mode-0 flip and wants mode 0 (`$80`); its `_a` sibling reads one
 /// M-cycle earlier and wants mode 3 (`$83`) — the pair brackets the
 /// CPU-visible mode-0 edge (`Ppu::derived_stat`: three dots before the pixel
-/// pipe ends). SameBoy passes these on real DMG.
+/// pipe ends). The ROMs' expected values come from a real DMG.
 #[test]
 fn eager_dmg_sprite0_passes() {
     let Some(root) = common::gbtr_root() else {

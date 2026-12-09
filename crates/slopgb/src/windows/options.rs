@@ -315,7 +315,7 @@ pub struct Settings {
     /// sound channels to separate WAVs while set. Off on Apply finalises them.
     pub record_audio_channels: bool,
     /// System → "Save RTC in SAV file (VBA compatible)": write an MBC3 cart's
-    /// RTC as VBA's `.sav` footer (portable to VBA/mGBA/SameBoy) instead of
+    /// RTC as VBA's `.sav` footer (portable to VBA-compatible tools) instead of
     /// slopgb's own block. Off = slopgb's block (still self-round-tripping).
     pub rtc_vba_sav: bool,
     /// System → "Save BGB legacy RTC files": also write the RTC to a separate

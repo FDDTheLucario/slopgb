@@ -94,7 +94,7 @@ impl Ppu {
             // the same debt to separate the render-length pairs. The DMG window/palette render lengths (the fetch
             // phase + the palette pop-grid) are calibrated one fetch-step ahead
             // of CGB, so DMG carries a separate per-register debt below — a uniform
-            // +8hd over-shifts 5 SameBoy-PASS rows (`late_enable_afterVblank`/
+            // +8hd over-shifts 5 rows (`late_enable_afterVblank`/
             // `late_disable`/`late_scx_late_disable`).
             let debt = if addr == 0xFF40 && self.model.is_cgb() && self.enabled {
                 // A CGB LCDC write reaches every consumer

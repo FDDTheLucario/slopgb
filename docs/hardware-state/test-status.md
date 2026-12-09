@@ -99,6 +99,5 @@ the expected table, otherwise the INDEX (0-11) of the first mismatching
 access. Rung `8*row + i` is SCX `row` at the `i`-th `DELAY` (rows 8-15 repeat
 the sweep at double speed on CGB). So `#26: got 09` is SCX 3, third delay,
 access 9 — for `vram-read` the next frame's line-0 mode-0 edge. Decode the
-failing access this way, then align a SameBoy access trace against ours by
-access index (the program flow is identical, so the N-th access is the same
-instruction in both).
+failing access this way, then compare our access trace against the ROM source by
+access index.

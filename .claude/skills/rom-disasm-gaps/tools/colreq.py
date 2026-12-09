@@ -20,7 +20,7 @@ from PIL import Image
 
 
 def gambatte_rgb(px):
-    """gambatte's CGB->RGB conversion (tests/common/framecmp.rs)."""
+    """the gambatte suite's CGB->RGB conversion (tests/common/framecmp.rs)."""
     px = int(px)
     r5, g5, b5 = (px >> 19) & 31, (px >> 11) & 31, (px >> 3) & 31
     return ((((r5 * 13 + g5 * 2 + b5) // 2) << 16)

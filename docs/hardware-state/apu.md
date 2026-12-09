@@ -30,9 +30,7 @@ pins them.
 helper, and the post-boot table must hold the second. Original Nintendo
 `dmg_boot.bin`: `$0070` sets `c = $13`, then `ld e,$83` / `cp h,$62` / `ld
 e,$C1` / `cp h,$64` before `ld a,e; ld (ff00+c),a; inc c; ld a,$87; ld
-(ff00+c),a` — `h` counts up, so the `$C1` pass is the last one. SameBoy's DMG
-and CGB replacements have the same shape (`ld a,$83; call` then `ld a,$C1; call`
-into `ldh ($13),a; ld a,$87; ldh ($14),a`). Hand-off therefore leaves `freq =
+(ff00+c),a` — `h` counts up, so the `$C1` pass is the last one. Hand-off therefore leaves `freq =
 $7C1`: **252 T (63 M-cycles) per duty step**, 2016 T per full cycle. NR13 is
 write-only and NR14 reads back bit 6 only, so `boot_hwio` cannot see this — the
 ladder is the only oracle.
@@ -110,8 +108,7 @@ sides. Scores **+3/−0** (the DMG rungs; CGB was already right at 0).
 
 ## Derived instants: power-on and trigger restart (2026-12-06)
 
-Derived from the gambatte `dmg08` / `cgb04c` captures alone; SameBoy 1.0.2
-fails every row lifted here. Instants are CPU-side: "a write ending at DIV = x" is a write whose
+Derived from the gambatte `dmg08` / `cgb04c` captures alone. Instants are CPU-side: "a write ending at DIV = x" is a write whose
 machine cycle ends with the internal counter at x (the tick-then-access
 sample; `examples/probe_iotrace` prints the write's cycle). The DIV-APU bit
 (bit 12, bit 13 in double speed) falls at every multiple of `$2000` (`$4000`).
@@ -183,8 +180,7 @@ Derived from the 44 gambatte `cgb04c` rows
 `{sound,speedchange}/*ch1_duty0_pos6_to_pos7_timing*` (22 `_1` / `_2` pairs one
 machine cycle apart) and the same-suite captures
 `channel_1_freq_change_timing-cgb0BC` (CPU CGB 0/B/C), `-cgbDE`, `-A`,
-`channel_1_align` and `channel_1_align_cpu` (CPU CGB E). SameBoy 1.0.2 fails
-twelve of the gambatte rows. A "cycle" below is a 2 MHz cycle: half a machine
+`channel_1_align` and `channel_1_align_cpu` (CPU CGB E). A "cycle" below is a 2 MHz cycle: half a machine
 cycle in single speed, a whole one in double.
 
 **The gambatte kernel.** Power the APU off and on (duty position 0), duty 0

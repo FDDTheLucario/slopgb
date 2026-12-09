@@ -12,7 +12,7 @@ use super::*;
 ///
 /// Both models, with mooneye `intr_2_mode0_timing` passing alongside.
 #[test]
-fn kernel_pair_matches_sameboy_target() {
+fn kernel_pair_matches_hardware_target() {
     let Some(root) = common::gbtr_root() else {
         // The collection is required to evaluate this spec; mirror the
         // suite's REQUIRE_ROMS contract rather than silently passing.

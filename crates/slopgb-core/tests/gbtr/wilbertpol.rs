@@ -141,10 +141,9 @@ fn suffix_models(sfx: &str) -> Option<Vec<Model>> {
 /// deduplicates.
 ///
 /// `C` runs on [`Model::CgbE`], not [`Model::Cgb`] (CPU CGB C): the fork's
-/// `-C` LY/LYC expectations are the later revisions' — SameBoy fails
-/// `ly_lyc-C`, `ly_lyc_144-C`, `ly_lyc_153-C`, `ly_lyc_0-C`, `ly_new_frame-C`
-/// and `ly_lyc_153_write-C` at CGB C and passes all six at CGB E and on the
-/// AGB, while the gambatte `cgb04c` and age `cgbBC` captures pin the
+/// `-C` LY/LYC expectations are the later revisions' — `ly_lyc-C`,
+/// `ly_lyc_144-C`, `ly_lyc_153-C`, `ly_lyc_0-C`, `ly_new_frame-C` and
+/// `ly_lyc_153_write-C` fail at CGB C and pass at CGB E and on the AGB, while the gambatte `cgb04c` and age `cgbBC` captures pin the
 /// opposite values on CPU CGB C (the previous line's LYC flag is already
 /// clear at the line's first M-aligned read: `ly0/lycint152_lyc0flag_4`).
 /// Same split as the same-suite routing by revision.

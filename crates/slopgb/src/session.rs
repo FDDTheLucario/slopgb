@@ -624,7 +624,7 @@ impl Session {
 
     /// The battery image to persist. With the VBA-RTC toggle on and an RTC cart,
     /// this is the raw SRAM plus a wall-clock-stamped VBA footer (readable by
-    /// VBA / mGBA / SameBoy); otherwise slopgb's own `save_data` block.
+    /// VBA-compatible tools); otherwise slopgb's own `save_data` block.
     fn save_image(&self) -> Option<Vec<u8>> {
         if self.rtc_vba_export
             && let (Some(mut ram), Some((live, latched))) =

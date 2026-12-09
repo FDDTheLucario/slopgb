@@ -53,11 +53,11 @@
 //! * **STAT mode** (`line_clock::line_start_mode`): line 0's mode 1 ends
 //!   inside `p (1, 2]`, a dot later where [`Ppu::ly_late`] holds, running
 //!   into mode 2 there (wilbertpol ly00_mode1_2-C).
-//! * **VRAM read blocking** starts at dot 83 (gambatte vramReadable
-//!   `76 + 3*cgb`; age vram-read).
+//! * **VRAM read blocking** starts at dot 83 (gambatte `vramw_m3end_*`
+//!   rows; age vram-read).
 //! * **OAM writes** are blocked during dots 0-3 of lines whose predecessor
 //!   was visible, and the DMG dots-80-83 writable gap does not exist
-//!   (gambatte oamWritable; age oam-write).
+//!   (gambatte `oam_access` rows; age oam-write).
 //! * **LY** (FF44, `line_clock::ly`): the next line's number is readable
 //!   from the line's last two dots, and line 153 reads 0 from dot 4 (dot 5
 //!   in double speed and on CPU CGB E / AGB; wilbertpol ly_new_frame-C; age

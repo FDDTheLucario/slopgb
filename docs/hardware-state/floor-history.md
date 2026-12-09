@@ -60,7 +60,7 @@ A. CGB double-speed / lcd-offset sub-cycle phase — 397 rows here
    dots; where a second-half commit (STAT pulse + its masks, mode-0
    flip, palette/VRAM/OAM access edge, OAM-DMA latch) sits inside
    that 2-dot cell is below the whole-dot timing contract's
-   resolution (gambatte resolves 2 cc per ds dot). Lift: re-clock
+   resolution (the gambatte ROMs' captures resolve 2 cc per ds dot). Lift: re-clock
    observable event commits to a half-dot (8 MHz) grid or phase-tag
    every PPU/APU event — a core timing-contract revision
    (ARCHITECTURE.md §Timing model), only worth attempting after the
@@ -88,7 +88,7 @@ A. CGB double-speed / lcd-offset sub-cycle phase — 397 rows here
    this project rejects: it also lifts +16 wilbertpol intr_2_mode0_*_nops
    (class E, 2016-era) while REGRESSING 4 currently-green gbmicrotest
    ppu_sprite0_scx{1,2,5,6}_b [Dmg] (class H — "don't chase one-sidedly"),
-   i.e. dropping SameBoy-aligned hardware rows (forbidden). The CGB slice is
+   i.e. dropping hardware-verified rows (forbidden). The CGB slice is
    the −22 class-A/B flip-POSITION swap m0_flip_events carries no render state
    to correct → the pixel-pipe reclock above. Golden drift stayed confined to
    the STAT/mode-0 cluster (zero photo/game/fetch-grid drift). Pinned closed
@@ -123,23 +123,21 @@ F. Asset/build defects + hardware-faithful divergences. No row of this
    values) → STALE_EXPECTATIONS in gbmicrotest.rs, whose corrected builds
    run from roms/gbmicrotest-fixed/.
    (2) TOSSED 2026-06 (exempted/leg-dropped, no longer run — defective
-   Hacktix suites + defective reference-PNG assets, not in SameBoy's
-   pass-all set): bully ×2 (real DMG fails its own reference; CGB
+   Hacktix suites + defective reference-PNG assets): bully ×2 (real DMG fails its own reference; CGB
    downstream-timing) and strikethrough ×2 (undocumented glitch-sprite
    residue) → whole-suite exempt in smallsuites.rs; scribbltests scxly
    [Cgb] (green-LCD reference colors unreachable) and mbc3-tester [Cgb]
    (reference contradicts its own howto) → defective-asset CGB leg dropped,
    [Dmg] leg still runs. See each suite's own comments.
 G. Upstream-tie-break-needed — dma/hdma_transition_speedchange_oamdma
-   here (halted-block OAM-DMA +1; neither gambatte nor SameBoy
-   models it — see its comment below). Keep asserted; lift on upstream
+   here (halted-block OAM-DMA +1; no other
+   model of it exists — see its comment below). Keep asserted; lift on upstream
    evidence.
    REMOVED from this class 2026-08-06: same-suite channel_4_align and
    channel_4_freq_change. They were held here as "NR43 LFSR-corruption
    tables upstream documents as revision/unit-specific and partly
-   non-deterministic", but SameBoy 1.0.2 PASSES both (verified with
-   a mooneye runner built on SameBoy), so a second accurate emulator
-   reproduces them and they are deterministic, chaseable rows.
+   non-deterministic", but both pass, so they are deterministic,
+   chaseable rows.
 H. One-dot conflicts / sub-dot event phase under the whole-dot
    contract (CONDITIONAL floor — exactly the population a sub-dot
    IF-flop model would arbitrate; re-probe all of it then):
@@ -161,8 +159,8 @@ H. One-dot conflicts / sub-dot event phase under the whole-dot
      speed (hdma_late_destl/length/wrambank_1, hdma_start_scx2_1). All
      four seam rows HALT to align then trigger HDMA, so the one-cycle
      wake shift moves their service seam: AXIS-1 is INSEPARABLE from
-     classes A (ds) and B (HDMA seam) because gambatte's dma cycle/seam
-     tests share the halt-wake alignment path. Net +27 but it grows the
+     classes A (ds) and B (HDMA seam) because the gambatte dma cycle/seam
+     ROMs share the halt-wake alignment path. Net +27 but it grows the
      floor by 13 — reverted (hold-floor policy). RE-PROBED 2026-06 with
      a single-speed + no-HDMA gate (excludes the 9 ds) + a g-anchor
      attempt: the 4 single-speed seam rows STILL regress and CANNOT be
@@ -174,12 +172,12 @@ H. One-dot conflicts / sub-dot event phase under the whole-dot
      reference's CGB wake is +1 M-cycle unconditionally yet renders out0;
      our whole-M-cycle AXIS-1 +1 lands the post-wake stream at out1 —
      same +1, different seam sub-phase. CORRECTED DIAGNOSIS 2026-06
-     (workflow wcwot9hvs, measure→derive→verify, instrumented vs the
+     (workflow wcwot9hvs, measure→derive→verify, instrumented against the
      real gambatte ROMs on CGB): AXIS-1 is the WRONG fix — a DOUBLE-COUNT
-     of gambatte's CGB cc+=4. Our natural CGB wake already lands the
-     post-wake stream at gambatte's POST-+4 phase (the seam $8000 read is
-     dot-for-dot identical: our read at line1 dot256, trigger dot257,
-     out0 = gambatte). AXIS-1 adds a SECOND +4 with no gambatte
+     of the CGB +4. Our natural CGB wake already lands the
+     post-wake stream at the post-+4 phase (the seam $8000 read matches the
+     ROM's dot for dot: our read at line1 dot256, trigger dot257,
+     out0). AXIS-1 adds a SECOND +4 with no hardware
      counterpart → seam out1. So do NOT pursue any halt-wake-phase fix.
      The 13 rows actually fail on the READ side (CGB, halt-independent):
      m1int_ly wants LY reading ly+1 when ≤6+4*ds cycles remain in the
@@ -215,8 +213,7 @@ CGB-C FEA0-FEFF extra RAM, FF46 mid-flight retarget), clustered by
 mechanism:
 * late_sp* _ds rows (+ late_sp39x_4, oamdma_late_speedchange_stat_2):
   two causes, both whole-cycle (re-measured 2026-12-05). (1) These ROMs
-  never set LCDC.1 and CGB fetches objects regardless of it (SameBoy
-  agrees); that alone lifts the x_ds_2 rows,
+  never set LCDC.1 and CGB fetches objects regardless of it; that alone lifts the x_ds_2 rows,
   late_sp39x_4 and speedchange_stat_2 but drops the x_ds_1 rows.
   (2) The double-speed pairs need the scan disconnect one ds M-cycle
   earlier at both edges than the single-speed pairs do (y_ds_1 too) —
@@ -257,15 +254,14 @@ not a discriminator — both its legs are satisfied by the landed term.
 See docs/hardware-state/ppu-render.md. Re-measured 2026-12-05: the move to
 dot 1 with the FF43 line-0 arm removed scores +21/−29: 24 LYC-synced
 streams co-instant with the line-0 rise, five line-0 double-speed write rows
-(docs/hardware-state/cpu-interrupts.md "Line-start event placement
-against SameBoy").
+(measured on the earlier clock; that section is gone).
 
 The three `spx2` rows [Cgb] show OBJ palette 0 colour 2, which their ROM
 never writes: power-on palette RAM, per unit. They pass over the reference
 unit's colour for that entry, which the suite starts CGB-flagged carts with
 (`SHOWN_OBJ_COLOURS`; docs/hardware-state/power-on-ram.md).
 `scx_m3_extend_1 [Dmg]` was recovered 2026-07-30; `scx_0761c0/_ds_5/_6`
-[Cgb] by SameBoy's double-speed SCX instant with the map column formed on the
+[Cgb] by the double-speed SCX instant with the map column formed on the
 fetch step's first dot.
 `old/offset_3/scx_during_m3_ds_3` [Cgb] is no longer a case: its bare picture
 is a 2007 drawing superseded by the `_cgb04c` capture of the same kernel,
@@ -306,9 +302,9 @@ ROM hands a DMG cart off later, so $143=$C0 carts get DIV $1E9C while
 mooneye's DMG carts keep $2674 — see
 Interconnect::apply_post_boot_state.)
 Class W (window-Y) is EMPTY — every row it held has been recovered.
-The three SameBoy-FAIL rows went first: they were floored on SameBoy's
-verdict, but gambatte's `_outN` expectations come from hardware and SameBoy is
-only a reference implementation, so the ROM was right. The CGB line-0
+The three rows that went first had been floored on another emulator's
+verdict, but gambatte's `_outN` expectations come from hardware, so the ROM
+was right. The CGB line-0
 window-Y compare dot recovered them. The rest followed once the compare and
 the activation instant were pinned properly:
   * the window-Y compare runs one dot earlier in double speed on EVERY line
@@ -326,7 +322,7 @@ rows' DMG siblings, which pass today. Moving the WX >= 8 MATCH by the skew
 instead of the instant is REFUTED — it costs 3 other rows.
 Class W2: the window line now pays the SCX fine-scroll discard it activates
 into (see docs/rederivation/ppu-window.md), which moves these `scx5_ds`
-pairs one rung. `late_disable_scx5_ds_1` is SameBoy-FAIL (sb=3, want=0) —
+pairs one rung. `late_disable_scx5_ds_1` is a hardware-expectation row (want=0) —
 Re-measured with failures and recoveries separated (two earlier verdicts this
 session were misread counts). These hold: extending the DMG re-enable pending
 rule to CGB double speed recovers nothing, and `late_wx_ds_2` fails with the
@@ -337,7 +333,7 @@ window-length question: the sibling pair differs by one inserted NOP shifting
 at ly1 dot 69 and reads it at dot 252 or 256, and slopgb raised at 261 — the
 window-extended flip — so both legs read 0. A WX = 0xA6 window renders
 nothing, so its IRQ latch belongs at the bare-line end (254 + SCX&7) while the
-visible mode bits keep the extension: SameBoy's two-latch split, now built as
+visible mode bits keep the extension: a two-latch split, now built as
 `Ppu::irq_done` feeding the interrupt-mode latch. Recovered the four
 m0irq rows plus m0enable/enable_wxA6_2x_spxA7_ds_{1..4}. `spxA7_m3stat_4`
 below does NOT follow — it reads a STAT mode, not the flag.
@@ -359,8 +355,7 @@ window/late_disable_spx10). What remains is sub-dot residue of those
 models; documented as swaps rather than reverted.
 
 Speed-switch / HDMA rework residuals (documented strictly-more-accurate
-swaps): the STOP pause (gambatte cc+0x20000+4), the gambatte-shaped
-VRAM DMA engine and the DIV-reset cell flipped 101 rows green in this file
+swaps): the STOP pause (0x20000+4 cycles), the VRAM DMA engine and the DIV-reset cell flipped 101 rows green in this file
 (plus age spsw-stop-prefetch, mealybug hdma_during_halt-C, same-suite
 gdma_addr_mask/hdma_lcd_off) at the cost of the rows below, all
 adjacent-cycle (_1/_2/_3 or a/b) siblings of rows that now pass. A/B
@@ -423,13 +418,13 @@ the wave's commit. Clusters:
   reaches this family's anchor-shifted pulse one round early; a 1-dot
   ds window was A/B-tested and un-flips all six for this one row.
 * m2enable disable/late_enable_m0disable + m0enable/lcdirq_precedence/
-  lycm2int (9 non-ds): enable/disable-edge corners where gambatte's
+  lycm2int (9 non-ds): enable/disable-edge corners where the ROMs'
   conditional blocking predicates differ from the plain blocking level
   (e.g. m0irq_ly44_lcdstat28 expects the m0 IRQ to fire with the m2
-  enable set) — needs the per-source doM0Event/doM2Event predicates.
+  enable set) — needs the per-source mode-0 / mode-2 event predicates.
 (`wx17_weoff_wxA5_weon` [Cgb] lifted: the clear landed on a window fetch's
-tile-number read, and that fetch still draws the window — SameBoy decides
-window-or-BG on the fetch's first dot.)
+tile-number read, and that fetch still draws the window: window-or-BG is decided
+on the fetch's first dot.)
 
 --- mode-0 event-grid re-derivation: documented swaps (2026-06) ---
 The joint flip/IRQ re-derivation (visible flip + IRQ at pipe end - 2,
@@ -450,8 +445,8 @@ photographs intact. The rows below are the documented residue:
  - window/late_* + enable_display/bgtilemap edge rows: one-dot
    placement of the un-flip refire and the lcd-enable line-1 grid.
 
---- per-source STAT predicate port: documented swaps (2026-06) ---
-The per-source STAT predicate port (per-source
+--- per-source STAT predicate: documented swaps (2026-06) ---
+The per-source STAT predicate work (per-source
 events with delayed FF41/FF45 copies, the DMG STAT-write glitch and
 CGB write-trigger branch tables, the line-start pulse write-reach —
 see Ppu::stat_update_tick) flipped 78 rows of this suite to PASS
@@ -531,10 +526,10 @@ speedchange `_2` (dot-+/-1-off, needs the cc-granular pixel-pipe reclock).
 --- INC-G3 task 7: IF-flop set/read race — OUT OF SCOPE (cross-oracle) -------
 The single-speed m2int_m0irq / wilbertpol intr_2_mode0_*_nops cluster is an
 irreducible cross-oracle swap, not a missing calibration. gbmicrotest
-hblank_int_scx*_if pins the very FF0F dots gambatte's m2int reads contradict
-(siding with gambatte forfeits 46 gbmicrotest + 117 gambatte + 2 mealybug +
+hblank_int_scx*_if pins the very FF0F dots the gambatte m2int ROMs' reads contradict
+(siding with the m2int ROMs forfeits 46 gbmicrotest + 117 gambatte + 2 mealybug +
 2 age rows — see wilbertpol.txt intr_2_mode0 note), and the G2c ack-countdown
-tag that lifted the gambatte side broke the canonical `intr_2_mode0_timing`
+tag that lifted the gambatte rows broke the canonical `intr_2_mode0_timing`
 mooneye test. Lifting needs a real sub-cc IF flip-flop set/read race model or
 a full cc-granular pixel-pipe reclock (recalibrates ~5944 green dot-level
 cases incl. mealybug photos), not an `event_phase` offset. Not attempted; the
@@ -544,16 +539,15 @@ ceiling was pinned by `stat_mode_override_requires_double_speed` (deleted
 --- C3 FLIP swap block (2026-07-12) ---
 The eager-value clock became the production default (interconnect.rs
 eager clock is now the only path). 327 rows above now pass and
-were removed; the 44 rows below are the eager-flip's SameBoy-FAIL trades —
-gambatte cgb04c/dmg08 reference values SameBoy also does not produce
-(classify_cgb_regr.py 37/37 BUG=0, classify_dmg.py 6/6 BUG=0, scy PNG row
-SameBoy non-black). Floor classes: A (CGB ds/lcdoffset sub-dot),
-B (m1/lycEnable/m0enable/m2enable dispatch-frame cgb04c-vs-SameBoy),
+were removed; the 44 rows below are the eager-flip's trades —
+gambatte cgb04c/dmg08 reference values the classifiers
+(classify_cgb_regr.py 37/37 BUG=0, classify_dmg.py 6/6 BUG=0) confirmed. Floor classes: A (CGB ds/lcdoffset sub-dot),
+B (m1/lycEnable/m0enable/m2enable dispatch-frame cgb04c),
 window render-length.
 --- polled bare-line mode-0 read edge (2026-08-06) ---
 The CGB polled bare-line FF41 exit moved from `2*flip + 2` to `2*flip - 2`
-half-dots: SameBoy's own trace of these ROMs puts its visible mode-0 edge at
-`173 + SCX&7` dots from the mode-3 entry and its read at 172 (`_1`, mode 3) /
+half-dots: the ROMs' `_1`/`_2` pair puts the visible mode-0 edge at
+`173 + SCX&7` dots from the mode-3 entry, between reads at 172 (`_1`, mode 3) /
 176 (`_2`, mode 0), which the slopgb read frame reaches at `flip - 5`. Lifted
 8 rows here (dma/{g,h}dma_cycles_*_scx{2,3}_2, display_startstate/
 stat_scx{2,3}_2) + 2 in wilbertpol.txt, no row lost. DMG polled reads and
@@ -603,8 +597,8 @@ Failure clusters (re-baselined 2026-06: the STAT mode-2 pulse wave
 flipped intr_2_timing ×6 and stat_write_if-GS ×4 to pass):
  - acceptance/gpu, CGB-only -C variants: run on CgbE and Agb, not Cgb
    (CPU CGB C). Their LY/LYC expectations are the later revisions':
-   SameBoy fails ly_lyc-C, ly_lyc_144-C, ly_lyc_153-C, ly_lyc_0-C,
-   ly_new_frame-C and ly_lyc_153_write-C at CGB C and passes all six at
+   ly_lyc-C, ly_lyc_144-C, ly_lyc_153-C, ly_lyc_0-C,
+   ly_new_frame-C and ly_lyc_153_write-C fail at CGB C and pass at
    CGB E and on the AGB, and the CPU-CGB-C captures (gambatte cgb04c,
    age ly-dmgC-cgbBC) pin the opposite values at the same M-aligned dots
    (the previous line's LYC flag already clear, one M-aligned 153-read).

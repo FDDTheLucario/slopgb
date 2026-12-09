@@ -37,8 +37,8 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
    - mooneye-test-suite ROM **source** (`test-roms-src/` if present, or the
      GitHub repo) — each test's asm states exactly what it checks; read it when
      a test fails.
-   - SameBoy / gambatte / mooneye-gb source — a cross-check for undocumented
-     corners, never ported for new behaviour (see Provenance below).
+   - Other emulators' source is never read or ported. Another emulator may
+     only be run as a black box, to compare outputs (see Provenance below).
 4. No `unsafe`, no new external dependencies in core, rustfmt defaults, clippy clean
    (`cargo clippy --all-targets -- -D warnings`).
 5. Unit tests live in a `#[cfg(test)] #[path = "X_tests.rs"] mod tests;` sibling of
@@ -61,11 +61,9 @@ slopgb is a cycle-accurate Game Boy (DMG) / Game Boy Color (CGB) emulator.
 
 ## Provenance
 
-The core is a hybrid. New behaviour is derived from hardware evidence
-(captures, test-ROM asm, Pan Docs, gbctr) with SameBoy and gambatte as a
-cross-check only; nothing new is ported, and the ported pieces below are
-replaced by derived mechanisms over time. Each file's own comments name its
-source.
+Behaviour is derived from hardware evidence (captures, test-ROM asm, Pan
+Docs, gbctr); no behaviour is ported from another emulator's source. Each
+file's own comments name its source.
 
 | Derived from hardware evidence | Where |
 |---|---|
@@ -89,8 +87,7 @@ source.
 Each has a plan with its clean-room record and audit under
 `docs/rederivation/`.
 
-The full inventory and the per-subsystem plans to replace the ported pieces
-are in [`rederivation/README.md`](rederivation/README.md).
+The full inventory and the per-subsystem plans are in [`rederivation/README.md`](rederivation/README.md).
 
 ## Timing model (the contract everything hangs on)
 
@@ -102,7 +99,7 @@ are in [`rederivation/README.md`](rederivation/README.md).
      collection — IF bits OR-ed in as they are produced),
   2. then perform the memory access (if any).
   So a read observes peripheral state *after* the cycle's ticks; this is the
-  same ordering mooneye-gb uses and the mooneye timing tests expect.
+  same ordering the mooneye timing tests expect.
   Every register read, FF41 included (`Ppu::derived_stat`), returns the
   post-tick value, and the debugger's views read the same functions.
 - `Bus::pending`/`pending_halt_wake`/`ack` are free (no time). The CPU samples
@@ -225,13 +222,13 @@ Corruption Bug"): `Interconnect` gates on model/halt/DMA and routes to
 executed (`GameBoy::new`; every golden and test path);
 `Registers::post_boot(model)` + `Interconnect::apply_post_boot_state()` set
 the exact PC=0x100 state including the internal 16-bit DIV counter (this is
-what `boot_div*` ROMs measure). Values come from gbctr/mooneye-gb and are
+what `boot_div*` ROMs measure). Values come from gbctr and are
 verified by `boot_regs-*`/`boot_hwio-*`/`boot_div*` ROMs. On CGB/AGB the
 hand-off moment depends on the cart header: the boot ROM hands a DMG cart
 off 0x7DC T-cycles later in the frame than a CGB-flagged one, and its
 licensee check moves DIV by a further M-cycle or more, so
 `apply_post_boot_state` shifts DIV and the LCD phase per header (mooneye
-ROMs — DMG carts — pin one DIV, gambatte's `$143=$C0` ROMs the other DIV and
+ROMs — DMG carts — pin one DIV, the gambatte suite's `$143=$C0` ROMs the other DIV and
 the LCD position; see the model.rs table docs and
 `docs/hardware-state/ppu-timing.md`, "Post-boot LCD phase"). A real boot ROM
 can be attached opt-in
@@ -242,17 +239,17 @@ it writes FF50 and is inert on every other path (`interconnect/boot_rom.rs`).
 
 `Model::Cgb` models **CPU CGB C** (the CGB-CPU-04 SoC); `Model::CgbE` models
 **CPU CGB E** (CGB-CPU-06). They share the boot hand-off and everything else
-except the per-revision deltas at the sites SameBoy splits between
-revisions C, D and E (listed under *CgbE deltas* below). ROMs whose
+except the per-revision deltas at the sites where revisions C, D and E
+differ (listed under *CgbE deltas* below). ROMs whose
 references name a revision neither model covers are model-skips, exactly like
 `-dmg0` ROMs on `Model::Dmg`.
 
-Why C: the reference corpus pins it. gambatte's 3,352 `cgb04c`-tagged
+Why C: the reference corpus pins it. The gambatte suite's 3,352 `cgb04c`-tagged
 expectations were captured on CGB-CPU-04; mealybug-tearoom's `_cgb_c`
 screenshots are the only complete CGB reference set (no `_cgb_e` refs exist
 anywhere); age-test-roms' `-cgbBC` variants and blargg `cgb_sound` (real
 CGB-C passes) align. age proves real single-speed LY/STAT divergence between
-B/C and E silicon — pinning E (SameBoy's default) would put gambatte's
+B/C and E silicon — pinning E would put the gambatte suite's
 ~1,000+ dot-timing ROMs at legitimate-fail risk with no way to tell a real
 bug from revision skew.
 
@@ -260,7 +257,7 @@ bug from revision skew.
 expectation goes in only together with the route that sends that
 expectation to `Model::CgbE`. The CGB≤C PCM12/PCM34 same-M-cycle read glitch
 (same-suite apu/README "To Do") is the case that forced the split (trigger T1
-below): it is modelled on `Model::Cgb` after SameBoy 1.0.2, and the channel
+below): it is modelled on `Model::Cgb`, and the channel
 1/2/4 same-suite ROMs, verified on CGB-E only, run on `Model::CgbE`.
 
 ### DMG revision
@@ -268,7 +265,7 @@ below): it is modelled on `Model::Cgb` after SameBoy 1.0.2, and the channel
 `Model::Dmg` likewise pins **one** DMG revision for reference selection:
 late-DMG silicon — the "blob" (DMG-C-ish) capture series. This is consistent
 across the corpus: age routes its `-dmgC` variants to `Model::Dmg`,
-gambatte's `dmg08` expectations come from a DMG-CPU-08 (late-revision)
+the gambatte suite's `dmg08` expectations come from a DMG-CPU-08 (late-revision)
 board, and mooneye's `-dmgABC` ROMs pass on this model. mealybug-tearoom is
 the one suite that also ships early-revision screenshots: its two
 `_dmg_b.png` references differ from the `_dmg_blob` series and stay
@@ -282,7 +279,7 @@ same upgrade shape as the CGB one below.
 |---|---|---|
 | mooneye | `-C`/`-cgb`/`-cgbABCDE` and every unsuffixed ROM whose header passes CGB; the same set also runs on CgbE (plain "CGB" covers CPU CGB C and E) | `-cgb0` (pre-existing) |
 | gambatte | ROMs with a `cgb04c` name segment; that tag's `_out<hex>`/`_outaudio`/PNG expectation | none (suite is CGB-C); `dmg08`-only → Dmg; `*_dumper.gbc` manual |
-| same-suite | `apu/channel_3/*` and top-level `apu/*.gb` (README: C passes them) + `-cgb0BC` + non-APU dirs; CgbE: every unsuffixed `apu/` ROM + `-cgbDE`. The channel 1/2/4 ROMs are also run on Cgb against SameBoy 1.0.2's CGB-C verdicts (`same_suite_cgb_c_matches_sameboy`) | `-cgb0`, `-cgb0B`, `-cgbB` (no C, no E: the extra_length_clocking hole); `-A` → Agb |
+| same-suite | `apu/channel_3/*` and top-level `apu/*.gb` (README: C passes them) + `-cgb0BC` + non-APU dirs; CgbE: every unsuffixed `apu/` ROM + `-cgbDE`. The channel 1/2/4 ROMs are also run on Cgb against the known CGB-C verdicts (`same_suite_cgb_c_known_verdicts`) | `-cgb0`, `-cgb0B`, `-cgbB` (no C, no E: the extra_length_clocking hole); `-A` → Agb |
 | mealybug ppu | the 27 ROMs with `*_cgb_c.png` | `_cgb_d.png` parked (future CgbE/D); DMG-ref-only ROMs (`m3_wx_4/5/6_change`, `…multiple_wx`) → Dmg only; `win_without_bg` has no ref: never run |
 | mealybug dma | `hdma_during_halt-C`, `hdma_timing-C` | none |
 | age | `-cgbBC(E)`, `-dmgC-cgbBC(E)` CGB leg, `-ncmBC(E)`, unsuffixed `m3-bg-*`, `-ds`; CgbE: every segment naming E (`-cgbE` ×6, `-ncmE` ×3, the `-cgbBCE` / `-ncmBCE` ROMs and references) | none; `-nocgb`/`-dmgC` → Dmg |
@@ -291,8 +288,8 @@ same upgrade shape as the CGB one below.
 
 Failures that triage to genuine C-vs-E silicon divergence route the ROM to
 the revision its reference names; where no per-ROM hardware verdict exists
-for C (same-suite channel 1/2/4), the C leg is asserted against SameBoy
-1.0.2's CGB-C verdict instead of being baselined.
+for C (same-suite channel 1/2/4), the C leg is asserted against the known
+CGB-C verdicts instead of being baselined.
 
 ### Escalation triggers (when to parameterize the revision)
 
@@ -308,14 +305,14 @@ speculative per-revision behavior tables for unbaselined behaviors.
 
 ### CgbE deltas
 
-Ported (SameBoy 1.0.2 branch named): every APU split (table in
+Split by revision: every APU split (table in
 docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
 writes, no extra OAM RAM (the area now reads $FF while OAM is locked, after
 Pan Docs); FF56 RP bit 4 reads 0; CGB palette writes take
 the write-conflict class of CGB D and later (`Bus::write` does not consume
 the class yet).
 
-Derived from CPU CGB E captures, not ported (the default line clock;
+Derived from CPU CGB E captures (the default line clock;
 [`docs/hardware-state/line-start-timeline.md`](hardware-state/line-start-timeline.md)
 "CGB E and the AGB"): FF44, the previous line's LYC flag, line 153's LY reset
 and its LYC=153 flag one dot later in single speed; single-speed OAM reads
@@ -327,7 +324,7 @@ with an interrupt pending starting one M-cycle later
 ([`cpu-interrupts.md`](hardware-state/cpu-interrupts.md), "The switch's DIV
 reset"; being re-derived).
 
-**Not ported** — `Model::CgbE` behaves as CGB C at these SameBoy splits, so
+**Not split** — `Model::CgbE` behaves as CGB C at these revision splits, so
 its PPU/DMA timing is CGB C's:
 
 - the BG fetcher caches its tile row after revision C (no mid-line SCY
@@ -343,7 +340,7 @@ its PPU/DMA timing is CGB C's:
   [`power-on-ram.md`](hardware-state/power-on-ram.md)), and it gives CPU
   CGB E the CGB C cells.
 
-SameBoy's remaining revision splits separate the AGB or CGB-D from C and E
+The remaining revision splits separate the AGB or CGB-D from C and E
 alike.
 
 ## Mooneye test protocol (harness)

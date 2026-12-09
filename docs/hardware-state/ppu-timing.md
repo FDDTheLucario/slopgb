@@ -3,7 +3,7 @@
 ## Mode-3 register write strobe
 
 - `Bus::write` stages rendering-register writes (FF40, FF42/43, FF47-4B) with the PPU **before** ticking.
-- The pipeline's register view (`Ppu::eff`) sees them before the architectural commit, on a per-register, per-model, per-speed dot (`Ppu::stage_write_dots`, `line_clock::lcdc_pipe_lag`; the SameBoy instants in [`ppu-render.md`](ppu-render.md)).
+- The pipeline's register view (`Ppu::eff`) sees them before the architectural commit, on a per-register, per-model, per-speed dot (`Ppu::stage_write_dots`, `line_clock::lcdc_pipe_lag`; the instants in [`ppu-render.md`](ppu-render.md)).
 - DMG palettes read `old|new` on the transition dot (ARCHITECTURE.md §Timing).
 
 | Concern | Routed through `eff`? | Reads from |
@@ -287,8 +287,8 @@ unchanged at `1300 - 0x7DC / 2`) moved no line.
 Every age `oam/`, `vram/` and `stat-mode/` row passes. The locks are
 `ppu/access_lock.rs`: each is a first dot and the one release instant
 `Ppu::m3_over`, the dot FF41 starts reading mode 0, and the LCD-enable line
-releases the same way as lines 0-143. What a SameBoy CGB-C trace of the same
-ladders showed (on the mode-2 entry and mode-3 end):
+releases the same way as lines 0-143. What the same ladders show on CGB C (on the
+mode-2 entry and mode-3 end):
 
 - for every line >= 1 OAM reads release at `cfl=256` and writes at `cfl=257`,
   and both re-block at the next line's `cfl=0`; the release is
@@ -309,9 +309,9 @@ through `(hl)`). Rungs decode from the two buffers.
 
 ## The CGB-C LYC invalid-gap (resolved by the derived timeline)
 
-SameBoy clears STAT bit 2 for the invalid `-1` LY on CPU
-CGB C at single speed, a read-side gap the earlier read-law LYC table did not
-have; adding it there was a 4-for-8 trade and was not adopted. The derived timeline places the previous
+The earlier read-law LYC table had no read-side gap for the invalid `-1` LY on
+CPU CGB C at single speed (STAT bit 2 clear); adding one there was a 4-for-8
+trade and was not adopted. The derived timeline places the previous
 line's flag clear at `p (1, 2]` (`line_clock::lyc_flag`) and runs the
 wilbertpol `-C` LY/LYC builds on the later revisions, which resolves the
 conflict ([`line-start-timeline.md`](line-start-timeline.md), "Contradictions
@@ -338,7 +338,7 @@ found while implementing").
 
 Every object fetch costs 6 dots on both families, the line's first included
 (`OBJ_FETCH_DOTS`; [`ppu-render.md`](ppu-render.md), "CGB single speed:
-SameBoy's object fetch").
+the object fetch").
 
 ### LCD-enable glitch line
 

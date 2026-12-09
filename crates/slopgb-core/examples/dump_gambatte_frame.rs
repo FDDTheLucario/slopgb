@@ -5,7 +5,7 @@
 //! protocol (the same run length as `tests/gbtr/gambatte.rs`, unlike
 //! `dump_frame`, which waits for an `LD B,B`) and write the 160x144 frame as
 //! raw little-endian XRGB u32 — the input for a pixel diff against the sibling
-//! reference PNG or SameBoy's tester BMP.
+//! reference PNG.
 //!
 //! `SLOPGB_DUMP_PAL=1` also prints the CGB palette RAM (8 BG + 8 OBJ palettes,
 //! as 15-bit words) to stderr — a pixel that disagrees with a reference on

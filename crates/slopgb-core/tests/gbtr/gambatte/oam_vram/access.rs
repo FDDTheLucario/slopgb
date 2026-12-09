@@ -13,7 +13,7 @@ use super::super::*;
 /// `10spritesPrLine_m3stat_1` reads mode 3 (out3) and `_m3stat_2` reads mode 0
 /// (out0) — the same out3/out0 split the kernel pair shows on a bare line.
 #[test]
-fn sprite_kernel_pair_matches_sameboy_target() {
+fn sprite_kernel_pair_matches_hardware_target() {
     let Some(root) = common::gbtr_root() else {
         common::skip_or_fail_gbtr(
             "sprite_kernel_pair",
@@ -57,7 +57,7 @@ fn eager_ds_access_passes() {
         return;
     };
     let targets = [
-        // Open-access rows (SameBoy-pass):
+        // Open-access rows:
         (
             "gambatte/oam_access/postread_scx5_ds_2_cgb04c_out0.gbc",
             "0",
@@ -118,7 +118,7 @@ fn eager_ss_access_passes() {
         return;
     };
     let targets = [
-        // Open-access rows (SameBoy-pass):
+        // Open-access rows:
         (
             "gambatte/cgbpal_m3/cgbpal_m3end_scx2_2_cgb04c_out0.gbc",
             "0",

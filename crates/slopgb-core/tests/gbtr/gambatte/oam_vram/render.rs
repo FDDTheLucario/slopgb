@@ -53,7 +53,7 @@ fn eager_dmg_m3_render_palette_passes() {
 /// view. Pins the mealybug m3_wx_4/5/6_change + _sprites
 /// rows. (SCX FF43 is NOT offset — its `eff.scx` fine-scroll discard IS the
 /// mode-3 length, so a render offset would trade the
-/// `late_scx_late_disable_0`/`_1` SameBoy-PASS OCR sibling pair.)
+/// `late_scx_late_disable_0`/`_1` OCR sibling pair.)
 #[test]
 fn eager_dmg_m3_render_wx_passes() {
     let Some(root) = common::gbtr_root() else {

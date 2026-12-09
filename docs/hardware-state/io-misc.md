@@ -70,8 +70,7 @@ row tables in `docs/rederivation/small-items/serial-*.tsv`), `src/serial.rs`:
   failure a healthy modeled chip cannot have. The busy counter is
   serialized in save states.
 - Audited against every Pan Docs claim (57 claims: all accurate or the
-  maximal deterministic reading; SameBoy has no MBC6 support to
-  cross-reference, so Pan Docs is the sole oracle).
+  maximal deterministic reading; Pan Docs is the sole oracle for MBC6).
 - Decode choices where Pan Docs is silent: the /WP register (listed only as
   "1000") decodes at 0x1000-0x13FF, the 1 KiB granularity of its neighbors;
   writes to 1400-1FFF do nothing.

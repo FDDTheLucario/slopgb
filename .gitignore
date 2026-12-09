@@ -27,6 +27,6 @@ boot/*.o
 boot/*.map
 roms/mbc6/*.o
 
-# Python bytecode (the docs/sameboy-port classifiers)
+# Python bytecode (tool scripts)
 __pycache__/
 *.pyc
