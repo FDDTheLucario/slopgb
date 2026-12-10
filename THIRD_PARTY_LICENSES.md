@@ -12,46 +12,6 @@ they were made).
 
 ---
 
-## SameBoy: code still carried over
-
-A small amount of code derived from SameBoy (Lior Halphon) is still in the
-tree, carried over from the earlier port and not yet re-derived in a clean
-room: the interrupt dispatch order (`crates/slopgb-core/src/cpu/execute.rs`),
-the HALT rewind with IME set, the tile-select glitch read
-(`crates/slopgb-core/src/ppu/render/mode0.rs`), two CGB E / AGB memory reads
-(`crates/slopgb-core/src/interconnect/memory.rs`) and the OAM-bug patterns
-(`crates/slopgb-core/src/ppu/oam_bug.rs`), about 60 lines in all. They are
-being re-derived; until then SameBoy's notice applies to them.
-
-SameBoy's Core is under the Expat License, which asks that its copyright and
-permission notice travel with the work:
-
-> Copyright (c) 2015-2026 Lior Halphon
->
-> Permission is hereby granted, free of charge, to any person obtaining a copy
-> of this software and associated documentation files (the "Software"), to deal
-> in the Software without restriction, including without limitation the rights
-> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-> copies of the Software, and to permit persons to whom the Software is
-> furnished to do so, subject to the following conditions:
->
-> The above copyright notice and this permission notice shall be included in all
-> copies or substantial portions of the Software.
->
-> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-> SOFTWARE.
-
-<https://github.com/LIJI32/SameBoy> — Expat/MIT. SameBoy's `iOS/` and
-`HexFiend/` directories carry additional terms; only Core files were drawn on here,
-and those are under the grant above.
-
----
-
 ## The SPC700 boot program and the N-SPC tables
 
 - `ipl_rom` in `crates/slopgb-snes-apu/src/spc700/ram.rs` is the 64-byte boot
