@@ -100,6 +100,9 @@ m0_halt_hold
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
 # the theme loader refuses, the deleted port tooling)
+channel_4_volume_div
+channel_4_lfsr
+CGB_C_PASSES
 bevel_dark
 bevel_light
 docs/sameboy-port/tools

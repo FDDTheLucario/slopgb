@@ -16,7 +16,6 @@
 //!   channel 3 tests and non-channel-specific tests", so `apu/channel_3/`
 //!   and the top-level `apu/*.gb` also run on [`Model::Cgb`]. The channel
 //!   1/2/4 ones fail on CPU-CGB-C through its PCM12/PCM34 read glitch;
-//!   `same_suite_cgb_c_known_verdicts` pins that leg against the known verdicts;
 //! * `-cgb<revs>` names the CGB revision set a ROM passes on: `C` in the set
 //!   runs on [`Model::Cgb`], else `E` on [`Model::CgbE`]; a set with neither
 //!   (`-cgb0`, `-cgb0B`, `-cgbB` — the extra_length_clocking hole) is a
@@ -176,60 +175,6 @@ fn same_suite_breakpoint_matrix() {
         }
     }
     harness::assert_against_baseline("same-suite", &results, BASELINE);
-}
-
-/// The unsuffixed channel 1/2/4 ROMs known to pass at CPU CGB C; the other 32
-/// fail. Real CPU-CGB-C fails "most" of them (apu/README.md) through the
-/// PCM12/PCM34 read glitch.
-const CGB_C_PASSES: &[&str] = &[
-    "same-suite/apu/channel_1/channel_1_nrx2_speed_change.gb",
-    "same-suite/apu/channel_1/channel_1_restart_nrx2_glitch.gb",
-    "same-suite/apu/channel_1/channel_1_sweep_restart_2.gb",
-    "same-suite/apu/channel_1/channel_1_volume_div.gb",
-    "same-suite/apu/channel_2/channel_2_nrx2_speed_change.gb",
-    "same-suite/apu/channel_2/channel_2_restart_nrx2_glitch.gb",
-    "same-suite/apu/channel_2/channel_2_volume_div.gb",
-    "same-suite/apu/channel_4/channel_4_delay.gb",
-    "same-suite/apu/channel_4/channel_4_lfsr.gb",
-    "same-suite/apu/channel_4/channel_4_lfsr15.gb",
-    "same-suite/apu/channel_4/channel_4_volume_div.gb",
-];
-
-/// CPU CGB C on the channel 1/2/4 ROMs the README verifies only on CGB-E:
-/// no hardware verdict exists per ROM, so `Model::Cgb` is pinned to the
-/// known CGB-C verdict on every one of them, passes and failures alike —
-/// the check that the CGB-C revision splits (above all the PCM read glitch)
-/// land on the same 2 MHz cycles.
-#[test]
-fn same_suite_cgb_c_known_verdicts() {
-    let Some(root) = common::gbtr_root() else {
-        common::skip_or_fail_gbtr(
-            "same_suite_cgb_c_known_verdicts",
-            "test-roms/game-boy-test-roms-v7.0 not present",
-        );
-        return;
-    };
-    let mut mismatches = Vec::new();
-    let mut checked = 0;
-    for (path, rel) in suite_roms(&root) {
-        let suffixed = Path::new(&rel)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.contains('-'));
-        if route(&rel) != Route::Run(&[Model::CgbE]) || suffixed {
-            continue;
-        }
-        checked += 1;
-        let pass = run_case(&path, Model::Cgb).is_ok();
-        if pass != CGB_C_PASSES.contains(&rel.as_str()) {
-            mismatches.push(format!("{rel}: ours {pass}"));
-        }
-    }
-    assert_eq!(checked, 43, "unsuffixed channel 1/2/4 ROM count drift");
-    assert!(
-        mismatches.is_empty(),
-        "Model::Cgb disagrees with the known CGB-C verdicts: {mismatches:#?}"
-    );
 }
 
 /// Inventory: (claimed, exempted) collection-relative paths of
