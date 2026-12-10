@@ -39,6 +39,8 @@ struct TestBus {
     stop_kept: Option<u8>,
     /// What [`Bus::halt_prefetch_held`] answers.
     halt_held: bool,
+    /// What [`Bus::halt_entry_rewind`] answers.
+    entry_rewind: bool,
     /// M-cycles elapsed since construction (`take_log` does not reset
     /// this).
     cycles: usize,
@@ -73,6 +75,7 @@ impl TestBus {
             stop_args: None,
             stop_kept: None,
             halt_held: false,
+            entry_rewind: false,
             cycles: 0,
             raise_if: None,
             late_if: false,
@@ -178,6 +181,10 @@ impl Bus for TestBus {
 
     fn halt_prefetch_held(&mut self) -> bool {
         self.halt_held
+    }
+
+    fn halt_entry_rewind(&mut self) -> bool {
+        self.entry_rewind
     }
 
     fn check_exec(&mut self, pc: u16, opcode: u8) {

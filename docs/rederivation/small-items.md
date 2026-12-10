@@ -281,7 +281,8 @@ like the others). No ROM in the corpus reads FF56 in CGB mode on CGB E.
 Pan Docs gives $3E after boot for "CGB / AGB" and says RP's unused bits
 read 1, naming no revision; the $2E is the port's alone. Verdict:
 undecided, leaning to $3E. No change: one FF56 read on a CPU CGB E settles
-it.
+it. Since 2026-12-10 the split is deleted: every CGB-mode model reads $3E
+([carryover](carryover.md), S5).
 
 **D11. MBC30 and MBC1 multicart detection (items 8-9).** Rows: with both
 detections off, mooneye `emulator-only/mbc1/multicart_rom_8Mb` [Dmg] [Cgb]

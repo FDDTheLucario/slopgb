@@ -756,6 +756,12 @@ impl GameBoy {
         self.bus.model()
     }
 
+    /// Whether a CGB-family machine runs in CGB mode (a CGB-flagged cart),
+    /// not DMG-compatibility mode. Read-only.
+    pub fn cgb_mode(&self) -> bool {
+        self.bus.cgb_mode()
+    }
+
     // ---- test-harness escape hatches (not public API) ----
 
     /// Drain the bytes "printed" over the link port: every completed

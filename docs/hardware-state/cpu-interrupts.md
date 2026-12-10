@@ -7,28 +7,30 @@
 
 ## Dispatch IF sample position
 
-`cpu/execute.rs` `dispatch_interrupt`:
+`dispatch_interrupt` (`cpu/execute.rs`; derivation in
+[carryover](../rederivation/carryover.md) S1) runs two idle M-cycles
+(`Bus::tick`), then pushes PC high and low (`Bus::write`). It chooses the
+interrupt at one instant inside the low push's M-cycle: after that cycle's
+peripheral flags rise, before the CPU's write lands.
 
-- **IE** is latched right after the PC-high push, so a high push landing on
-  FFFF cancels or redirects the dispatch and a low push onto FFFF is already
-  too late (mooneye `interrupts/ie_push`).
-- **IF** is sampled one M-cycle later, *after* the PC-low push. A source whose
-  flag rises inside that push cycle therefore still wins the vector:
-  `irq_precedence/late_m0irq_vs_tima_scx{2,3}[_halt]_1` (out4) need the mode-0
-  STAT rise to beat the already-pending TIMA overflow, and their `_2` siblings
-  (out2, the write block one M-cycle later) need it not to.
-  Pinball Fantasies depends on it: in play a timer request is often pending
-  when a line's OAM STAT source rises inside the dispatch, and the game
-  crashes within a few hundred frames if the vector comes from the flags at
-  the dispatch's start (`tests/game_quirks.rs`
-  `pinball_stat_rising_during_dispatch_takes_the_vector`;
-  [`../game-accuracy-targets.md`](../game-accuracy-targets.md)).
-- A low push onto **FF0F** reads the pre-push flags for the vector choice and
-  the acknowledge then clears its bit out of the *pushed* value
-  (`late_if_via_sp_if_1`, outFD = pushed `$7F` less bit 1).
-- The acknowledge follows the low push (`Bus::ack`).
-- The whole dispatch holds any flagged VRAM-DMA block (see
-  [`vram-dma.md`](../rederivation/vram-dma.md)).
+- IE is read after the high push: a high push onto IE cancels or redirects,
+  a low push onto IE is too late (mooneye `ie_push` rounds 1, 3, 4).
+- IF is read after the low push, which holds every flag raised up to and
+  inside it (peripherals only set IF bits; `late_m0irq_vs_tima_*_1` against
+  `_2`). When the low push itself wrote IF (SP = `$FF11`), IF as it stood
+  before that M-cycle is used instead (`if_and_ie_0_vector_4`,
+  `late_if_via_sp_if_{1,2}`); a flag raised inside that M-cycle is then
+  missed, which is oracle only.
+- Lowest set bit of IE & IF wins; `Bus::ack` clears it after the low push.
+  Nothing left: no acknowledge, PC = `$0000`, IME stays clear.
+
+HALT with IME set (or EI pending) whose entry view is already pending
+(`Bus::halt_entry_rewind`) does not halt: PC goes back onto the HALT, so the
+next fetch is the one a dispatch aborts and the handler returns onto the
+HALT (carryover S2; Pan Docs halt.md, SameSuite `interrupt/ei_delay_halt`).
+
+The whole dispatch holds any flagged VRAM-DMA block (see
+[`vram-dma.md`](../rederivation/vram-dma.md)).
 
 ### The LYC-anchor halt-wake dot (CGB single speed)
 

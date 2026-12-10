@@ -33,6 +33,8 @@ transfer_dest
 # gambatte source symbols
 
 # Test-ROM names the shape rule in doc_symbols.rs does not catch
+win_change
+win_change2
 _ds_lcdoffset1
 ch2_init_env_counter_timing
 halt_op_dupe
@@ -100,6 +102,9 @@ m0_halt_hold
 
 # Names a doc cites as removed or rejected (the old pacing gate, theme roles
 # the theme loader refuses, the deleted port tooling)
+channel_4_volume_div
+channel_4_lfsr
+CGB_C_PASSES
 bevel_dark
 bevel_light
 docs/sameboy-port/tools

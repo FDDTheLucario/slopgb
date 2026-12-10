@@ -231,8 +231,8 @@ impl Interconnect {
     }
 
     /// `Bus::halt_entry_rewind`: HALT with IME set (or EI pending). True
-    /// when the halt is not entered and PC rewinds onto the HALT, by the
-    /// same decision as [`Self::halt_entry_impl`].
+    /// when the halt is not entered, by the same decision as
+    /// [`Self::halt_entry_impl`].
     pub(super) fn halt_entry_rewind_impl(&mut self) -> bool {
         self.halt_entry_impl() != 0
     }

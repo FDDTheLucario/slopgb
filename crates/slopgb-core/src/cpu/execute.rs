@@ -185,51 +185,63 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     }
 }
 
-/// Interrupt dispatch: two internal cycles and two pushes here. Counting
-/// the aborted opcode fetch that detected the interrupt (see `step`), the
-/// whole sequence is 5 M-cycles; the opcode fetch at the target address is
-/// performed by the caller as the start of the handler's first instruction.
-/// IME is cleared immediately; a not-yet-committed EI enable is swallowed
-/// by the dispatch. IE is latched after the high push, IF sampled after the
-/// low push, and the chosen bit acknowledged after both.
+/// Interrupt dispatch, after the opcode fetch that found `IME && IE & IF`
+/// (`step`, the running path, and the halt wake with IME set). Called with
+/// `cpu.regs.pc` at the aborted instruction's address and `cpu.regs.sp` as
+/// the program left it. On return the dispatch's M-cycles have run on `bus`,
+/// IME is clear (a pending EI enable swallowed), `cpu.regs.sp` points at the
+/// pushed return address and `cpu.regs.pc` is where the caller fetches the
+/// handler's first opcode. Behaviour: docs/rederivation/carryover.md, S1.
+///
+/// Four M-cycles: Pan Docs' two wait states (no address on the bus), then PC
+/// pushed high byte first. The handler's first fetch follows, five M-cycles
+/// after the aborted one (Pan Docs "Interrupt handling": 5 M-cycles).
 fn dispatch_interrupt(cpu: &mut Cpu, bus: &mut impl Bus) {
+    // Pan Docs "Interrupt handling": IME is reset, keeping further interrupts
+    // out "until the program re-enables them". An EI still in its delay is
+    // dropped with it, or it would set IME after the handler's first
+    // instruction.
     cpu.ime = false;
     cpu.ime_pending = false;
+    let ret = cpu.regs.pc;
+    let [low, high] = ret.to_le_bytes();
     bus.tick();
     bus.tick();
-    let pc = cpu.regs.pc;
-    cpu.regs.sp = cpu.regs.sp.wrapping_sub(1);
-    bus.write(cpu.regs.sp, (pc >> 8) as u8);
-    // IE is latched right after the high push: that push may have
-    // overwritten IE (SP near 0x0000) and cancelled or redirected the
-    // dispatch, while a low push landing on IE is already too late
-    // (mooneye acceptance/interrupts/ie_push rounds 1/3-4).
-    let ie = bus.ie();
-    cpu.regs.sp = cpu.regs.sp.wrapping_sub(1);
-    let low_addr = cpu.regs.sp;
-    // A low push onto IF itself is read OLD — the vector comes from the
-    // pre-push flags, the acknowledge below then clears its bit out of the
-    // pushed value (gambatte irq_precedence/late_if_via_sp_if_1, want FD).
-    let if_pre_push = (low_addr == 0xFF0F).then(|| bus.iflags());
-    bus.write(low_addr, pc as u8);
-    // IF is sampled *after* the low push, one M-cycle later than IE: a
-    // source raising its flag inside the push cycle still wins the vector
-    // (irq_precedence/late_m0irq_vs_tima_scx{2,3}[_halt]_1, want 4 — the
-    // mode-0 STAT rise beats the already-pending TIMA overflow).
-    let pending = ie & if_pre_push.unwrap_or_else(|| bus.iflags());
-    // On cancellation (pending == 0) nothing is acknowledged and the CPU
-    // ends up at 0x0000 with IME left disabled.
-    let (target, ack_bit) = if pending == 0 {
-        (0x0000, None)
+    let sp = cpu.regs.sp;
+    bus.write(sp.wrapping_sub(1), high);
+    // The interrupt is chosen inside the low push's M-cycle: IE as the high
+    // push left it (IE is a CPU core register, gbctr figure 5.3), IF after
+    // the low push's flag rises, or IF before that M-cycle when the push
+    // itself wrote IF. A rise in that same M-cycle is then left out; no ROM
+    // covers it. Rows: docs/rederivation/carryover.md S1 (mooneye ie_push,
+    // gambatte irq_precedence).
+    let enabled = bus.ie();
+    let flags_before_low = bus.iflags();
+    let low_addr = sp.wrapping_sub(2);
+    bus.write(low_addr, low);
+    cpu.regs.sp = low_addr;
+    let flags = if low_addr == IF_ADDR {
+        flags_before_low
     } else {
-        let bit = pending.trailing_zeros() as u8;
-        (0x0040 + (u16::from(bit) << 3), Some(bit))
+        bus.iflags()
     };
-    if let Some(bit) = ack_bit {
-        bus.ack(bit);
+    let chosen = enabled & flags;
+    if chosen == 0 {
+        // Nothing enabled and pending is left: no acknowledge, IME stays
+        // clear and the handler fetch reads $0000 (ie_push rounds 1-2).
+        cpu.regs.pc = 0x0000;
+        return;
     }
-    cpu.regs.pc = target;
+    // Pan Docs "Interrupt priorities": the lowest set bit wins; vector
+    // $40 + 8 x bit. The acknowledge clears only that bit, after the push
+    // (ie_push round 3; late_if_via_sp_if_1 reads the pushed $7F less it).
+    let bit = chosen.trailing_zeros() as u8;
+    bus.ack(bit);
+    cpu.regs.pc = 0x0040 + 8 * u16::from(bit);
 }
+
+/// IF, the interrupt flag register (Pan Docs "FF0F — IF").
+const IF_ADDR: u16 = 0xFF0F;
 
 /// Opcode fetch. The halt bug (HALT with IME=0 while IE & IF != 0) makes
 /// exactly the next opcode fetch skip the PC increment (gbctr).
@@ -507,12 +519,11 @@ fn op_halt(cpu: &mut Cpu, bus: &mut impl Bus) {
         }
         return;
     }
-    // IME=1 (or EI-pending) with IE & IF already nonzero at the entry view:
-    // the halt is NOT entered and PC rewinds to the HALT itself, so the
-    // dispatched ISR returns INTO the halt and it re-executes with the IF bit
-    // consumed.
-    // Gated by `halt_entry_rewind`; the alternative halted+wake shape ran the
-    // whole post-wake stream one halt round early (`late_m0int_halt_m0stat_*`).
+    // IME set (or EI pending) with a flag already pending at entry: the CPU
+    // does not halt and PC goes back onto the HALT, so the handler returns
+    // onto it and it runs again (Pan Docs halt.md, the `ei` case; SameSuite
+    // interrupt/ei_delay_halt). Which byte the aborted fetch reads is not
+    // covered by any ROM. Rows: docs/rederivation/carryover.md S2.
     if bus.halt_entry_rewind() {
         cpu.regs.pc = cpu.regs.pc.wrapping_sub(1);
         return;

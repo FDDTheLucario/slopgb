@@ -81,10 +81,20 @@ their entry points are in `ppu/render/pipeline.rs`. What stays as built:
   the line's first push waiting for the pause-aware startup walk
   (`push_allowed`).
 - The CGB `tile_sel` glitch read (`Ppu::tile_data_read`, armed by
-  `tile_sel_glitch` on the dot the render view takes an LCDC.4 change): the
-  read on that dot returns the tile number when the step formed its address in
-  the $8000 area and the last byte read in that area otherwise. Pinned by age
-  `m3-bg-lcdc` line 64 and mealybug `m3_lcdc_tile_sel{,_win}_change2` [Cgb].
+  `tile_sel_glitch` on the dot the render view takes an LCDC.4 change;
+  [carryover](../rederivation/carryover.md), S3). One saved byte,
+  `Render::sel_glitch_data`, holds the last tile-data byte read in the $8000
+  mode: each object plane (`object_fetch_dot`) and each BG/window plane read
+  while the step's LCDC.4 was set (`Ppu::tile_data_step`, glitched reads
+  included). On the glitch dot the step's mode, as it formed the address,
+  decides what the plane keeps: formed in the $8800 mode (the change is a
+  set) it keeps `sel_glitch_data`; formed in the $8000 mode (a clear) it
+  keeps the tile number when that is below $80, else the VRAM byte. Pinned
+  by age `m3-bg-lcdc` [Cgb] line 64 (hardware-verified), mealybug
+  `m3_lcdc_tile_sel{,_win}_change{,2}`, gambatte `bgtiledata_spx0*` [Cgb],
+  `cgb-acid-hell`; the `< $80` condition, the set's indifference to the tile
+  number and $8800-mode reads of tiles `$80`-`$FF` leaving the byte alone are
+  oracle only. Unit tests: `ppu/render_tests/cgb.rs`, `ppu/render_tests/cgb_fetch.rs`.
 
 ## Mealybug ppu state
 

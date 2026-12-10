@@ -68,6 +68,13 @@ and those are under the grant above.
   `quanttab` tables (24 bytes) and the per-voice volume chain, was written
   from SPEC.md alone. SPEC.md records which parts came from the
   disassembly.
+- The SGB coprocessor's host side reads the same ROM's disassembly for two
+  things: the SOUND command word, formed as the system ROM forms it
+  (program.rom `$00:C554`), and the APU block layout the system ROM's loader
+  reads (`$00:AC6C`). Both are cited in
+  `crates/slopgb-sgb-coprocessor/src/commands.rs`. The comm-port delivery
+  (`nspc_flush`) was first taken from the system ROM's handshake
+  (`$00:BAC4`) and has since been replaced by this project's own protocol.
 
 ---
 

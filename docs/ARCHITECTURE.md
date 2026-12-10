@@ -279,7 +279,7 @@ same upgrade shape as the CGB one below.
 |---|---|---|
 | mooneye | `-C`/`-cgb`/`-cgbABCDE` and every unsuffixed ROM whose header passes CGB; the same set also runs on CgbE (plain "CGB" covers CPU CGB C and E) | `-cgb0` (pre-existing) |
 | gambatte | ROMs with a `cgb04c` name segment; that tag's `_out<hex>`/`_outaudio`/PNG expectation | none (suite is CGB-C); `dmg08`-only → Dmg; `*_dumper.gbc` manual |
-| same-suite | `apu/channel_3/*` and top-level `apu/*.gb` (README: C passes them) + `-cgb0BC` + non-APU dirs; CgbE: every unsuffixed `apu/` ROM + `-cgbDE`. The channel 1/2/4 ROMs are also run on Cgb against the known CGB-C verdicts (`same_suite_cgb_c_known_verdicts`) | `-cgb0`, `-cgb0B`, `-cgbB` (no C, no E: the extra_length_clocking hole); `-A` → Agb |
+| same-suite | `apu/channel_3/*` and top-level `apu/*.gb` (README: C passes them) + `-cgb0BC` + non-APU dirs; CgbE: every unsuffixed `apu/` ROM + `-cgbDE`. | `-cgb0`, `-cgb0B`, `-cgbB` (no C, no E: the extra_length_clocking hole); `-A` → Agb |
 | mealybug ppu | the 27 ROMs with `*_cgb_c.png` | `_cgb_d.png` parked (future CgbE/D); DMG-ref-only ROMs (`m3_wx_4/5/6_change`, `…multiple_wx`) → Dmg only; `win_without_bg` has no ref: never run |
 | mealybug dma | `hdma_during_halt-C`, `hdma_timing-C` | none |
 | age | `-cgbBC(E)`, `-dmgC-cgbBC(E)` CGB leg, `-ncmBC(E)`, unsuffixed `m3-bg-*`, `-ds`; CgbE: every segment naming E (`-cgbE` ×6, `-ncmE` ×3, the `-cgbBCE` / `-ncmBCE` ROMs and references) | none; `-nocgb`/`-dmgC` → Dmg |
@@ -308,7 +308,7 @@ speculative per-revision behavior tables for unbaselined behaviors.
 Split by revision: every APU split (table in
 docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
 writes, no extra OAM RAM (the area now reads $FF while OAM is locked, after
-Pan Docs); FF56 RP bit 4 reads 0; CGB palette writes take
+Pan Docs); CGB palette writes take
 the write-conflict class of CGB D and later (`Bus::write` does not consume
 the class yet).
 

@@ -262,6 +262,87 @@ fn ie_push_high_byte_redirects_to_remaining_interrupt() {
     assert_eq!(b.mem[0xFF0F], 0x01); // STAT acked, vblank still pending
 }
 
+/// The vector comes from IF as it stands after the PC-low push: a flag
+/// raised during that push still wins, one raised during the vector fetch
+/// does not (gambatte `irq_precedence/late_m0irq_vs_tima_scx{2,3}[_halt]_1`
+/// out4 against their `_2` siblings, out2).
+#[test]
+fn dispatch_vector_takes_a_flag_raised_during_the_low_push() {
+    for (cycle, vector, left) in [(4, 0x0048, 0x04), (5, 0x0050, 0x02)] {
+        let mut c = cpu();
+        c.ime = true;
+        let mut b = bus(&[0x00]);
+        b.mem[0xFFFF] = 0x06; // STAT + timer
+        b.mem[0xFF0F] = 0x04; // timer pending
+        // Cycles: 0 aborted fetch, 1-2 idle, 3 high push, 4 low push, 5 vector fetch.
+        b.raise_if = Some((cycle, 0x02));
+        step(&mut c, &mut b);
+        assert_eq!(b.log[5], Read(vector, 0x00), "STAT raised in cycle {cycle}");
+        assert_eq!(b.mem[0xFF0F], left, "STAT raised in cycle {cycle}");
+    }
+}
+
+/// A PC-low push that lands on IF (SP = $FF11): the vector comes from the
+/// flags before that push, and the acknowledge clears its bit out of the
+/// pushed byte (gambatte `irq_precedence/late_if_via_sp_if_1` outFD,
+/// `if_and_ie_0_vector_4` out50).
+#[test]
+fn dispatch_low_push_onto_if_takes_the_vector_from_the_flags_before_it() {
+    let mut c = cpu();
+    c.ime = true;
+    c.regs.pc = 0xC007; // pushes $07: VBlank, STAT and timer
+    c.regs.sp = 0xFF11;
+    let mut b = TestBus::new();
+    b.mem[0xFFFF] = 0x1F;
+    b.mem[0xFF0F] = 0x02; // STAT pending
+    step(&mut c, &mut b);
+    assert_eq!(
+        b.log,
+        [
+            Read(0xC007, 0x00),
+            Tick,
+            Tick,
+            Write(0xFF10, 0xC0),
+            Write(0xFF0F, 0x07),
+            Read(0x0048, 0x00)
+        ]
+    );
+    assert_eq!(b.mem[0xFF0F], 0x05, "the pushed $07 less the STAT bit");
+}
+
+/// `EI; HALT` with an interrupt already pending at HALT's entry (the entry
+/// view `Bus::halt_entry_rewind` answers true): the CPU does not halt, the
+/// interrupt dispatches at once, and the return address pushed is the HALT's
+/// own, so the handler's RETI runs the HALT again (Pan Docs `halt` bug, the
+/// `ei` case; SameSuite `interrupt/ei_delay_halt`; gambatte
+/// `halt/ifandie_ei_halt_sra` out0A).
+#[test]
+fn ei_halt_with_pending_at_entry_returns_onto_the_halt() {
+    let mut c = cpu();
+    let mut b = bus(&[0xFB, 0x76]); // EI; HALT
+    b.entry_rewind = true;
+    b.mem[0xFFFF] = 0x01;
+    b.mem[0xFF0F] = 0x01;
+    step(&mut c, &mut b); // EI
+    step(&mut c, &mut b); // HALT
+    assert!(!c.halted);
+    assert!(c.ime);
+    step(&mut c, &mut b); // the dispatch
+    assert_eq!(
+        b.log,
+        [
+            Read(PC0, 0xFB),
+            Read(PC0 + 1, 0x76),
+            Read(PC0 + 1, 0x76), // aborted fetch
+            Tick,
+            Tick,
+            Write(SP0 - 1, 0xC0),
+            Write(SP0 - 2, 0x01), // return address: the HALT itself
+            Read(0x0040, 0x00)
+        ]
+    );
+}
+
 #[test]
 fn halt_ime1_waits_then_dispatches() {
     let mut c = cpu();

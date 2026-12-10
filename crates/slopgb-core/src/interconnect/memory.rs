@@ -106,9 +106,10 @@ impl Interconnect {
     /// * CPU CGB C ([`Model::Cgb`], ARCHITECTURE §CGB revision policy):
     ///   extra OAM RAM behind the same lockout as OAM proper
     ///   ([`Self::cgb_extra_oam_read`]).
-    /// * AGB and CPU CGB E ([`Model::CgbE`]): the high nibble of the low
-    ///   address byte twice (Pan Docs "FEA0-FEFF range", by revision;
-    ///   `docs/rederivation/small-items/fexx-reads.tsv`).
+    /// * AGB and CPU CGB E ([`Model::CgbE`]) with OAM not locked: the high
+    ///   nibble of the address's low byte, twice ($FEAx reads $AA, ...,
+    ///   $FEFx $FF), whatever was written there (Pan Docs: "it returns the
+    ///   high nibble of the lower address byte twice").
     ///
     /// On the CGB family the area reads $FF while the PPU has OAM locked,
     /// the "returns $FF when OAM is blocked" that Pan Docs states for
@@ -120,8 +121,8 @@ impl Interconnect {
             Model::Cgb | Model::CgbE | Model::Agb if self.ppu.oam_read_blocked() => 0xFF,
             Model::Cgb => self.cgb_extra_oam_read(addr),
             Model::CgbE | Model::Agb => {
-                let lo = addr as u8;
-                (lo & 0xF0) | (lo >> 4)
+                let [low, _] = addr.to_le_bytes();
+                (low & 0xF0) | (low >> 4)
             }
             _ if self.ppu.prohibited_area_locked() => 0xFF,
             _ => 0x00,
@@ -277,18 +278,11 @@ impl Interconnect {
             // VBK reads $FE|bank on CGB even in DMG mode (boot_hwio-C).
             0xFF4F => self.ppu.read(addr),
             0xFF55 if self.cgb_mode => self.vram_dma_read_ff55(),
-            // RP: bits 2-5 unimplemented (1, except bit 4, which reads 0 on
-            // CPU CGB E), bit 1 = received signal, active low — no peer, so
-            // never receiving. The bit 4 revision split is oracle-only: no
-            // test ROM reads it (`docs/rederivation/small-items.md`).
-            0xFF56 if self.cgb_mode => {
-                let unused = if self.model == Model::CgbE {
-                    0x2C
-                } else {
-                    0x3C
-                };
-                unused | (self.rp & 0xC1) | 0x02
-            }
+            // RP: bits 2-5 unused and read 1, bit 1 = received signal, active
+            // low — no peer, so never receiving. $3E after boot on every CGB
+            // and the AGB (Pan Docs "Power Up Sequence", "IR"; the cgb04c
+            // capture in `docs/rederivation/small-items/ff56-reads.tsv`).
+            0xFF56 if self.cgb_mode => 0x3E | (self.rp & 0xC1),
             // BCPS/OCPS stay readable in DMG-compat mode (boot_hwio-C reads
             // the boot leftovers $C8/$D0); the data ports do not.
             0xFF68 | 0xFF6A => self.ppu.read(addr),
