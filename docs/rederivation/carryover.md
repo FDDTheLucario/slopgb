@@ -254,6 +254,66 @@ on the oracle, any ROM making that write: compare the framebuffer line).
 re-reads the low plane's address) is not emulated; no model in this tree is a
 CGB D.
 
+**As derived (carryover-ppu session, 2026-12-10).**
+
+- **State.** `sel_glitch_data` is the last tile-data byte read in the
+  `$8000` mode. The object fetch writes it (unchanged), and so does the
+  fetcher's low and high step, `Ppu::tile_data_step`, whenever the step
+  formed its address with LCDC.4 set, the glitch dot included: VRAM is read
+  at the formed address whatever the plane keeps. No new saved field.
+- **The read.** `tile_data_read` stays `&self` and returns what the plane
+  keeps. Off the glitch dot that is the byte at `addr`. On it, the step's
+  LCDC.4 as it formed the address decides, and that is the old value: the
+  address forms on the step's first dot, the change lands on the read dot.
+  Clear (`$8800` mode, so the change is a set): `sel_glitch_data`. Set
+  (`$8000` mode, so a clear): the tile number when below `$80`, else the
+  byte at `addr`.
+- **Why the store sits in the step.** `ds_tile_sel_glitch_reads_by_the_steps_area`
+  calls `tile_data_read` twice on one glitch dot and expects the second call
+  to see the byte stored before the first, while
+  `cgb_tile_sel_clear_on_a_read_dot_returns_the_tile_number` expects the
+  glitched read's VRAM byte in `sel_glitch_data` after the dot. The VRAM
+  access and the byte the plane takes are two things; the step does both.
+- **Rows.** Age `m3-bg-lcdc` [Cgb] (hardware-verified on CPU CGB B, C and
+  E, per the source header), read in this session: `m3-bg-lcdc.inc` fills
+  `$9550` (tile `$55`, `$8800` mode) with `$FF`, leaves `$8550` blank, starts
+  from LCDC `$91` and alternates a clear and a set. Expected
+  `m3-bg-lcdc-cgbBCE.png` line 64: x 40-47 alternate colours 2 and 3, the
+  tile number `$55` as the low plane over the black `$9000`-area high plane
+  (the clear; the DMG image has a black tile there); x 56-63 white, where the
+  VRAM byte at `$9550` would give colour 1 (the set returns the blank
+  `$8000`-area byte). Mealybug `m3_lcdc_tile_sel{,_win}_change{,2}`: maps
+  hold tiles `$00`, `$20`, `$41`-`$58`, no double speed; `change` and
+  `win_change` have CPU CGB C hardware photos, `change2` and `win_change2`
+  only the expected screenshot. Gambatte `bgtiledata_spx0{8,9,A,B}_*`: map all
+  tile `$00`, LCDC `$87` → `$97` → `$87` once per line, object X `$08`-`$0B`,
+  `_ds_3` / `_ds_4` in double speed. All 23 rows of
+  `~/.cache/slopgb-evidence/carryover/rows-s3.tsv` pass.
+- **A second mechanism fits every row and is refuted by the oracle.**
+  Selecting by the formed address (A12: `$8000`-`$8FFF` against
+  `$9000`-`$97FF`) instead of by the step's mode would make the `< $80`
+  condition structural: an LCDC.4 change moves the address only for tiles
+  below `$80`; tiles `$80`-`$FF` read `$8800`-`$8FFF` in both modes. It also
+  predicts that an `$8800`-mode read of a tile `$80`-`$FF` updates the byte
+  and that a set on such a tile reads VRAM. No row draws a tile above `$58`,
+  so the rows cannot choose. Probe programs (`carryover/tile_sel_probes.py`,
+  six ROMs, 6 frames on `cgb`, three also on `cgbe` and `agb`) match the
+  oracle with the mode-based mechanism, and differ in the framebuffer with
+  the address-based store, with a set on tiles `$80`-`$FF` reading VRAM, with
+  both, and with the `< $80` condition dropped. So the mode-based mechanism
+  stays; what it does on tiles `$80`-`$FF` is oracle only. Settled by the same
+  programs run on a CPU CGB C and photographed.
+- **Checked** in this clone (no stub left in the tree): build, clippy
+  `-D warnings`, fmt; core lib 1138 pass; the census sorted equals the
+  reference census (7204 lines) and `golden_fingerprint` passes (gbtr:
+  232 passed, 2 ignored); mooneye 94; `savestate_migration`; oracle: every
+  test passes except `oracle_irq_halt_stop` (exactly the 12 CPU CGB C PCM12
+  cases) and `sgb_hle::oracle_sgb_fuzz` with `obs_trace.sgb` (66 of 66 cases
+  differ, identically with this stub restored: open before this session).
+  `oracle_stat_fuzz` seed 5 runs past 10 minutes (157-1779 exempt window-line
+  resyncs per model); it passes on all eight models, the CGB family in three
+  pieces with `SLOPGB_STAT_FUZZ_FROM`.
+
 **Tests that pin it:** `ppu::render::tests::cgb` `cgb_tile_sel_clear_reads_the_tile_number`,
 `tile_sel_glitch_needs_cgb_a_clear_and_a_low_tile_number`;
 `ppu::render::tests::cgb_fetch` `cgb_tile_sel_set_on_a_read_dot_returns_the_latched_byte`,
