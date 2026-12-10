@@ -7,9 +7,29 @@
 
 ## Dispatch IF sample position
 
-Being re-derived ([carryover](../rederivation/carryover.md), S1 and S2); the
-description of the earlier mechanism is removed from this base. The whole
-dispatch holds any flagged VRAM-DMA block (see
+`dispatch_interrupt` (`cpu/execute.rs`; derivation in
+[carryover](../rederivation/carryover.md) S1) runs two idle M-cycles
+(`Bus::tick`), then pushes PC high and low (`Bus::write`). It chooses the
+interrupt at one instant inside the low push's M-cycle: after that cycle's
+peripheral flags rise, before the CPU's write lands.
+
+- IE is read after the high push: a high push onto IE cancels or redirects,
+  a low push onto IE is too late (mooneye `ie_push` rounds 1, 3, 4).
+- IF is read after the low push, which holds every flag raised up to and
+  inside it (peripherals only set IF bits; `late_m0irq_vs_tima_*_1` against
+  `_2`). When the low push itself wrote IF (SP = `$FF11`), IF as it stood
+  before that M-cycle is used instead (`if_and_ie_0_vector_4`,
+  `late_if_via_sp_if_{1,2}`); a flag raised inside that M-cycle is then
+  missed, which is oracle only.
+- Lowest set bit of IE & IF wins; `Bus::ack` clears it after the low push.
+  Nothing left: no acknowledge, PC = `$0000`, IME stays clear.
+
+HALT with IME set (or EI pending) whose entry view is already pending
+(`Bus::halt_entry_rewind`) does not halt: PC goes back onto the HALT, so the
+next fetch is the one a dispatch aborts and the handler returns onto the
+HALT (carryover S2; Pan Docs halt.md, SameSuite `interrupt/ei_delay_halt`).
+
+The whole dispatch holds any flagged VRAM-DMA block (see
 [`vram-dma.md`](../rederivation/vram-dma.md)).
 
 ### The LYC-anchor halt-wake dot (CGB single speed)

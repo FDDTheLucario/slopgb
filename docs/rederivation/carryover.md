@@ -107,6 +107,36 @@ fetches from `$0000`) and IME stays clear (`ie_push` rounds 1-2,
   oracle chooses from the flags as they stood before that M-cycle. No row
   covers it, and the oracle differentials do not set `SP = $FF11`.
 
+**As derived (carryover-irq session, 2026-12-10).** The one-instant
+reading holds against every row above; it is kept. `Bus` shows IE and IF
+only between M-cycles, so `dispatch_interrupt` reads the instant's view this
+way:
+
+- IE: read after M-cycle 3. Only CPU writes change IE, and M-cycle 4's write
+  lands after the choice (`ie_push` rounds 1, 3, 4; `if_and_ie_0_vector_1`
+  out00, `_vector_2` out50, `if_and_ie_0_if_1` outE4).
+- IF: read after M-cycle 4. Peripherals only set IF bits, so that view holds
+  every flag raised up to the instant (`late_m0irq_vs_tima_scx{2,3}[_halt]_1`
+  out4 against `_2` out2; `pinball_stat_rising_during_dispatch_takes_the_vector`),
+  except when M-cycle 4's write itself landed on IF (SP = `$FF11`): then IF
+  read after M-cycle 3 stands for it (`if_and_ie_0_vector_4` out50,
+  `late_if_via_sp_if_1` outFD, `_2` outE0). The rows' sources (gambatte
+  `irq_precedence/`, file names `dmg08_cgb04c`) were read in this session;
+  the high push onto IF (`if_and_ie_0_vector_3` out00, `if_and_ie_0_if_2`
+  outE1) needs nothing extra, the pushed byte is the IF that M-cycle 4 starts
+  from.
+- The second oracle-only item above is what this gives: with the low push
+  on IF, a flag raised inside M-cycle 4 is not seen. A ROM with SP = `$FF11`
+  and a STAT or timer rise in that M-cycle would settle it.
+
+Checked: the census equals the reference apart from the 123 rows that stop
+in `carryover-mem` (100, the S6 list) and `carryover-ppu` (23, the S3 list);
+`oracle_irq_fuzz`, `oracle_corpus` and `oracle_save_state` pass;
+`oracle_irq_halt_stop` differs only in the 12 CPU CGB C PCM12 cases listed
+under [Acceptance](#acceptance); `oracle_fuzz` passes on the five DMG-family
+models and AGB, and `oracle_stat_fuzz` on the five DMG-family models, while
+their other CGB-family cases stop in `carryover-ppu`.
+
 **Tests that pin it** (each fails against the stub):
 `cpu::execute::tests::interrupts` `dispatch_trace_priority_and_ack`,
 `ie_push_high_byte_cancels_dispatch`, `ie_push_low_byte_is_too_late_to_cancel`,
@@ -145,6 +175,28 @@ address is the HALT's address.
 | Pan Docs halt.md, "`halt` bug": "The `halt` comes immediately after a `ei` instruction ...: the interrupt is serviced and the handler called, but the interrupt returns to the `halt`, which is executed again" | the return address |
 | SameSuite `interrupt/ei_delay_halt.asm` (Pan Docs cites it as the source; census row [Cgb]): `EI; HALT` with VBlank and STAT pending, timer later. Expected stack records: VBlank handler, return address `RunTest.halt`; STAT handler, `RunTest.halt`; timer (raised while halted), `RunTest.halt + 1` | onto the HALT when pending at entry; after it when the CPU really halted |
 | gambatte `halt/ifandie_ei_halt_sra` out0A: IF = IE = `$11`, `EI; HALT; INC A`. The VBlank handler entered at `$40` runs `SRA A` (`$11` → `$08`) and `RET` (IME stays 0); HALT runs again with joypad pending and IME = 0, so the halt bug runs `INC A` twice: `$0A`. A return after the HALT would give `$09` | the return address, and that the second HALT is an ordinary IME = 0 HALT |
+
+**As derived (carryover-irq session, 2026-12-10).** The branch leaves the
+CPU awake and moves PC back by one, onto the HALT (HALT's own fetch advanced
+it; a halt bug that would have held PC needs IME clear and no EI pending, so
+it cannot be armed here). Nothing else: no M-cycle, no state. The next
+`step` fetches the HALT, `pending_dispatch` aborts that fetch and S1 pushes
+the HALT's address. This is Pan Docs' reading of the `ei` case as the halt
+bug (PC "fails to be normally incremented"), seen through the dispatch.
+Sources read in this session: SameSuite `interrupt/ei_delay_halt.asm`
+(expected records lines 36-38: `RunTest.halt` twice, then `RunTest.halt + 1`
+for the timer raised while halted), gambatte
+`halt/ifandie_ei_halt_sra_dmg08_cgb04c_out0A.asm` (`$11` → `SRA` `$08` → two
+`INC A`, so `$0A`). All 20 rows of
+`~/.cache/slopgb-evidence/carryover/rows-s2.tsv` pass.
+
+Oracle only: that the discarded fetch reads the HALT's address and not the
+byte after it (the rows see only the return address; the oracle's M-cycle
+record and `ei_halt_with_pending_at_entry_returns_onto_the_halt` fix it). A
+bus capture of `EI; HALT` with a flag up would settle it. Open corner: a
+HALT run as a held halt prefetch (`Bus::halt_prefetch_held`, PC not
+advanced) with IME set would rewind one byte too far; no row or oracle test
+reaches it.
 
 **Tests that pin it:** `cpu::execute::tests::interrupts`
 `ei_halt_with_pending_at_entry_returns_onto_the_halt` (`EI; HALT`, the bus
