@@ -209,23 +209,12 @@ fn dispatch_interrupt(cpu: &mut Cpu, bus: &mut impl Bus) {
     bus.tick();
     let sp = cpu.regs.sp;
     bus.write(sp.wrapping_sub(1), high);
-    // The interrupt is chosen inside the low push's M-cycle: after that
-    // cycle's peripherals raise their flags, before the CPU's write lands.
-    // - IE as the high push left it: a high push onto IE cancels or redirects
-    //   (mooneye acceptance/interrupts/ie_push rounds 1 and 4; gambatte
-    //   irq_precedence/if_and_ie_0_vector_1 out00), a low push onto IE is too
-    //   late (ie_push round 3, if_and_ie_0_vector_2 out50). IE is a CPU core
-    //   register (gbctr, figure 5.3) that only CPU writes change, so the
-    //   value before the low push is the choice's.
-    // - IF with the flags raised during the low push: a mode-0 STAT rise
-    //   there beats a pending timer, one a cycle later does not
-    //   (irq_precedence/late_m0irq_vs_tima_scx{2,3}[_halt]_1 out4 against
-    //   the _2 rows, out2). Peripherals only set IF bits, so IF after the
-    //   low push is the choice's view, unless that push wrote IF: then the
-    //   choice saw the flags before the write (if_and_ie_0_vector_4 out50,
-    //   late_if_via_sp_if_{1,2} outFD / outE0) and IF before the push's
-    //   M-cycle stands for it. A flag raised in that same M-cycle is then
-    //   left out: oracle only, no row sets SP = $FF11 with a rise there.
+    // The interrupt is chosen inside the low push's M-cycle: IE as the high
+    // push left it (IE is a CPU core register, gbctr figure 5.3), IF after
+    // the low push's flag rises, or IF before that M-cycle when the push
+    // itself wrote IF. A rise in that same M-cycle is then left out; no ROM
+    // covers it. Rows: docs/rederivation/carryover.md S1 (mooneye ie_push,
+    // gambatte irq_precedence).
     let enabled = bus.ie();
     let flags_before_low = bus.iflags();
     let low_addr = sp.wrapping_sub(2);
@@ -530,16 +519,11 @@ fn op_halt(cpu: &mut Cpu, bus: &mut impl Bus) {
         }
         return;
     }
-    // IME set (or EI pending) and the entry view already pending
-    // (`Bus::halt_entry_rewind`): the CPU does not halt and PC goes back onto
-    // the HALT, so the next fetch is the one the dispatch aborts and the
-    // handler returns onto the HALT, which runs again (Pan Docs halt.md,
-    // "`halt` bug", the `ei` case; SameSuite interrupt/ei_delay_halt pushes
-    // `RunTest.halt` for the flags up at entry; gambatte
-    // halt/ifandie_ei_halt_sra out0A). HALT's own fetch advanced PC past it
-    // (a halt bug that would have held PC needs IME clear and no EI pending).
-    // That the discarded fetch reads the HALT's address, not the byte after
-    // it, is oracle only: the return address is all the rows see.
+    // IME set (or EI pending) with a flag already pending at entry: the CPU
+    // does not halt and PC goes back onto the HALT, so the handler returns
+    // onto it and it runs again (Pan Docs halt.md, the `ei` case; SameSuite
+    // interrupt/ei_delay_halt). Which byte the aborted fetch reads is not
+    // covered by any ROM. Rows: docs/rederivation/carryover.md S2.
     if bus.halt_entry_rewind() {
         cpu.regs.pc = cpu.regs.pc.wrapping_sub(1);
         return;
