@@ -230,6 +230,18 @@ oracle probe table `docs/rederivation/small-items/fexx-reads.tsv` agrees.
 `small_items::oracle_oam_bug_fuzz` (its CPU CGB E and AGB programs read the
 area; only the OAM-locked reads are exempt, by exact signature).
 
+**As implemented (carryover-mem, 2026-12-10).** The arm takes the
+address's low byte `l` and returns `(l & $F0) | (l >> 4)`, straight from the
+Pan Docs sentence above (its "FFAx" is the `$FEAx` the section is about). No
+state, nothing on writes. Rows: none, as measured (no census row reads the
+area on these models). Evidence beyond Pan Docs is the oracle alone:
+`fexx-reads.tsv` (CPU CGB E and AGB rows, LCD off as found and after
+writing) and `oracle_oam_bug_fuzz`, which passes. The probe table also
+records the oracle reading `$AA` at `$FEA0` in mode 2 or 3 on these models,
+where this tree keeps the locked arm's `$FF` (Pan Docs: "returns $FF when
+OAM is blocked"; `prohibited_area_agb_and_cgb_e_read_ff_while_oam_blocked`);
+that is the fuzz's existing exemption, not part of this arm.
+
 ## S5. FF56 on CPU CGB E (deleted)
 
 The CPU CGB E arm that read RP bit 4 as 0 had no evidence: no ROM in the
@@ -285,6 +297,43 @@ The formulas are bitwise, so they may be applied byte by byte to the words.
 **Tests that pin it:** `ppu::tests::oam_bug` (the pattern formula tests,
 `oam_bug_read_increase_*`), `interconnect::tests::oam_bug` (the access
 paths), `small_items::oracle_oam_bug_fuzz`, and the census rows below.
+
+**As implemented (carryover-mem, 2026-12-10).** Both functions rewrite the
+accessed row only, through one helper (`corrupt_row` in `ppu/oam_bug.rs`):
+bytes 0-1 of the row from Pan Docs' expression of `a` (the row's bytes
+0-1), `b` (the preceding row's bytes 0-1) and `c` (the preceding row's
+bytes 4-5), byte by byte since the expressions are bitwise; bytes 2-7
+copied from the preceding row's bytes 2-7. Write: `((a ^ c) & (b ^ c)) ^ c`.
+Read: `b | (a & c)`. Everything is from Pan Docs "Corruption Patterns"; the
+age `oam/oam-read-dmgC-cgbBC` source (`src/oam/oam-read.inc`, `read.inc`:
+zeroes only `$FE00`, reads `$FE00` across lines 0, 1, 143, 144 and expects
+`$00` outside the locked windows; header: passes on DMG-CPU C) confirms that
+a read leaves the preceding row alone. No constant beyond Pan Docs'.
+
+Mutation census in a scratch copy (this tree's census as the baseline,
+`carryover-irq` still stubbed, so the 31 S6 rows listed below are hidden):
+
+| Mutation | Rows that newly fail | `oracle_oam_bug_fuzz` |
+|---|---|---|
+| write: first word kept (`a`) | blargg `oam_bug.gb`, `8-instr_effect` [Dmg] | not run |
+| write: bytes 2-7 not copied | blargg `oam_bug.gb`, `2-causes`, `4-scanline_timing`, `5-timing_bug`, `8-instr_effect`; age `oam-write-dmgC` [Dmg] | not run |
+| write uses the read expression | blargg `oam_bug.gb` | not run |
+| read: first word kept (`a`) | none | fails |
+| read: bytes 2-7 not copied | none | fails |
+| read uses the write expression | none | not run |
+
+So the read pattern is held by Pan Docs, the unit tests and the oracle
+fuzz only among the rows visible in this tree. The hidden S6 rows (blargg
+`cpu_instrs`, `02-interrupts`, `interrupt_time`; gambatte
+`oam_access/{midread_1,midwrite_1,prewrite_3}` and 14 `oamdma_src*_busyread*`
+[Dmg]; mooneye `acceptance/ppu/intr_2_oam_ok_timing` on the five DMG-family models;
+wilbertpol `gpu/intr_2_oam_ok_timing` on six) now stop in `carryover-irq`
+instead; the integrated gate should repeat the three read mutations to see
+whether any of them pins the read pattern.
+
+Oracle trace comparison (`obs_trace` of this tree against the oracle, 600
+frames, `dmg`, `mgb`, `sgb`): byte-identical for blargg `oam_bug.gb` and
+`rom_singles/2-8`, age `oam-write-dmgC` and `oam-read-dmgC-cgbBC`.
 
 ## Cross-session panics
 

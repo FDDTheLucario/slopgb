@@ -106,8 +106,10 @@ impl Interconnect {
     /// * CPU CGB C ([`Model::Cgb`], ARCHITECTURE §CGB revision policy):
     ///   extra OAM RAM behind the same lockout as OAM proper
     ///   ([`Self::cgb_extra_oam_read`]).
-    /// * AGB and CPU CGB E ([`Model::CgbE`]) with OAM not locked:
-    ///   docs/rederivation/carryover.md, S4.
+    /// * AGB and CPU CGB E ([`Model::CgbE`]) with OAM not locked: the high
+    ///   nibble of the address's low byte, twice ($FEAx reads $AA, ...,
+    ///   $FEFx $FF), whatever was written there (Pan Docs: "it returns the
+    ///   high nibble of the lower address byte twice").
     ///
     /// On the CGB family the area reads $FF while the PPU has OAM locked,
     /// the "returns $FF when OAM is blocked" that Pan Docs states for
@@ -118,7 +120,10 @@ impl Interconnect {
         match self.model {
             Model::Cgb | Model::CgbE | Model::Agb if self.ppu.oam_read_blocked() => 0xFF,
             Model::Cgb => self.cgb_extra_oam_read(addr),
-            Model::CgbE | Model::Agb => todo!("rederive: carryover-mem"),
+            Model::CgbE | Model::Agb => {
+                let [low, _] = addr.to_le_bytes();
+                (low & 0xF0) | (low >> 4)
+            }
             _ if self.ppu.prohibited_area_locked() => 0xFF,
             _ => 0x00,
         }
