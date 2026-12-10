@@ -7,28 +7,10 @@
 
 ## Dispatch IF sample position
 
-`cpu/execute.rs` `dispatch_interrupt`:
-
-- **IE** is latched right after the PC-high push, so a high push landing on
-  FFFF cancels or redirects the dispatch and a low push onto FFFF is already
-  too late (mooneye `interrupts/ie_push`).
-- **IF** is sampled one M-cycle later, *after* the PC-low push. A source whose
-  flag rises inside that push cycle therefore still wins the vector:
-  `irq_precedence/late_m0irq_vs_tima_scx{2,3}[_halt]_1` (out4) need the mode-0
-  STAT rise to beat the already-pending TIMA overflow, and their `_2` siblings
-  (out2, the write block one M-cycle later) need it not to.
-  Pinball Fantasies depends on it: in play a timer request is often pending
-  when a line's OAM STAT source rises inside the dispatch, and the game
-  crashes within a few hundred frames if the vector comes from the flags at
-  the dispatch's start (`tests/game_quirks.rs`
-  `pinball_stat_rising_during_dispatch_takes_the_vector`;
-  [`../game-accuracy-targets.md`](../game-accuracy-targets.md)).
-- A low push onto **FF0F** reads the pre-push flags for the vector choice and
-  the acknowledge then clears its bit out of the *pushed* value
-  (`late_if_via_sp_if_1`, outFD = pushed `$7F` less bit 1).
-- The acknowledge follows the low push (`Bus::ack`).
-- The whole dispatch holds any flagged VRAM-DMA block (see
-  [`vram-dma.md`](../rederivation/vram-dma.md)).
+Being re-derived ([carryover](../rederivation/carryover.md), S1 and S2); the
+description of the earlier mechanism is removed from this base. The whole
+dispatch holds any flagged VRAM-DMA block (see
+[`vram-dma.md`](../rederivation/vram-dma.md)).
 
 ### The LYC-anchor halt-wake dot (CGB single speed)
 

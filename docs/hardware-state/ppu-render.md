@@ -81,10 +81,9 @@ their entry points are in `ppu/render/pipeline.rs`. What stays as built:
   the line's first push waiting for the pause-aware startup walk
   (`push_allowed`).
 - The CGB `tile_sel` glitch read (`Ppu::tile_data_read`, armed by
-  `tile_sel_glitch` on the dot the render view takes an LCDC.4 change): the
-  read on that dot returns the tile number when the step formed its address in
-  the $8000 area and the last byte read in that area otherwise. Pinned by age
-  `m3-bg-lcdc` line 64 and mealybug `m3_lcdc_tile_sel{,_win}_change2` [Cgb].
+  `tile_sel_glitch` on the dot the render view takes an LCDC.4 change): being
+  re-derived ([carryover](../rederivation/carryover.md), S3); the description
+  of the earlier mechanism is removed from this base.
 
 ## Mealybug ppu state
 

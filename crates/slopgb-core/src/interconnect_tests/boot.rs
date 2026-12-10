@@ -200,15 +200,17 @@ fn post_boot_io_cgb_mode_cart() {
     assert_eq!(b.read(0xFF56), 0x3E, "RP idle, not receiving");
 }
 
-/// CPU CGB E reads RP bit 4 as 0 where every other CGB revision and the AGB
-/// read 1.
+/// RP reads $3E on every CGB-mode model, CPU CGB E and the AGB included
+/// (Pan Docs "Power Up Sequence" names no revision split).
 #[test]
-fn cgb_e_rp_bit_4_reads_clear() {
-    let mut rom = test_rom();
-    rom[0x143] = 0x80;
-    let mut b = Interconnect::new(Model::CgbE, Cartridge::from_bytes(rom).unwrap());
-    b.apply_post_boot_state();
-    assert_eq!(b.read(0xFF56), 0x2E, "RP idle, not receiving, bit 4 clear");
+fn rp_reads_3e_on_every_cgb_revision() {
+    for model in [Model::Cgb, Model::CgbE, Model::Agb] {
+        let mut rom = test_rom();
+        rom[0x143] = 0x80;
+        let mut b = Interconnect::new(model, Cartridge::from_bytes(rom).unwrap());
+        b.apply_post_boot_state();
+        assert_eq!(b.read(0xFF56), 0x3E, "{model:?}: RP idle, not receiving");
+    }
 }
 
 /// Replicate acceptance/boot_div-dmgABCmgb: DIV reads at M-cycles 14,

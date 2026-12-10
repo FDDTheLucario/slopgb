@@ -213,9 +213,24 @@ fn frame_line(gb: &GameBoy, steps: u64, mcycles: u64, audio: &[(f32, f32)]) -> S
         fnv(gb.oam().iter().copied()),
         read(0xFF80..=0xFFFE),
         fnv(gb.save_data().unwrap_or_default()),
-        fnv((0xFF00..=0xFF7F).chain([0xFFFF]).map(|a| gb.debug_read(a))),
+        fnv((0xFF00..=0xFF7F).chain([0xFFFF]).map(|a| io_read(gb, a))),
         fnv(bg.iter().chain(obj).copied()),
     )
+}
+
+/// An I/O register as the oracle reports it: the debug-path read, except
+/// FF56 (RP) on CPU CGB E in CGB mode, where the oracle reads bit 4 as 0. That
+/// revision split had no evidence and is deleted since
+/// (docs/rederivation/carryover.md, S5); here the trace keeps the oracle's
+/// value so the comparison stays open on that model. A CPU read of FF56 there
+/// still differs (its value reaches the registers).
+fn io_read(gb: &GameBoy, addr: u16) -> u8 {
+    let v = gb.debug_read(addr);
+    if addr == 0xFF56 && gb.model() == Model::CgbE && gb.cgb_mode() {
+        v & !0x10
+    } else {
+        v
+    }
 }
 
 /// The values the CPU read from P1 (FF00) in one step's M-cycle records.

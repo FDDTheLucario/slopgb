@@ -18,33 +18,16 @@ pub(crate) enum OamBugKind {
     ReadIncrease,
 }
 
-// The corruption patterns operate on 8-byte OAM rows; `row` is the byte
-// base of the row the scan is on (8..=0x98 — the callers guarantee the
-// preceding row exists). Their formulas are Pan Docs "OAM Corruption Bug",
-// applied byte-wise to its 16-bit words.
+// The two corruption patterns (docs/rederivation/carryover.md, S6). Called
+// by `Ppu::oam_bug` for an `OamBugKind::Write` / `OamBugKind::Read` access,
+// and by the read-during-increase path after its own step, while the scan is
+// on the row at byte base `row` (8..=0x98: the callers guarantee the
+// preceding row exists). Each applies that access's corruption to `oam`.
 
-/// "Write corruption": the row's first word becomes
-/// `((a ^ c) & (b ^ c)) ^ c` with a = that word, b = the preceding row's
-/// first word, c = the preceding row's third word; the rest of the row is
-/// copied from the preceding row.
-pub(super) fn oam_bug_write_pattern(oam: &mut [u8; 0xA0], row: usize) {
-    for i in 0..2 {
-        let (a, b, c) = (oam[row + i], oam[row - 8 + i], oam[row - 4 + i]);
-        oam[row + i] = ((a ^ c) & (b ^ c)) ^ c;
-    }
-    for i in 2..8 {
-        oam[row + i] = oam[row - 8 + i];
-    }
+pub(super) fn oam_bug_write_pattern(_oam: &mut [u8; 0xA0], _row: usize) {
+    todo!("rederive: carryover-mem")
 }
 
-/// "Read corruption": like the write pattern (only the current row changes)
-/// but the first word becomes `b | (a & c)`.
-pub(super) fn oam_bug_read_pattern(oam: &mut [u8; 0xA0], row: usize) {
-    for i in 0..2 {
-        let (a, b, c) = (oam[row + i], oam[row - 8 + i], oam[row - 4 + i]);
-        oam[row + i] = b | (a & c);
-    }
-    for i in 2..8 {
-        oam[row + i] = oam[row - 8 + i];
-    }
+pub(super) fn oam_bug_read_pattern(_oam: &mut [u8; 0xA0], _row: usize) {
+    todo!("rederive: carryover-mem")
 }

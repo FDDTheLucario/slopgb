@@ -185,50 +185,15 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     }
 }
 
-/// Interrupt dispatch: two internal cycles and two pushes here. Counting
-/// the aborted opcode fetch that detected the interrupt (see `step`), the
-/// whole sequence is 5 M-cycles; the opcode fetch at the target address is
-/// performed by the caller as the start of the handler's first instruction.
-/// IME is cleared immediately; a not-yet-committed EI enable is swallowed
-/// by the dispatch. IE is latched after the high push, IF sampled after the
-/// low push, and the chosen bit acknowledged after both.
-fn dispatch_interrupt(cpu: &mut Cpu, bus: &mut impl Bus) {
-    cpu.ime = false;
-    cpu.ime_pending = false;
-    bus.tick();
-    bus.tick();
-    let pc = cpu.regs.pc;
-    cpu.regs.sp = cpu.regs.sp.wrapping_sub(1);
-    bus.write(cpu.regs.sp, (pc >> 8) as u8);
-    // IE is latched right after the high push: that push may have
-    // overwritten IE (SP near 0x0000) and cancelled or redirected the
-    // dispatch, while a low push landing on IE is already too late
-    // (mooneye acceptance/interrupts/ie_push rounds 1/3-4).
-    let ie = bus.ie();
-    cpu.regs.sp = cpu.regs.sp.wrapping_sub(1);
-    let low_addr = cpu.regs.sp;
-    // A low push onto IF itself is read OLD — the vector comes from the
-    // pre-push flags, the acknowledge below then clears its bit out of the
-    // pushed value (gambatte irq_precedence/late_if_via_sp_if_1, want FD).
-    let if_pre_push = (low_addr == 0xFF0F).then(|| bus.iflags());
-    bus.write(low_addr, pc as u8);
-    // IF is sampled *after* the low push, one M-cycle later than IE: a
-    // source raising its flag inside the push cycle still wins the vector
-    // (irq_precedence/late_m0irq_vs_tima_scx{2,3}[_halt]_1, want 4 — the
-    // mode-0 STAT rise beats the already-pending TIMA overflow).
-    let pending = ie & if_pre_push.unwrap_or_else(|| bus.iflags());
-    // On cancellation (pending == 0) nothing is acknowledged and the CPU
-    // ends up at 0x0000 with IME left disabled.
-    let (target, ack_bit) = if pending == 0 {
-        (0x0000, None)
-    } else {
-        let bit = pending.trailing_zeros() as u8;
-        (0x0040 + (u16::from(bit) << 3), Some(bit))
-    };
-    if let Some(bit) = ack_bit {
-        bus.ack(bit);
-    }
-    cpu.regs.pc = target;
+/// Interrupt dispatch, after the opcode fetch that found `IME && IE & IF`
+/// (`step`, the running path, and the halt wake with IME set). Called with
+/// `cpu.regs.pc` at the aborted instruction's address and `cpu.regs.sp` as
+/// the program left it. On return the dispatch's M-cycles have run on `bus`,
+/// IME is clear (a pending EI enable swallowed), `cpu.regs.sp` points at the
+/// pushed return address and `cpu.regs.pc` is where the caller fetches the
+/// handler's first opcode. Behaviour: docs/rederivation/carryover.md, S1.
+fn dispatch_interrupt(_cpu: &mut Cpu, _bus: &mut impl Bus) {
+    todo!("rederive: carryover-irq")
 }
 
 /// Opcode fetch. The halt bug (HALT with IME=0 while IE & IF != 0) makes
@@ -507,15 +472,10 @@ fn op_halt(cpu: &mut Cpu, bus: &mut impl Bus) {
         }
         return;
     }
-    // IME=1 (or EI-pending) with IE & IF already nonzero at the entry view:
-    // the halt is NOT entered and PC rewinds to the HALT itself, so the
-    // dispatched ISR returns INTO the halt and it re-executes with the IF bit
-    // consumed.
-    // Gated by `halt_entry_rewind`; the alternative halted+wake shape ran the
-    // whole post-wake stream one halt round early (`late_m0int_halt_m0stat_*`).
+    // IME set (or EI pending) and the entry view already pending
+    // (`Bus::halt_entry_rewind`): docs/rederivation/carryover.md, S2.
     if bus.halt_entry_rewind() {
-        cpu.regs.pc = cpu.regs.pc.wrapping_sub(1);
-        return;
+        todo!("rederive: carryover-irq")
     }
     cpu.halted = true;
 }

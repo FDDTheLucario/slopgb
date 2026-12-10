@@ -13,7 +13,8 @@
 //! `STAT_FUZZ_WINDOW_EXEMPT` (two on the DMG family, two on the CGB family);
 //! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`); and
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
-//! (`small_items::oam_bug_exempt`).
+//! (`small_items::oam_bug_exempt`). The trace also reports FF56 on CPU CGB
+//! E as the oracle reads it (`trace::io_read`, a deleted revision split).
 //!
 //! The comparisons are ignored by default:
 //! `SLOPGB_ORACLE=<binary> cargo test -p slopgb-core --test oracle -- --ignored`.

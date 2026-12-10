@@ -47,6 +47,7 @@ GPL-3.0-or-later, both verified ([snes-audio.md](snes-audio.md)).
 | "DMG on GBC LCD" colour matrix | `crates/slopgb/src/postfx.rs` | gambatte's formula (comment says SameBoy) | formula | live (optional filter) | none | **yes** | [small-items](small-items.md) |
 | Post-boot and power-on data | `ram_init.rs`, `model.rs`, `interconnect/boot.rs`, `tests/gbtr/power_on.rs` | captures published in gambatte's tree; one quoted expression | measurement data | live | captures, boot ROM runs | **decision** | [boot-and-power-on-data](boot-and-power-on-data.md) |
 | S-DSP, SPC700 corners, BRR in the SF2 codec | `crates/slopgb-snes-apu/src/dsp/`, `src/spc700/`, `crates/slopgb-sf2/src/brr.rs` | Blargg `SPC_DSP.cpp` ("verbatim port"); bsnes | port, data, derived | live with the SPC700 plugin | SingleStepTests (CPU only) | no | [snes-audio](snes-audio.md) |
+| Carried-over regions found by the 2026-12-10 audit: interrupt dispatch, the IME = 1 HALT return, the CGB tile-select read, FEA0-FEFF on CPU CGB E / AGB, the OAM corruption patterns; FF56 bit 4 deleted | `cpu/execute.rs`, `ppu/render/mode0.rs`, `interconnect/memory.rs`, `ppu/oam_bug.rs` | SameBoy | derived | live | see the plan | no | [carryover](carryover.md) |
 
 **Confirmed clean** (hardware documents and ROM rows only):
 `ppu/line_clock.rs` and `Ppu::derived_stat`, `ppu/access_lock.rs`,
@@ -284,7 +285,7 @@ hardware evidence today. They are the honest remainder of "derived".
 | OAM DMA: the AGB extra-RAM skip; the WRAM redirect's first and last M-cycle; bus conflicts off `dmg08`/`cgb04c` (the CGB `$E0-$FF` source is settled: [oam-dma](oam-dma.md) §De-bias) | no AGB capture; no row moves the redirect edges; no conflict row on the other models | an AGB run; pushes into `DFFF` at W+2/W+161; the `busy*` matrix on those models |
 | PPU: SGB and MGB LCDC-write arms (now the DMG's, no capture), LCDC.0 against the window, CGB's unlagged LCDC.5 at activation, WX = 166 re-arm; the object-fetch OAM read and the HBlank-DMA lead on an `E_mode > E_irq` line ([ppu-pipeline](ppu-pipeline.md#de-bias-rom-source-analysis)) | source-only at the code | mealybug-style photos on those models |
 | SGB: stop-bit discard, the `$F1` single-packet rule, reserved border bits; the pending command across a malformed packet (kept, against the oracle: [sgb-hle](sgb-hle.md) De-bias) | no ROM, no capture | two small SGB ROMs, and [sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm) |
-| RP bit 4 on CPU CGB E | no row | one read on hardware |
+| RP bit 4 on CPU CGB E (reads 1, as on every CGB, since the revision split was deleted: [carryover](carryover.md), S5) | no row | one read on hardware |
 | AGB WRAM and OBJ palette RAM statistics | one capture each, published only inside gambatte source | independent captures |
 | The DMG logo tile-map rows left out of post-boot VRAM | the rows that need it are judged against emulator-rendered reference PNGs | hardware photos of those ROMs |
 | S-DSP per-sample ordering; the S-DSP items where anomie's document (and fullsnes) contradict the oracle: KON/KOFF poll, FIR and mix arithmetic, end-without-loop, FLG bit 7's mute ([snes-audio](snes-audio.md#de-bias-rom-source-analysis)); the IPL's port-sampling instants | no hardware vector set and no test ROM in this tree | a register-log / sample vector set; a capture of the APU port bus |

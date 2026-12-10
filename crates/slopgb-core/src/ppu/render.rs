@@ -145,10 +145,9 @@ pub(super) struct Render {
     t_hi: u8,
     /// When each fetch step takes LCDC, SCX and SCY.
     sampling: FetchSampling,
-    /// The last tile-data byte read in the $8000 addressing mode: an object
-    /// plane, or a BG/window plane read while LCDC.4 was set. It is what a
-    /// read caught in an LCDC.4 set returns (`Ppu::tile_data_read`,
-    /// `Ppu::latch_tile_data`).
+    /// The byte a tile-data read caught in an LCDC.4 set returns
+    /// (`Ppu::tile_data_read`; docs/rederivation/carryover.md, S3). The
+    /// object fetch stores each plane it reads here.
     sel_glitch_data: u8,
 
     // Sprites (selected during OAM scan). `pub(super)` for the object-fetch

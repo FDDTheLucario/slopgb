@@ -240,14 +240,12 @@ impl Ppu {
             FetchPhase::Lo => {
                 let addr = self.bg_tile_addr(data_lcdc, scy);
                 self.render.t_lo = self.tile_data_read(addr, data_lcdc);
-                self.latch_tile_data(data_lcdc, addr);
                 self.render.phase = FetchPhase::HiWait;
             }
             FetchPhase::HiWait => self.render.phase = FetchPhase::Hi,
             FetchPhase::Hi => {
                 let addr = self.bg_tile_addr(data_lcdc, scy) + 1;
                 self.render.t_hi = self.tile_data_read(addr, data_lcdc);
-                self.latch_tile_data(data_lcdc, addr);
                 if self.render.first_discard {
                     // The first tile fetch of the line is thrown away and
                     // restarted: 12 dots of mode 3 before the first pixel.
@@ -267,53 +265,16 @@ impl Ppu {
         }
     }
 
-    /// A BG/window tile-data read at `addr`, through the CGB `tile_sel`
-    /// glitch: a read on the dot the pipeline takes an LCDC.4 change
-    /// (`tile_sel_glitch`) does not return the byte at its address. Caught
-    /// in a clear it returns the tile number, when that is below $80; caught
-    /// in a set, the last byte read in the $8000 addressing mode
-    /// (`Render::sel_glitch_data`).
-    ///
-    /// Matt Currie, "The Comprehensive Game Boy PPU Documentation" (TILE_SEL):
-    /// a clear "on the same T-cycle as a bitplane data read" uses the tile
-    /// index, a set "bitplane 1 data from the most recently drawn sprite" or
-    /// from the tile drawn "when TILE_SEL was last reset". Mealybug
-    /// `m3_lcdc_tile_sel_change2_cgb_c.png` decodes to exactly that. Its
-    /// writes are sampled at `p` = 122 / 130, 146 / 154 and 170 / 178, and
-    /// each band's two objects move the tile grid one dot. Lines 24-31: the
-    /// set at 122 lands on tile C's low read, which shows the object's high
-    /// plane; the clear at 130 on D's low read (the tile number); the set at
-    /// 146 on F's low read, which shows D's low plane from the $8000 area;
-    /// the set at 170 on I's, which shows G's. Lines 40-47 are the same on
-    /// the high reads. One dot earlier (lines 16-23) C's low read takes the
-    /// new area, one dot later (lines 32-39) the old one. Age `m3-bg-lcdc`
-    /// [Cgb] line 64, writes sampled at `p` = 130 and 146 landing on low
-    /// reads: the clear gives the tile number `$55` (x 40), the set the last
-    /// byte read from the $8000 area, `$00` (x 56).
-    /// `data_lcdc`: LCDC as the step formed its address (`FetchSamples`).
-    pub(in crate::ppu) fn tile_data_read(&self, addr: usize, data_lcdc: u8) -> u8 {
+    /// A BG/window tile-data read at `addr`, the byte the fetcher's low or
+    /// high step keeps. `data_lcdc`: LCDC as the step formed its address
+    /// (`FetchSamples`). Off the dot the pipeline takes a CGB LCDC.4 change
+    /// (`tile_sel_glitch`) it is the byte at `addr`; on that dot:
+    /// docs/rederivation/carryover.md, S3.
+    pub(in crate::ppu) fn tile_data_read(&self, addr: usize, _data_lcdc: u8) -> u8 {
         if self.tile_sel_glitch != 1 {
             return self.vram[addr];
         }
-        // The area the step formed its address in, before the change.
-        if data_lcdc & LCDC_TILE_DATA == 0 {
-            self.render.sel_glitch_data
-        } else if self.render.t_no < 0x80 {
-            self.render.t_no
-        } else {
-            self.vram[addr]
-        }
-    }
-
-    /// Keep the byte a tile-data read at `addr` found, for a later read
-    /// caught in an LCDC.4 set (`Ppu::tile_data_read`): every read made in
-    /// the $8000 addressing mode, a read caught in an LCDC.4 clear included
-    /// (the fetcher takes the tile number, VRAM is still read at the address
-    /// the step formed).
-    fn latch_tile_data(&mut self, data_lcdc: u8, addr: usize) {
-        if data_lcdc & LCDC_TILE_DATA != 0 {
-            self.render.sel_glitch_data = self.vram[addr];
-        }
+        todo!("rederive: carryover-ppu")
     }
 
     /// The first push of a line waits for the pause-aware startup walk:

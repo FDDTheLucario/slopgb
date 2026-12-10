@@ -308,7 +308,7 @@ speculative per-revision behavior tables for unbaselined behaviors.
 Split by revision: every APU split (table in
 docs/hardware-state/apu.md); FEA0-FEFF reads echo the high nibble and drop
 writes, no extra OAM RAM (the area now reads $FF while OAM is locked, after
-Pan Docs); FF56 RP bit 4 reads 0; CGB palette writes take
+Pan Docs); CGB palette writes take
 the write-conflict class of CGB D and later (`Bus::write` does not consume
 the class yet).
 

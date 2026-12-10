@@ -85,11 +85,9 @@ pub trait Bus {
     fn check_incdec16(&mut self, _addr: u16) {}
     /// `IF & IE & 0x1F` right now. Takes no time.
     fn pending(&self) -> u8;
-    /// `IE & 0x1F` right now. The dispatch latches it after the PC-high
-    /// push. Takes no time.
+    /// `IE & 0x1F` right now. Takes no time.
     fn ie(&self) -> u8;
-    /// `IF & 0x1F` right now. The dispatch samples it after the PC-low push.
-    /// Takes no time.
+    /// `IF & 0x1F` right now. Takes no time.
     fn iflags(&self) -> u8;
     /// `IF & IE & 0x1F` as the halted CPU's wake check sees it. Takes no
     /// time; defaults to [`pending`](Bus::pending).
@@ -113,9 +111,9 @@ pub trait Bus {
     fn pending_dispatch(&mut self) -> u8 {
         self.pending()
     }
-    /// Whether HALT executed with IME set (or EI pending) must not halt and
-    /// instead rewind PC onto the HALT, so the dispatched handler returns
-    /// into it. Defaults to false.
+    /// Whether HALT executed with IME set (or EI pending) finds an interrupt
+    /// already pending at its entry, so it does not halt
+    /// (docs/rederivation/carryover.md, S2). Defaults to false.
     fn halt_entry_rewind(&mut self) -> bool {
         false
     }
