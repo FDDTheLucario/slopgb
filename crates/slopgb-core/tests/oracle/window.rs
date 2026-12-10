@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Richard Moch
+
+//! The window plan's oracle exemptions: the decision table, the mode-0 rise
+//! and the helpers that read a dump (`docs/rederivation/ppu-window.md`).
+
+use super::*;
+
+/// The `oracle_window` cases the 2026-12-08 decision exempts
+/// (docs/rederivation/ppu-window.md, "Decision (2026-12-08)"): there the
+/// window machine follows the netlist and Pan Docs where the oracle keeps an
+/// artefact of the ported machine ("Findings: oracle behaviour contrary to
+/// the netlist", the finding numbered on each line). Every one passes its
+/// gbtr row either way. An exempt case must still differ, so the list stays
+/// exact.
+pub(super) const WINDOW_DECISION_EXEMPT: &[(&str, &[&str])] = &[
+    // B, finding 3: a CGB LCDC.5 clear inside a WX 1-7 restart.
+    (
+        "gambatte/window/late_disable_ds_1_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    (
+        "gambatte/window/late_disable_scx2_1_dmg08_out3_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    (
+        "gambatte/window/late_disable_scx3_1_dmg08_out3_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    (
+        "gambatte/window/late_disable_scx5_ds_1_cgb04c_out0.gbc",
+        CGB_FAMILY,
+    ),
+    // C, finding 4: a DMG LCDC.5 clear before the start on an armed line.
+    (
+        "gambatte/window/late_disable_scx5_0_dmg08_cgb04c_out0.gbc",
+        DMG_FAMILY,
+    ),
+    // D, finding 7: a late SCX write on a DMG window line.
+    (
+        "gambatte/window/late_scx_late_disable_1_dmg08_out3_cgb04c_out0.gbc",
+        DMG_FAMILY,
+    ),
+    (
+        "gambatte/window/late_scx_late_disable_2_dmg08_cgb04c_out3.gbc",
+        DMG_FAMILY,
+    ),
+    // E: the mealybug window ROMs. Finding 3 (CGB, lines 1-4 at SCX 0); the
+    // DMG lines 1-15 are the WX 1-15 family of findings 1-4, not separated.
+    (
+        "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
+        CGB_FAMILY,
+    ),
+    (
+        "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
+        DMG_FAMILY,
+    ),
+    // E, finding 6: objects after a WX rewrite inside the drawing window.
+    (
+        "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
+        DMG_FAMILY,
+    ),
+    (
+        "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
+        CGB_FAMILY,
+    ),
+    // E, finding 2: the WX 1-7 start decision instant.
+    ("mealybug-tearoom-tests/ppu/m3_wx_6_change.gb", CGB_FAMILY),
+];
+
+/// Whether [`WINDOW_DECISION_EXEMPT`] lists `rom` on `model`.
+pub(super) fn window_decision_exempt(rom: &Path, model: &str) -> bool {
+    WINDOW_DECISION_EXEMPT
+        .iter()
+        .any(|(path, models)| rom.ends_with(path) && models.contains(&model))
+}
+
+/// How a dumped frame differs from the oracle's, read by [`window_rise`].
+#[derive(PartialEq)]
+pub(super) enum Rise {
+    /// Its only differences are exempt records (and the frame's M-cycle hash).
+    Converged,
+    /// It differs first in an exempt record, then elsewhere: the CPU saw the
+    /// earlier rise (a dispatch, a HALT wake or an FF0F read moved).
+    Diverged,
+    /// It differs first somewhere else.
+    Other,
+}
+
+/// The one difference from the oracle this tree makes on purpose
+/// (`docs/rederivation/stat-irq.md`, Analysis of task 3, "Verdict on the FF0F
+/// read arm"): on a line where the window started, the mode-0 source raises
+/// IF bit 1 on dot `260 + SCX mod 8` (the pixel counter reaching its end,
+/// stalled six dots by the window's first tile fetch), where the oracle
+/// raises it one dot later and lets only FF0F reads see it on time
+/// (`window/m2int_wxA5_m0irq_{1,2}` [dmg08, cgb04c] bracket it to dots
+/// 257..260 with plain reads). On a DMG line whose started window an LCDC.5
+/// clear aborted, the rise is two dots ahead of the oracle's (no row reads
+/// it; `Ppu::rise_projection`). Where WX is written past the line's end after
+/// the window started (STAT fuzz seed 2, DMG family, line 115: WX `4F` then
+/// `CA` in mode 3), the oracle's rise comes at the bare line's dot, ahead of
+/// its own FF41 flip, which still waits out the stall; here it stays with
+/// the flip (the stall, once started, runs its six dots whatever WX does
+/// next: the Analysis, "The mechanism on the die", items 3 and 4). A record
+/// is exempt when it is that rise: IF differs only in bit 1; set here and
+/// clear in the oracle, which sets it on its next record, or set in the
+/// oracle and clear here, set here within the next three records (six dots
+/// at two dots a record in double speed); FF41 has the mode-0 source enabled
+/// (bit 3); LY is a visible line; an FF0F read in it differs only in that
+/// bit; and the window started on that line ([`window_lines`] checks the
+/// `(cycles, LY)` of each exempt record's step, returned here).
+///
+/// Lines are grouped by step, each step's M-cycles before its CPU state (the
+/// dump prints the state first).
+pub(super) fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64, u8)>) {
+    let (a, b) = (steps_of(ours), steps_of(theirs));
+    let ours_m: Vec<&str> = a.iter().flat_map(|s| s.1.iter().copied()).collect();
+    let oracle_m: Vec<&str> = b.iter().flat_map(|s| s.1.iter().copied()).collect();
+    let mut lines = Vec::new();
+    let mut m_index = 0;
+    for (sa, sb) in a.iter().zip(&b) {
+        for (ma, mb) in sa.1.iter().zip(&sb.1) {
+            m_index += 1;
+            if ma == mb {
+                continue;
+            }
+            match exempt_record(&ours_m, &oracle_m, m_index - 1) {
+                Some(ly) => lines.push((step_cycles(sa.0), ly)),
+                None => return (rise_after(&lines), lines),
+            }
+        }
+        if sa.1.len() != sb.1.len() || sa.0 != sb.0 {
+            return (rise_after(&lines), lines);
+        }
+    }
+    if a.len() != b.len() || frame_after_steps(ours) != frame_after_steps(theirs) {
+        return (rise_after(&lines), lines);
+    }
+    let rise = if lines.is_empty() {
+        Rise::Other
+    } else {
+        Rise::Converged
+    };
+    (rise, lines)
+}
+
+/// A non-exempt difference: a consequence of an earlier exempt record, or
+/// none came before it.
+pub(super) fn rise_after(lines: &[(u64, u8)]) -> Rise {
+    if lines.is_empty() {
+        Rise::Other
+    } else {
+        Rise::Diverged
+    }
+}
+
+/// The dumped steps: each `S` line with the `M` lines after it.
+pub(super) fn steps_of(lines: &[String]) -> Vec<(&str, Vec<&str>)> {
+    let mut steps: Vec<(&str, Vec<&str>)> = Vec::new();
+    for l in lines {
+        if l.starts_with("S ") {
+            steps.push((l, Vec::new()));
+        } else if l.starts_with("M ")
+            && let Some(step) = steps.last_mut()
+        {
+            step.1.push(l);
+        }
+    }
+    steps
+}
+
+/// The dumped frame's `F` line with its M-cycle hash blanked: the one field
+/// an exempt record changes.
+pub(super) fn frame_after_steps(lines: &[String]) -> Option<String> {
+    let last_step = lines
+        .iter()
+        .rposition(|l| l.starts_with("S ") || l.starts_with("M "))?;
+    let f = lines.get(last_step + 1)?;
+    Some(
+        f.split(' ')
+            .filter(|x| !x.starts_with("mc="))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// The T-cycle count an `S` line ends its step on.
+pub(super) fn step_cycles(s: &str) -> u64 {
+    let hex = &s[2..];
+    let byte = |i: usize| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or(0);
+    u64::from_le_bytes(std::array::from_fn(|k| byte(17 + k)))
+}
+
+/// The LY of record `i` when it is exempt (see [`window_rise`]), or `None`.
+pub(super) fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<u8> {
+    let parse = |l: &str| -> Option<(Vec<u8>, String, u8)> {
+        let mut f = l.split(' ').skip(1);
+        let reads = f.next()?;
+        let reads = (0..reads.len() / 2)
+            .map(|i| u8::from_str_radix(&reads[2 * i..2 * i + 2], 16).ok())
+            .collect::<Option<Vec<u8>>>()?;
+        let access = format!("{} {}", f.next()?, f.next()?);
+        let value = u8::from_str_radix(f.next()?, 16).ok()?;
+        Some((reads, access, value))
+    };
+    // MCYCLE_READS: DIV, TIMA, IF, STAT, LY, ...
+    let (if_, stat, ly) = (2, 3, 4);
+    let (ra, aa, va) = parse(ours[i])?;
+    let (rb, ab, vb) = parse(theirs[i])?;
+    let set_in = |l: Option<&&str>| {
+        l.and_then(|l| parse(l))
+            .is_some_and(|(r, ..)| r[if_] & 0x02 != 0)
+    };
+    let others_agree = (0..ra.len()).all(|k| k == if_ || ra[k] == rb[k]);
+    let ff0f_read = aa == "r FF0F";
+    let access_agrees = aa == ab && (va == vb || (ff0f_read && va ^ vb == 0x02));
+    let rise = ra[if_] ^ rb[if_] == 0x02
+        && if ra[if_] & 0x02 != 0 {
+            set_in(theirs.get(i + 1))
+        } else {
+            (i + 1..=i + 3).any(|k| set_in(ours.get(k)))
+        };
+    (others_agree && access_agrees && rise && ra[stat] & 0x08 != 0 && ra[ly] <= 143)
+        .then_some(ra[ly])
+}
+
+/// Whether, at the end of each step `(cycles, LY)`, the PPU is still on that
+/// line and a window started on it (`GameBoy::ppu_window_started`): one run
+/// of `rom` on `model` in process, from `state` if given.
+pub(super) fn window_lines(windows: &[Window], at: &[(u64, u8)]) -> bool {
+    at.iter().all(|&(cycles, ly)| {
+        windows
+            .binary_search_by_key(&cycles, |w| w.0)
+            .is_ok_and(|i| windows[i].1 == ly && windows[i].2)
+    })
+}
+
+/// After a step: its closing T-cycle, LY and whether a window started on
+/// that line (`GameBoy::ppu_window_started`).
+pub(super) type Window = (u64, u8, bool);
+
+/// [`local_trace`]'s lines with each step's [`Window`].
+pub(super) fn local_windows(
+    rom: &Path,
+    model: &str,
+    run: trace::Run,
+    state: Option<&[u8]>,
+) -> Result<(Vec<String>, Vec<Window>), String> {
+    let mut gb = local_machine(rom, model, state)?;
+    let mut windows = Vec::new();
+    let lines = trace::trace_with(&mut gb, run, |gb| {
+        windows.push((gb.cycles(), gb.ppu_scan_pos().0, gb.ppu_window_started()));
+    })
+    .lines;
+    Ok((lines, windows))
+}
