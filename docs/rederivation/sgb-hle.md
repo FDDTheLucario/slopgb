@@ -647,8 +647,22 @@ debugger's "SGB transfer start" edge), since the command is still being
 assembled. Test first: `sgb_a_malformed_packet_leaves_the_pending_command`
 (replacing the test that asserted the drop, and also asserting that edge) fails on the dropping code and passes on this.
 Census of the full battery identical to the unmodified tree; golden
-untouched (it runs no SGB model). The oracle corpus and fuzzer carry no
-unlocked SGB cart, so G8 does not see it. Against the oracle by hand,
+untouched (it runs no SGB model). The oracle corpus carries no unlocked SGB
+cart, so G8 does not see it. The fuzz ROMs do unlock SGB functions
+(`sgb_fuzz_rom`: `$146` = `$03`, `$14B` = `$33`) and see it: since `340ab322`
+the undrained 2000 sequences differ from the oracle in 66 of 66 cases (33
+ROMs on `sgb` and `sgb2`), one cause, this row. `oracle_sgb_fuzz` therefore
+runs two sets. The exact set is `SLOPGB_SGB_FUZZ` sequences with a drain (seven
+one-packet `$1A` commands, no effect) before every sequence of the malformed,
+MLT_REQ and raw-write kinds: whatever command was pending completes, and the
+set matches the oracle with no exemption (107 ROMs, 214 cases at 2000, measured
+with the drain applied by a scratch edit). The exempt set is the undrained
+`sgb_fuzz_roms(2000)`, whatever `SLOPGB_SGB_FUZZ` says, listed by ROM name and
+model in `SGB_CUT_EXEMPT` (`tests/oracle/sgb_hle.rs`): each case must still
+differ, and its first difference must fall in the frame and kind listed there
+(a CPU line, or the first differing field `fb=`, `sgb=` or `snes=`). The
+frames and kinds are the ruling of task S3 (model of the receiver replayed
+over each script). Against the oracle by hand,
 [sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm) (a two-packet ATTR_BLK,
 then a start after N bits or a 1 in the stop slot, then MLT_REQ 1, one P15
 rise, the P1 read stored at `$C000`): with no pending command, or a start
