@@ -373,6 +373,13 @@ impl Apu {
         self.units.seq.events.wrapping_sub(1) & 7
     }
 
+    /// The master-clock dots the APU has run (wrapping), for the speed
+    /// switch's tests.
+    #[cfg(test)]
+    pub(crate) fn dots(&self) -> u32 {
+        self.units.clock
+    }
+
     /// Advance channel 1's frequency unit by `cycles` 2 MHz cycles without
     /// running the rest of the APU: the post-boot install's beep tail
     /// ([`crate::PostBootState::beep_duty_advance`]), called once after the

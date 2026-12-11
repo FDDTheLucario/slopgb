@@ -1319,8 +1319,13 @@ the APU alone split the two. `LEAVE_EXTRA_DOTS` comes from K2, measured on
 paused switches only. Artefact. Whether an immediate leave slips both by a
 dot is decided by no row; a capture of PCM12 or STAT after a switch taken
 with an interrupt pending would settle it. **Changed**: an immediate switch
-moves neither. The unit test that pins it is written by the attack-ihs
-session (`interconnect_tests/speed.rs`). Census and golden identical; the
+moves neither. Pinned by `the_apu_takes_no_dot_from_a_switch_without_a_pause`
+(`interconnect_tests/speed.rs`): it reads the APU's master-clock dot count
+(`Apu::dots`, test only) across `stop` and the 10 M-cycles after it, and
+finds exactly 2 dots per double-speed and 4 per single-speed M-cycle for a
+switch at once in both directions, and one dot fewer for a leave through
+the pause; given the paused leave's shortening, the immediate leave reads 39
+dots where 40 are due. Census and golden identical; the
 oracle differential differs in the audio hash of `spsw-interrupts-cgbBC` /
 `-cgbE` on `cgb`, `cgbe`, `agb` and of `oracle_irq_fuzz` seeds 3, 12 and 13
 with CGB features on, on the same three models, in their audio hash only
