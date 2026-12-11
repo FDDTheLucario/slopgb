@@ -21,7 +21,7 @@ all `todo!` with their contracts.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landing `rederive-land/interrupts-halt-stop`, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landing `rederive-land/interrupts-halt-stop`, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open. Oracle: `oracle_irq_halt_stop` and `oracle_irq_fuzz` pass with 156 exact exemptions (items 1 and 12, [De-bias](#de-bias-rom-source-analysis)); `oracle_oam_dma_fuzz` still differs on 62 cases that match neither item (open finding there).
 
 ## What is ported today
 
@@ -1421,6 +1421,35 @@ differ on `dmg0` for every case at frame 0's VRAM hash, the post-boot tile
 `oracle_save_state` passes. `oracle_irq_halt_stop` was run over the age ROMs
 and `halt/late_m0` only (the whole corpus exceeds the ten-minute limit here);
 its remaining families are the parent's G8.
+
+Exempt: `oracle_irq_halt_stop`, `oracle_irq_fuzz` and `oracle_oam_dma_fuzz`
+skip these cases by exact signature (`EXEMPT` in
+`tests/oracle/interrupts_halt_stop.rs`) and fail if one starts to match.
+Item 1: the 11 `halt/late_m0` ROMs, age `halt-m0-interrupt` and fuzz
+seeds `irq_seed1_0`, `irq_seed1_1` and `irq_seed10_0` on every model, each
+difference one HALT-entry step of the two shapes `entry_step` checks (the
+HALT entered here, or `P`'s dispatch returning onto the HALT where the
+oracle halts), the comparison resuming from the oracle's state after each.
+Item 12: `spsw-interrupts-cgbBC` / `-cgbE` and `irq_seed3_1`, `irq_seed12_1`,
+`irq_seed13_1` on the CGB family, and 21 `oracle_oam_dma_fuzz` cases (seeds
+1, 9, 10, 12, 13 and 15 on the CGB family, seed 5 on `cgbe` / `agb`, seed 8
+on `cgb`; their `KEY1 ; stop` rounds run with the timer flag set), only the
+audio hash differing. Counts: 156 cases exempt: item 1, 120 (the 11 `halt/late_m0` ROMs
+and `halt-m0-interrupt` on 8 models each, 88 + 8, and 24 fuzz); item 12, 36
+(6 + 9 + 21).
+
+**Open, not exempt.** 62 `oracle_oam_dma_fuzz` cases (seeds 0, 2, 3, 4, 6,
+7, 11 and 14 on every model, seed 5 on `cgb`, seed 8 on `cgbe` / `agb`)
+differ from the oracle at an `S` line whose only differing byte is the HALT
+flag: the HALT of a `ldh ($0F),a ; halt ; nop` round enters halted on both
+(IME clear, PC unchanged), and on the next step this tree reports it woken
+where the oracle still reports it halted; PC, registers, the T-cycle count
+and every later step agree. That is neither of item 1's two shapes (the
+entry step itself differs there, and a dispatch follows) nor audio-only, so
+it is not exempt: a finding for the interrupts analyst. It also makes the
+seed-11 `cgb` / `cgbe` / `agb` OAM DMA exemption fail with "differs beyond
+its signature": its dumped frame now holds these `S` differences besides
+the one `oam=` hash.
 
 **Commands relied on** (this clone, offline, `CARGO_TARGET_DIR=target/debias`):
 

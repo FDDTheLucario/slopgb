@@ -57,6 +57,9 @@ use vram_dma::*;
 mod dmg0_tile;
 use dmg0_tile::*;
 
+#[path = "oracle/interrupts_halt_stop.rs"]
+mod interrupts_halt_stop;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -1201,7 +1204,9 @@ const OAM_DMA_FUZZ_PROGRAMS: u64 = 16;
 const OAM_DMA_FUZZ_FRAMES: u32 = 4;
 
 /// The OAM DMA plan's fuzzer (docs/rederivation/oam-dma.md §Acceptance):
-/// [`oam_dma_fuzz_rom`] programs on every model, against the oracle.
+/// [`oam_dma_fuzz_rom`] programs on every model, against the oracle, but for
+/// the cases the interrupts / HALT / STOP de-bias exempts
+/// ([`interrupts_halt_stop::check`]).
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_oam_dma_fuzz() {
@@ -1222,7 +1227,7 @@ fn oracle_oam_dma_fuzz() {
         if oam_dma_exempt(rom, model) {
             exempt_case(rom, model, OAM_DMA_FUZZ_FRAMES, oam_dma_signature)
         } else {
-            compare_frames(rom, model, OAM_DMA_FUZZ_FRAMES)
+            interrupts_halt_stop::check(rom, model, OAM_DMA_FUZZ_FRAMES)
         }
     });
     let _ = std::fs::remove_dir_all(&dir);
@@ -1347,8 +1352,9 @@ const IRQ_FRAMES: u32 = 30;
 /// `halt`, `irq_precedence`, `lcdirq_precedence`, `speedchange`, `lcd_offset`,
 /// `tima` and `serial` ROMs, mooneye's interrupt, HALT, EI / DI and
 /// interrupt-timing tests, gbmicrotest `int_*` and `halt_*`, and age
-/// `speed-switch` and `halt`, on every model. `SLOPGB_ORACLE_FILTER` keeps
-/// the ROMs whose path contains it.
+/// `speed-switch` and `halt`, on every model, but for the cases the plan's
+/// de-bias exempts ([`interrupts_halt_stop::check`]). `SLOPGB_ORACLE_FILTER`
+/// keeps the ROMs whose path contains it.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_irq_halt_stop() {
@@ -1393,7 +1399,7 @@ fn oracle_irq_halt_stop() {
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
     check_all(roms.iter(), |rom, model| {
-        compare_frames(rom, model, IRQ_FRAMES)
+        interrupts_halt_stop::check(rom, model, IRQ_FRAMES)
     });
 }
 
@@ -1401,7 +1407,8 @@ fn oracle_irq_halt_stop() {
 const IRQ_FUZZ_PROGRAMS: u64 = 16;
 
 /// The interrupts / HALT / STOP plan's fuzzer: [`irq_fuzz_rom`] programs on
-/// every model, against the oracle, with CGB features off and on.
+/// every model, against the oracle, with CGB features off and on, but for
+/// the cases the plan's de-bias exempts ([`interrupts_halt_stop::check`]).
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_irq_fuzz() {
@@ -1419,7 +1426,9 @@ fn oracle_irq_fuzz() {
             path
         })
         .collect();
-    check_all(roms.iter(), |rom, model| compare_frames(rom, model, 20));
+    check_all(roms.iter(), |rom, model| {
+        interrupts_halt_stop::check(rom, model, 20)
+    });
     let _ = std::fs::remove_dir_all(&dir);
 }
 
