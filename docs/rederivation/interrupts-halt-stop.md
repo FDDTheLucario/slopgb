@@ -21,7 +21,7 @@ all `todo!` with their contracts.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is committed on branch `rederive-debias/interrupts-halt-stop` and not merged yet: it must land after the VRAM DMA de-bias, with its VRAM DMA hand-over at the HALT prefetch deleted (records: interrupts-halt-stop-debias audit). Tasks 8 and 9 stay open.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-11, landed on `rederive` as 525144d3, B2, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open. Oracle: `oracle_irq_halt_stop` and `oracle_irq_fuzz` pass with exact exemptions (items 1 and 12, [De-bias](#de-bias-rom-source-analysis)); `oracle_oam_dma_fuzz` passes with 62 more (item 1, third shape) per the analyst's ruling.
 
 ## What is ported today
 
@@ -610,13 +610,13 @@ the sub-dot phase is oracle only (below).
 
 | Behaviour | What the implementation reproduces | What would settle it |
 |---|---|---|
-| The vector choice in double speed; a PC-low push into FF0F in double speed (the order of the write's end and the acknowledge's inside one dot cell); a halted wake on a timer or serial flag in double speed (follows from `L`, no row of its own) | the oracle's | the `irq_precedence/late_m0irq_vs_tima_scx{2,3}_{1,2}`, late_if_via_sp_if and `tima/tc00_irq_{1,2}` kernels with the double-speed preamble ([Analysis: task 2](#analysis-task-2), "Still open") |
+| The vector choice in double speed; a PC-low push into FF0F in double speed (the order of the write's end and the acknowledge's inside one dot cell); a halted wake on a timer or serial flag in double speed (follows from `L`; `dma/hdma_late_m0unhalt_ds_1` pins it one-sided, [De-bias](#de-bias-rom-source-analysis) 3) | the single-speed order (De-bias 4) | the `irq_precedence/late_m0irq_vs_tima_scx{2,3}_{1,2}`, late_if_via_sp_if and `tima/tc00_irq_{1,2}` kernels with the double-speed preamble ([Analysis: task 2](#analysis-task-2), "Still open") |
 | Where inside the pause the speed changes; the split of `D` | only `D`, the divider phase and the timer counts are observable | a ROM reading the timer at one-dot resolution across the release |
-| The wake from the pause on an interrupt, to the dot | the CGB `L` | an `spsw-interrupts`-style ROM with a NOP ladder on the timer reload |
+| The wake from the pause on an interrupt, to the dot | no lag, pinned to the M-cycle by age `spsw-interrupts` (De-bias 2) | an `spsw-interrupts`-style ROM with a NOP ladder on the timer reload |
 | CPU CGB E STOP timer edges (65 / 16 KHz) | the oracle's `cgbe` model | a CGB E capture of the divider bits across the clear |
 | The CPU's sub-dot phase against the dot clock after switches with the LCD off (the whole-dot phase is pinned by the four `lcdoff` pairs) | whatever half-dot state the oracle keeps; no CPU read in the probe above or in any row sees it | the ROM of task 8 on hardware, if a half-dot can be made visible at all (e.g. through a coincidence rule at `W`) |
 | STOP outside the speed switch (DMG, KEY1 not armed, a button held), the IME = 0 pending case, the joypad wake | Pan Docs flowchart only | joypad-driven ROMs on hardware |
-| Serial during the pause | the oracle's | a serial-clock ROM across a switch |
+| Serial during the pause | running, the divider's tap (De-bias 8) | a serial-clock ROM across a switch |
 | VRAM DMA across the pause: when the case-B block's copy happens inside the pause; whether the case-C' block falls before or after the divider clear; case B' with more than one block; GDMA started on or across a STOP; the two readings of the resume rule | the oracle's (it copies the case-B block 20 records into the pause) | ROMs with a VRAM read ladder inside the release and multi-block B' / GDMA variants of the `hdma_late_*speedchange*` kernels |
 | OAM DMA: which of `F+1` and the first pause M-cycle moves a byte | the oracle's count | an `oamdmasrc*_speedchange` ladder over the DMA start |
 
@@ -921,9 +921,9 @@ used, and it was needed only for M-cycle counts.
 | Which of `A` and `D` moves between DMG and CGB | not observable by a ROM; the order is pinned | a CGB die trace, or a capture of the acknowledge line against the 1 MHz clock |
 | `V` in double speed | no row; oracle only | `late_m0irq_vs_tima_scx{2,3}` rebuilt with the double-speed preamble |
 | Order of `Wif` and `A` inside cell 1 in double speed (a PC-low push into FF0F) | no row; the die's gating says the acknowledge wins; oracle only | late_if_via_sp_if with the double-speed preamble |
-| Halted wake on a timer or serial flag in double speed | follows from `H` (LCD rows) and `S(c) < D(c)`; no row of its own | `tima/tc00_irq_{1,2}` (the halted anchor) with the double-speed preamble |
-| Joypad flag | die: `D`-clocked after four 1 MHz stages; no row | a joypad-driven ROM on hardware |
-| HALT entry against a `D`-clocked flag | by rule (`P`'s sample is cell 0, so it sees `D(P − 1)`); no row | a ladder like `halt/late_m0irq_halt_dec_scx2_{1,2}` on the timer |
+| Halted wake on a timer or serial flag in double speed | follows from `H` (LCD rows) and `S(c) < D(c)`; `dma/hdma_late_m0unhalt_ds_1` pins it one-sided ([De-bias](#de-bias-rom-source-analysis) 3) | `tima/tc00_irq_{1,2}` (the halted anchor) with the double-speed preamble |
+| Joypad flag | die: `D`-clocked after four 1 MHz stages; no row; implemented so (De-bias 11) | a joypad-driven ROM on hardware |
+| HALT entry against a `D`-clocked flag | by rule (`P`'s sample is cell 0, so it sees `D(P − 1)`); no row; implemented so (De-bias 1) | a ladder like `halt/late_m0irq_halt_dec_scx2_{1,2}` on the timer |
 | Start of the acknowledge and of an FF0F write's effect | not observable through IF | none needed |
 | CPU CGB E, AGB | the hwtests are `cgb04c` only; no row of these families separates E or AGB | the retrigger `_2` rungs on those models |
 
@@ -1036,8 +1036,9 @@ Implementation role, 2026-12-07. Code: `interconnect/speed.rs` (state
 `IrqHaltStop`, acknowledge, halt wake and entry, write commit, save state) and
 `interconnect/speed/stop.rs` (STOP and the speed switch); the PPU's
 `lcd_half_dots` (`ppu/mod.rs`, counted in `Ppu::tick_half`, reset by the LCD
-enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
-(`ppu/stat_irq.rs`, on `Ppu::irq_projection`). Save states: v40
+enable in `ppu/regs.rs`); the HALT entry's second half is the CPU's first
+halted fetch (`cpu/execute.rs`, `Bus::pending_at_halt_prefetch`, since the
+[De-bias](#de-bias-rom-source-analysis) of 2026-12-08). Save states: v40
 (`docs/ui-state/save-states-and-link.md`). Tests:
 `interconnect_tests/halt_entry.rs`, new cases in `interconnect_tests/speed.rs`;
 `tests/oracle.rs` gains `oracle_irq_halt_stop` (the §Acceptance corpus) and
@@ -1047,16 +1048,16 @@ enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
 
 - **Set points.** Each IF bit records whether it rose in the M-cycle just
   ticked and in which half: PPU dots by their clock step (cc 3-4 = second
-  half), the timer by its reload substep (`TimerTick::late`), serial at the
-  M-cycle's end.
+  half), the timer by its reload substep (`TimerTick::late`), serial and the
+  joypad at the M-cycle's end (both clocked on the divider's edge).
 - **Acknowledge `A`.** One instant for every source and model, as
   [Analysis: task 2](#analysis-task-2) derives it: the clear ends in the first
   half of the M-cycle after the PC-low push (dot cell 2 after the push's
   sample in single speed, 1 in double speed), and a re-set of the acked bit
-  up to it is consumed. PPU rises are placed against it to the dot. The timer
-  and serial flags rise on the push M-cycle's divider edge, which comes
-  before `A` on the CGB family and after it on DMG, so their rise in the next
-  M-cycle is consumed on the CGB family only.
+  up to it is consumed. PPU rises are placed against it to the dot. The timer,
+  serial and joypad flags rise on the push M-cycle's divider edge, which
+  comes before `A` on the CGB family and after it on DMG, so their rise in
+  the next M-cycle is consumed on the CGB family only.
 - **Write commit `W`.** An FF0F write (every model) and a CGB single-speed FF41
   write run the next M-cycle's first dot ahead and commit after it; the next
   M-cycle skips that dot.
@@ -1064,8 +1065,13 @@ enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
   cycle; CGB: every bit that rose in the M-cycle waits a cycle. The first
   check after the clock gates waits for every bit that rose in its M-cycle on
   DMG too ([HALT](#halt): `late_m0i{rq,nt}_halt_m0stat_scx3_{2a,2b}` [dmg08]).
-- **HALT entry.** `IE AND IF` at HALT's fetch, plus, in single speed only, the
-  mode-0 STAT rise of the next M-cycle (the render's interrupt projection).
+- **HALT entry.** `IE AND IF` at the sample of `P`, every source, both
+  speeds: what stood at HALT's fetch is taken there (`Bus::pending_halt_entry`,
+  `Bus::halt_entry_rewind`), a rise inside `P` by the CPU's first halted
+  fetch once `P` has ticked (`Bus::pending_at_halt_prefetch`), which then
+  runs the halt bug or the dispatch onto the HALT. Until the
+  [De-bias](#de-bias-rom-source-analysis) it was the fetch's `IE AND IF` plus,
+  in single speed only, a projection of the next M-cycle's mode-0 rise.
 - **STOP.** As the Specification, with the pause = `2^15` machine M-cycles
   after `F+1`; the switch timing, divider clear, VRAM / OAM DMA cases and
   KEY1 as below.
@@ -1073,20 +1079,24 @@ enable in `ppu/regs.rs`) and the peek `Ppu::m0_irq_rise_within`
 ### Oracle findings that refine the Specification
 
 Black-box `obs_trace` runs against probe ROMs (scripts and ROMs were scratch,
-not kept); each is reproduced as found and has no row of its own, except the
-second, which rows pin.
+not kept); each was reproduced as found. The
+[De-bias](#de-bias-rom-source-analysis) census later found rows for some
+and changed three; each bullet says which.
 
 - HALT entry looks ahead for the **mode-0** rise only, and only in single
   speed: a rise anywhere in `P` (every SCX) gives the halt bug / rewind; an
   LYC, OAM, VBlank or timer rise in `P`, or a double-speed mode-0 one, does
   not, and wakes through `L`. The mode-0 peek covers the LCD-on line too.
+  **Replaced** (De-bias item 1): every rise up to `P`'s sample counts; no row
+  has any but a mode-0 rise in `P`.
 - The first wake check after the core clock gates (`P+1`) sees only bits that
   stood before it, on DMG too: a first-half rise in `P+1` wakes at `P+2`.
   Pinned by `halt/late_m0irq_halt_m0stat_scx3_{2a,2b}` and
   `late_m0int_halt_m0stat_scx3_{2a,2b}` [dmg08] (resume at 266, not 262), with
   the `_1` rungs bounding it to that one check ([HALT](#halt)).
 - The speed switch's pause wakes on `IE AND IF` with **no** `L` lag (the
-  Specification's "the check offset is the CGB `L`" does not hold).
+  Specification's "the check offset is the CGB `L`" does not hold). Pinned by
+  age `caution/spsw-interrupts-cgbBC` / `-cgbE` (De-bias item 2).
 - Entering double speed, `F+1` and `P1` run at single speed and the rest at
   double speed; a pause cut short still changes speed. With the LCD on the PPU
   and the cycle count take 2 dots at the release. Leaving, `F+1` already runs
@@ -1096,8 +1106,10 @@ second, which rows pin.
   switch clears at the end of the dispatch's first M-cycle (CPU CGB C) or of
   one extra new-speed M-cycle inside STOP (CPU CGB E **and the AGB**), with the
   check on the following step. Leaving, the frame sequencer takes no edge from
-  the clear (`Apu::div_write_switching`); an immediate leave moves the APU grid
-  like a paused one (`Apu::leave_double_speed`), an immediate enter does not.
+  the clear (`Apu::div_write_switching`; pinned, De-bias item 15); an
+  immediate leave moved the APU grid like a paused one
+  (`Apu::leave_double_speed`), an immediate enter did not. **Replaced**
+  (De-bias item 12): an immediate switch moves neither the APU nor the PPU.
 - VRAM DMA across the pause: entering, a block flagged in `F+1` copies from
   `P2` on with the clock gated (FF55 `80` OR the length) and the operand is
   kept; leaving, only `F+1`'s first half counts (old speed's clock) and the
@@ -1106,20 +1118,381 @@ second, which rows pin.
   Since the rebase onto the VRAM DMA rederivation these cases are that
   engine's: STOP calls its STOP hooks (`vram_dma_stop_begin`,
   `vram_dma_stop_operand`, `vram_dma_stop_pause`, `vram_dma_pause_copying`,
-  `vram_dma_unhalt`) and HALT's entry decision its unheld-HALT countdown.
+  `vram_dma_unhalt`).
 - LCD off: leaving double speed moves the CPU by 6 half-dots when the PPU's
   half-dot count since the last LCD enable reads 4, else by 2. The count runs
   on PPU half-dots with the LCD on (HALT and the pause included) and steps by
   4 at every switch except a full-length LCD-on leave. Unobserved by every
   row; reproduced because the oracle's cycle count and frame boundaries see it
-  (README decision 5, default).
+  (README decision 5, default; De-bias item 7).
+
+### De-bias: ROM-source analysis
+
+Written 2026-12-08 in the implementation role. Every behaviour this plan took
+from the oracle (the [Oracle-only behaviours](#oracle-only-behaviours)
+table, task 2's [Still open](#still-open) list, the
+[Oracle findings](#oracle-findings-that-refine-the-specification) and the
+code comments marked oracle only) was switched off or moved in a scratch
+build (one build, the variants chosen by an environment switch, since
+removed) and the full gbtr census run (G1, as a `gambatte::` run and a
+`--skip gambatte::` run, each under ten minutes) and diffed against an
+unmodified run (7202 `pass` rows plus the harness's 2 `demo` rows). Where
+several variants shared a run, each failing row was re-run alone per variant
+(`examples/run_gambatte`, `examples/run_mooneye`) and its golden line
+recomputed per variant. "Probe" variants panic on reaching a path, to list
+the rows that reach it at all. Then the sources of the rows that broke were
+read. [`interrupts-halt-stop/debias-census.tsv`](interrupts-halt-stop/debias-census.tsv)
+lists every variant, the rows it breaks and the golden lines it moves
+(golden runs DMG and CGB only, so `[CgbE]` / `[Agb]` rows never move it).
+
+| # | Item | What pins it | Verdict | Change |
+|---|---|---|---|---|
+| 1 | HALT entry sees the mode-0 rise inside `P` only, single speed only | the mode-0 rows, two-sided; nothing pins the restriction | artefact | entry decided at `P`'s sample for every source and speed |
+| 2 | Pause woken by `IE AND IF` with no halted lag | age `caution/spsw-interrupts-cgbBC` [Cgb], `-cgbE` [CgbE] | hardware, to the M-cycle | comments cite the rows |
+| 3 | Halted wake on a timer / serial flag in double speed | `dma/hdma_late_m0unhalt_ds_1` [Cgb] (earlier wake fails it) | hardware, one-sided | none (spec's "no row" corrected) |
+| 4 | Vector choice and a PC-low push into FF0F, double speed | nothing reaches them | undecided | none |
+| 5 | CPU CGB E STOP timer edges (65 / 16 kHz) | age `spsw-tima-cgbE` [CgbE] | hardware edges; mechanism open | none |
+| 6 | AGB on the CGB E path (immediate switch, carry reach) | nothing (no AGB row switches at once) | undecided | comment |
+| 7 | LCD-off realignment, 2 / 6 half-dots, and its half-dot count | nothing (14 rows reach it) | artefact, kept (README decision 5) | none |
+| 8 | Serial clocked through the pause | nothing | hardware by structure (die) | none |
+| 9 | STOP outside a switch | nothing reaches it | undecided (Pan Docs only) | none |
+| 10 | Armed STOP, IME clear, interrupt pending | nothing reaches it | undecided | none |
+| 11 | Joypad flag: no set point, not consumed by the acknowledge | nothing (2 ROMs reach it) | artefact | flag folded on the divider edge |
+| 12 | Immediate leave moves the APU grid, not the PPU | nothing | artefact | no move on an immediate switch |
+| 13 | A pause cut short still changes speed | nothing | Pan Docs flowchart | none |
+| 14 | Where in the pause the speed changes; the APU's 2 extra dots entering | the 15 `*ch1_duty0_pos6_to_pos7_timing*_2` rows, for the total only | totals hardware, split undecided | none |
+| 15 | Leaving: no frame-sequencer edge from the divider clear | `speedchange{2,4}_ch2_nr52_1a`, `speedchange_ch2_nr52_ds_1a` | hardware | none |
+| 16 | OAM DMA: `F+1` or `P1` moves a byte | settled in [oam-dma](oam-dma.md) De-bias 3 | hardware | none |
+| 17 | VRAM DMA across the pause | the VRAM DMA engine's | out of scope ([vram-dma](vram-dma.md)) | none |
+
+**1. HALT entry.** Variant *entry_none* (no look-ahead into `P`) breaks 13
+rows: gambatte `halt/late_m0irq_halt_dec_scx{2,3}_2`,
+`late_m0int_halt_m0stat_scx{2,3}_3a` [Dmg, Cgb], `late_m0int_halt_m0stat_scx3_3b`,
+`late_m0irq_halt_m0stat_scx3_3b` [Dmg], age `halt/halt-m0-interrupt-dmgC-cgbBCE`
+[Dmg, Cgb, CgbE]. Variant *entry_all* (the decision sees `IE AND IF` after
+`P`'s tick: every source, both speeds) breaks nothing, golden same, mooneye
+94/94; the probe of a rise inside `P` that the old decision missed fires on
+no row of the census or the golden. What the ROMs measure:
+`late_m0irq_halt_dec_scx2_{1,2}` take a mode-2 interrupt, enable the mode-0
+source in the handler (IME now clear) and execute `halt; dec a` with A = 8 at
+`$1034` / `$1035`: `out7` (halted, woken, one `dec`) against `out6` (halt
+bug, two). `late_m0int_halt_m0stat_*` are the IME = 1 twins (`ei` before the
+HALT, a `retnz` handler, STAT read at `$1064`: the return landed on the HALT
+or after it). Age `halt-m0-interrupt` (verified DMG C, CGB B, C, E) runs
+the same `halt; inc a` from line 10's mode-2 handler over SCX 0-7 after
+`DELAY 44`: `2` (halt bug) for SCX 0-2, `1` for 3-7, so the entry sample is
+placed to the dot on both families. Every row is a mode-0 rise. How the port
+got there: the rows needed the decision one M-cycle ahead of HALT's own
+fetch, and the old engine met them with a projection of the render's mode-0
+interrupt, the only source it could project; no row exercised another
+source, so the restriction never failed. Derived mechanism: the
+specification's own rule, "the decision is taken at `P`'s ordinary read
+sample" ([HALT](#halt)), which names no source; task 2's "HALT entry against
+a `D`-clocked flag: by rule, `P`'s sample sees `D(P − 1)`" is the same rule.
+It also explains the first gated check (the second bullet of the Oracle
+findings): that check is `P`'s own sample over again, so the half-M-cycle
+check starts at `P+2`. **Changed**, test first:
+`a_rise_in_halts_prefetch_gives_the_halt_bug`,
+`a_rise_in_halts_prefetch_returns_onto_the_halt` (`cpu/execute_tests/interrupts.rs`),
+`halt_entry_sees_every_rise_up_to_its_prefetch_sample`,
+`the_entry_decision_ends_when_the_clock_gates`
+(`interconnect_tests/halt_entry.rs`). What stood at HALT's fetch keeps the
+early decision (`Bus::pending_halt_entry`, `Bus::halt_entry_rewind`, now
+plain `IE AND IF`); a rise inside `P` is read by the CPU's first halted fetch
+(`Bus::pending_at_halt_prefetch`), which then runs the halt bug, or the
+dispatch with PC back on the HALT. The PPU's mode-0 interrupt projection,
+kept only for this decision, is deleted. Census identical, golden identical. Oracle differential:
+the 11 `halt/late_m0i{rq,nt}_halt_*` ROMs with the mode-0 rise in `P` differ
+on every model in one frame's step hash (the step boundary between HALT and
+`P` now shows the CPU halted, the decision pending), the IME = 1 ones also
+in one frame's M-cycle hash (`P` reads HALT+1, the prefetch, where the old
+engine had rewound PC before `P` and read the HALT); frames, audio, memories
+and cycle counts are identical over 20 frames on `dmg`, `cgb`, `agb`.
+`oracle_irq_fuzz` differs on seeds 1 and 10 only. The first difference is
+either that same step boundary (a mode-0 rise inside `P` with IME set: seed
+1 on the DMG family and, CGB features off, on the CGB family) or a timer rise
+inside `P`, which now keeps the HALT from being entered, so the dispatch runs
+where the oracle halts (seed 10 on every model; seed 1 on `dmg0` and, CGB
+features on, on the CGB family).
+
+**2. Pause wake.** Variant *pause_lag* (the CGB halted lag applied to the
+pause's check) breaks `spsw-interrupts-cgbBC` [Cgb] and `-cgbE` [CgbE], and
+both golden lines. The ROM's timer cases restart a 262 kHz timer, enable only
+its interrupt, `ei`, switch speed; the overflow lands inside the pause, whose
+handler (`push de; ret`) reads DIV after `DELAY` 0, 6, 7: `0F`, `0F`, `10`,
+then DIV `10`, TIMA `08` / `09` and IF `E0` after the switch. DIV is cleared
+in `F+1` and the overflow sits at a fixed divider count, so the 6 / 7 pair
+places the dispatch against the overflow to the M-cycle; a lag moves it a
+whole M-cycle (4 divider counts). The port matched these rows. Verdict:
+hardware, the M-cycle being all a divider-clocked flag gives (task 2's `D`).
+
+**3. Double-speed halted wake on a divider-clocked flag.** Variant
+*ds_halt_timer* (timer and serial bits seen by the double-speed halted check
+in the M-cycle they are folded) breaks `dma/hdma_late_m0unhalt_ds_1` [Cgb] and
+its golden line. The ROM enters double speed, runs a 4096 Hz timer with TIMA
+= TMA = `FC` and only its interrupt enabled; the handler enables the LCD
+(`_2`: one M-cycle later), sets a VRAM DMA source and destination, arms one
+HBlank block, clears IF and HALTs with IME clear; the timer wakes it, a NOP,
+then FF55 is read: `_1` `00`, `_2` `FF`. The wake M-cycle is placed against
+the HBlank request to the M-cycle; the earlier wake turns `_1` into `FF`. A
+later wake was not probed, so it is one-sided here; the single-speed
+`tima/tc00_irq_{1,2}` rows pin the same whole-M-cycle CGB `L` two-sided.
+
+**4. Double-speed dispatch order.** Variants *ds_vector* (the vector chosen
+at `F+3`'s sample in double speed) and *ds_wif_a* (a double-speed PC-low push
+into FF0F sets the acknowledged bit after the clear) break nothing, golden
+same; their probes find no double-speed dispatch whose vector differs
+between the two samples and no double-speed push into FF0F. The code applies
+the single-speed order at both speeds, one rule with no speed arm.
+Undecided; task 2's "Still open" ROMs would settle it.
+
+**5. CPU CGB E STOP timer edges.** Variant *cgbe_reach* (CPU CGB E with CGB
+C's carry reach) breaks `spsw-tima-cgbE` [CgbE]. The ROM (verified pass on
+CPU CGB E, fail on B, C and DMG) restarts the timer, waits `DELAY n` and
+switches, reading TIMA after a second delay, for each tap; on E the 65 kHz
+and 16 kHz immediate increments need `DELAY 6+1` / `14+1` where B/C need 6 /
+14, while the 4 kHz and 262 kHz edges are shared. Edges hardware, two-sided
+across revisions; the carry-reach mechanism (`Timer::stop_div_reset`) is
+read off the DMG die's ripple counter and fitted to E with one constant per
+revision; no CGB E die. No change.
+
+**6. AGB on the CGB E path.** Variant *agb_c* (the AGB on CPU CGB C's
+immediate switch and carry reach) breaks nothing; the probe finds no `[Agb]`
+row taking an immediate switch. Undecided; `Ppu::later_revision` keeps one
+grouping for every revision split (the wilbertpol `-C` captures cover the
+AGS, not CPU CGB C). The comment no longer calls it the oracle's.
+
+**7. LCD-off realignment.** Variant *lcdoff_0* (no realignment at all on an
+LCD-off leave) breaks nothing, golden same (the README's probe forced only
+the 6-half-dot arm off). Its probe lists the rows that reach it: count 4 in
+age `spsw-div`, `spsw-tima-cgbBC`, `spsw-tima-cgbE`, `spsw-ch2-lc-delay`,
+same-suite `channel_3_and_glitch` and gambatte
+`speedchange2_lcdoff2_m2int_m3stat_scx{3,4}_{1,2}`, count 0 in age
+`oam/oam-write-cgbBCE`. Each turns the LCD on again before it reads anything
+on the dot grid, and the enable re-anchors the PPU to the enabling write
+([LCD off](#lcd-off)); the realignment moves only the emulator's T-cycle count
+and the idle PPU's half-dot phase, not the divider or the APU. Artefact of
+the old engine's cycle count; kept as README decision 5 has it (the user's).
+
+**8. Serial in the pause.** Variant *serial_pause* (serial frozen in the
+pause) breaks nothing, golden same. On the die the serial clock is the
+divider's 16384 Hz tap (sheet 6, `CALY`), and the divider runs through the
+pause (spec item 6, `spsw-tima` TEST_DS_IF), so a running serial clock is the
+die's structure. No change.
+
+**9-10. STOP outside a switch; the IME-clear pending switch.** The probes
+find no row executing a STOP outside an armed switch and none executing an
+armed one with IME clear, no EI pending and an interrupt pending (the
+`ei; stop` of `spsw-interrupts` has IME pending, the flowchart's IME = 1
+row). Variant *stop_plain_noskip* (no operand M-cycle) breaks nothing, golden
+same. Undecided; Pan Docs' flowchart only.
+
+**11. Joypad flag.** The flag was OR-ed into IF at the M-cycle's end with no
+set point, and the acknowledge consumed nothing of it. Variant *joy* (folded
+with the serial bits, consumed on the CGB family) breaks nothing, golden
+same, mooneye 94/94. The probe finds joypad interrupts in little-things
+`tellinglys` [Dmg, Cgb] (it seeds an entropy check from LY at each joypad
+interrupt) and `rtc3test` (three subtests, both models: menu input); neither
+times the interrupt to the M-cycle. Die: the joypad flag passes four
+flip-flops on the 1 MHz clock (sheet 2: `BATU`, `ACEF`, `AGEM`, `APUG`,
+`ASOK`), a divider-edge flag like the timer's and serial's, which task 2
+derives the acknowledge and halted-check orders for. Artefact. **Changed**,
+test first (`joypad_flag_is_set_on_the_divider_edge`,
+`interconnect_tests/irq.rs`): the joypad bits fold with the serial bits at
+the M-cycle's end and the CGB acknowledge consumes their re-set as it does
+the timer's and serial's. Census, golden and every oracle differential
+unchanged (no harness presses a button there).
+
+**12. Immediate switch and the APU grid.** Variant *apu_imm_leave* (no
+`Apu::leave_double_speed` on an immediate leave) breaks nothing, golden same.
+Re-measured on the clean-room APU before the merge: census identical, golden
+same, the 12 CPU CGB C PCM12 cases the APU's fifth round is about unchanged
+(their ROMs write IE = 0 before every `stop`, so each of their switches
+pauses). The only rows switching at once are `spsw-interrupts`' "immediate
+interrupt" cases, which turn the sound off and read DIV, TIMA and IF only.
+The PPU and the APU run on one clock (Pan Docs KEY1: the LCD controller and
+all sound timings "keep operating as usual" in double speed; [apu](apu.md)
+"Clock tree", and "Analysis: task 3", "The mechanism" item 1: a leave's dot
+is the CPU's machine-cycle ends slipping against the master clock, the slip
+the PPU takes too), and an immediate switch holds the PPU no dot, so moving
+the APU alone split the two. `LEAVE_EXTRA_DOTS` comes from K2, measured on
+paused switches only. Artefact. Whether an immediate leave slips both by a
+dot is decided by no row; a capture of PCM12 or STAT after a switch taken
+with an interrupt pending would settle it. **Changed**: an immediate switch
+moves neither. Pinned by `the_apu_takes_no_dot_from_a_switch_without_a_pause`
+(`interconnect_tests/speed.rs`): it reads the APU's master-clock dot count
+(`Apu::dots`, test only) across `stop` and the 10 M-cycles after it, and
+finds exactly 2 dots per double-speed and 4 per single-speed M-cycle for a
+switch at once in both directions, and one dot fewer for a leave through
+the pause; given the paused leave's shortening, the immediate leave reads 39
+dots where 40 are due. Census and golden identical; the
+oracle differential differs in the audio hash of `spsw-interrupts-cgbBC` /
+`-cgbE` on `cgb`, `cgbe`, `agb` and of `oracle_irq_fuzz` seeds 3, 12 and 13
+with CGB features on, on the same three models, in their audio hash only
+(unmodified `rederive`, which has the call, matches the oracle in all of
+them).
+
+**Item 12, specification for the replacement unit test (behaviour only;
+session attack-ihs).** Task B2.1s of `docs/rederivation/attack-meta-prompt.md`,
+from the B0a ruling. No stubs: the session writes one unit test and changes
+no emulator behaviour.
+
+An armed CGB speed switch (CGB mode, KEY1 bit 0 set) that STOP executes
+while `IE AND IF` is non-zero takes no pause: the CPU runs at the new speed
+from the M-cycle after STOP's fetch (interrupts-halt-stop.md, "Armed,
+interrupt pending, IME = 1"; age `speed-switch/caution/spsw-interrupts-cgbBC`
+and `-cgbE`, the "immediate interrupt" rows). Across such a switch, in
+either direction, the APU's clock advances by exactly the dots of the
+machine cycles that run: 2 for each double-speed M-cycle, 4 for each
+single-speed one. No dot is added or removed, so the APU keeps its phase
+against the CPU's machine-cycle ends, as the PPU does (this tree holds the
+PPU no dot in a switch without a pause).
+
+A switch with a pause is unchanged and is not yours: entering, its first
+double-speed M-cycle runs 2 dots long for the APU; leaving, the first
+M-cycle after the leave runs 1 dot short (docs/rederivation/apu.md K1, K2:
+65548 and 131077 real dots; `ENTER_EXTRA_DOTS`, `LEAVE_EXTRA_DOTS`).
+
+Why (read these yourself and cite them in the test's doc comment):
+- Pan Docs `CGB_Registers.md`, "FF4D — KEY1/SPD": in double speed "the
+  following will keep operating as usual: LCD Video Controller, HDMA
+  Transfer to VRAM, All Sound Timings and Frequencies". The LCD and the APU
+  run on one undivided clock.
+- Pan Docs `Audio.md`: "The length of APU ticks is not affected by CGB
+  double speed".
+- docs/rederivation/apu.md, "Clock tree" (die sheets 1, 9, 15, 20: every
+  APU clock is a divider of the master clock) and "Analysis: task 3", "The
+  mechanism", item 1: a paused leave's dot is the CPU's machine-cycle ends
+  moving one dot against the master clock, the same slip the PPU takes;
+  docs/hardware-state/apu.md, "The APU keeps real time through a speed
+  switch": the APU's pause values equal the PPU's.
+- So the APU takes at a switch exactly the slip the PPU takes. Whether a
+  switch without a pause slips both by a dot is decided by no row:
+  docs/hardware-state/line-start-timeline.md (no captured row switches with
+  an interrupt pending and the LCD on); the age `spsw-interrupts` ROMs
+  (sources in ~/.cache/slopgb-test-rom-src/age-test-roms/src/speed-switch/caution/)
+  turn the sound off and read DIV, TIMA and IF only. Say this in the test's
+  comment: the test pins the APU to the PPU, and what would settle the
+  direction is a capture of a channel's PCM12, or of STAT, after a switch
+  taken with an interrupt pending.
+
+**13. A pause cut short.** Variant *pause_cut_nospeed* (a cut pause keeps the
+old speed) breaks nothing, golden same: `spsw-interrupts` reads only
+divider-based values after its cut pauses. The flowchart's node "HALT
+entered, DIV reset, speed changes … exits by itself after about `0x20000`
+T-cycles unless an interrupt comes first" has the speed change regardless.
+Pan Docs, no row; no change.
+
+**14. The split of the pause.** Variant *split_enter* (entering, `P1` at
+double speed and the PPU given the 2 dots back at the release) breaks the 15
+`speedchange{,2,3,4,5}{,_nop}_ch1_{,nr4init_}duty0_pos6_to_pos7_timing{,_nop,_ds,_nop_ds}_2`
+rows and their golden lines, the same 15 as variant *ds_lag* (no 2 extra
+APU dots on the first double-speed M-cycle), plus the golden line of
+`spsw-ch2-lc-delay`. Each pair triggers channel 1 at duty 12.5 % and a high
+frequency, switches speed, waits a fixed loop and modulates NR12 with a
+retrigger; `_1` and `_2` differ by one NOP and hear the duty position at 6
+(silent) or 7 (sound). They fix the APU's dot count across the switch, as
+the STAT rows fix the PPU's (`D↑`) and the DIV rows the divider's. Any split
+keeping the three totals is the same to every row; the code's (`F+1`, `P1`
+at single speed, the APU's 2 dots in `P2`, the PPU's at the release) is one
+of them. Totals hardware, split undecided. No change.
+
+**15. Frame sequencer at the leaving clear.** Variant *fs_edge* (a leaving
+STOP's clear takes the ordinary DIV-write edge) breaks
+`speedchange2_ch2_nr52_1a`, `speedchange4_ch2_nr52_1a`,
+`speedchange_ch2_nr52_ds_1a` and their golden lines. Each starts channel 2
+with length 14 (NR21 `32`, NR24 `C7`), enters and leaves double speed, waits
+and reads NR52: `1a` `F2` (still on) against `1b` `F0` one M-cycle later. An
+extra length clock from the clear ends the channel early. Hardware; the
+mechanism is the APU plan's (`Apu::div_write_switching`).
+
+**16-17.** OAM DMA in the pause: [oam-dma](oam-dma.md) De-bias 3
+(`oamdma_late_speedchange_stat_2`, `oamdmasrcC0_speedchange_readC000`).
+VRAM DMA across the pause: the VRAM DMA engine's hooks, whose oracle-only
+parts are marked in `interconnect/hdma.rs`; not re-probed here.
+
+Not probed: the CGB acknowledge and halt rules on CPU CGB E and the AGB
+(task 2: the hwtests are `cgb04c` only).
+
+**Oracle differential after the changes** (`SLOPGB_ORACLE` = the tag's
+`obs_trace`): `oracle_corpus`, `oracle_fuzz` and `oracle_irq_fuzz` also
+differ on `dmg0` for every case at frame 0's VRAM hash, the post-boot tile
+`$19` (no ® on the DMG0, `interconnect/boot.rs`), which predates this work;
+`oracle_save_state` passes. `oracle_irq_halt_stop` was run over the age ROMs
+and `halt/late_m0` only (the whole corpus exceeds the ten-minute limit here);
+its remaining families are the parent's G8.
+
+Exempt: `oracle_irq_halt_stop`, `oracle_irq_fuzz` and `oracle_oam_dma_fuzz`
+skip these cases by exact signature (`EXEMPT` in
+`tests/oracle/interrupts_halt_stop.rs`) and fail if one starts to match.
+Item 1: the 11 `halt/late_m0` ROMs, age `halt-m0-interrupt` and fuzz
+seeds `irq_seed1_0`, `irq_seed1_1` and `irq_seed10_0` on every model, each
+difference one HALT-entry step of the two shapes `entry_step` checks (the
+HALT entered here, or `P`'s dispatch returning onto the HALT where the
+oracle halts), the comparison resuming from the oracle's state after each.
+Item 12: `spsw-interrupts-cgbBC` / `-cgbE` and `irq_seed3_1`, `irq_seed12_1`,
+`irq_seed13_1` on the CGB family, and 21 `oracle_oam_dma_fuzz` cases (seeds
+1, 9, 10, 12, 13 and 15 on the CGB family, seed 5 on `cgbe` / `agb`, seed 8
+on `cgb`; their `KEY1 ; stop` rounds run with the timer flag set), only the
+audio hash differing. Counts: 218 cases exempt: item 1, 182 (the 11 `halt/late_m0` ROMs and
+`halt-m0-interrupt` on 8 models each, 88 + 8, 24 fuzz, and the 62 below); item 12,
+36 cases on it alone (6 + 9 + 21); the 27 CGB-family cases of the 62 carry it
+too (counted under item 1).
+
+Item 1, third shape (`oracle_oam_dma_fuzz`): the 62 cases of seeds 0, 2, 3,
+4, 7, 11 and 14 on every model, seed 6 on the CGB family, seed 5 on `cgb`
+and seed 8 on `cgbe` / `agb`. At each `xor a ; ldh (FF0F),a ; halt ; nop`
+round with IME clear, a timer flag rises between the HALT's fetch and `P`:
+`P`'s sample sees it (rule: a sample sees `D(P - 1)`, "HALT entry against a
+`D`-clocked flag"), so this tree does not enter the HALT, and the oracle's
+halted check, one M-cycle behind, misses it and stays halted through `P`.
+The bus records, registers and T-cycles are equal; the one step state's HALT
+bit differs (`entry_step`'s `Shape::NotEntered`), and the frame's `F` line
+differs only in `steps=`. No hardware row has a divider-clocked rise inside
+`P`; a timer version of `halt/late_m0irq_halt_dec_scx2_{1,2}` would settle
+it. A case lists every item it shows (`EXEMPT`; seed 11 on the CGB family
+also takes the OAM DMA item 7 from `oam_dma_exempt`) and fails when one is
+never seen. A frame's `F` line may differ only in `steps=`, the fields of the
+case's other items (`au=`, `oam=`), and `mc=` where the HALT entered here
+and `P` read the HALT's address again. A dispatch taken a step apart (the
+second shape) sends the program down a different path, which the frame's
+fields cannot tell from another difference: the case instead compares this
+tree's frame from the start of the differing step on its own state with its
+frame from the oracle's state saved at that instant, and they must be equal
+but for the case's other items' fields. The seed-11 OAM exemption failed "beyond its
+signature" at B2.2 because these HALT-flag steps came with its `oam=` hash.
+
+**Commands relied on** (this clone, offline, `CARGO_TARGET_DIR=target/debias`):
+
+- Census: `SLOPGB_REQUIRE_ROMS=1 SLOPGB_GBTR_CENSUS=<tsv> <gbtr test binary> gambatte::`
+  and `… --skip gambatte::` (run from `crates/slopgb-core`), sorted and
+  diffed against the unmodified tree's run: identical after the changes
+  (7202 `pass` + 2 harness `demo` rows; `golden_fingerprint` passes).
+- Per-row attribution: `cargo run -p slopgb-core --example run_gambatte -- <rom> cgb`,
+  `--example run_mooneye -- <rom> <model>`; golden lines recomputed per
+  variant with a scratch example copying `tests/gbtr/golden.rs`'s
+  fingerprint (since deleted).
+- `SLOPGB_REQUIRE_ROMS=1 cargo test -p slopgb-core --lib` (1181 pass),
+  `--test mooneye` (94 functions pass) and the other integration targets;
+  `provenance_allowlist_is_exact` fails here only on two sandbox files
+  (`.claude/settings.local.json`, a read-denied placeholder for
+  `docs/hardware-state/floor-history.md`); `doc_symbols` cannot run here (the
+  same placeholder), so every name the section cites was grepped instead.
+- `cargo test -p slopgb --bins`: 794 pass with `HOME` pointed at an empty
+  directory; with the user's real config one test
+  (`recovery_save_state_restores_a_crashed_session_and_clears_on_clean_quit`)
+  fails on its settings, unrelated to the core.
+- `SLOPGB_ORACLE=~/.cache/slopgb-oracle/obs_trace cargo test -p slopgb-core --test oracle -- --ignored --exact <test>`
+  for `oracle_corpus`, `oracle_fuzz`, `oracle_save_state`, `oracle_irq_fuzz`
+  and `oracle_irq_halt_stop` with `SLOPGB_ORACLE_FILTER=age-test-roms` and
+  `=halt/late_m0`; local `obs_trace` against the oracle's, field by field,
+  over 20-40 frames for the HALT-entry rows.
+- `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`: clean.
 
 ### Save states
 
 v40 writes 4 bytes (run-ahead steps and their IF rises, first-gated flag,
-deferred clear) and the PPU's 1-byte count. The HBlank-DMA gate after a HALT
-that did not hold is the VRAM DMA engine's unheld-HALT countdown, in that
-engine's portion from v39. v38 (the pipeline's layout) and v39 (the VRAM DMA
+deferred clear) and the PPU's 1-byte count. v38 (the pipeline's layout) and v39 (the VRAM DMA
 engine's) hold this plan's fields as v36-v37 do, v39's block without the
 gate.
 
@@ -1171,8 +1544,7 @@ the OAM DMA portion, and three places in the PPU block. Encodings: `u8`;
 tag byte, 0 (absent, nothing follows) or 1 followed by the `u8`. The v40 state
 named in the last column: the run-ahead steps and their IF rises, the
 first-gated-M-cycle flag, the deferred divider clear (the interconnect's four
-bytes), the HBlank-DMA gate (the VRAM DMA engine's unheld-HALT countdown, in
-that engine's portion from v39) and the LCD half-dot count (the PPU's). Any
+bytes) and the LCD half-dot count (the PPU's). Any
 v40 state an older stream does not set keeps the fresh machine's value; no
 older stream holds a run-ahead step or its rises, so those two stay 0.
 
@@ -1197,7 +1569,7 @@ reader sets:
 | second-half IF bits | the IF bits the last M-cycle raised in its second half (the timer's reload, and on the DMG the line-start OAM pulse and a second-half mode-0 rise; on CGB every STAT and VBlank rise of the M-cycle), which that M-cycle's halted check did not see. Rewritten at the start of every M-cycle's tick, before any check reads it, so dead at an instruction boundary | nothing |
 | second-half STAT bit (v1-v18) | the STAT bit a line-0 OAM rise set in the last M-cycle's second half, hidden from that M-cycle's interrupt sample | nothing |
 | HALT byte A | v2-v5: a mode-0 halt-wake hold count of the alternative clock mode (0 in the default one). v6-v24 and early v25: 0 (nothing sets it). Late v25-v37 (DMG only; 0 on CGB): the HALT-entry IF snapshot, `0x80` OR the IF bits standing when the core clock gated at the end of `P`; the next halted check (`P+1`) wakes only on those bits | v25-v39: the first-gated flag = byte ≠ 0. On CGB the flag is redundant with `L` (a bit that rose in `P+1` waits a cycle anyway), so 0 there is exact. v2-v24: nothing |
-| HALT byte B | v2-v5: a one-shot LY back-date (dots) after a mode-0 halt wake, alternative clock mode only. v6-v24 and early v25: 0. Late v25-v37 (CGB): the HBlank-DMA gate, in M-cycle ends: set to 2 by a HALT that did not hold with IME = 0 (an interrupt pending), and from v27 to 1 at the end of a switch's pause; stepped down at each M-cycle's end; the M-cycle that starts with it at 1 takes no HBlank trigger | v26-v38: the VRAM DMA engine's unheld-HALT countdown = byte (`read_vram_dma_halt_byte_v38`). v2-v25: nothing |
+| HALT byte B | v2-v5: a one-shot LY back-date (dots) after a mode-0 halt wake, alternative clock mode only. v6-v24 and early v25: 0. Late v25-v37 (CGB): the HBlank-DMA gate, in M-cycle ends: set to 2 by a HALT that did not hold with IME = 0 (an interrupt pending), and from v27 to 1 at the end of a switch's pause; stepped down at each M-cycle's end; the M-cycle that starts with it at 1 takes no HBlank trigger | v26-v38: handed to the VRAM DMA engine (`read_vram_dma_halt_byte_v38`), which drops it. v2-v25: nothing |
 | clock stamps (v2-v35) | the earlier engine's deferred-commit clock: an acknowledge deadline, a wake skew, the machine T-cycle, a VRAM-DMA request flag at a deferred write, a mode-0 wake-visibility deadline | nothing |
 | pending divider clear (v28-v39) | M-cycles until the divider clear of a switch taken with an interrupt pending (no pause); stepped at each M-cycle's end, the clear on reaching 0 | the deferred clear = byte |
 | the three instants (v1-v35) | the eighth of the last M-cycle at which the OAM/VRAM block, the palette block and the FF41 mode bits flipped at mode 3's end; absent when none flipped in it. Reset at every M-cycle's start | nothing (walk the tags) |

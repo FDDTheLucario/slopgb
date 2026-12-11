@@ -10,7 +10,7 @@ Paths are under `crates/slopgb-core/src/`.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is committed on the `int-stat-debias` worktree's branch (4a1791ee) and not merged yet.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass (4a1791ee, from `int-stat-debias`) is landed on `rederive` as bcb821cc (2026-12-11, B3): census identical (7199 rows, 0 differ); the golden's one moved line is `m0enable/lycdisable_ff45_ds_2_xout0` on `Cgb` (`0285199a1610657c` to `28ceffd1b2178f25`, item 1: its FF0F verdict read sees IF bit 1 not yet raised); the oracle differs on exactly 33 `oracle_stat_irq` cases (11 double-speed LYC ROMs on `cgb`, `cgbe`, `agb`, all item 1), exempt in `LYC_CADENCE_EXEMPT` (`tests/oracle/lyc_cadence.rs`), and on 3 `oracle_stat_irq_save_state` cases (the same item-1 ROM `lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_2` on those models, the 13 loads of `DEPARTING_LOADS` depart, every other load matches). Every other oracle test passes. The CGB side of the DMG object hold (item 4) is not derived.
 
 ## What is ported today
 
@@ -315,17 +315,17 @@ routine when the constant moves (`−` / `+` one dot, or the named change;
 | DMG FF41 write: all enables set for less than a dot | constant 15; Pan Docs `STAT.md`; `tests/game_quirks.rs` Road Rash kernel (not run in this session) | pinned two-sided |
 | LCD on / off | constants 16, 17 | pinned |
 | Mode-0 rise on object and window lines | [Analysis: task 3](#analysis-task-3): the die's stall and the `window/m2int_wxA{5,6}_m0irq_{1,2}` pairs | derived on lines where a window started (inside a four-dot two-sided bracket); bracketed on CGB WX = 166; the FF0F read arm is not needed by any row |
-| Double-speed LYC register on every dot | the oracle | oracle only |
+| Double-speed LYC register on every dot | the oracle | oracle only; replaced by the 4-dot cadence ([De-bias](#de-bias-rom-source-analysis), item 1) |
 | MGB, SGB, SGB2, DMG 0 = DMG rules; CPU CGB E and AGB = CPU CGB C rules | [Models](#models) | DMG family and CGB E/AGB at M-cycle resolution from rows; below that oracle only |
 
 ### Oracle-only behaviours
 
 | Behaviour | What the oracle does | Why no row fixes it | What would settle it |
 |---|---|---|---|
-| Double-speed LYC register | takes the compare on every dot, with the holds of [Sources](#sources) | the 4-dot cadence (the die's, and single speed's) meets every double-speed row as well: with it 10 runs depart from the oracle (`lycEnable/ff45_enable_weirdpoint_ds_4`, `lyc153_late_ff45_enable_ds_4`, `lycwirq_trigger_ly00_stat50_ds_2`, `miscmstatirq/lycwirq_trigger_m0_late_ly44_lyc45_ds_4`, ...), each by one dot on one M-cycle and none at a verdict read | a CGB ROM in double speed that writes a matching LYC seen on a dot `≡ 0 (mod 4)` and reads FF0F on the next two M-cycles: the cadence sets the flag one M-cycle later than the oracle |
-| The LYC value LCD off freezes, in the first dots of a line | FF41 bit 2 as it reads at that instant | no row switches the LCD off there (the timeline's "Not derived in this pass") | a ROM switching the LCD off on dots 0..2 of a line with LYC = the ending line, then writing STAT = `40` |
+| Double-speed LYC register (this tree: the 4-dot cadence, [De-bias](#de-bias-rom-source-analysis) item 1) | takes the compare on every dot, with the holds of [Sources](#sources) | the 4-dot cadence (the die's, and single speed's) meets every double-speed row as well: with it 11 runs depart from the oracle (`lycEnable/ff45_enable_weirdpoint_ds_4`, `lyc153_late_ff45_enable_ds_4`, `lycwirq_trigger_ly00_stat50_ds_2`, `miscmstatirq/lycwirq_trigger_m0_late_ly44_lyc45_ds_4`, ...), one or two M-cycles later, before a verdict read that agrees, except `lycdisable_ff45_ds_2_xout0`, whose verdict read takes `E0` | a CGB ROM in double speed that writes a matching LYC seen on a dot `≡ 0 (mod 4)` and reads FF0F on the next two M-cycles: the cadence sets the flag one M-cycle later than the oracle |
+| The LYC value LCD off freezes, in the first dots of a line (this tree: the register's own, De-bias item 2) | FF41 bit 2 as it reads at that instant | no row switches the LCD off there (the timeline's "Not derived in this pass") | a ROM switching the LCD off on dots 0..2 of a line with LYC = the ending line, then writing STAT = `40` |
 | DMG 0 | the DMG rules | mooneye `stat_irq_blocking`'s header records a fail on DMG 0; no DMG 0 capture says how | a DMG 0 trace of `stat_irq_blocking` |
-| The mode-0 rise on window lines (one dot late, with the FF0F look-ahead; this tree no longer follows it, task 5 in [Implementation status](#implementation-status)), the CGB WX = 166 rise, the DMG level during the fetch of objects on X = 167 | [Analysis: task 3](#analysis-task-3), "Oracle only, and what would settle it" | — | there |
+| The mode-0 rise on window lines (one dot late, with the FF0F look-ahead; this tree no longer follows it, task 5 in [Implementation status](#implementation-status)), the CGB WX = 166 rise, the DMG level during the fetch of objects on X = 167 (this tree follows neither: De-bias items 3, 4) | [Analysis: task 3](#analysis-task-3), "Oracle only, and what would settle it" | — | there |
 | Sub-M-cycle instants on CPU CGB E and the AGB | the CPU CGB C rules | only aligned-grid captures exist for those revisions (the timeline's "CGB E and the AGB") | shifted-grid (`lcd_offset`-style) captures on a CPU CGB E |
 
 ### Models
@@ -631,8 +631,8 @@ the bare-line rise and every write landing were used as written.
 |---|---|---|---|
 | rise on a WX ≤ 165 line as the dispatch and HALT see it | dot `261 + s` | dots 257..260 at SCX 0 (`m2int_wxA5_m0irq_{1,2}`); the die: 260 | refuted for reads already. For the dispatch: rows that dispatch on the flag of a WX `A5` line (the `m0int_m0stat_*` kernel with a window) at SCX 0..3; a CGB photograph of `win_without_bg` (its second number: `inc` count from the window line's wake) |
 | the dot inside the bracket on a WX ≤ 165 line | reads: `259 + s` | 257..260 | the `m2int_wxA5_m0irq_{1,2}` pair at SCX 1, 2, 3 (the rise at `260 + s` reads clear at `p = 262` from SCX 1 on; at `259 + s` from SCX 2 on) |
-| CGB WX = 166 rise | dot `256 + s` | 253..256 at SCX 0; the structure: 254 | `m2int_wxA6_m0irq_{1,2}` at SCX 1, 2, 3 on a CGB (set at `p = 258` up to SCX 2 if + 0, at SCX 0 only if + 2), or the pair on the `lcd_offset` grids |
-| DMG: the level during the fetch of objects on X = 167 | up | up, or down until the fetches end (the die's gate) | the `enable_wxA6_2x_spxA7_*` kernel with ten objects on X 167 on a DMG, STAT = `08` written at `p = 262..286`, FF0F read 12 dots later: `E2` if up, `E0` if gated |
+| CGB WX = 166 rise (this tree: the bare line's dot, [De-bias](#de-bias-rom-source-analysis) item 3) | dot `256 + s` | 253..256 at SCX 0; the structure: 254 | `m2int_wxA6_m0irq_{1,2}` at SCX 1, 2, 3 on a CGB (set at `p = 258` up to SCX 2 if + 0, at SCX 0 only if + 2), or the pair on the `lcd_offset` grids |
+| DMG: the level during the fetch of objects on X = 167 (this tree: down, De-bias item 4) | up | up, or down until the fetches end (the die's gate) | the `enable_wxA6_2x_spxA7_*` kernel with ten objects on X 167 on a DMG, STAT = `08` written at `p = 262..286`, FF0F read 12 dots later: `E2` if up, `E0` if gated |
 | double-speed rise on a WX ≤ 165 line | dot `261 + s` | no row | `m2int_wxA5_m0irq_ds_{1,2}` (does not exist) |
 
 #### How this was checked
@@ -677,7 +677,8 @@ OAM = pulse AND NOT latch, mode 1 = latch, mode 0 = the render's IRQ-side
 end (`irq_done`) held to the next line's dot 2 (dot 1 in double speed) and
 cut by the vblank edge, and the LYC register (dots `2 mod 4` in single
 speed on both models, every dot in double speed, holding where
-`Ppu::derived_lyc_compare` holds). The engine keeps the enables, a CGB
+`Ppu::derived_lyc_compare` holds; the 4-dot cadence at both speeds since
+[De-bias](#de-bias-rom-source-analysis)). The engine keeps the enables, a CGB
 write on its way, the LYC register, the mode-0 source and the line's level;
 `Ppu::stat_dot_events` runs the dot's steps in the specified order and
 sets IF bit 1 on a 0→1 change of the level. `ppu/stat_write.rs` lands
@@ -989,7 +990,7 @@ frame whose only differences are exempt records (and so its M-cycle hash) is
 passed over and the comparison goes on. A case whose CPU then takes another
 path (a dispatch, a HALT wake or an FF0F read that saw the earlier rise) is
 compared up to that rise and not past it. Every other difference fails as
-before. The save-state comparisons have no exemption; none needed one.
+before. The window-line rise is exact (B5): `window::RISE_EXEMPT` lists each case with its count of distinct exempt rise steps, and a case that passes over another count fails. The save-state comparisons skip nothing (B5): a load right after an FF0F write, or an FF41 write on a CGB in single speed, is compared by `write_commit::write_commit_load`. The oracle's v36 state has no field for the PPU dot such a write owes (this tree's carries it since v40), so the import runs one dot ahead until the ROM's next LCD-off; `write_commit::WRITE_COMMIT_LOADS` lists per case the 102 loads that differ (81 move `steps`, `mc`, `hram`, `io`; the 21 of `m2enable/disable_ly0_1` on the CGB family also `vram`, `fb`, `lines`, because the dot moves line 0's mode-2 rise before the disable write and the ROM prints 2 for 0). The signature: this tree's own run saved at the instant traces like the oracle, its state round-trips exactly, its owed-dot byte is set, and the import matches once this tree's `lead_steps` / `lead_rose` bytes are copied in.
 
 | Test | Result |
 |---|---|
@@ -1132,7 +1133,9 @@ The steps ending at 600 312 and 436 816 (DMG family, seeds 1 and 3) and at
 76 966 and 143 736 (CGB family, seeds 1 and 7) follow the 2026-12-08 window
 decision ([ppu-window.md](ppu-window.md), "Decision (2026-12-08)"): the
 comparison resumes there from the oracle's state, and
-`STAT_FUZZ_WINDOW_EXEMPT` fails a listed instant that stops differing.
+`STAT_FUZZ_WINDOW_EXEMPT` fails a listed instant that stops differing. (With
+the window de-bias landed, 76 966 matches the oracle: [ppu-window.md](ppu-window.md),
+"Oracle exemptions on the STAT engine".)
 
 In all, 692 of 3 840 case-frames before, 3 840 after (the four exempt instants resynchronised). Seeds 0-4, 6 and 7 ran
 as one test process each (`SLOPGB_STAT_FUZZ_FIRST`); seed 5 ran per model in
@@ -1158,6 +1161,205 @@ RAM-init setting). Not run: `doc_symbols` (read-denied doc),
 ### Clean-room record
 
 Specification (e20b77a5), the Fable task-3 analysis (2135ddf5) and the implementation (100c697c) ran as separate sandboxed sessions with no access to the ported engine, its history or any emulator source tree. Their transcripts show reads of the plan, Pan Docs, the DMG-CPU B schematics, the gambatte `hwtests`, gbmicrotest, mooneye and mealybug sources and oracle runs only. The first specification sessions ran on the preparation before its rebase onto the comment scrub (c4675b8f); in the files they read, the scrub changes two upstream names unrelated to STAT. The implementer's base (92c9bad0) kept no line the scrub removed, but it did keep the port's single-source shape at the boundary: a "mode source" argument with a `0xFF` none value, the `stat_write.rs` and `line_clock.rs` helpers built on it, and three STAT tests asserting the port's dots. The session deleted the helpers, built the specification's four sources and rewrote those tests (G6). It rebuilt the FF0F read arm from the oracle's behaviour as a documented compensation, with its own gates rather than the port's. The audit (2026-12-08) found no copied expression against the port, SameBoy's `GB_STAT_update` or STAT write conflicts, or gambatte's LYC and mode-0 interrupt code: the line is an OR over four line-clock sources with a fixed in-dot order, where the port selected one mode source per dot and poked line 144's pulse into IF. Two choices depart from the oracle below its observable resolution: the DMG LYC register on the 4-dot cadence of the die (an FF45 write taken one dot later, inside its own M-cycle) and the halt tag on every line-start pulse rise (read on the DMG family only). Verdict PASS-WITH-CHANGES, the changes being the v2-v37 save-state readers (variable-width v2-v35 slots, the v29-v35 LCD-off LYC register, the line level re-derived for v36-v37), the v37 fixture and this record. The FF0F read arm is removed by the follow-up that moves the window-line mode-0 rise to dot `260 + SCX mod 8`. The S1-S3 old-save readers (`4e8e0390`), the window-line rise with the FF0F read arm removed (`dd845d78`), and the old-save option slots with the resynchronised STAT fuzz (`4cfb24e9`) landed after this record, on this branch.
+
+### De-bias: ROM-source analysis
+
+Implementation role, 2026-12-08 (uncommitted in the clone). Each oracle-only
+item of this plan was switched to the alternative the hardware structure
+gives, in a scratch copy, and the gbtr census run (`SLOPGB_REQUIRE_ROMS=1
+SLOPGB_GBTR_CENSUS=<file> cargo test -p slopgb-core --test gbtr`, default
+profile) against an unmodified run of the same tree (7199 rows pass, the 5
+`demo` rows as designed). The ROM sources were then read for the rows that
+bear on each item (gambatte `hwtests` asm; the `p` and `seen` columns of
+[stat-irq/rungs.tsv](stat-irq/rungs.tsv) and
+[stat-irq/window_rungs.tsv](stat-irq/window_rungs.tsv)). Die evidence is
+DMG-CPU B page 21 read as an image this session. Gambatte file names
+`_dmg08` / `_cgb04c` are captures on a DMG-CPU-08 and a CPU CGB C; an `x`
+before a result word (`_xout0`) is an expectation no capture backs (the
+harness exempts those ROMs, `tests/gbtr/gambatte.rs` `EXEMPT`).
+
+| # | Item | Census rows that change | Golden | Verdict | Change |
+|---|---|---|---|---|---|
+| 1 | Double-speed LYC register on every dot | none | 1 line: `m0enable/lycdisable_ff45_ds_2_xout0` [Cgb] now prints `0`, its file name's value | artefact | 4-dot cadence at both speeds |
+| 2 | LCD off freezes FF41 bit 2's flag as the LYC register | none | unchanged | artefact | the register keeps its own value |
+| 3 | CGB WX = 166 mode-0 rise one dot after the bare line's | none | unchanged | artefact | the bare line's dot; the latch is gone |
+| 4 | DMG mode-0 level held up through the fetch of objects on X = 167 | none | unchanged | artefact | low from the dot after the rise to the end of the fetches |
+| 5 | DMG 0 follows the DMG rules | — (no term to switch) | — | undecided | none |
+| 6 | CPU CGB E and AGB follow the CPU CGB C rules below an M-cycle | — (no term to switch) | — | undecided | none |
+| — | Window-line rise (`260 + s`, reads, dispatch, HALT, double speed) | — | — | decided by task 5, not reopened | — |
+
+**1. The double-speed LYC register.** The old engine took `LY == LYC` on
+every double-speed dot (holding on dots 455, 0, 1 and 153's 7-9), against the
+single-speed 4-dot cadence of constant 9. *Rows.* The double-speed LYC
+interrupt rows (`lycEnable/ff45_enable_weirdpoint_ds{,_lcdoffset1}_{1-4}`,
+`lyc153_late_ff45_enable_ds_{1-6}`, `_ds_lcdoffset1_{1,2}`,
+`lycwirq_trigger_ly00_stat50_ds{,_lcdoffset1}_{1,2}`, `ff45_disable_ds_{1,2}`,
+`late_ff45_enable_ds{,_lcdoffset1}_{1,2}`, `lyc0_ff45_disable_ds_{1,2}`,
+`miscmstatirq/lycwirq_trigger_m0_late_ly44_lyc45_ds_{1-4}`, all cgb04c) each
+write FF45 once on a 2-dot grid and read FF0F once, 2 to 28 dots later. The
+plain and `lcdoffset1` sets interleave, so the write instants resolve to the
+dot (no IRQ for `seen` 455-2 of the weirdpoint pair, 456-2 for line 153), but
+every boundary falls where a register taken on dots `2 mod 4` and one taken
+every dot agree: the census does not move. The one ROM that separates them is
+`m0enable/lycdisable_ff45_ds_2_xout0`: LYC = LY + 1 matched, STAT = `48`, IF
+cleared, LYC = `FF` written one double-speed M-cycle after
+`lycdisable_ff45_ds_1_cgb04c_out2` (`seen` 250 → 252), FF0F read at `p = 295`.
+On every dot the register drops at 252 and the SCX-0 mode-0 rise at 254 is an
+edge (`2`); on the cadence it drops on 254, after the CGB mode-0 rise
+(constant 11), and the line never falls (`0`, the ROM's expectation). Its
+neighbours with a capture fit both: `scx1_ds_1` (`seen` 254, rise 255: `2`),
+`scx1_ds_2` (`seen` 256: `0`). *How the port got there.* A per-dot compare
+with those holds is the double-speed FF41 flag's shape
+(`ly0/lycint152_lyc153flag_ds_{3,4}`, `LYC153_FLAG_END_DOT_DS`); used for the
+interrupt it meets every captured double-speed row, and no captured row
+asked for the cadence. *Hardware.* The register (`ROPO`) is clocked by the
+line clock `TALU` (page 21), a PPU signal that CPU double speed does not
+change; the single-speed CGB rows already show the 4-dot cadence on the CGB
+(constant 9; `m0enable/lycdisable_ff45_{2,3}` [cgb04c] `out0` need it). The
+same cadence at both speeds is the structure, and it gives the one
+double-speed expectation that tells them apart. *Change.* `Ppu::take_lyc`
+takes the compare on dots `2 mod 4` at both speeds. Golden: that ROM's
+[Cgb] line, `0285199a1610657c` (`2`) → `28ceffd1b2178f25` (`0`). Oracle (G8):
+departs where a double-speed register change falls between two dots `2 mod
+4` and a sample sees it (the specification's 11 runs of the Oracle-only
+table, each one or two M-cycles later, before a verdict read that agrees, except `lycdisable_ff45_ds_2_xout0`, whose verdict read takes `E0`).
+
+**2. The value LCD off freezes.** The old engine set the LYC register to
+FF41 bit 2's per-dot flag at the LCD-off write. *Rows.* `lycEnable/lcdoff_lycirqen_{1-4}`
+(DMG/CGB: LCD off a few dots into line 146 after the LYC = `92` wake;
+`E2`/`E0` as the retained match meets STAT = `40`), `enable_display/disable_display_regs_{1-3}`
+(LCD off when LY first reads `92`; FF41 `E4` / `E0`) and mooneye
+`stat_lyc_onoff` (off a few dots into line 144) all switch the LCD off where
+the flag and the register agree (more than 4 dots into a line, no FF45 write
+in the 4 dots before); census unchanged. *How the port got there.* Those rows
+read FF41 bit 2 after the switch, so the flag as FF41 shows it is the
+observable to keep. *Hardware.* Page 21: FF41 bit 2 is driven (tribuffer
+`SEGO`, through `RUPO`) from `ROPO`'s output, the flip-flop that also feeds
+the LYC pair of the line (`SUKO` A0/B0); `ROPO` is clocked by `TALU`, which
+stops with the LCD, and is reset only by the line its neighbours, the FF41
+enable flip-flops, share. With the clock stopped it holds what it last took.
+The two differ on dots 0-1 of a line (the flag has left the ending line, the
+register still holds it) and in the 1-3 dots before the register takes a new
+FF45 value. *Change.* `Ppu::write_lcdc` keeps the register's value
+(`Ppu::lyc_latch`). Oracle (G8): departs only for an LCD-off in those dots.
+
+**3. The CGB WX = 166 rise.** The old engine raised the mode-0 interrupt
+through a latch at the last pixel position, one dot after the bare line's
+dot. *Rows.* `window/m2int_wxA6_m0irq{,2}_{1,2}`,
+`m2int_wxA6_spxA7_m0irq_{1,2}` [dmg08, cgb04c]: STAT = `08` early, FF0F read
+at `p = 254` (`0`) and 258 (`2`), the rise in dots 253-256;
+`m2int_wxA6{,_scx2,_scx3,_scx5}_m3stat_*`, `_ds_*` [cgb04c]: FF41 mode 0
+from the bare dot + 6 (the CGB does start this window);
+`m0enable/enable_wxA6_2x_spxA7_{1-4}`, `_ds_{1-4}`: STAT = `08` landing on
+dots 250-262 and FF0F read 12 dots on, `2` in all eight, no edge bracketed.
+Census unchanged. *How the port got there.* A latch placed inside the
+four-dot bracket. *Hardware.* The rise is the pixel counter reaching its end
+value ([The mechanism on the die](#the-mechanism-on-the-die), items 1-4);
+a window's stall starts on the edge after the WX match, which for WX = 166 is
+the edge that took the counter to the end, so it cannot delay the rise. That
+is how objects on X = 167 are already treated (the interrupt projection
+leaves out fetches matched on the last position). *Change.* The interrupt
+projection leaves out a window start on the last position
+(`Ppu::window_draws_nothing`), and `Ppu::wx166_irq_latch` is deleted: the
+rise is the bare line's dot at both speeds. Oracle (G8): IF one dot earlier
+on CGB lines with WX = 166 and FF41 bit 3 set.
+
+**4. The DMG level during the fetch of objects on X = 167.** *Rows.*
+`sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08]: nine objects on
+X = 167, FF0F `0` at `p = 254` and `2` at 258 while FF41 reads mode 3 to 306
+(`_m3stat_{1,2}`): the flag sets when the counter reaches its end, before
+the fetches. `m0enable/enable_wxA6_2x_spxA7_{1-4}` [dmg08] (one object on
+X = 167; the second OAM entry is off screen): STAT = `08` lands on dots 250,
+254, 258, 262 and FF0F is read on 264-276, after the fetch; a DMG FF41 write
+sets the flag whenever a source is up (constant 15), and the level comes
+back up when the fetch ends, so `2` either way. Census unchanged. *How the
+port got there.* The rule "the interrupt does not wait for objects at X 167"
+set the level at the rise and nothing took it down. *Hardware.* Page 21:
+`WODU` = (counter at its end, `XUGU`/`XANO`) AND NOT `FEPO` (an object
+matched at the counter), and the HBlank source `TARU` = `WODU` AND NOT vblank:
+while the matched objects wait for their fetch the source is low; the flag
+the rows see set at the counter's end is the edge before `FEPO` settles
+(item 6 of the die section). *Change.* On the DMG family the mode-0 source
+reads low from the rise's own dot (after its edge) until the visible flip on
+a line with objects on X = 167; at the flip it rises again, an edge if the
+line was low. The CGB side is not derived: it keeps the source up, as
+before. `m0enable/enable_wxA6_2x_spxA7_{1,2}` and `_ds_{2,3,4}` [cgb04c] land
+STAT = `08` after the rise and read the flag set while FF41 still reads mode
+3, and the die (a DMG's) does not show why the CGB differs. Oracle (G8): IF
+differs only where the CPU clears IF or
+enables the source between the rise and the end of those fetches.
+
+**5. DMG 0** and **6. CPU CGB E / AGB.** No term to switch: the engine has no
+per-revision rule, and nothing on the die (a DMG-CPU B) or in the captures
+(aligned-grid only for those revisions) says how they differ. Mooneye
+`stat_irq_blocking`'s header records a fail on DMG 0 without saying how.
+Left as is.
+
+**Where the code is.** Item 1: `Ppu::take_lyc` (`ppu/stat_engine.rs`).
+Item 2: `Ppu::write_lcdc` (`ppu/regs.rs`); `Ppu::derived_lcd_off_match` now
+serves only the pre-v36 save-state conversion. Item 3: `Ppu::projection`
+(`ppu/render/mode0.rs`) leaves the window-start term out of the interrupt's
+view when `Ppu::window_draws_nothing`; `Ppu::wx166_irq_latch` and its call
+in `Ppu::m0_flip_events` are deleted. Item 4: `Ppu::mode0_held_by_objects`
+gates the HBlank source in `Ppu::stat_sources`; step 2 of
+`Ppu::stat_dot_events` evaluates the line once with the source up before the
+gate (the flag sets on the counter's arrival). No state is added: the gate is
+a function of the render's object list and the visible flip, so the save
+state is unchanged. The re-rise at the end of the fetches is seen by the
+first evaluation of the flip's dot (step 1), not step 2; no row orders it
+against a DMG LYC register change on the same dot.
+
+**Tests (G6).** Red first: each new test failed on the unchanged tree.
+
+| Test | Change | Now covered by |
+|---|---|---|
+| `stat_engine_tests::the_double_speed_register_takes_lyc_on_every_dot` | replaced | `the_double_speed_register_keeps_the_line_clocks_cadence` (seen 103 → taken 106; `lycdisable_ff45_ds_{1,2}`'s gap / no gap) |
+| `render_tests/pipeline.rs` `wx166_latch_waits_for_the_last_pixel_position` | removed with the latch | `stat_engine_tests::a_window_on_the_last_position_leaves_the_rise_on_the_bare_dot` (WX `A6`, both models and speeds, SCX 0-7: `254 + s`; CGB was `255 + s`) |
+| `mod_tests/stat_lyc.rs` `lyc_flag_frozen_while_lcd_off`, `lyc_no_edge_when_comparison_unchanged_across_off_on` | the LCD goes off 8 dots after the FF45 write instead of 1 (no CPU makes two writes less than 8 dots apart on a DMG; the register takes a DMG value within 4) | themselves; mooneye `stat_lyc_onoff` (16 dots apart, all 8 models) |
+| new | `stat_engine_tests::lcd_off_keeps_the_lyc_registers_own_value` (line 6 dot 1, LYC 5: FF41 bit 2 `0` before, `1` after LCD off; DMG and CGB) and `objects_on_the_last_position_hold_the_dmg_mode_0_source_down` (two objects on X 167: the edge on dot 254 on both models, then DMG low until the flip and an edge there, CGB high throughout) | — |
+
+**Golden (G3).** One line, item 1:
+`gambatte/m0enable/lycdisable_ff45_ds_2_xout0.gbc [Cgb]`, framebuffer
+`0285199a1610657c` → `28ceffd1b2178f25` (the digit `2` → `0`, the file name's
+`xout0`), audio unchanged. The other 9019 lines are unchanged.
+
+**Oracle differential (G8).** Against a base copy of this tree (the same
+tree without the four changes), case by case:
+
+| Test | Base | This change |
+|---|---|---|
+| `oracle_stat_irq` (1377 ROMs × 8 models, one process per ROM) | departs on DMG 0 in every ROM (VRAM at frame 0: the merged base, not this plan) | the same, plus 11 ROMs on CGB, CGB E and AGB, all item 1: `lycEnable/ff45_enable_weirdpoint_ds_4`, `ff45_enable_weirdpoint_ds_lcdoffset1_4`, `late_ff45_enable_ds_lcdoffset1_1`, `lyc153_late_ff45_enable_ds_4`, `lyc153_late_ff45_enable_ds_lcdoffset1_1`, `lycwirq_trigger_ly00_stat50_ds_2`, `lycwirq_trigger_ly00_stat50_ds_lcdoffset1_2`, `miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_{1,2}`, `lycwirq_trigger_m0_late_ly44_lyc45_ds_4`, `m0enable/lycdisable_ff45_ds_2_xout0` (IF bit 1 rises one or two M-cycles later, before the verdict read, which agrees; on `lycdisable_ff45_ds_2_xout0` it does not rise before the read, which takes `E0` where the oracle's takes `E2`, the golden's one moved line). These 33 cases are exempt in `oracle_stat_irq` (`LYC_CADENCE_EXEMPT` in `tests/oracle/lyc_cadence.rs`): each must still depart, and only in IF bit 1 up to that read. `oracle_stat_irq_save_state` loads one of them, `lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_2`: from the 13 loads `DEPARTING_LOADS` lists (STAT writes 0 and 1 at each of the offsets 0, 1, 2, 3, 57 and 114 M-cycles, write 2 at 0; CGB family) it must depart, in two lines and only so; every other load must match (G8) |
+| the same, `window/m2int_wxA6*` and `m0enable/enable_wxA6*` with the window-rise exemption off | as above | plus `m0enable/enable_wxA6_2x_spxA7_ds_1` on the CGB family (item 3: IF one record early, the row the specification could not replay); with the exemption on it is passed over |
+| `oracle_fuzz`, `oracle_window` | 8 and 292 cases depart (DMG 0 at frame 0, and the window plan's) | identical to base |
+| `oracle_save_state`, `oracle_stat_irq_save_state_line_start` | — | pass |
+| `oracle_stat_fuzz`, seeds 0-7, one program each | seeds 1, 3, 7 depart after a resync or in FF41's mode bits (C3 against C0), on DMG 0 everywhere | identical to base on seeds 1, 3, 7; seeds 0, 2, 4, 6 pass on the seven other models; seed 5 not finished in 9 minutes |
+
+Not run: `oracle_corpus` and `oracle_irq_halt_stop` (past 9 minutes at a host
+load average of 30-45), `oracle_stat_irq_save_state`, the OAM DMA, IRQ and
+SGB differentials. Item 2 and item 4 moved no oracle case run here.
+
+**Repairs to the merged tree.** The session's base (`4cfb24e9`) did not
+build, and the session repaired it (a stray brace in `ppu/stat_write.rs`, the
+retired halt tags, the engine's layout keyed on v42, a window save-state test
+field). `rederive`'s own merge (`0b3e8005`, `51cf8744`) had made the same
+repairs, so this change landed on `rederive` with that merge's version of each
+and only the de-bias hunks above. `m0_rise`, the deleted latch and its two
+tests are in `tests/doc_symbols.allow` with the other removed names.
+
+**Results** (2026-12-08, default profile, `SLOPGB_REQUIRE_ROMS=1`, target dir
+`target/debias`): core lib 1189 pass; gbtr 232 pass, 2 ignored, golden
+included; census 7199 rows pass (+5 `demo`), identical to the base run;
+mooneye 94; the fuzz, game_quirks, integration, line_clock, bootrom, mbc6,
+savestate_window, sgb_bootrom, source_size and audio_input_smoke targets and
+the non-ignored `oracle` tests pass;
+`savestate_migration` 9 of 10 (a v41 fixture, which `rederive` has);
+`provenance_allowlist_is_exact` fails on this clone's sandbox only (the
+`.claude/settings.local.json` placeholder, the read-denied
+`floor-history.md`). clippy `--all-targets -D warnings` and fmt clean.
+Frontend 793 pass, 1 fails as before (the developer's RAM-init setting). Not
+run: `doc_symbols` (read-denied doc; the removed names are added to
+`tests/doc_symbols.allow`), realtime_perf, `/rust-diff-review` (git diff is
+denied).
 
 ## Tasks
 

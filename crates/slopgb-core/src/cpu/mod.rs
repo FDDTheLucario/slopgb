@@ -27,13 +27,11 @@ use crate::model::Model;
 ///   beyond the DMG OAM corruption bug (any $FE00-$FEFF access during the
 ///   mode-2 OAM scan corrupts OAM — Pan Docs "OAM Corruption Bug");
 ///   otherwise a read may differ from [`tick`](Bus::tick) only in the
-///   value it returns. The halted CPU issues a discarded prefetch read of
-///   PC every idle M-cycle to model its NOP-loop-equivalent wake timing
-///   (see `execute::step`), even though the halted CPU performs no bus
-///   accesses on hardware; the interconnect therefore suppresses the OAM
-///   bug while the core clock is gated off (see
-///   `Interconnect::set_cpu_halted`), keeping those phantom reads
-///   side-effect-free.
+///   value it returns. The halted CPU issues a discarded read of PC every
+///   idle M-cycle (see `execute::step`); after HALT's prefetch these stand
+///   for M-cycles of a gated core clock, so while the gate is on the
+///   interconnect gives them no bus effect: no OAM bug, no cartridge-bus
+///   drive (see `Interconnect::set_cpu_halted`).
 /// * [`pending`](Bus::pending) and [`ack`](Bus::ack) take no time.
 pub trait Bus {
     /// One M-cycle ending in a memory read.
@@ -100,11 +98,20 @@ pub trait Bus {
     fn pending_halt_wake_mid(&mut self) -> u8 {
         self.pending_halt_wake()
     }
-    /// `IF & IE & 0x1F` as HALT's own entry decision sees it (nonzero with
-    /// IME clear: do not halt, arm the halt bug). Defaults to
+    /// `IF & IE & 0x1F` standing when HALT executes, the part of its entry
+    /// decision known before its prefetch M-cycle (nonzero with IME clear:
+    /// do not halt, arm the halt bug). Defaults to
     /// [`pending`](Bus::pending).
     fn pending_halt_entry(&mut self) -> u8 {
         self.pending()
+    }
+    /// `IF & IE & 0x1F` at the sample of HALT's prefetch M-cycle, asked by
+    /// the halted CPU once per idle fetch: nonzero only on that first fetch,
+    /// before the core clock gates, and then the HALT was not entered (a
+    /// rise inside the prefetch M-cycle; IME clear: the halt bug, IME set:
+    /// the dispatch returns onto the HALT). Takes no time; defaults to 0.
+    fn pending_at_halt_prefetch(&mut self) -> u8 {
+        0
     }
     /// `IF & IE & 0x1F` as the running CPU's end-of-fetch dispatch check
     /// sees it. Defaults to [`pending`](Bus::pending).
@@ -140,8 +147,11 @@ pub trait Bus {
     /// another one. The halt wake folds the resumed fetch into the idle cycle
     /// that observed the wake and calls this after [`Bus::run_dma`], so the
     /// byte the CPU runs is the one at `addr` once the wake's VRAM DMA service
-    /// has run (`hdma_transition_halt_hdmadst_unhalt` resumes at `$8000`; that
-    /// row's wake is a held prefetch, which does not re-sample — see
+    /// has run (oracle only: no row moves when the
+    /// unheld wake runs the byte its idle fetch read; a CGB ROM whose IME = 0
+    /// HALT wakes unheld onto a byte the wake's HBlank DMA block rewrites would
+    /// settle it. `hdma_transition_halt_hdmadst_unhalt`'s wake is a held
+    /// prefetch, which does not re-sample:
     /// [`halt_prefetch_held`](Bus::halt_prefetch_held)). Default keeps
     /// `current`.
     fn refetch(&mut self, _addr: u16, current: u8) -> u8 {

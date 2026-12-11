@@ -176,6 +176,20 @@ impl Script {
         self.notation.push(format!("{tag}({hex})"));
     }
 
+    /// Seven one-packet commands `$1A` (a stub with no effect, Pan Docs
+    /// "Undocumented SGB commands", "Stubbed commands"), drawing no random
+    /// number: a command pending before them (at most six packets more, Pan
+    /// Docs "Packet format") completes, and the rest run as commands of
+    /// their own. Seven, not six: the first can be garbled when a raw-write
+    /// sequence leaves the receiver held.
+    fn drain(&mut self) {
+        for _ in 0..7 {
+            let mut p = [0; 16];
+            p[0] = 0x1A << 3 | 1;
+            self.packet(&p, Shape::Full);
+        }
+    }
+
     fn append(&mut self, other: Script) {
         self.bytes.extend(other.bytes);
         self.notation.extend(other.notation);
@@ -232,7 +246,7 @@ const TRN: [u8; 7] = [0x09, 0x0B, 0x10, 0x13, 0x14, 0x15, 0x18];
 
 /// Fuzz sequence `index`, seeded by its index alone: its index stored, an
 /// optional wait, one of the kinds below, then one or two P1 reads.
-fn sequence(index: u64) -> Script {
+fn sequence(index: u64, drain: bool) -> Script {
     let mut rng = Rng(index.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5CB0_5CB0_5CB0_5CB1);
     let rng = &mut rng;
     let mut s = Script::default();
@@ -242,7 +256,11 @@ fn sequence(index: u64) -> Script {
     if rng_below(rng, 3) == 0 {
         s.wait(1);
     }
-    match rng_below(rng, 16) {
+    let kind = rng_below(rng, 16);
+    if drain && matches!(kind, 6..=8 | 11..=15) {
+        s.drain();
+    }
+    match kind {
         // A command of any code, every packet sent.
         0..=3 => {
             let n = count(rng);
@@ -379,13 +397,15 @@ fn sgb_fuzz_rom(first: u64, scripts: Vec<Script>) -> FuzzRom {
     }
 }
 
-/// Sequences `0..n`, packed into ROMs as many as each script space holds.
-fn sgb_fuzz_roms(n: u64) -> Vec<FuzzRom> {
+/// Sequences `0..n`, packed into ROMs as many as each script space holds,
+/// each with a drain before the sequences that cut or malform a packet or
+/// write P1 raw when `drained`.
+fn sgb_fuzz_roms(n: u64, drained: bool) -> Vec<FuzzRom> {
     let room = 0x8000 - SCRIPT - 4;
     let mut roms = Vec::new();
     let (mut first, mut scripts, mut len) = (0, Vec::new(), 0);
     for i in 0..n {
-        let s = sequence(i);
+        let s = sequence(i, drained);
         if len + s.bytes.len() > room {
             roms.push(sgb_fuzz_rom(first, std::mem::take(&mut scripts)));
             (first, len) = (i, 0);
@@ -434,10 +454,114 @@ fn sequences_at(rom: &FuzzRom, model: &str, frame: u32) -> Result<String, String
     Ok(notes.join("\n    "))
 }
 
+/// Sequences of the exempt set ([`SGB_CUT_EXEMPT`]), whatever
+/// `SLOPGB_SGB_FUZZ` says.
+const SGB_CUT_SEQUENCES: u64 = 2000;
+
+/// The cases `docs/rederivation/sgb-hle.md` ("De-bias: ROM-source analysis",
+/// the row "A cut or bad-stop packet drops the pending command") makes differ
+/// on purpose: the undrained `sgb_fuzz_<first>` ROMs of
+/// `sgb_fuzz_roms(`[`SGB_CUT_SEQUENCES`]`, false)` on `sgb` and `sgb2`. A
+/// start that cuts a packet, or a 1 in the stop slot, while a multi-packet
+/// command is pending keeps the command here (the SNES program sees only
+/// completed packets: fullsnes "SGB Port 6002h", "SGB Port 7000h-700Fh") and
+/// drops it in the oracle. Each entry: `first`, the frame of the first
+/// difference, its kind (`step` a CPU line, else the first differing field of
+/// the frame line) and, for `step`, the line number (0 otherwise; it is the
+/// same on `sgb` and `sgb2`).
+const SGB_CUT_EXEMPT: [(u64, u32, &str, u32); 33] = [
+    (0, 34, "snes", 0),
+    (65, 14, "snes", 0),
+    (138, 14, "sgb", 0),
+    (198, 16, "snes", 0),
+    (260, 15, "sgb", 0),
+    (330, 13, "step", 4796),
+    (392, 7, "sgb", 0),
+    (461, 31, "step", 4772),
+    (515, 15, "fb", 0),
+    (564, 17, "snes", 0),
+    (627, 20, "sgb", 0),
+    (701, 34, "snes", 0),
+    (774, 10, "snes", 0),
+    (839, 38, "sgb", 0),
+    (894, 19, "fb", 0),
+    (939, 12, "snes", 0),
+    (999, 26, "step", 4962),
+    (1052, 19, "fb", 0),
+    (1102, 12, "step", 10927),
+    (1160, 15, "fb", 0),
+    (1218, 13, "sgb", 0),
+    (1278, 29, "snes", 0),
+    (1346, 9, "sgb", 0),
+    (1402, 44, "fb", 0),
+    (1466, 16, "snes", 0),
+    (1530, 17, "snes", 0),
+    (1588, 11, "sgb", 0),
+    (1643, 20, "snes", 0),
+    (1696, 9, "snes", 0),
+    (1770, 9, "fb", 0),
+    (1846, 18, "fb", 0),
+    (1906, 10, "sgb", 0),
+    (1970, 21, "sgb", 0),
+];
+
+/// The kind of the first difference `e` of [`first_difference`] names:
+/// `step` for a line other than a frame's, else its first differing field
+/// among `fb`, `sgb`, `snes`, `border`.
+fn sgb_kind(e: &str) -> Option<&str> {
+    let rest = e.split_once(": line ")?.1;
+    let fields = match rest.find([':', '\n']) {
+        Some(at) if rest.as_bytes()[at] == b'\n' => return Some("step"),
+        Some(at) => &rest[at..],
+        None => return None,
+    };
+    ["fb=", "sgb=", "snes=", "border="]
+        .into_iter()
+        .filter_map(|k| fields.find(k).map(|at| (at, k)))
+        .min()
+        .map(|(_, k)| k.trim_end_matches('='))
+}
+
+/// The CPU line number of a `step` difference `e`, else 0.
+fn sgb_line(e: &str) -> u32 {
+    let n = e.split_once(": line ").map_or("", |x| x.1);
+    let n = &n[..n.find(|c: char| !c.is_ascii_digit()).unwrap_or(n.len())];
+    if sgb_kind(e) == Some("step") {
+        n.parse().unwrap_or(0)
+    } else {
+        0
+    }
+}
+
+/// An exempt case: it must differ, first in the frame and kind of its
+/// [`SGB_CUT_EXEMPT`] entry.
+fn sgb_exempt_case(first: u64, model: &str, got: Option<(u32, String)>) -> Result<(), String> {
+    if !["sgb", "sgb2"].contains(&model) {
+        return Err(format!("exempt on sgb and sgb2 only, not {model}"));
+    }
+    let Some((frame, e)) = got else {
+        return Err("exempt but matches the oracle: drop the exemption".to_owned());
+    };
+    let &(_, want_frame, want_kind, want_line) = SGB_CUT_EXEMPT
+        .iter()
+        .find(|x| x.0 == first)
+        .ok_or("no entry")?;
+    match sgb_kind(&e) {
+        Some(kind) if frame == want_frame && kind == want_kind && sgb_line(&e) == want_line => {
+            Ok(())
+        }
+        _ => Err(format!(
+            "exempt, but first differs beyond its signature (frame {want_frame}, {want_kind}): {e}"
+        )),
+    }
+}
+
 /// The plan's fuzzer: `SLOPGB_SGB_FUZZ` sequences (default
-/// [`SGB_FUZZ_SEQUENCES`]) on `sgb` and `sgb2` against the oracle, the
-/// cases spread over the machine's threads. A difference names the first
-/// differing line and the sequences that ran in its frame.
+/// [`SGB_FUZZ_SEQUENCES`]), drained, on `sgb` and `sgb2` against the oracle
+/// with no exemption; then the undrained ROMs of [`SGB_CUT_EXEMPT`], which
+/// must differ as it says. The cases spread over the machine's threads. A
+/// difference names the first differing line and the sequences that ran in
+/// its frame.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary with --sgb>"]
 fn oracle_sgb_fuzz() {
@@ -451,12 +575,29 @@ fn oracle_sgb_fuzz() {
     );
     let start = std::time::Instant::now();
     let dir = std::env::temp_dir().join(format!("slopgb-sgb-fuzz-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("create the fuzz ROM dir");
-    let roms = sgb_fuzz_roms(n);
+    let cut_dir = dir.join("undrained");
+    std::fs::create_dir_all(&cut_dir).expect("create the fuzz ROM dir");
+    let mut roms = sgb_fuzz_roms(n, true);
+    let exact = roms.len();
+    let cut = sgb_fuzz_roms(SGB_CUT_SEQUENCES, false);
+    assert!(
+        cut.iter()
+            .all(|r| SGB_CUT_EXEMPT.iter().any(|x| x.0 == r.first)),
+        "an undrained ROM has no SGB_CUT_EXEMPT entry"
+    );
+    let used: std::collections::HashSet<u64> = cut.iter().map(|r| r.first).collect();
+    assert_eq!(
+        used.len(),
+        SGB_CUT_EXEMPT.len(),
+        "a SGB_CUT_EXEMPT entry names no undrained ROM"
+    );
+    roms.extend(cut);
     let paths: Vec<PathBuf> = roms
         .iter()
-        .map(|r| {
-            let path = dir.join(format!("sgb_fuzz_{}.gb", r.first));
+        .enumerate()
+        .map(|(i, r)| {
+            let d = if i < exact { &dir } else { &cut_dir };
+            let path = d.join(format!("sgb_fuzz_{}.gb", r.first));
             std::fs::write(&path, &r.rom).expect("write a fuzz ROM");
             path
         })
@@ -471,7 +612,11 @@ fn oracle_sgb_fuzz() {
             save_at: None,
             sgb: true,
         };
-        match first_difference(&paths[r], model, run)? {
+        let got = first_difference(&paths[r], model, run)?;
+        if r >= exact {
+            return sgb_exempt_case(roms[r].first, model, got);
+        }
+        match got {
             None => Ok(()),
             Some((frame, e)) => Err(format!(
                 "{e}\n  sequences in that frame:\n    {}",
@@ -490,8 +635,8 @@ fn oracle_sgb_fuzz() {
     let list = dir.join("differences.txt");
     std::fs::write(&list, all.join("\n")).expect("write the difference list");
     eprintln!(
-        "oracle_sgb_fuzz: {n} sequences in {} ROMs on sgb and sgb2, {} frames, {:.1} s",
-        roms.len(),
+        "oracle_sgb_fuzz: {n} sequences in {exact} ROMs and {} exempt ROMs on sgb and sgb2, {} frames, {:.1} s",
+        roms.len() - exact,
         2 * roms.iter().map(|r| u64::from(r.frames)).sum::<u64>(),
         start.elapsed().as_secs_f64()
     );
@@ -518,7 +663,10 @@ fn sgb_fuzz_roms_run_their_scripts() {
         save_at: None,
         sgb: false,
     };
-    for rom in sgb_fuzz_roms(150).iter().take(2) {
+    for rom in [false, true]
+        .iter()
+        .flat_map(|&d| sgb_fuzz_roms(150, d).into_iter().take(2))
+    {
         let mut gb = trace::machine(rom.rom.clone(), slopgb_core::Model::Sgb).expect("a machine");
         trace::trace(&mut gb, run(rom.frames));
         assert_eq!(

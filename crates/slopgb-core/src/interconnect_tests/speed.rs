@@ -282,9 +282,54 @@ fn an_immediate_switch_takes_one_extra_m_cycle_on_later_revisions() {
     }
 }
 
+/// An armed switch taken with `IE AND IF` set has no pause (spec "Armed,
+/// interrupt pending, IME = 1"; age `caution/spsw-interrupts-cgbBC` /
+/// `-cgbE` "immediate interrupt" rows), and in either direction the APU's
+/// clock advances by exactly the dots of the machine cycles that run: 2 per
+/// double-speed M-cycle, 4 per single-speed one. It keeps its phase against
+/// the CPU's machine-cycle ends, as the PPU does: this switch holds the PPU
+/// no dot. A leave through the pause still ends one dot short of its
+/// machine cycles (`LEAVE_EXTRA_DOTS`, docs/rederivation/apu.md K2), which
+/// tells the two switches apart.
+///
+/// The PPU and the APU run on one clock: in double speed the "LCD Video
+/// Controller" and "All Sound Timings and Frequencies" keep operating as
+/// usual (Pan Docs `CGB_Registers.md`, "FF4D — KEY1/SPD"); "the length of
+/// APU ticks is not affected by CGB double speed" (Pan Docs `Audio.md`,
+/// "APU"); every APU clock is a divider of the master clock (apu.md, "Clock
+/// tree", die sheets 1, 9, 15, 20). A paused leave's dot is the CPU's
+/// machine-cycle ends slipping one dot against that clock, the slip the PPU
+/// takes (apu.md, "Analysis: task 3", "The mechanism", item 1;
+/// docs/hardware-state/apu.md, "The APU keeps real time through a speed
+/// switch": the APU's pause values equal the PPU's). So this test pins the
+/// APU to the PPU. Whether a switch without a pause slips both by a dot no
+/// row decides: no captured row switches with an interrupt pending and the
+/// LCD on (docs/hardware-state/line-start-timeline.md), and the
+/// `spsw-interrupts` ROMs turn the sound off and read DIV, TIMA and IF only.
+/// A capture of a channel's PCM12, or of STAT, after a switch taken with an
+/// interrupt pending would settle it.
+#[test]
+fn the_apu_takes_no_dot_from_a_switch_without_a_pause() {
+    let mut b = ic_cgb_mode();
+    ticks(&mut b, 100);
+    for (pending, dots, switch) in [
+        (true, 10 * 2, "entering at once"),
+        (true, 10 * 4, "leaving at once"),
+        (true, 10 * 2, "entering at once again"),
+        // `F+1` and the pause at single speed, then the 10 M-cycles.
+        (false, (1 + 32768 + 10) * 4 - 1, "leaving through the pause"),
+    ] {
+        b.write(0xFF4D, 0x01);
+        let start = b.apu.dots();
+        assert!(b.stop(0x0000, pending));
+        ticks(&mut b, 10);
+        assert_eq!(b.apu.dots().wrapping_sub(start), dots, "{switch}");
+    }
+}
+
 /// The pause ends in the M-cycle whose tick raises `IE AND IF`, with no
-/// wake lag (age `caution/spsw-interrupts` timer cases; oracle only to the
-/// M-cycle).
+/// wake lag (age `caution/spsw-interrupts-cgbBC` / `-cgbE` timer cases: DIV
+/// `0F` / `10` after `DELAY` 6 / 7 in the handler, to the M-cycle).
 #[test]
 fn the_pause_ends_on_the_rise_itself() {
     let mut b = ic_cgb_mode();
@@ -302,17 +347,16 @@ fn the_pause_ends_on_the_rise_itself() {
 }
 
 /// v36-v38 streams carry the HBlank-DMA gate and the deferred divider clear
-/// in bytes 2 and 3 of their seven-byte block; the gate goes to the VRAM DMA
-/// engine's unheld-HALT countdown.
+/// in bytes 2 and 3 of their seven-byte block; the gate is dropped
+/// (`Interconnect::read_vram_dma_halt_byte_v38`), the clear kept.
 #[test]
-fn a_v36_block_keeps_the_gate_and_the_deferred_clear() {
+fn a_v36_block_keeps_the_deferred_clear() {
     let old = [0x00, 0x80, 0x01, 0x02, 0x04, 0x00, 0x00];
     let mut b = ic_cgb_mode();
     let mut r = crate::state::Reader::new(&old);
     r.set_version(36);
     b.read_irq_halt_stop_state(&mut r).unwrap();
     assert_eq!(r.remaining(), 0);
-    assert_eq!(b.vram_dma.unheld_halt, 1);
     ticks(&mut b, 2);
     assert_eq!(b.timer.div_counter(), 0, "the clear landed");
 }

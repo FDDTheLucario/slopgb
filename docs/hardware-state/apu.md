@@ -6,7 +6,7 @@ Channels 1, 2 and 4, the envelopes, the frame sequencer and the clock phases
 are the behavioural specification of `docs/rederivation/apu.md`
 (§Specification), one module per unit: `apu/sequencer.rs`, `apu/envelope.rs`,
 `apu/pulse.rs` (with the sweep), `apu/noise.rs`, `apu/io.rs` (register
-writes), `apu/state.rs` (save state, `STATE_VERSION` 43). The wave channel,
+writes), `apu/state.rs` (save state, `STATE_VERSION` 44). The wave channel,
 the length counter and the output stage are unchanged. What the oracle
 alone fixes is listed under "Oracle-only and open behaviours" there; the
 sweep's timing (task 7) and the speed-switch sequencer (task 3) are open,
@@ -216,9 +216,11 @@ of a whole cycle. `speedchange2_…_ds_1` (three rows),
 `speedchange_…_nop_ds_1`, `speedchange4_…_nop_1` and `speedchange5_…_1`
 (three) need the lost cycle; their `_2` siblings bracket it.
 
-Not measured: the wave and noise units across a switch (they share the grid),
-and a switch taken with an interrupt pending (it has no pause; the leave moves
-the grid all the same).
+Not measured: the wave and noise units across a switch (they share the grid).
+A switch taken with an interrupt pending has no pause and holds the PPU no
+dot, so it moves the APU's grid none either
+(`docs/rederivation/interrupts-halt-stop.md`, "De-bias" item 12); no row sees
+the APU after one.
 
 ### The step grid, and CPU CGB C one cycle ahead of CPU CGB E
 

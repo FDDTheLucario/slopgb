@@ -137,15 +137,60 @@ fn the_dmg_register_takes_lyc_before_the_mode_0_rise_the_cgb_after() {
 }
 
 #[test]
-fn the_double_speed_register_takes_lyc_on_every_dot() {
-    // Oracle only (Specification, Oracle-only behaviours): a matching LYC
-    // seen on dot 103 is taken there, where single speed waits for 106.
+fn the_double_speed_register_keeps_the_line_clocks_cadence() {
+    // The register is clocked by the line clock (DMG-CPU B page 21, `ROPO`
+    // on `TALU`), a PPU signal CPU double speed does not change: a matching
+    // LYC seen on dot 103 is taken on 106, as in single speed.
     let mut p = on(Model::Cgb, true);
     p.write(0xFF41, 0x40);
     run_to(&mut p, 9, 101);
     p.write(0xFF45, 9); // seen from dot 103
-    assert_eq!(p.tick() & IF_STAT, 0);
-    assert_eq!(p.tick() & IF_STAT, IF_STAT);
+    assert_eq!(run_to(&mut p, 9, 105) & IF_STAT, 0, "not before 106");
+    assert_eq!(p.tick() & IF_STAT, IF_STAT, "taken on 106");
+    // `m0enable/lycdisable_ff45_ds_1_cgb04c_out2`: LYC = `FF` seen on 250
+    // under a held match with STAT = `48` leaves a gap before the SCX-0
+    // rise on 254. `lycdisable_ff45_ds_2_xout0` (seen on 252; the author's
+    // expectation, no capture) leaves none: the register takes it on 254,
+    // after the CGB's mode-0 rise (constant 11).
+    for (write_dot, want) in [(248, IF_STAT), (250, 0)] {
+        let mut p = on(Model::Cgb, true);
+        p.write(0xFF45, 9);
+        p.write(0xFF41, 0x48);
+        run_to(&mut p, 9, write_dot);
+        p.write(0xFF45, 0xFF); // seen two dots on
+        assert_eq!(
+            run_to(&mut p, 9, 254) & IF_STAT,
+            want,
+            "written on {write_dot}"
+        );
+    }
+}
+
+#[test]
+fn lcd_off_keeps_the_lyc_registers_own_value() {
+    // DMG-CPU B page 21: FF41 bit 2 is read from the LYC register (`ROPO`,
+    // through `RUPO` and the tribuffer `SEGO`), and the line clock that steps
+    // it stops with the LCD, so the register keeps what it last took. On dot
+    // 1 of line 6 under LYC = 5 FF41's flag has left line 5 while the
+    // register, last taken on line 5's dot 454, still holds the match.
+    for model in [Model::Dmg, Model::Cgb] {
+        let mut p = on(model, false);
+        p.write(0xFF45, 5);
+        run_to(&mut p, 6, 1);
+        assert_eq!(
+            p.read(0xFF41) & 0x04,
+            0,
+            "{model:?}: the flag has left line 5"
+        );
+        assert!(p.lyc_latch(), "{model:?}");
+        p.write(0xFF40, 0x11);
+        assert_eq!(
+            p.read(0xFF41) & 0x04,
+            0x04,
+            "{model:?}: the register is kept"
+        );
+        assert!(p.lyc_latch(), "{model:?}");
+    }
 }
 
 /// The dot of line 5 on which the mode-0 source raises the flag under
@@ -192,21 +237,237 @@ fn a_window_start_delays_the_mode_0_rise_by_its_six_dot_stall() {
 }
 
 #[test]
-fn the_window_terms_shorten_the_flips_lead_not_the_rises() {
-    // `Ppu::rise_projection`: the rise keeps FF41's relation to the pipe end,
-    // which has no window term, on a line whose window started or an LCDC.5
-    // clear ended after its first tile loaded; the visible flip waits for
-    // the pipe end there.
-    let mut p = on(Model::Dmg, false);
-    run_to(&mut p, 5, 250);
-    p.set_pipe_left(2);
-    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 2)));
-    p.set_window_started(false);
-    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 1)));
-    p.set_window_started(true);
-    assert_eq!((p.rise_projection(), p.flip_projection()), (0, (2, 0)));
-    p.set_pipe_left(3);
-    assert_eq!(p.rise_projection(), 1);
+fn a_window_on_the_last_position_leaves_the_rise_on_the_bare_dot() {
+    // WX = 166: the window's stall starts on the edge after the WX match,
+    // the edge that took the pixel counter to its end value, so the rise
+    // stays on the bare line's dot. FF0F reads bracket it to dots 253-256
+    // (`window/m2int_wxA6_m0irq_{1,2}` [dmg08, cgb04c]: clear at `p = 254`,
+    // set at 258) while the CGB's FF41 leaves mode 3 six dots late
+    // (`m2int_wxA6_m3stat_{2,3}` [cgb04c]).
+    for model in [Model::Dmg, Model::Cgb] {
+        for ds in [false, true] {
+            for scx in 0..8u8 {
+                assert_eq!(
+                    mode0_rise_dot(model, ds, 0xB1, scx, 0xA6),
+                    254 + u16::from(scx),
+                    "{model:?} ds={ds} SCX {scx}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn objects_on_the_last_position_hold_the_dmg_mode_0_source_down() {
+    // DMG-CPU B page 21: the HBlank source is the pixel counter at its end
+    // AND NOT an object matched there (`WODU`, `TARU`), so it is down while
+    // the objects on X = 167 wait for their fetch and comes up when they are
+    // done. The flag still sets on the counter's arrival, before the match
+    // settles (`sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` [dmg08]: FF0F
+    // clear at `p = 254`, set at 258, with FF41 in mode 3 to 306). The CGB
+    // keeps the source up through the fetches
+    // (`m0enable/enable_wxA6_2x_spxA7_{1,2}`, `_ds_{2,3,4}` [cgb04c] read the
+    // flag set while FF41 still reads mode 3; the die does not show why: not
+    // derived).
+    for model in [Model::Dmg, Model::Cgb] {
+        let dmg = !model.is_cgb();
+        let mut p = Ppu::new(model);
+        p.write(0xFF45, 0xFF);
+        // Two objects on line 5 at X = 167.
+        for (i, v) in [21u8, 167, 0, 0, 21, 167, 1, 0].into_iter().enumerate() {
+            p.write(0xFE00 + i as u16, v);
+        }
+        p.write(0xFF41, 0x08);
+        p.write(0xFF40, 0x93);
+        run_to(&mut p, 5, 253);
+        assert_eq!(
+            p.tick() & IF_STAT,
+            IF_STAT,
+            "{model:?}: the counter's arrival"
+        );
+        assert_eq!(p.stat_line_high(), !dmg, "{model:?}: on the rise's dot");
+        let mut ifs = 0;
+        while !p.m0_src {
+            ifs |= p.tick();
+            assert_eq!(
+                p.stat_line_high(),
+                !dmg || p.m0_src,
+                "{model:?} dot {}",
+                p.dot
+            );
+        }
+        let again = if dmg { IF_STAT } else { 0 };
+        assert_eq!(
+            ifs & IF_STAT,
+            again,
+            "{model:?}: up again when the fetches end"
+        );
+    }
+}
+
+/// A CPU write as `Bus::write` makes it: staged with the PPU, one M-cycle
+/// of half-dots (8, double speed 4), then the architectural write. Returns
+/// the IF bits the M-cycle raised.
+fn bus_write(p: &mut Ppu, addr: u16, value: u8) -> u8 {
+    let dots = p.stage_write_dots(addr, p.ds);
+    p.stage_write(addr, value, dots);
+    let mut ifs = 0;
+    for _ in 0..if p.ds { 4 } else { 8 } {
+        ifs |= p.tick_half();
+    }
+    p.write(addr, value);
+    ifs
+}
+
+/// Line 5's mode-0 events up to dot 300.
+struct Mode0Line {
+    /// The dots the flag sets on under STAT = `08`.
+    rises: Vec<u16>,
+    /// The visible flip: the dot the render marked mode 3 over.
+    flip: u16,
+    /// The first dot after whose tick FF41 reads mode 0.
+    read: u16,
+    /// The fetcher still reads the window map at the end.
+    window: bool,
+}
+
+/// [`Mode0Line`] with LCDC `lcdc`, SCX `scx` and the window at WY 0, WX
+/// `wx`; with LCDC.1 on, two objects on line 5 at X = 167. `clear_at`: the
+/// dot after which a write clearing LCDC.5 starts its M-cycle.
+fn mode0_line(
+    model: Model,
+    ds: bool,
+    lcdc: u8,
+    scx: u8,
+    wx: u8,
+    clear_at: Option<u16>,
+) -> Mode0Line {
+    let mut p = Ppu::new(model);
+    p.ds = ds;
+    p.write(0xFF45, 0xFF);
+    p.write(0xFF43, scx);
+    p.write(0xFF4A, 0);
+    p.write(0xFF4B, wx);
+    if lcdc & LCDC_OBJ_ENABLE != 0 {
+        for (i, v) in [21u8, 167, 0, 0, 21, 167, 1, 0].into_iter().enumerate() {
+            p.write(0xFE00 + i as u16, v);
+        }
+    }
+    p.write(0xFF41, 0x08);
+    p.write(0xFF40, lcdc);
+    run_to(&mut p, 5, 90);
+    let mut rises = Vec::new();
+    if let Some(dot) = clear_at {
+        run_to(&mut p, 5, dot);
+        let ifs = bus_write(&mut p, 0xFF40, lcdc & !LCDC_WIN_ENABLE);
+        assert_eq!(ifs & IF_STAT, 0, "nothing rises during the clear");
+    }
+    let mut read = None;
+    while p.dot < 300 {
+        if p.tick() & IF_STAT != 0 {
+            rises.push(p.dot);
+        }
+        if read.is_none() && p.read(0xFF41) & 3 == 0 {
+            read = Some(p.dot);
+        }
+    }
+    Mode0Line {
+        rises,
+        flip: p.flip_dot,
+        read: read.expect("FF41 reads mode 0 by dot 300"),
+        window: p.window_fetch_active(),
+    }
+}
+
+#[test]
+fn a_window_moves_the_rise_and_the_flip_only_through_the_pipe_end() {
+    // docs/rederivation/ppu-window.md, "Reconciliation with the STAT pass
+    // (attack-window)", item 1. DMG-CPU B sheet 21: the mode-0 source
+    // (`TARU` from `WODU`: the pixel counter at 167, `XUGU` / `XANO`, and no
+    // object matched there, `XENA`) and FF41's mode (`XYMU`, reset through
+    // `VOGA`, which takes `WODU`) have no window input. A window moves them
+    // only through the pixel counter: its first tile fetch stalls the counter
+    // 6 dots (Pan Docs `Rendering.md`, "Mode 3 length"), and an LCDC.5 clear
+    // after that tile loaded gives none back. So every line class keeps the
+    // bare line's relation: single speed, FF41 reads mode 0 a dot before the
+    // rise and the visible flip; CPU CGB double speed, FF41 with the rise and
+    // the flip a dot later (the tree's values, kept). The window line's rise:
+    // `window/m2int_wxA5_m0irq_{1,2}` [dmg08, cgb04c] (FF0F clear at dot 256,
+    // set at 260); its FF41 flip: `m2int_wxA5_m3stat_{1,2}` (mode 3, then mode
+    // 0, at the same two instants).
+    //
+    // The clears start their M-cycle after the window's first tile loaded,
+    // at every SCX: WX 07 (pixel 0) on 124, WX 50 / 57 (pixels 73 / 80) on
+    // 200. WX A5 (pixel 158) leaves no room for one before the line ends.
+    let lines = [
+        ("bare", 0x91, 0xA5, None, 254),
+        ("window", 0xB1, 0x07, None, 260),
+        ("window", 0xB1, 0x50, None, 260),
+        ("window", 0xB1, 0x57, None, 260),
+        ("window", 0xB1, 0xA5, None, 260),
+        ("cut window", 0xB1, 0x07, Some(124), 260),
+        ("cut window", 0xB1, 0x50, Some(200), 260),
+        ("cut window", 0xB1, 0x57, Some(200), 260),
+    ];
+    for (model, ds) in [(Model::Dmg, false), (Model::Cgb, false), (Model::Cgb, true)] {
+        // (read before the rise, flip after it)
+        let (read_lead, flip_lag) = if ds { (0, 1) } else { (1, 0) };
+        for scx in 0..8u8 {
+            for (class, lcdc, wx, clear_at, end) in lines {
+                let at = format!("{class} WX {wx:02X}, {model:?} ds={ds} SCX {scx}");
+                let rise = end + u16::from(scx);
+                let line = mode0_line(model, ds, lcdc, scx, wx, clear_at);
+                assert_eq!(line.rises, [rise], "rise, {at}");
+                assert_eq!(line.flip, rise + flip_lag, "visible flip, {at}");
+                assert_eq!(line.read, rise - read_lead, "FF41 mode 0, {at}");
+                let window = lcdc & LCDC_WIN_ENABLE != 0 && clear_at.is_none();
+                assert_eq!(line.window, window, "the clear ended the window, {at}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line() {
+    // docs/rederivation/ppu-window.md, "Reconciliation with the STAT pass
+    // (attack-window)", item 2. DMG-CPU B sheet 21: objects matched on the
+    // last position (`FEPO`, through `XENA`) hold `WODU` and the mode-0
+    // source down until their fetches end, and `WODU` also ends FF41's mode 3
+    // (`VOGA`, `XYMU`), so the source comes back up on the dot FF41 first
+    // reads mode 0. No window signal enters `FEPO`, `XENA` or `WODU`: on a
+    // window line, and on one whose window an LCDC.5 clear ended, the second
+    // edge keeps that dot, six later than the bare line's with the rise
+    // (`objects_on_the_last_position_hold_the_dmg_mode_0_source_down` pins
+    // the bare hold). The 11 dots of the two objects' fetches are the tree's
+    // (oracle only: no row reads a two-object line; ten objects,
+    // `sprites/10spritesPrLine_10xposA7_m3stat_{1,2}` [dmg08], bracket FF41's
+    // flip to one M-cycle: mode 3 read at `.text@1041`, mode 0 at `@1042`).
+    for (class, lcdc, wx, clear_at, rise) in [
+        ("bare", 0x93, 0xA5, None, 254),
+        ("window from pixel 80", 0xB3, 0x57, None, 260),
+        (
+            "window from pixel 80, cut on 200",
+            0xB3,
+            0x57,
+            Some(200),
+            260,
+        ),
+        (
+            "window from pixel 8, cut on 124",
+            0xB3,
+            0x0F,
+            Some(124),
+            260,
+        ),
+    ] {
+        let line = mode0_line(Model::Dmg, false, lcdc, 0, wx, clear_at);
+        assert_eq!(line.rises, [rise, rise + 11], "{class}");
+        assert_eq!(
+            line.read,
+            rise + 11,
+            "{class}: the hold ends on FF41's flip"
+        );
+    }
 }
 
 #[test]

@@ -72,8 +72,8 @@ impl Ppu {
         }
     }
 
-    /// The comparator's result as the LCD goes off; `Ppu::write_lcdc` asks
-    /// before it resets the scan position.
+    /// The FF41 LYC flag with the LCD on: what a save state older than v36
+    /// gives the LYC register ([`Self::stat_state_from_older`]).
     pub(super) fn derived_lcd_off_match(&self) -> bool {
         self.derived_lyc_flag()
     }

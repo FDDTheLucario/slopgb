@@ -46,8 +46,9 @@ pub(super) struct Pulse {
     /// 2 MHz cycles since the last tick, saturating: the tick's reload
     /// stays open to period writes while the tick flip-flop is set.
     pub(super) since_tick: u8,
-    /// The last tick raised the output latch.
-    pub(super) rose: bool,
+    /// 2 MHz cycles since a tick last raised the output latch, saturating.
+    /// Real time: a trigger does not touch it (CPU CGB C's PCM12 lag).
+    pub(super) since_rise: u8,
     /// The period the counter last loaded at a tick.
     pub(super) loaded: u16,
 }
@@ -66,7 +67,7 @@ impl Pulse {
             position: 0,
             high: false,
             since_tick: u8::MAX,
-            rose: false,
+            since_rise: u8::MAX,
             loaded: 0,
         }
     }
@@ -78,6 +79,7 @@ impl Pulse {
 
     /// One 2 MHz cycle of the period counter. Returns whether it ticked.
     pub(super) fn cycle(&mut self) -> bool {
+        self.since_rise = self.since_rise.saturating_add(1);
         if self.countdown == 0 || !self.on {
             return false;
         }
@@ -106,7 +108,9 @@ impl Pulse {
     fn step_position(&mut self) {
         self.position = (self.position + 1) & 7;
         let high = self.duty_bit(self.position);
-        self.rose = high && !self.high;
+        if high && !self.high {
+            self.since_rise = 0;
+        }
         self.high = high;
     }
 
@@ -143,11 +147,28 @@ impl Pulse {
     }
 
     /// The value CPU CGB C's PCM12 reads: a rising tick reads 0 in its own
-    /// 2 MHz cycle and the next (same-suite
-    /// `channel_1_freq_change_timing-cgb0BC`, the SameSuite README's PCM
-    /// glitch; Derived instants "The frequency-high write race").
+    /// 2 MHz cycle and the next, so a read whose machine cycle ends less
+    /// than 4 dots after the tick's edge reads 0; a fall shows at once
+    /// (same-suite `channel_1_freq_change_timing-cgb0BC`, single-speed row:
+    /// a read in the rising tick's machine cycle reads 0; the SameSuite
+    /// README's PCM glitch; docs/rederivation/apu.md §Analysis: task 3, item
+    /// 5, and P5).
+    ///
+    /// The 4 dots are real time from the edge: an NRx4 trigger of the
+    /// running channel inside them does not end them, as a trigger changes
+    /// neither the duty position nor the output latch the read sees (Pan
+    /// Docs `Audio_details.md` "Pulse channels (CH1, CH2)": the duty step
+    /// counter is reset only by turning the APU off; `Audio.md`
+    /// "Triggering", the pulse channels' footnote). It shows only in double
+    /// speed, where the machine cycle after a trigger written in the rise's
+    /// cycle still ends inside the 4 dots and reads 0. Oracle only: gambatte
+    /// `speedchange{,2,3,5}*_ch1*duty0_pos6_to_pos7_timing*_2_cgb04c` retrigger
+    /// there but judge by audio; a `channel_1_freq_change_timing-cgb0BC`-style
+    /// kernel run in double speed on a CPU CGB C whose second NR14 write
+    /// triggers (`$87`), at each machine cycle around the rise, with PCM12
+    /// read in the next machine cycle, would settle it.
     pub(super) fn pcm_hiding_rise(&self) -> u8 {
-        if self.rose && self.since_tick <= 1 {
+        if self.since_rise <= 1 {
             0
         } else {
             self.digital()
@@ -223,6 +244,7 @@ impl Pulse {
         self.position = 0;
         self.high = false;
         self.since_tick = u8::MAX;
+        self.since_rise = u8::MAX;
         self.loaded = 0;
     }
 }

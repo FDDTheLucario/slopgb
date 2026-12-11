@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Richard Moch
 
 //! The fine-scroll comparator, the map read's register samples before the
-//! first pixel, the DMG LCDC.1 abort's landing dots and the WX 166 interrupt
-//! latch (`render/pipeline.rs`).
+//! first pixel and the DMG LCDC.1 abort's landing dots
+//! (`render/pipeline.rs`).
 
 use super::*;
 
@@ -246,20 +246,4 @@ fn dmg_obj_clear_landing_on_the_trigger_dot_stops_the_fetch_a_dot_in() {
         "a clear after the fetch"
     );
     assert_eq!(obj_clear_end(Model::Dmg, 102), full - 5, "paid one of six");
-}
-
-/// The WX 166 interrupt latch rises only once the pixel position has reached
-/// the line's last (`lx` 159): a DMG line whose window the previous line's
-/// WX 166 match started at the left edge keeps the line's own interrupt.
-#[test]
-fn wx166_latch_waits_for_the_last_pixel_position() {
-    let mut p = dmg_on(0x91);
-    run_to(&mut p, 3, 120);
-    p.irq_done = false;
-    p.render.lx = 40;
-    p.wx166_irq_latch();
-    assert!(!p.irq_done, "mid-line: not yet");
-    p.render.lx = 159;
-    p.wx166_irq_latch();
-    assert!(p.irq_done, "on the last position");
 }

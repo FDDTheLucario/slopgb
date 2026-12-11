@@ -10,7 +10,7 @@ Paths are under `crates/slopgb-core/src/ppu/`. Lands with or after
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is on branch `rederive-debias/ppu-window` and not merged yet. The module audit's comment and citation follow-ups are open.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass (f9750bd1, from `rederive-debias/ppu-window`) is landed on `rederive` as 524f0bf5 (2026-12-11, B4), on top of the STAT de-bias: D2 stands there (the D2 paragraph below); the golden moves three `[Cgb]` lines, `ppu_win_vs_wx` and `m3_lcdc_win_en_change_multiple_wx` (D6) and `ppu_wx_early` (D3), `win_without_bg` having moved to the same hash with the STAT engine's task 5; D2's `oracle_window` cases are the window-line rise's, now an exact list (`RISE_EXEMPT`, B5: 83 cases, each with its count of rise steps; see "Oracle exemptions on the STAT engine (B4.3)") (`window_rise`), so the D6 cases alone are exempt (`WINDOW_D6_EXEMPT`), and `WINDOW_D6_EXEMPT`, `FUZZ_DECISION_EXEMPT` (D4) and the D4 instants of `STAT_FUZZ_WINDOW_EXEMPT` each carry a signature check ("Oracle exemptions on the STAT engine" below). The module audit's comment and citation follow-ups are open.
 
 ## What is ported today
 
@@ -324,6 +324,13 @@ the WY cadence (line-start-timeline.md D5, its render-register table, and
 | The four netlist-against-oracle cases of Analysis: task 2 | the captures named there |
 | Objects on a window start or a carried-request line (`late_disable_spx10_wx0f_{1,2}`, `m2int_wxA6_spxA7_*`): the object cost belongs to [ppu-pipeline](ppu-pipeline.md) | that plan's object rules; the 16 rows are listed `not modelled` in the TSV |
 
+Status after the ROM-source analysis ([De-bias](#de-bias-rom-source-analysis)):
+the first row follows the CGB call-off rule (D6), the second is pinned by
+`m3_wx_4_change_sprites` [Cgb] and `cgb-acid2` (D7), the third by age
+`stat-mode-window` (D11, CGB mode itself not mutated), the fourth is the
+netlist's with no row (D12); of the fifth, D14-D16; the sixth stays the
+pipeline's.
+
 ### Row families
 
 | Family | Predicted | Not predicted |
@@ -627,7 +634,7 @@ ported today" table.
 |---|---|
 | Per-dot WX compare, the prefill match | subsumed: the comparator on H, sampled per pixel-clock edge |
 | WX = 166 three-field carry and its row bookkeeping | subsumed: the held request and the per-episode counter (DMG); the CGB end-of-line start stays a row-fitted rule |
-| Line counter starting at `0xFF`, incremented at activation | the netlist's form is the step on each episode's end. The oracle agrees with it on every picture and on clears inside mode 3, and not on clears outside mode 3 (above): to keep the gate the implementation counts as the oracle does there, marked oracle only |
+| Line counter starting at `0xFF`, incremented at activation | the netlist's form is the step on each episode's end. The oracle agrees with it on every picture and on clears inside mode 3, and not on clears outside mode 3 (above); the implementation counts as the netlist there (De-bias D16) |
 | WY latch, activation gate, CGB's unlagged LCDC.5 | subsumed: REJO; C7 as the CGB request term |
 | "A match that failed only on WY stays live"; "a WX ≤ 7 activation lags by the locked fine scroll" | subsumed: the sampled request needs no deadline; the lag is WX = 0's discard, and only WX = 0's |
 | The discard carried into a WX ≤ 7 window | subsumed for WX = 0 (the restarted discard); no term for WX 1..7 |
@@ -718,10 +725,10 @@ its code):
 | VBlank row clear vs line 0 (oracle-only item 1) | the clear reaches past line 0's line start | `on_screen/wxA6_wy00` [dmg08]: row 0 on line 0 |
 | First pixel sample at dot 86/87 (C11) | at the walk start, `pos_dot` 5 | WX = 0 grid (`obj_alignment_follows_a_left_edge_window_grid`); `wxA6_late_we_reenable_3` still passes |
 | Restart stalls the pipeline | the pipe empties and the other counters run on (`pos_dot = mode3_dot`, a prefill object fetched during the restart) | oracle v36 states; probe grid WX 0-7 x object X 0-7 |
-| CGB compares WX at the match (C1) | only for a match before the first output pixel (WX 0-7) at single speed; WX 8-166 use the DMG's instant | `late_wx*` rows; oracle probes (WX 26/27/30, oracle only above 7) |
+| CGB compares WX at the match (C1) | at single speed, for every WX (was WX 0-7 only: De-bias D3) | `late_wx*` rows |
 | WX = 0 (C5) | the start comes on the dot its request rises (the walk's second dot, or the dot the latch is seen); window pixel `7 + SCX&7 + (SCX&7 > 0)` at x 0, object alignment on window pixel 7's grid | mealybug `m3_window_timing_wx_0` photographs; gbmicrotest `win0_scx3_*` picture (oracle compared); `late_scx_late_wy_FFto4_ly4_wx00_*` |
-| Tile-load hold DMG only | DMG, and a CGB match inside a drawing window | mealybug `m3_wx_{4,5}_change` [Cgb] (oracle); `cgb-acid2` excludes the LCDC.5-clear case on CGB |
-| (none) flip lead on a window line | 1; 0 once a clear ended a window on or after its first tile load, for the rest of the line | oracle probes (clears landing T+1..T+5, re-enable) |
+| Tile-load hold DMG only | both models; a CGB's request carries LCDC.5, so it holds only inside a drawing window (De-bias D7, D13) | mealybug `m3_wx_4_change_sprites` [Cgb]; `cgb-acid2` |
+| (none) flip lead on a window line | the bare line's (was one dot shorter, two after a clear past the first load: De-bias D2) | sheet 21 |
 | CGB WY lag on the compare only | FF4A itself takes a CGB write after the lag | oracle (debugger snapshot at the write's M-cycle end) |
 
 `window_y_latched` (the SCX commit debt of `stage_write_dots`) answers the
@@ -1091,3 +1098,382 @@ the start), `stat_seed1` on the CGB family at 76 966 (finding 6, objects
 after a WX rewrite inside the drawing window) and `stat_seed7` on the CGB
 family at 143 736 (finding 6, the LCDC.5-clear case: the object charge after
 a clear inside the drawing window, line 138, double speed, WX 1).
+
+### De-bias: ROM-source analysis
+
+Implementation role, 2026-12-08. Every behaviour still marked oracle only
+(the oracle-only tables, "Netlist against the oracle", "Findings", the
+implementation-status overrides, code comments) was mutated in a scratch
+copy of this tree and the gbtr census run against this tree's own (7202
+`pass` rows plus the harness's two `demo` self-test fails); the rows that
+moved were read in their sources. The scratch patches were generated by a
+script not kept in the tree; each mutation is named in the table. The
+census of the mutations D4, D5, D8, D10-D12 ran as one combined patch, its
+three age rows then assigned to D11 by an age-only run of each; D2, D3, D1
+ran with every suite, the others without golden, blargg, power-on and
+smallsuites (no window).
+
+| # | Item | Mutation | Census rows that move | Verdict | Change |
+|---|---|---|---|---|---|
+| D1 | CGB FF4A reads the old WY until the write reaches the compare | FF4A reads the written value at once | none; golden none | undecided | none |
+| D2 | Mode-0 flip lead on a window line one dot shorter, two after a clear past the first load | no window term | none; golden `win_without_bg` [Cgb] | artefact | **made**: no window term |
+| D3 | CGB single speed: WX 0-7 sampled at the match, WX 8-166 a dot later | every WX at the match | none; golden `ppu_wx_early` [Cgb] | artefact | **made** |
+| D4 | WX = 0: objects aligned on window pixel 7's grid under any fine scroll | on the grid of the pixel at x 0 | none (fuzz `io_seed7` [DMG family] moves) | artefact | **made** |
+| D5 | BG column after a mid-line window end: `+ 1` DMG, `+ 0` CGB | the two swapped | none | hardware structure (the pipeline's read instants) | none; comment |
+| D6 | CGB clear calling off a start past the first output pixel: `+ 2` on the restart's third dot | `min(L - T, 6)` as for a start before it | none; golden `ppu_win_vs_wx`, `m3_lcdc_win_en_change_multiple_wx` [Cgb] | artefact | **made** |
+| D7 | CGB tile-load hold only inside a drawing window | never; always | never: `m3_wx_4_change_sprites` [Cgb]; always: `cgb-acid2` [Cgb] | hardware | restated as the CGB request's LCDC.5 term (D13) |
+| D8 | A prefill object fetched during the window restart | deferred to the restart's end | none | undecided | none; comment |
+| D9 | First pixel-clock sample at pipeline dot 5 | 4; 6 | 4: age `stat-mode-window` (7), mealybug `m3_window_timing{,_wx_0}` (4); 6: 60 gambatte rows | hardware | none; brackets cited |
+| D10 | Row counter stepped as window mode rises | stepped as it falls, the fetch under way keeping its row | none | equivalent | none |
+| D11 | LCDC.0 is not an input of the window machine | LCDC.0 clear stops a start (DMG, CGB in DMG mode) | age `stat-mode-window-dmgC` [Dmg], `-ncmBCE` [Cgb, CgbE] | hardware | none |
+| D12 | LCD off resets every window element | row counter, WY latch and request survive | none | hardware (netlist), unpinned | none |
+| D13 | CGB: an LCDC.5 set landing during an object fetch after the match starts the window (neither the oracle nor C7) | LCDC.5 taken into the request with the match | none | artefact | **made** |
+| D14 | DMG: a match with LCDC.5 clear on a tile's last pixel swallows an object at the next pixel (no fetch, no cost; "Netlist against the oracle" rows 1 and 4) | no hold where an object is due | none | artefact, mechanism not derived | none |
+| D15 | DMG: an LCDC.5 set inside a carried line's first fetch costs nothing ("Netlist against the oracle" row 2) | not run | | undecided | none |
+| D16 | DMG row counter on clears outside mode 3 ("Netlist against the oracle" row 3) | none needed: this tree already counts as the netlist | | netlist, unpinned | none; claim corrected |
+
+Golden: the four CGB lines above move and nothing else against the branch's
+base (recaptured; none of the four ROMs ships a CGB reference). On `rederive`
+three move: `win_without_bg` [Cgb] already holds the branch's hash (the STAT
+engine's task 5). Oracle: D2's cases (`m2int_wxA5_m0irq_{1,2}` and mealybug
+`win_without_bg`, every model) are the window-line rise's on `rederive`
+(`window_rise`), not in this plan's lists. D6 (`late_disable_late_scx00_wx{0f,10}_ds_1`
+[CGB family]) is `WINDOW_D6_EXEMPT`, `oracle_fuzz`'s D4 case (`io_seed7` [DMG
+family]) `FUZZ_DECISION_EXEMPT`, and `oracle_stat_fuzz`'s D4 instants are in
+`STAT_FUZZ_WINDOW_EXEMPT`, all in `tests/oracle/` (the branch's own were in
+`tests/oracle.rs`; "Oracle exemptions on the STAT engine" below has the
+counts). Every other case of `oracle_window`, `oracle_corpus`, `oracle_fuzz`
+and `oracle_save_state` matches but the DMG0's (its boot tile, above).
+
+**D1, CGB FF4A readback.** Rows: none read FF4A inside the lag. The oracle-matching code
+held one WY register that a CGB write reaches late; the compare's lag is
+pinned (`late_wy_*` [cgb04c], C2-C4), the read's is not. On the DMG the
+comparator takes FF4A_D0-7 straight from the register (sheet 27, NOJO..NEVU),
+so one register serves the read and the compare; kept as one register.
+Settles it: a CGB read of FF4A within three dots of a WY write.
+
+**D2, the mode-0 flip lead.** Rows: none move; the window-line interrupt
+rows bracket it only to four dots (`m2int_wxA5_m0irq_{1,2}`: IF clear at
+`p` 258, set at 262). The oracle's lead was one dot shorter on any window
+line and two after a clear past the first tile load; FF41 (`m3_over`) does
+not use the lead, so the interrupt trailed FF41's mode 0 by one more dot on
+window lines than on bare ones. Sheet 21: the mode-0 interrupt is INT_HBL
+(TARU) from WODU = `H == 167` (XUGU) and not FEPO, and FF41's mode from XYMU,
+reset through VOGA from the same WODU; no window signal enters either, and
+Pan Docs ("Rendering", mode 3 length) charges the window 6 dots. Change: the
+lead has no window term (the lead cut and its flag gone, the flag's
+save-state slot kept as a constant); `window_costs_6_dots` now 254 + 6 with
+and without a clear past the load, and nine other tests' window-line flips
+one or two dots earlier. `win_without_bg` (LCDC `$F2`: window without BG; it times
+HBlank from the mode-0 interrupt to the mode-2 one on a windowed and an
+unwindowed line and prints both) has no reference. On `rederive` the rise
+already had no window term (task 5 of [stat-irq](stat-irq.md)), so D2 there
+moves the visible flip only: the rise and the flip fall on `254 + s` on a
+bare line and on `260 + s` on a window line and on one whose window an
+LCDC.5 clear ended after its first tile, both models (double speed: the
+flip a dot after the rise on every line class). With the STAT de-bias's DMG
+object hold (its item 4, which ends on the visible flip), D2 moves that
+hold's end on a window line with objects on X = 167 to the dot FF41 first
+reads mode 0, as on a bare line: WX `57` 272 to 271, WX `A5` 276 to 275, a
+window cut after its first tile 273 to 271 (line 5, SCX 0). No census row
+and no golden line moves with it.
+
+**D3, the CGB WX sample instant.** Rows: `late_wx_wx03_{1,2}`,
+`late_wx_scx{2,3,5}_*` (WX 3 and 7) pin the CGB single-speed match-dot
+instant; `late_wx_wx0f_{1,2}` and `late_wx_ff_0f_{1,2}` (WX 15: writes at `p`
+102 / 106, the match at 104) bracket WX 15 four dots apart and accept either
+instant. The oracle-matching code split at `H < 8`; nothing in the rows or sheet 27 (one
+comparator PUKY/NOGY into PYCO) depends on WX. Change: the CGB single-speed
+request reads WX at the match for every WX (test
+`a_wx_write_reaches_the_match_at_one_offset_for_every_wx`: the WX 15 cut-off
+eight dots after WX 7's on both models; it was nine on the CGB). Golden
+`ppu_wx_early` (gbmicrotest, WX 30 → 200 → 30 every line, no expected value).
+
+**D4, the WX = 0 object grid.** Rows: none (gambatte
+`sprites/space/10spritesPrLine_wx0_*` have SCX 0, where both grids agree).
+The oracle-matching code aligned objects on window pixel 7 whatever the fine scroll; the
+window's pixel at x 0 is `8 + SCX & 7` under a fine scroll (mealybug
+`m3_window_timing_wx_0`, palette edges 11, 9, 8, ... 3 for SCX & 7 = 0..7 in
+the DMG-blob and CPU CGB D images, one more on CPU CGB C). Pan Docs "OBJ
+penalty algorithm" step 1 measures from "the tile (background or window)
+that The Pixel is within". Change: the grid is the pixel at x 0 (test
+`a_wx0_window_aligns_objects_on_its_own_tiles`: OAM X 17 waits five dots
+less under SCX 4 than under SCX 0; it waited the same). The v1-v40 state
+conversion uses the same grid.
+
+**D5, the BG column after a window end.** Rows: none move with the DMG and
+CGB lags swapped. The lag is the pipeline's own per-model tile-number read
+instant (`bg_map_col`: the DMG forms the BG address on the read's dot, a CGB
+on the step's first dot; the BG adder H + SCX, sheet 26), which the
+pipeline's rows pin for every BG fetch (`scx_during_m3`). Kept; the comment
+says so instead of "oracle only".
+
+**D6, the CGB call-off.** Rows: `late_disable_early_scx03_wx0f_1` (+0),
+`late_disable_early_scx03_wx12_2` (at least +1), `late_disable_late_scx03_wx12_2`
+(at least +5), `late_disable_scx2_1` (at most +5) [cgb04c]: STAT read at
+`p` 258 / 262 after a clear sampled in mode 3 (C9). The oracle-matching code called a start
+before the first output pixel off where the clear landed and a later one on
+the restart's third dot at +2 (+6 from `T + 5`), a split the rows do not
+make: on the 4-dot grid +2 and `L - T` read the same. The specification's
+CGB element ("the restart ends when window mode ends") is one rule. Change:
+every running CGB restart is called off where the clear lands
+(the third-dot rule gone, the start's mode-3 dot's save-state slot kept as
+a constant; test `a_cgb_clear_calls_the_restart_off_where_it_lands_for_every_wx`:
+WX 15 now 0, 0, 0, 0, +1 .. +5, +6 as WX 7, was +2 four times). The pixels
+of a clear at `T + 5` (oracle-only table, first row) follow: the BG resumes.
+Golden: `ppu_win_vs_wx` (gbmicrotest, WX = line, LCDC.5 off and on every
+line, no expected value), `m3_lcdc_win_en_change_multiple_wx` [Cgb] (no
+bundled CGB reference; already moved by the decision above).
+
+**D7 and D13, the CGB request and LCDC.5.** Rows: no hold at all fails
+`m3_wx_4_change_sprites` [Cgb] (WX 4, then WX = LY at M-cycle 14 and 80 at
+38 of a mode-2 handler; the CGB C and D references, drawn by the author's
+emulator, show one dark pixel at `x = LY - 7` on the lines `LY & 7 = 4`,
+the colour-0 pixel an OBJ-priority object shows through; the CPU CGB C and D
+photographs show the dots); a hold on every match fails
+`cgb-acid2` [Cgb] (its footer lines keep WX on screen with LCDC.5 cleared;
+reference photographed on a CGB). The oracle-matching code's predicate "hold if the window
+is drawing or on the DMG" is what a request carrying LCDC.5 gives: a match
+with LCDC.5 on and no window starts it, one with LCDC.5 off holds nothing,
+one inside a drawing window holds. Separately the oracle-matching code read LCDC.5 for the
+CGB start after an object fetch that followed the match, so a set landing
+during that fetch still started the window (probe: WX 15, object X 16, sets
+at `p` 106 and 110), which neither the oracle nor C7 (a CGB set must land by
+the match: `late_reenable_1`, `late_reenable_scx3_2`) does. Change: the CGB
+request takes LCDC.5 with the match (`Sample::latch`, no stream change) and
+the hold is one predicate for both models (test
+`a_cgb_late_set_during_an_object_fetch_starts_no_window`). Census and
+golden unchanged.
+
+**D8, a prefill object during the restart.** Rows: none move when the
+object waits for the restart's end. Oracle only (its v36 states); kept.
+Settles it: a STAT row or photograph with an object at OAM X 0-7 over a
+WX 0-7 window.
+
+**D9, the first pixel-clock sample.** Rows: at 4, age `stat-mode-window`
+(LCDC `$A0`, WY 8, WX 0-9 and 162-167, SCX = LY set by the mode-2 handler,
+STAT read 50 + k NOPs into the handler with k stepping every eight lines;
+verified on DMG-CPU C and on CGB B, C, E in both modes and double speed) and
+mealybug `m3_window_timing{,_wx_0}`; at 6, 60 gambatte rows, among them
+`on_screen/wxA6_*` on both models, `m2int_wxA6_*`, `late_reenable_2`,
+`late_wx_ds_2` and `sprites/space/10spritesPrLine_wx*_m3stat_ds_2`. Pinned both sides, so the
+implementation-status override of C11 is the rows' value, not the oracle's.
+
+**D10, rise or fall.** Rows: none. Stepping as the latch falls (the netlist,
+WAZY) from 0 and as it rises from -1 give every episode the same row; they
+differ only for a fetch under way when the latch falls, which the CGB
+picture (`on_screen/wx17_weoff_wxA5_weon` [cgb04c] line 103) pins to the
+episode's row and which the DMG never shows (its fetch turns BG at the
+clear). Equivalent; kept.
+
+**D11, LCDC.0.** Rows: age `stat-mode-window` writes LCDC `$A0` once and
+never again: BG off, window on, for the whole test, and expects mode 3 to
+last the window's length on DMG-CPU C and on CGB B, C, E in non-CGB mode
+(`-ncmBCE`). A start gated by LCDC.0 fails both. Sheet 27 has no FF40_D0
+input. Hardware: the oracle-only rows "LCDC.0 on the CGB window machine"
+and "LCDC.0 clear with the DMG window active" are closed (CGB mode, where
+LCDC.0 is priority, was not mutated).
+
+**D12, LCD off.** Rows: none. Every window element has the video reset on
+its clear input (sheet 27: PYCO, NUNU, NOPA, SARY, RYDY on RESET_VIDEO;
+PYNU and the column counter through XOFO; REJO and the row counter through
+REPU/SYNY), which the code follows. Unpinned; kept.
+
+**D14, an object on the pixel after a held match** (DMG). Rows: none move
+when the hold gives way to the object (gambatte `late_disable_spx10_wx0f_{1,2}`:
+object X 16, WX 15, LCDC `$97` written 12 / 13 NOPs into the mode-2 handler,
+STAT read at a fixed cycle, `out0` / `out3`: both orders read the same). The
+oracle-matching code's hold consumes the dot before the object trigger, so the object at
+`x = WX - 7 + 1` is never fetched: a line with it is bare length (probe:
+X 15, 16, 17, 24 cost 5, 0, 9, 10 dots on the DMG and 5, 10, 9, 10 on the
+CGB). On sheet 27 the hold only inhibits the BG tile load (PANY into RYFA);
+the object matchers do not see it, so the object should be fetched (and the
+late set during its fetch, "Netlist against the oracle" row 1, then starts
+the window). Not changed: the order of the inhibited load, the object fetch
+and the colour-0 pixel on that edge is not derived here. Settles it: a DMG
+photograph or STAT row with WX 15, LCDC.5 clear and an object at OAM X 16.
+
+**D15, a set inside a carried line's first fetch** (DMG). Not mutated in
+this session; the probe (`wxA6-row-count`, clear 54 / set 86) reads bare
+length here as in the oracle, the netlist four dots more. No gbtr row has
+the set there. Settles it: `wxA6_late_we_reenable_3` at SCX 3 with STAT read
+at 258 / 262.
+
+**D16, the row counter on clears outside mode 3.** The `wxA6-row-count`
+probes run on this tree (task 2's script against this tree's `obs_trace`)
+read row 3 where the oracle reads 2 for a clear at 54 / set at 90, 150 or
+302, and at 270 / 302 and 302 / 338: the netlist's count. "Ported arms
+against the derived mechanism" said the implementation counts as the
+oracle; it does not, and no gbtr or oracle-corpus case sees the difference.
+
+**Findings 1 and 5** belong to the decided groups (B-E) and are not
+reopened.
+
+**Checks** (2026-12-08, this tree, default profile, `SLOPGB_REQUIRE_ROMS=1`):
+`cargo test -p slopgb-core --no-fail-fast` passes but for the two tests this
+sandbox breaks (`doc_symbols`: a read-denied doc; `provenance_allowlist_is_exact`:
+the session's `.claude/settings.local.json` and the read-denied
+`floor-history.md`), with lib 1185, mooneye 94, gbtr 232 of 232 after the
+golden recapture; the gbtr census (gambatte matrix and the rest run apart,
+concatenated) is identical to this tree's before the change, 7204 lines;
+`golden_fingerprint` differs from before in the four CGB lines above only.
+`oracle_window` (run per path filter), `oracle_fuzz`, `oracle_corpus` and
+`oracle_save_state` against `~/.cache/slopgb-oracle/obs_trace`: no case
+differs but the DMG0's and the exempt ones. `cargo test -p slopgb --bins`
+passes (empty config home); fmt and clippy `-D warnings` (slopgb-core, all
+targets) clean. Not run: the seed sweep (G9).
+
+### Reconciliation with the STAT pass (attack-window)
+
+Specification for the `attack-window` session (behaviour only). D2 lands on
+top of the STAT de-bias; the visible mode-0 flip and the DMG object hold
+then take no window term. The emulator already behaves so; the session
+writes the two unit tests that pin it
+(`ppu/stat_engine_tests.rs`, stubbed `todo!("rederive: attack-window")`).
+
+Coordinates: `s` = SCX mod 8; "dot" is the line dot on which the PPU's
+tick sets the IF bit; "FF41 reads mode 0 from" is the first line dot after
+whose tick a FF41 read returns mode 0 (the read convention of
+`docs/hardware-state/line-start-timeline.md`); "the visible flip" is the
+dot the render marks mode 3 over (the flip the line's mode-0 bookkeeping
+records). Single speed unless stated.
+
+1. **No window term.** A window that starts on the line lengthens mode 3 by
+   the 6 dots of its first tile fetch and by nothing else (Pan Docs
+   `Rendering.md`, "Mode 3 length": the window's 6-dot penalty; mode 0 is
+   376 minus mode 3). An LCDC.5 clear that ends the window after its first
+   tile has loaded gives no dot back and costs none. The mode-0 interrupt's
+   rise and the visible flip keep the bare line's relation to the end of
+   the line on every line class:
+
+   | Line (nothing on X = 167) | Rise | Visible flip | FF41 mode 0 from |
+   |---|---|---|---|
+   | bare | `254 + s` | `254 + s` | `253 + s` |
+   | a window started (WX `07`, `50`, `57`, `A5`) | `260 + s` | `260 + s` | `259 + s` |
+   | the same, LCDC.5 cleared after the window's first tile loaded | `260 + s` | `260 + s` | `259 + s` |
+
+   Both models. CPU CGB double speed: on all three line classes the rise
+   is on the same dot as in single speed, FF41 reads mode 0 from that same
+   dot and the visible flip is one dot later (bare `254 + s`, `254 + s`,
+   `255 + s`; window and cut window `260 + s`, `260 + s`, `261 + s`), the
+   bare line's relation.
+
+   Why: DMG-CPU B sheet 21 (`~/.cache/slopgb-evidence/DMG-CPU-Inside/Schematics/21_VIDEO_CONTROL.png`):
+   the mode-0 source INT_HBL is `TARU` = `WODU` AND not vblank (`TOLU`);
+   `WODU` = `XANO` (NOT `XUGU`, the NAND of H0, H1, H2, H5, H7: the pixel
+   counter at 167) AND `XENA` (NOT `FEPO`, an object matched at the
+   counter). FF41's mode bits come from `XYMU` (through `SADU`, `XATY`),
+   which `VOGA` resets one `CLK2` edge after it takes `WODU`. No window
+   signal enters `XUGU`, `XANO`, `XENA`, `WODU`, `TARU`, `VOGA`, `WEGO` or
+   `XYMU`: a window can move these only by moving the pixel counter. Rows:
+   gambatte `window/m2int_wxA5_m0irq_1` and `_2` [dmg08, cgb04c]
+   (sources in `~/.cache/slopgb-test-rom-src/gambatte/test/hwtests/window/`:
+   STAT = `08` written in a mode-2 handler, FF0F read by `ldff a, (0f)` at
+   `.text@1033` / `@1034`, one M-cycle apart, `out0` / `out2`) bracket the
+   rise to dots 257..260; `m2int_wxA5_m3stat_1` and `_2` (FF41 read by
+   `ldff a, (c)` at `@1036` / `@1037`, reaching the same two instants,
+   `out3` / `out0`) bracket FF41's flip to the same four dots.
+
+2. **The DMG object hold ends on the line's mode-0 read.** On the DMG,
+   objects matched on the last pixel position (OAM X = 167) hold the
+   mode-0 source down from the dot after the rise until their fetches end
+   (sheet 21: `FEPO` into `WODU`); the flag still sets on the rise's dot.
+   The source comes back up on the dot FF41 first reads mode 0, whatever
+   the line class: the window does not enter `FEPO`, `XENA` or `WODU`, so
+   the hold's end keeps the bare line's relation to FF41's flip. With two
+   objects on X = 167 on line 5, STAT = `08`, LCDC with objects on, SCX 0,
+   IF bit 1 sets twice on the line:
+
+   | Line | First (the rise) | Second (the hold ends) = FF41 mode 0 from |
+   |---|---|---|
+   | bare | 254 | 265 |
+   | window from pixel 80 (WX `57`) | 260 | 271 |
+   | the same, LCDC.5 cleared by a write whose M-cycle starts on dot 200 (after the first window tile) | 260 | 271 |
+   | window from pixel 8 (WX `0F`), LCDC.5 cleared by a write whose M-cycle starts on dot 124 | 260 | 271 |
+
+   A window line's hold that ended a dot after FF41's flip, or two after it
+   on a line whose window a clear ended, would be a window term in the
+   hold, which the die does not have. The CGB keeps the source up through
+   those fetches (one IF edge, on the rise): unchanged, not yours.
+
+**Pinned by** (`crates/slopgb-core/src/ppu/stat_engine_tests.rs`):
+
+- `a_window_moves_the_rise_and_the_flip_only_through_the_pipe_end`
+  (item 1): on line 5 under STAT = `08`, the dot the flag sets on, the
+  visible flip (`flip_dot`) and the first dot FF41 reads mode 0, on DMG,
+  CGB and CPU CGB double speed at SCX 0-7, for a bare line, window lines
+  (WX `07`, `50`, `57`, `A5`) and lines whose window an LCDC.5 clear ended
+  (WX `07` cleared by a write whose M-cycle starts on dot 124, WX `50` and
+  `57` on 200, driven through the bus's staged-write path), with the
+  fetcher checked off the window map at the end of each cut line. WX `A5`
+  leaves no room for a clear after its first tile.
+- `the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line` (item 2):
+  the DMG table above, as the two IF edges of line 5 and FF41's first
+  mode-0 dot. The 11 dots of the two objects' fetches are the tree's
+  (oracle only: no row reads a two-object line on X = 167).
+
+Both fail when the visible flip's lead takes a window term (one dot less on
+a window line, two once a clear ended it), the rise left without one: the
+flip reads 261 against 260 (window) and 262 (cut window), and the hold's
+second edge 272 and 273 against 271.
+
+### Oracle exemptions on the STAT engine (B4.3)
+
+The landing's oracle run (the STAT de-bias under the window de-bias, golden
+and census as above) differs from the oracle in 11 `oracle_stat_fuzz` cases
+beyond what `rederive` exempts, and nowhere else but the cases below. Each
+was dumped on both sides (`obs_trace --dump`) and mutated: with D4's grid
+put back to the oracle-matching code's (the pixel-7 grid whatever the fine
+scroll) all 11 match the oracle and the instant `stat_seed1` CGB family 76 966
+(finding 6, a WX 0 window rewritten to `$BB`) differs again, as the reference
+patch has it. All 11 are D4; none matches no item.
+
+| Case | First difference | Item |
+|---|---|---|
+| `stat_seed1` dmg0, dmg, mgb, sgb, sgb2 | frame 0, step ending 14 080 (line 7): our mode 0 and IF bit 1 ahead of the oracle's, so the HALT wake and the F register after it move | D4 |
+| `stat_seed1` cgb, cgbe, agb | from the state at 71 976, step ending 72 408 (line 3): STAT `8B` (mode 3) here against `88` (mode 0) | D4 |
+| `stat_seed3` cgb, cgbe, agb | frame 4, step ending 316 282 (line 112): the CPU state after the step (`S` line) differs | D4 |
+
+At every one of these instants our step is on a line with a started window,
+WX 0 and SCX & 7 = 2 (SCX `$22` in seed 1, `$02` in seed 3). The exempt
+lists, with what each accepts:
+
+| List | Entries | Signature (fails when it does not hold, and when the case stops differing) |
+|---|---|---|
+| `WINDOW_DECISION_EXEMPT` (groups B-E) | 46 cases | per entry, through `exempt_case`: `ours_mode3` (B and C: `late_disable_{ds_1,scx2_1,scx3_1,scx5_ds_1}` [CGB family], `late_disable_scx5_0` [DMG family]), `ours_mode0` (D `late_scx_late_disable_{1,2}`, `m3_wx_4_change_sprites` on every model, `multiple_wx` [DMG family]), `ours_mode3_picture` (`multiple_wx` and `m3_wx_6_change` [CGB family]); the shapes below |
+| `RISE_EXEMPT` (the window-line rise, D2 and `stat-irq.md` G8; B5) | 83 cases: `m2int_wxA5_m0irq_{1,2}` x 8 models (1 rise step each), `win_without_bg` x 8 (2), `m0enable/enable_wxA6_2x_spxA7_ds_1` x 3 CGB models (1), and `oracle_stat_fuzz` 56 of the 64 (seed, model) cases (seed 0: 3 models, seed 7: 5, seeds 1-6: all 8; 1 to 4 395) | `window_rise`'s record signature, and the count of distinct exempt rise steps a case passes over (`rise_exempt_exact`) equals the listed one: a case that stops differing, starts, or moves a rise fails; an unlisted case that passes over a rise fails (not checked when `SLOPGB_STAT_FUZZ_FROM` starts mid-run) |
+| `WINDOW_D6_EXEMPT` (D6) | 2 ROMs x 3 models = 6 cases | `ours_mode3` |
+| `FUZZ_DECISION_EXEMPT` (D4) | `io_seed7` x 5 DMG models = 5 cases | `d4_signature`: the same record kinds, the flip either way round (39 lines at the first differing frame on the DMG, 36 `M` and 3 `F`) |
+| `STAT_FUZZ_WINDOW_EXEMPT`, findings 4 and 6 | 3 instants (2 DMG, 1 CGB) = 13 cases | `mode_end_moved` of the first differing pair, and the line: no started window (finding 4: 600 312 `M` STAT `F3`/`F0`, line 60; 436 816 an `S` line, line 75), a started window (finding 6: 143 736 `M` STAT `D3`/`D0`, line 138, WX 1) |
+| `STAT_FUZZ_WINDOW_EXEMPT`, D4 | 32 instants (13 DMG, 19 CGB) = 122 case-instants, 11 of them the cases above | `wx0_grid` (our step covering the instant is on a line with a started window, WX 0 and SCX & 7 other than 0: the two grids agree at 0) and `mode_end_moved` |
+
+The shapes. `mode_flip_only` takes every differing line of the first differing
+frame: an `M` record with the same access and value whose STAT alone differs,
+in bits 0-1 as mode 0 against mode 3, or an `F` line differing in `mc=` (and,
+for the picture shape, `fb=` and `lines=`). `ours_mode3` has mode 3 here and
+0 in the oracle (the line's mode 3 ends later here), `ours_mode0` the reverse.
+Measured at the first differing frame (an audit of 2026-12-11): B and C one or
+two such records; D one; `multiple_wx` [DMG family] 23 records of ours mode 0,
+`m3_wx_4_change_sprites` 128; `multiple_wx` [CGB family] 4 records and 21
+picture lines, `m3_wx_6_change` 29 and 19. The finding states the direction
+for B (3), C (4) and D (7); the others are measured only. `multiple_wx` [CGB
+family] is finding 3 and, since the de-bias, D6 too (its golden line moved with
+it; with D6 reverted the oracle difference is the same but for one frame's
+`mc=`). `mode_end_moved` is true for an `M` pair with the same access and value
+and every read equal but STAT bits 0-1 (equal or 0 against 3) and IF bit 1, one
+of them differing, or for two `S` lines whose step end differs (a dispatch or
+HALT wake that a moved IF bit shifted: the CPU registers after it are not
+checked, which is the most an `S` line can say).
+
+D6's direction. The clear of `late_disable_late_scx00_wx{0f,10}_ds_1` lands 3
+(WX `0F`) and 2 (WX `10`) mode-3 dots after a start past the first output
+pixel, the case the oracle-matching code called off on the restart's third
+dot; line 1 flips on 259 and 258 with D6 against 257 before it, so our STAT
+shows mode 3 where the oracle's shows 0. The direction belongs to these two
+ROMs because of where their clear lands: across the clear's position D6 is
+one dot shorter, equal, one and two dots longer, then one dot shorter.
+
+`stat_seed1` CGB 76 966 is no longer an instant: the WX 0 window it rewrote
+matches the oracle with D4. The signature functions have unit tests, and each
+list was bitten both ways in a scratch run (an entry removed, an instant that
+does not differ added, a signature made false, a direction flipped).

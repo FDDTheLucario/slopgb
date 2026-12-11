@@ -65,6 +65,7 @@ v39  340ab322   dmg cgb
 v40  3da35975   dmg cgb
 v41  e7716774   dmg cgb
 v42  49cb27ab   dmg cgb
+v43  90153e81   dmg cgb
 EOF
 )
 

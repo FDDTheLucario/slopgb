@@ -8,13 +8,20 @@
 //! both sides run again with that frame dumped, and the failure names the
 //! first differing step or M-cycle. Exempt, each on purpose and each failing
 //! once it stops differing: the mode-0 interrupt's rise on a line where the
-//! window started (`window_rise`); the 46 `oracle_window` cases of
-//! `WINDOW_DECISION_EXEMPT`; the four STAT fuzz instants of
-//! `STAT_FUZZ_WINDOW_EXEMPT` (two on the DMG family, two on the CGB family);
-//! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`); and
+//! window started (`window_rise`, each case's count of rise steps in
+//! `window::RISE_EXEMPT`: 27 ROM cases and 56 `oracle_stat_fuzz` cases); the 46 `oracle_window` cases of
+//! `WINDOW_DECISION_EXEMPT` and the 6 of `WINDOW_D6_EXEMPT`; the
+//! `oracle_fuzz` seed-7 DMG-family case (`FUZZ_DECISION_EXEMPT`); the 35 STAT
+//! fuzz instants of `STAT_FUZZ_WINDOW_EXEMPT` (15 on the DMG family, 20 on the
+//! CGB family);
+//! the loads right after an FF0F or FF41 write of two save-state tests
+//! (`write_commit::WRITE_COMMIT_LOADS`: 102 loads that differ in the owed run-ahead dot alone); the
+//! `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
-//! (`small_items::oam_bug_exempt`). The trace also reports FF56 on CPU CGB
-//! E as the oracle reads it (`trace::io_read`, a deleted revision split).
+//! (`small_items::oam_bug_exempt`); the `oracle_fuzz` seed-3 CGB-family
+//! case (`vram_dma_exempt`); and the 11 double-speed LYC ROMs of
+//! `oracle_stat_irq` on the CGB family (`lyc_cadence::LYC_CADENCE_EXEMPT`).
+//! The trace also reports FF56 on CPU CGB E as the oracle reads it (`trace::io_read`, a deleted revision split).
 //!
 //! The comparisons are ignored by default:
 //! `SLOPGB_ORACLE=<binary> cargo test -p slopgb-core --test oracle -- --ignored`.
@@ -35,6 +42,35 @@ mod small_items;
 
 #[path = "oracle/sgb_hle.rs"]
 mod sgb_hle;
+
+#[path = "oracle/write_commit.rs"]
+mod write_commit;
+
+#[path = "oracle/window.rs"]
+mod window;
+use window::*;
+
+#[path = "oracle/stat_fuzz.rs"]
+mod stat_fuzz;
+use stat_fuzz::*;
+
+#[path = "oracle/oam_dma.rs"]
+mod oam_dma;
+use oam_dma::*;
+
+#[path = "oracle/vram_dma.rs"]
+mod vram_dma;
+use vram_dma::*;
+
+#[path = "oracle/dmg0_tile.rs"]
+mod dmg0_tile;
+use dmg0_tile::*;
+
+#[path = "oracle/interrupts_halt_stop.rs"]
+mod interrupts_halt_stop;
+
+#[path = "oracle/lyc_cadence.rs"]
+mod lyc_cadence;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -121,9 +157,11 @@ fn oracle_oam_dma() {
 /// of their first two transfers load and trace on like the oracle.
 /// `SLOPGB_ORACLE_FILTER` narrows them as for [`oracle_oam_dma`].
 ///
-/// An instant right after a step that wrote FF0F or FF41 is skipped: such a
-/// write's commit can still be in flight there, and the save state does not
-/// carry it on either side.
+/// An instant right after a step whose FF0F or FF41 write owes the PPU a dot
+/// ([`Step::owes_commit_dot`]) is compared by `write_commit::write_commit_load`:
+/// the oracle's v36 state has no field for that dot, so the import may run a
+/// dot ahead, as often as `write_commit::WRITE_COMMIT_LOADS` lists for the
+/// case, and only so.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_oam_dma_save_state() {
@@ -145,18 +183,23 @@ fn oracle_oam_dma_save_state() {
     check_all(roms.iter(), |rom, model| {
         let steps = steps(rom, model)?;
         let writes = steps.iter().filter(|s| s.ff46).take(2);
+        let mut differing = 0;
         for write in writes {
             for m in [0u64, 1, 2, 3, 40, 159, 160, 161, 162] {
                 let at = write.end + 4 * m;
                 let Some(saved) = steps.iter().find(|s| s.end >= at) else {
                     continue;
                 };
-                if !saved.if_stat_write {
+                if saved.owes_commit_dot(rom, model) {
+                    let load =
+                        write_commit::write_commit_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
+                    differing += usize::from(load);
+                } else {
                     compare_after_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
                 }
             }
         }
-        Ok(())
+        write_commit::write_commit_exact(rom, model, differing)
     });
 }
 
@@ -229,7 +272,11 @@ fn oracle_stat_irq() {
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
     check_all(roms.iter(), |rom, model| {
-        compare_frames(rom, model, STAT_FRAMES)
+        if lyc_cadence::exempt(rom, model) {
+            exempt_case(rom, model, STAT_FRAMES, lyc_cadence::signature)
+        } else {
+            compare_frames(rom, model, STAT_FRAMES)
+        }
     });
 }
 
@@ -250,11 +297,13 @@ const STAT_FRAMES_AFTER_LOAD: u32 = 4;
 /// The STAT interrupt plan's save-state check: the oracle's states saved at
 /// instants after the first FF41 / FF45 writes of rows that time them load
 /// and trace on like the oracle. An instant right after a write the
-/// interconnect commits with a one-dot borrow is skipped (see
-/// [`oracle_oam_dma_save_state`]): every FF0F write, and FF41 on a CGB in
-/// single speed. A double-speed CGB FF41 write is still on its way at the
+/// interconnect commits with a one-dot lead is compared as in
+/// [`oracle_oam_dma_save_state`] ([`Step::owes_commit_dot`]: every FF0F write,
+/// and FF41 on a CGB in single speed). A double-speed CGB FF41 write is still on its way at the
 /// step boundary after it, so those rows carry the engine's pending write
-/// across the save. `SLOPGB_ORACLE_FILTER` narrows the ROMs.
+/// across the save. A load [`lyc_cadence::departs`] lists must depart from
+/// the oracle as that exemption allows, and every other load must match.
+/// `SLOPGB_ORACLE_FILTER` narrows the ROMs.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_stat_irq_save_state() {
@@ -277,23 +326,28 @@ fn oracle_stat_irq_save_state() {
     .filter(|p| p.to_string_lossy().contains(&filter))
     .collect();
     check_all(roms.iter(), |rom, model| {
-        let ds = rom.to_string_lossy().contains("_ds_");
-        let cgb = !matches!(model, "dmg0" | "dmg" | "mgb" | "sgb" | "sgb2");
         let steps = steps(rom, model)?;
-        for write in steps.iter().filter(|s| s.stat).take(4) {
+        let mut differing = 0;
+        for (w, write) in steps.iter().filter(|s| s.stat).take(4).enumerate() {
             for m in [0u64, 1, 2, 3, 57, 114] {
                 let at = write.end + 4 * m;
                 let Some(saved) = steps.iter().find(|s| s.end >= at) else {
                     continue;
                 };
-                let ff41_borrow = saved.if_stat_write && cgb && !ds;
-                let ff0f = saved.if_stat_write && !saved.stat;
-                if !ff41_borrow && !ff0f {
+                if saved.owes_commit_dot(rom, model) {
+                    let load =
+                        write_commit::write_commit_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
+                    differing += usize::from(load);
+                    continue;
+                }
+                if lyc_cadence::departs(rom, model, w, m) {
+                    lyc_cadence::after_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
+                } else {
                     compare_after_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
                 }
             }
         }
-        Ok(())
+        write_commit::write_commit_exact(rom, model, differing)
     });
 }
 
@@ -415,75 +469,6 @@ const DMG_FAMILY: &[&str] = &["dmg0", "dmg", "mgb", "sgb", "sgb2"];
 /// The CGB-family models of [`trace::MODELS`].
 const CGB_FAMILY: &[&str] = &["cgb", "cgbe", "agb"];
 
-/// The `oracle_window` cases the 2026-12-08 decision exempts
-/// (docs/rederivation/ppu-window.md, "Decision (2026-12-08)"): there the
-/// window machine follows the netlist and Pan Docs where the oracle keeps an
-/// artefact of the ported machine ("Findings: oracle behaviour contrary to
-/// the netlist", the finding numbered on each line). Every one passes its
-/// gbtr row either way. An exempt case must still differ, so the list stays
-/// exact.
-const WINDOW_DECISION_EXEMPT: &[(&str, &[&str])] = &[
-    // B, finding 3: a CGB LCDC.5 clear inside a WX 1-7 restart.
-    (
-        "gambatte/window/late_disable_ds_1_cgb04c_out0.gbc",
-        CGB_FAMILY,
-    ),
-    (
-        "gambatte/window/late_disable_scx2_1_dmg08_out3_cgb04c_out0.gbc",
-        CGB_FAMILY,
-    ),
-    (
-        "gambatte/window/late_disable_scx3_1_dmg08_out3_cgb04c_out0.gbc",
-        CGB_FAMILY,
-    ),
-    (
-        "gambatte/window/late_disable_scx5_ds_1_cgb04c_out0.gbc",
-        CGB_FAMILY,
-    ),
-    // C, finding 4: a DMG LCDC.5 clear before the start on an armed line.
-    (
-        "gambatte/window/late_disable_scx5_0_dmg08_cgb04c_out0.gbc",
-        DMG_FAMILY,
-    ),
-    // D, finding 7: a late SCX write on a DMG window line.
-    (
-        "gambatte/window/late_scx_late_disable_1_dmg08_out3_cgb04c_out0.gbc",
-        DMG_FAMILY,
-    ),
-    (
-        "gambatte/window/late_scx_late_disable_2_dmg08_cgb04c_out3.gbc",
-        DMG_FAMILY,
-    ),
-    // E: the mealybug window ROMs. Finding 3 (CGB, lines 1-4 at SCX 0); the
-    // DMG lines 1-15 are the WX 1-15 family of findings 1-4, not separated.
-    (
-        "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
-        CGB_FAMILY,
-    ),
-    (
-        "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
-        DMG_FAMILY,
-    ),
-    // E, finding 6: objects after a WX rewrite inside the drawing window.
-    (
-        "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
-        DMG_FAMILY,
-    ),
-    (
-        "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
-        CGB_FAMILY,
-    ),
-    // E, finding 2: the WX 1-7 start decision instant.
-    ("mealybug-tearoom-tests/ppu/m3_wx_6_change.gb", CGB_FAMILY),
-];
-
-/// Whether [`WINDOW_DECISION_EXEMPT`] lists `rom` on `model`.
-fn window_decision_exempt(rom: &Path, model: &str) -> bool {
-    WINDOW_DECISION_EXEMPT
-        .iter()
-        .any(|(path, models)| rom.ends_with(path) && models.contains(&model))
-}
-
 /// The window plan's corpus (docs/rederivation/ppu-window.md §Acceptance):
 /// every gambatte `window` ROM, the mealybug window ROMs, the acid tests and
 /// age `stat-mode-window`, on every model, but for
@@ -532,15 +517,12 @@ fn oracle_window() {
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
     check_all(roms.iter(), |rom, model| {
-        let result = compare_frames(rom, model, WINDOW_FRAMES);
-        if !window_decision_exempt(rom, model) {
-            return result;
+        if window_d6_exempt(rom, model) {
+            return exempt_case(rom, model, WINDOW_FRAMES, ours_mode3);
         }
-        match result {
-            Ok(()) => Err("exempt by the 2026-12-08 decision but matches the oracle: \
-                 drop it from WINDOW_DECISION_EXEMPT"
-                .to_owned()),
-            Err(_) => Ok(()),
+        match window_decision_exempt(rom, model) {
+            Some(shape) => exempt_case(rom, model, WINDOW_FRAMES, shape),
+            None => compare_frames(rom, model, WINDOW_FRAMES),
         }
     });
 }
@@ -552,6 +534,20 @@ struct Step {
     ff46: bool,
     if_stat_write: bool,
     stat: bool,
+}
+
+impl Step {
+    /// Whether this step's write leaves a commit owed one PPU dot at its end
+    /// (`Interconnect::irq_write_commit_lead`): FF0F on any model, FF41 on a
+    /// CGB in single speed (a DMG FF41 write owes none; in double speed the
+    /// engine's pending write is in the state instead).
+    fn owes_commit_dot(&self, rom: &Path, model: &str) -> bool {
+        let ds = rom.to_string_lossy().contains("_ds_");
+        let cgb = !matches!(model, "dmg0" | "dmg" | "mgb" | "sgb" | "sgb2");
+        let ff41_borrow = self.if_stat_write && cgb && !ds;
+        let ff0f = self.if_stat_write && !self.stat;
+        ff41_borrow || ff0f
+    }
 }
 
 /// Every step of the first [`OAM_DMA_FRAMES`] frames of `rom` on `model`.
@@ -592,7 +588,15 @@ fn oracle_fuzz() {
             path
         })
         .collect();
-    check_all(roms.iter(), compare);
+    check_all(roms.iter(), |rom, model| {
+        if vram_dma_exempt(rom, model) {
+            exempt_case(rom, model, FRAMES, vram_dma_signature)
+        } else if fuzz_decision_exempt(rom, model) {
+            exempt_case(rom, model, FRAMES, d4_signature)
+        } else {
+            compare(rom, model)
+        }
+    });
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -778,14 +782,6 @@ fn oracle_trace(
         .collect())
 }
 
-/// VRAM tile $19 as the oracle's DMG0 boot leaves it: the ® tile, low
-/// bitplane only. This tree's DMG0 leaves it clear, the one difference the
-/// 2026-12-08 decision exempts (docs/rederivation/boot-and-power-on-data.md,
-/// de-bias item 16): [`local_machine`] gives a DMG0 these bytes at power-on.
-const ORACLE_DMG0_TILE_19: [u8; 16] = [
-    0x3C, 0, 0x42, 0, 0xB9, 0, 0xA5, 0, 0xB9, 0, 0xA5, 0, 0x42, 0, 0x3C, 0,
-];
-
 /// Trace `rom` in process, after loading `state` if given.
 fn local_trace(
     rom: &Path,
@@ -850,10 +846,14 @@ fn compare_frames_from(
         }
     }
     let (mut at, mut resyncs, start) = (from, 0, done);
-    let (mut dumps, mut hits) = (Dumps::default(), Vec::new());
-    while let Some((frame, resume)) =
-        compare_stretch(rom, model, at, frames - done, &mut dumps, &mut hits)?
-    {
+    let (mut dumps, mut hits, mut rises) = (Dumps::default(), Vec::new(), Vec::new());
+    while let Some((frame, resume)) = compare_stretch(
+        rom,
+        model,
+        at,
+        frames - done,
+        (&mut dumps, &mut hits, &mut rises),
+    )? {
         if resyncs == 0 {
             eprintln!(
                 "{} [{model}]: without a resync compared to frame {} of {frames}",
@@ -870,6 +870,9 @@ fn compare_frames_from(
             "STAT_FUZZ_WINDOW_EXEMPT lists the step ending at {t}, \
              which no longer differs: drop it"
         ));
+    }
+    if from.is_none() {
+        rise_exempt_exact(rom, model, &mut rises)?;
     }
     if resyncs > 0 {
         eprintln!(
@@ -902,11 +905,10 @@ fn compare_stretch(
     model: &str,
     at: Option<u64>,
     frames: u32,
-    dumps: &mut Dumps,
-    hits: &mut Vec<u64>,
+    (dumps, hits, rises): (&mut Dumps, &mut Vec<u64>, &mut Vec<u64>),
 ) -> Result<Option<(u32, u64)>, String> {
     if at.is_some() && frames > 1 {
-        let ahead = compare_stretch(rom, model, at, 1, dumps, hits)?;
+        let ahead = compare_stretch(rom, model, at, 1, (dumps, hits, rises))?;
         if ahead.is_some() {
             return Ok(ahead);
         }
@@ -961,7 +963,9 @@ fn compare_stretch(
             };
             let (ours, theirs) = (dumped(&ours), dumped(&theirs));
             let j = first_diff(&ours, &theirs);
-            if let Some((step, resume)) = j.and_then(|j| window_decision(rom, model, &theirs, j)) {
+            if let Some((step, resume)) =
+                j.and_then(|j| window_decision(rom, model, (&ours, &theirs), j, &windows))
+            {
                 eprintln!(
                     "{} [{model}]: {loaded}frame {frame}: window decision exempt \
                      at the step ending {step}",
@@ -979,6 +983,7 @@ fn compare_stretch(
                 None => format!("{loaded}frame {frame}: {first} (the dumped runs agree)"),
             });
         }
+        rises.extend(lines.iter().map(|l| l.0));
         let how = if rise == Rise::Diverged {
             "the CPU saw it"
         } else {
@@ -994,88 +999,6 @@ fn compare_stretch(
         from = i + 1;
     }
     Ok(None)
-}
-
-/// The STAT fuzz instants where the window machine follows the 2026-12-08
-/// decision (docs/rederivation/ppu-window.md, "Decision (2026-12-08)"; the
-/// finding on each line): the fuzz ROM, the models, and the T-cycle that
-/// ends the oracle's step holding the first differing record. There the
-/// comparison resumes from the oracle's state on the next line
-/// ([`window_decision`]); a listed instant that stops differing fails the
-/// case, so the list stays exact.
-const STAT_FUZZ_WINDOW_EXEMPT: &[(&str, &[&str], u64)] = &[
-    // Finding 4: a DMG LCDC.5 clear on an armed line before the start (line
-    // 60, WX $EB, SCX & 7 = 6; line 75, WX $A0, SCX & 7 = 3).
-    ("stat_seed1.gbc", DMG_FAMILY, 600_312),
-    ("stat_seed3.gbc", DMG_FAMILY, 436_816),
-    // Finding 6: objects after a WX rewrite inside the drawing window (line
-    // 13, double speed, a WX 0 window rewritten to $BB, two objects after it).
-    ("stat_seed1.gbc", CGB_FAMILY, 76_966),
-    // Finding 6's LCDC.5-clear case: the object charge after an LCDC.5 clear
-    // inside the drawing window (line 138, double speed, WX 1, two objects
-    // after it).
-    ("stat_seed7.gbc", CGB_FAMILY, 143_736),
-];
-
-/// The [`STAT_FUZZ_WINDOW_EXEMPT`] instants of `rom` on `model`.
-fn window_decision_instants<'a>(rom: &'a Path, model: &'a str) -> impl Iterator<Item = u64> + 'a {
-    STAT_FUZZ_WINDOW_EXEMPT
-        .iter()
-        .filter(move |(name, models, _)| rom.ends_with(name) && models.contains(&model))
-        .map(|e| e.2)
-}
-
-/// The `S` line of the step holding line `j` of a dump.
-fn step_at(lines: &[String], j: usize) -> Option<&str> {
-    if lines.get(j)?.starts_with("S ") {
-        return Some(&lines[j]);
-    }
-    lines[..j]
-        .iter()
-        .rev()
-        .find(|l| l.starts_with("S "))
-        .map(String::as_str)
-}
-
-/// The LY an `M` line read.
-fn record_ly(m: &str) -> Option<u8> {
-    let reads = m.split(' ').nth(1)?;
-    u8::from_str_radix(reads.get(8..10)?, 16).ok()
-}
-
-/// When the oracle's dump `theirs` first differs at line `j` in a step that
-/// [`STAT_FUZZ_WINDOW_EXEMPT`] lists for `rom` on `model`: that step's end,
-/// and where to resume ([`resume_after`] the first step on a later line).
-fn window_decision(rom: &Path, model: &str, theirs: &[String], j: usize) -> Option<(u64, u64)> {
-    let step = step_cycles(step_at(theirs, j)?);
-    window_decision_instants(rom, model).find(|t| *t == step)?;
-    let ly = theirs[..=j]
-        .iter()
-        .rev()
-        .find(|l| l.starts_with("M "))
-        .and_then(|l| record_ly(l))?;
-    let next = theirs[j..]
-        .iter()
-        .position(|l| l.starts_with("M ") && record_ly(l) != Some(ly))?;
-    let line_start = step_cycles(step_at(theirs, j + next)?);
-    Some((step, resume_after(theirs, line_start)))
-}
-
-/// Where the comparison resumes after an exempt rise that the CPU saw, in
-/// the step ending at T-cycle `cycles`: the end of that step in the oracle's
-/// dump `theirs`, or of the first later step that writes neither FF0F nor
-/// FF41 (their one-dot write-commit borrow is not in a save state:
-/// [`oracle_oam_dma_save_state`]).
-fn resume_after(theirs: &[String], cycles: u64) -> u64 {
-    let writes = |m: &[&str]| {
-        m.iter()
-            .any(|l| l.contains(" w FF0F ") || l.contains(" w FF41 "))
-    };
-    steps_of(theirs)
-        .iter()
-        .map(|(s, m)| (step_cycles(s), m))
-        .find(|(end, m)| *end >= cycles && !writes(m))
-        .map_or(cycles, |(end, _)| end)
 }
 
 /// Where the two traces of `run` first differ: the frame (counting `F`
@@ -1146,232 +1069,6 @@ fn dump_diffs(
 /// The frame a [`compare_frames`] error names (`frame N: ...`).
 fn error_frame(err: &str) -> Option<u32> {
     err.strip_prefix("frame ")?.split(':').next()?.parse().ok()
-}
-
-/// The `oracle_oam_dma_fuzz` case exempted by docs/rederivation/oam-dma.md
-/// §De-bias item 7: seed 11 on the CGB family. After an FF46 rewrite moves a
-/// running transfer onto `$E0-$FF`, the first read there follows a cartridge
-/// `$00`; here it reads the undriven cartridge bus, the oracle `$FF`.
-fn oam_dma_exempt(rom: &Path, model: &str) -> bool {
-    rom.file_name().is_some_and(|n| n == "oamdma_seed11.gbc") && CGB_FAMILY.contains(&model)
-}
-
-/// Whether `diffs` ([`dump_diffs`] of an `oracle_oam_dma_fuzz` case) is the
-/// exempt signature: one `F` line, the dumped frame's own, whose `oam=` hash
-/// is the only field that differs.
-fn oam_dma_signature(diffs: &[(String, String)]) -> bool {
-    let [(a, b)] = diffs else { return false };
-    a.starts_with("F ")
-        && b.starts_with("F ")
-        && a.split(' ').count() == b.split(' ').count()
-        && a.split(' ')
-            .zip(b.split(' '))
-            .all(|(x, y)| x == y || (x.starts_with("oam=") && y.starts_with("oam=")))
-}
-
-/// Run an exempt case: it must differ from the oracle only in `signature`'s
-/// sense, and must still differ.
-fn exempt_case(
-    rom: &Path,
-    model: &str,
-    frames: u32,
-    signature: fn(&[(String, String)]) -> bool,
-) -> Result<(), String> {
-    let Err(err) = compare_frames(rom, model, frames) else {
-        return Err("exempt but matches the oracle: drop the exemption".to_owned());
-    };
-    let frame =
-        error_frame(&err).ok_or_else(|| format!("exempt, but differs unexpectedly: {err}"))?;
-    let diffs = dump_diffs(rom, model, frames, frame)?;
-    if signature(&diffs) {
-        Ok(())
-    } else {
-        Err(format!(
-            "exempt, but differs beyond its signature ({} lines, first: {:.200?}): {err}",
-            diffs.len(),
-            diffs.first()
-        ))
-    }
-}
-
-/// How a dumped frame differs from the oracle's, read by [`window_rise`].
-#[derive(PartialEq)]
-enum Rise {
-    /// Its only differences are exempt records (and the frame's M-cycle hash).
-    Converged,
-    /// It differs first in an exempt record, then elsewhere: the CPU saw the
-    /// earlier rise (a dispatch, a HALT wake or an FF0F read moved).
-    Diverged,
-    /// It differs first somewhere else.
-    Other,
-}
-
-/// The one difference from the oracle this tree makes on purpose
-/// (`docs/rederivation/stat-irq.md`, Analysis of task 3, "Verdict on the FF0F
-/// read arm"): on a line where the window started, the mode-0 source raises
-/// IF bit 1 on dot `260 + SCX mod 8` (the pixel counter reaching its end,
-/// stalled six dots by the window's first tile fetch), where the oracle
-/// raises it one dot later and lets only FF0F reads see it on time
-/// (`window/m2int_wxA5_m0irq_{1,2}` [dmg08, cgb04c] bracket it to dots
-/// 257..260 with plain reads). On a DMG line whose started window an LCDC.5
-/// clear aborted, the rise is two dots ahead of the oracle's (no row reads
-/// it; `Ppu::rise_projection`). Where WX is written past the line's end after
-/// the window started (STAT fuzz seed 2, DMG family, line 115: WX `4F` then
-/// `CA` in mode 3), the oracle's rise comes at the bare line's dot, ahead of
-/// its own FF41 flip, which still waits out the stall; here it stays with
-/// the flip (the stall, once started, runs its six dots whatever WX does
-/// next: the Analysis, "The mechanism on the die", items 3 and 4). A record
-/// is exempt when it is that rise: IF differs only in bit 1; set here and
-/// clear in the oracle, which sets it on its next record, or set in the
-/// oracle and clear here, set here within the next three records (six dots
-/// at two dots a record in double speed); FF41 has the mode-0 source enabled
-/// (bit 3); LY is a visible line; an FF0F read in it differs only in that
-/// bit; and the window started on that line ([`window_lines`] checks the
-/// `(cycles, LY)` of each exempt record's step, returned here).
-///
-/// Lines are grouped by step, each step's M-cycles before its CPU state (the
-/// dump prints the state first).
-fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64, u8)>) {
-    let (a, b) = (steps_of(ours), steps_of(theirs));
-    let ours_m: Vec<&str> = a.iter().flat_map(|s| s.1.iter().copied()).collect();
-    let oracle_m: Vec<&str> = b.iter().flat_map(|s| s.1.iter().copied()).collect();
-    let mut lines = Vec::new();
-    let mut m_index = 0;
-    for (sa, sb) in a.iter().zip(&b) {
-        for (ma, mb) in sa.1.iter().zip(&sb.1) {
-            m_index += 1;
-            if ma == mb {
-                continue;
-            }
-            match exempt_record(&ours_m, &oracle_m, m_index - 1) {
-                Some(ly) => lines.push((step_cycles(sa.0), ly)),
-                None => return (rise_after(&lines), lines),
-            }
-        }
-        if sa.1.len() != sb.1.len() || sa.0 != sb.0 {
-            return (rise_after(&lines), lines);
-        }
-    }
-    if a.len() != b.len() || frame_after_steps(ours) != frame_after_steps(theirs) {
-        return (rise_after(&lines), lines);
-    }
-    let rise = if lines.is_empty() {
-        Rise::Other
-    } else {
-        Rise::Converged
-    };
-    (rise, lines)
-}
-
-/// A non-exempt difference: a consequence of an earlier exempt record, or
-/// none came before it.
-fn rise_after(lines: &[(u64, u8)]) -> Rise {
-    if lines.is_empty() {
-        Rise::Other
-    } else {
-        Rise::Diverged
-    }
-}
-
-/// The dumped steps: each `S` line with the `M` lines after it.
-fn steps_of(lines: &[String]) -> Vec<(&str, Vec<&str>)> {
-    let mut steps: Vec<(&str, Vec<&str>)> = Vec::new();
-    for l in lines {
-        if l.starts_with("S ") {
-            steps.push((l, Vec::new()));
-        } else if l.starts_with("M ")
-            && let Some(step) = steps.last_mut()
-        {
-            step.1.push(l);
-        }
-    }
-    steps
-}
-
-/// The dumped frame's `F` line with its M-cycle hash blanked: the one field
-/// an exempt record changes.
-fn frame_after_steps(lines: &[String]) -> Option<String> {
-    let last_step = lines
-        .iter()
-        .rposition(|l| l.starts_with("S ") || l.starts_with("M "))?;
-    let f = lines.get(last_step + 1)?;
-    Some(
-        f.split(' ')
-            .filter(|x| !x.starts_with("mc="))
-            .collect::<Vec<_>>()
-            .join(" "),
-    )
-}
-
-/// The T-cycle count an `S` line ends its step on.
-fn step_cycles(s: &str) -> u64 {
-    let hex = &s[2..];
-    let byte = |i: usize| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or(0);
-    u64::from_le_bytes(std::array::from_fn(|k| byte(17 + k)))
-}
-
-/// The LY of record `i` when it is exempt (see [`window_rise`]), or `None`.
-fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<u8> {
-    let parse = |l: &str| -> Option<(Vec<u8>, String, u8)> {
-        let mut f = l.split(' ').skip(1);
-        let reads = f.next()?;
-        let reads = (0..reads.len() / 2)
-            .map(|i| u8::from_str_radix(&reads[2 * i..2 * i + 2], 16).ok())
-            .collect::<Option<Vec<u8>>>()?;
-        let access = format!("{} {}", f.next()?, f.next()?);
-        let value = u8::from_str_radix(f.next()?, 16).ok()?;
-        Some((reads, access, value))
-    };
-    // MCYCLE_READS: DIV, TIMA, IF, STAT, LY, ...
-    let (if_, stat, ly) = (2, 3, 4);
-    let (ra, aa, va) = parse(ours[i])?;
-    let (rb, ab, vb) = parse(theirs[i])?;
-    let set_in = |l: Option<&&str>| {
-        l.and_then(|l| parse(l))
-            .is_some_and(|(r, ..)| r[if_] & 0x02 != 0)
-    };
-    let others_agree = (0..ra.len()).all(|k| k == if_ || ra[k] == rb[k]);
-    let ff0f_read = aa == "r FF0F";
-    let access_agrees = aa == ab && (va == vb || (ff0f_read && va ^ vb == 0x02));
-    let rise = ra[if_] ^ rb[if_] == 0x02
-        && if ra[if_] & 0x02 != 0 {
-            set_in(theirs.get(i + 1))
-        } else {
-            (i + 1..=i + 3).any(|k| set_in(ours.get(k)))
-        };
-    (others_agree && access_agrees && rise && ra[stat] & 0x08 != 0 && ra[ly] <= 143)
-        .then_some(ra[ly])
-}
-
-/// Whether, at the end of each step `(cycles, LY)`, the PPU is still on that
-/// line and a window started on it (`GameBoy::ppu_window_started`): one run
-/// of `rom` on `model` in process, from `state` if given.
-fn window_lines(windows: &[Window], at: &[(u64, u8)]) -> bool {
-    at.iter().all(|&(cycles, ly)| {
-        windows
-            .binary_search_by_key(&cycles, |w| w.0)
-            .is_ok_and(|i| windows[i].1 == ly && windows[i].2)
-    })
-}
-
-/// After a step: its closing T-cycle, LY and whether a window started on
-/// that line (`GameBoy::ppu_window_started`).
-type Window = (u64, u8, bool);
-
-/// [`local_trace`]'s lines with each step's [`Window`].
-fn local_windows(
-    rom: &Path,
-    model: &str,
-    run: trace::Run,
-    state: Option<&[u8]>,
-) -> Result<(Vec<String>, Vec<Window>), String> {
-    let mut gb = local_machine(rom, model, state)?;
-    let mut windows = Vec::new();
-    let lines = trace::trace_with(&mut gb, run, |gb| {
-        windows.push((gb.cycles(), gb.ppu_scan_pos().0, gb.ppu_window_started()));
-    })
-    .lines;
-    Ok((lines, windows))
 }
 
 /// The oracle saves at T-cycle `at`; the state loaded here must then trace
@@ -1559,7 +1256,9 @@ const OAM_DMA_FUZZ_PROGRAMS: u64 = 16;
 const OAM_DMA_FUZZ_FRAMES: u32 = 4;
 
 /// The OAM DMA plan's fuzzer (docs/rederivation/oam-dma.md §Acceptance):
-/// [`oam_dma_fuzz_rom`] programs on every model, against the oracle.
+/// [`oam_dma_fuzz_rom`] programs on every model, against the oracle, but for
+/// the cases the interrupts / HALT / STOP de-bias exempts
+/// ([`interrupts_halt_stop::check`]).
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_oam_dma_fuzz() {
@@ -1577,11 +1276,7 @@ fn oracle_oam_dma_fuzz() {
         })
         .collect();
     check_all(roms.iter(), |rom, model| {
-        if oam_dma_exempt(rom, model) {
-            exempt_case(rom, model, OAM_DMA_FUZZ_FRAMES, oam_dma_signature)
-        } else {
-            compare_frames(rom, model, OAM_DMA_FUZZ_FRAMES)
-        }
+        interrupts_halt_stop::check(rom, model, OAM_DMA_FUZZ_FRAMES)
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1705,8 +1400,9 @@ const IRQ_FRAMES: u32 = 30;
 /// `halt`, `irq_precedence`, `lcdirq_precedence`, `speedchange`, `lcd_offset`,
 /// `tima` and `serial` ROMs, mooneye's interrupt, HALT, EI / DI and
 /// interrupt-timing tests, gbmicrotest `int_*` and `halt_*`, and age
-/// `speed-switch` and `halt`, on every model. `SLOPGB_ORACLE_FILTER` keeps
-/// the ROMs whose path contains it.
+/// `speed-switch` and `halt`, on every model, but for the cases the plan's
+/// de-bias exempts ([`interrupts_halt_stop::check`]). `SLOPGB_ORACLE_FILTER`
+/// keeps the ROMs whose path contains it.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_irq_halt_stop() {
@@ -1751,7 +1447,7 @@ fn oracle_irq_halt_stop() {
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
     check_all(roms.iter(), |rom, model| {
-        compare_frames(rom, model, IRQ_FRAMES)
+        interrupts_halt_stop::check(rom, model, IRQ_FRAMES)
     });
 }
 
@@ -1759,7 +1455,8 @@ fn oracle_irq_halt_stop() {
 const IRQ_FUZZ_PROGRAMS: u64 = 16;
 
 /// The interrupts / HALT / STOP plan's fuzzer: [`irq_fuzz_rom`] programs on
-/// every model, against the oracle, with CGB features off and on.
+/// every model, against the oracle, with CGB features off and on, but for
+/// the cases the plan's de-bias exempts ([`interrupts_halt_stop::check`]).
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_irq_fuzz() {
@@ -1777,7 +1474,9 @@ fn oracle_irq_fuzz() {
             path
         })
         .collect();
-    check_all(roms.iter(), |rom, model| compare_frames(rom, model, 20));
+    check_all(roms.iter(), |rom, model| {
+        interrupts_halt_stop::check(rom, model, 20)
+    });
     let _ = std::fs::remove_dir_all(&dir);
 }
 

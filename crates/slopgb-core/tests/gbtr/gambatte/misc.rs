@@ -44,7 +44,7 @@ fn kernel_pair_matches_hardware_target() {
     }
 }
 
-/// The IME=1 halt-entry rewind (`halt_entry_rewind_impl`): a HALT with
+/// The IME=1 halt-entry rewind (`Bus::halt_entry_rewind`): a HALT with
 /// `IE & IF` already set does not halt, and the dispatched handler returns
 /// into it.
 ///

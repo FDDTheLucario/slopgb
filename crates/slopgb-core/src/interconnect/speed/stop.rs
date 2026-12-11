@@ -43,15 +43,14 @@ impl Interconnect {
     /// An armed switch with an interrupt pending: no pause, the CPU runs at
     /// the new speed from `F+1`, and the divider clear lands at the end of
     /// the dispatch's first M-cycle (CPU CGB C), or of one extra new-speed
-    /// M-cycle inside STOP (CPU CGB E, and the AGB in the oracle). Age
-    /// `spsw-interrupts-cgbBC` / `-cgbE` "immediate interrupt" ladders, each
-    /// passing only on its own revision.
+    /// M-cycle inside STOP (CPU CGB E; the AGB arm is oracle only: no
+    /// AGB row or document; `spsw-interrupts-cgbE` run on an AGB would settle
+    /// it). Age `spsw-interrupts-cgbBC` / `-cgbE` "immediate interrupt"
+    /// ladders, each passing only on its own revision. The PPU and the APU
+    /// keep their phase against the CPU: no pause, no held dot.
     fn switch_at_once(&mut self, entering: bool) {
         self.vram_dma_stop_no_pause();
         self.set_speed(entering);
-        if !entering {
-            self.apu.leave_double_speed();
-        }
         if self.ppu.later_revision() {
             self.tick_machine();
             self.irq.div_clear_due = 1;
@@ -104,12 +103,15 @@ impl Interconnect {
     }
 
     /// The pause: [`PAUSE_MCYCLES`] machine M-cycles after the clear, cut
-    /// short by `IE AND IF` with no wake lag (age `spsw-interrupts` timer
-    /// cases; the lag is oracle only), though not while a VRAM DMA block it
-    /// carries is copying (`Self::vram_dma_pause_copying`). The VRAM DMA
-    /// engine's pause hook runs after `P1` and the new speed, before that
-    /// check (`Self::vram_dma_stop_pause`). Returns whether the pause ran to
-    /// its end.
+    /// short by `IE AND IF` with no wake lag: the M-cycle whose tick sets the
+    /// flag ends it (age `caution/spsw-interrupts-cgbBC` / `-cgbE` timer
+    /// cases: the handler's DIV reads after `DELAY` 6 and 7 give `0F` and
+    /// `10`, which a halted CGB's one-M-cycle lag moves; both revisions),
+    /// though not while a VRAM DMA block it carries is copying
+    /// (`Self::vram_dma_pause_copying`). The VRAM DMA engine's pause hook
+    /// runs after `P1` and the new speed, before that check
+    /// (`Self::vram_dma_stop_pause`). Returns whether the pause ran to its
+    /// end.
     fn run_pause(&mut self, entering: bool, lcd_on: bool) -> bool {
         let start = self.irq.mcycles;
         loop {

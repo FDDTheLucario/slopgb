@@ -58,9 +58,9 @@ impl Window {
         w.bool(self.started);
         w.bool(self.restarting);
         w.u8(self.start_lx);
-        w.u16(self.start_m3);
+        w.u16(0); // retired slot: the start's mode-3 dot
         w.u16(self.grid as u16);
-        w.bool(self.cut_after_load);
+        w.bool(false); // retired slot: a clear past the first tile load
         w.write_opt(&self.wx0_rise, |w, &v| w.u16(v));
         w.write_opt(&self.set_aside, |w, r| r.write_state(w));
     }
@@ -89,9 +89,9 @@ impl Window {
         self.started = r.bool()?;
         self.restarting = r.bool()?;
         self.start_lx = r.u8()?;
-        self.start_m3 = r.u16()?;
+        r.u16()?;
         self.grid = r.u16()? as i16;
-        self.cut_after_load = r.bool()?;
+        r.bool()?;
         self.wx0_rise = r.read_opt(Reader::u16)?;
         self.set_aside = r.read_opt(|r| {
             let mut bg = Render::new();
@@ -294,7 +294,9 @@ impl Ppu {
         }
         let edge = r.stall == 0;
         let tile_end = r.bg_count.is_multiple_of(8);
-        let latch = self.window_latch_seen();
+        // A CGB's comparator output carries LCDC.5 (`Ppu::window_edge`).
+        let enable = self.eff.render_lcdc & WIN_EN != 0;
+        let latch = self.window_latch_seen() && (!self.model.is_cgb() || enable);
         let wx = self.eff.wx;
         let w = &mut self.window;
         w.h = h;
@@ -326,16 +328,21 @@ impl Ppu {
             _ => 0,
         };
         let wx = self.eff.wx;
+        let fine = self.window_fine();
         let w = &mut self.window;
         w.fetching = drawing;
         w.leaving = ending;
         w.active = drawing && enable && !ending;
         w.started = started;
         if started {
-            w.start_m3 = start_dot.saturating_sub(origin);
+            let start_m3 = start_dot.saturating_sub(origin);
             w.start_lx = wx.saturating_sub(7).min(159);
-            w.grid = if wx == 0 { 7 } else { 7 - i16::from(wx) };
-            w.restarting = self.render.mode3_dot < w.start_m3 + RESTART_DOTS;
+            w.grid = if wx == 0 {
+                7 + i16::from(fine) + i16::from(fine > 0)
+            } else {
+                7 - i16::from(wx)
+            };
+            w.restarting = self.render.mode3_dot < start_m3 + RESTART_DOTS;
             if w.restarting {
                 // The start's request is held through the restart (no
                 // pixel-clock edge resamples it), and no sample is pending.

@@ -32,15 +32,29 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // halt_ime0_nointr_timing and halt_ime1_timing2-GS both pin this
         // by comparing DIV-measured latencies of the two paths, verified
         // on hardware), while a bit committed after it costs one extra
-        // idle cycle (see the wake check below). In a NOP loop the M-cycle
-        // whose tick raises IF is an opcode fetch, so the halt idle cycle
-        // is modelled as an opcode fetch (bus reads have no side effects;
-        // only the M-cycle of time matters) that is rolled back while the
-        // wake condition stays false. Like any opcode fetch it never yields
-        // to a VRAM-DMA block: a block flagged during it is deferred to the
-        // wake.
+        // idle cycle (see the wake check below). Each idle M-cycle is a
+        // read of PC, rolled back while the wake condition stays false.
+        // The first is HALT's prefetch, a real fetch (gbctr 6.1: the next
+        // opcode is fetched in an instruction's last M-cycle): its byte is
+        // the one the halt bug runs twice and the one a held wake runs (age
+        // halt/halt-m0-interrupt-dmgC-cgbBCE, passes dated on CPU CGB B, C,
+        // E and DMG-CPU C; halt/late_m0irq_halt_dec_scx{2,3}_2, dmg08 and
+        // cgb04c). A held wake's rows are at its two `held` branches below. The later ones stand for M-cycles of a gated core clock
+        // (mooneye madness/mgb_oam_dma_halt_sprites, verified on hardware:
+        // the OAM DMA on that clock freezes), so the interconnect gives
+        // them no OAM bug and no cartridge-bus drive. No idle M-cycle
+        // serves a VRAM-DMA block: "the transfer will also be halted and
+        // will be resumed only when the CPU resumes execution" (Pan Docs
+        // CGB_Registers.md, HBlank DMA; mealybug dma/hdma_during_halt-C,
+        // verified on CGB and AGB).
         let pc_before = cpu.regs.pc;
         let opcode = fetch_opcode(cpu, bus);
+        // The first idle fetch is HALT's prefetch, whose sample takes the
+        // entry decision (`Bus::pending_at_halt_prefetch`).
+        if bus.pending_at_halt_prefetch() != 0 {
+            halt_not_entered(cpu, bus, pc_before, opcode);
+            return;
+        }
         // The wake check uses the halt-exit sampling point, which sits
         // earlier *within* the M-cycle than the running CPU's end-of-fetch
         // `pending()` view (see `Bus::pending_halt_wake`): an IF bit
@@ -67,12 +81,19 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // Waking: the core clock restarts. The observing prefetch cycle
         // ticked with the gate still in its previous state (on, unless the
         // wake came at the very first prefetch); exact DMA resume timing
-        // within the waking cycle is not pinned by any test ROM.
+        // within the waking cycle is not pinned by any test ROM: oracle
+        // only (a read of the OAM DMA's destination in the waking M-cycle
+        // would settle it).
         bus.set_halted(false);
         cpu.halted = false;
-        // The wake's own cycle services a pending VRAM DMA (`Bus::run_dma`)
-        // before any dispatch (`irq_precedence/late_hdma_vs_*_halt_1` read back
-        // the stack slot as it was BEFORE the dispatch pushed PC over it).
+        // The wake's own M-cycle serves a pending VRAM-DMA block
+        // (`Bus::run_dma`) before any dispatch: the transfer resumes when
+        // the CPU does (Pan Docs CGB_Registers.md, HBlank DMA).
+        // irq_precedence/late_hdma_vs_tima_scx{1,2}_halt_1 and
+        // hdma_vs_m0_scx2_halt (cgb04c, out1234) read back the stack slot
+        // the block copied BEFORE the dispatch pushed PC over it; the
+        // dma/hdma_transition_{,ei_}halt_* unhalt rows (cgb04c) read what
+        // it wrote before the next instruction.
         bus.run_dma();
         if cpu.ime {
             // The observing cycle is the aborted prefetch of the dispatch
@@ -153,7 +174,7 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     // EI enables IME only after the instruction *following* EI completes
     // (gbctr; mooneye acceptance/ei_sequence, ei_timing, rapid_di_ei).
     let ei_delay = cpu.ime_pending;
-    // Integration fix: the IE & IF check happens at the *end* of the opcode
+    // The IE & IF check happens at the *end* of the opcode
     // fetch M-cycle, so an IF bit raised by that very cycle's tick still
     // triggers a dispatch; the fetched opcode is then discarded (PC is not
     // incremented) and re-fetched after the dispatch. The pass counters of
@@ -161,6 +182,14 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     // pin the aborting behavior on hardware.
     let pc_before = cpu.regs.pc;
     let mut opcode = fetch_opcode(cpu, bus);
+    // A flagged VRAM-DMA block takes the bus right after an opcode fetch,
+    // the fetch sampling first: the program "is halted during the separate
+    // transfers" (HBlank DMA) or "until the transfer has completed"
+    // (General-Purpose DMA; Pan Docs CGB_Registers.md). The `_1`/`_2`
+    // rungs of dma/gdma_cycles_* and hdma_cycles_* (cgb04c) bracket the
+    // M-cycle the stalled CPU resumes on; mealybug dma/hdma_timing-C
+    // (verified on CGB and AGB) times the start and the stall by STAT and
+    // DIV.
     bus.run_dma();
     // The address of the instruction `execute` will run: `pc_before`, unless an
     // interrupt was dispatched, in which case it is the handler's entry (the
@@ -185,10 +214,40 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     }
 }
 
+/// HALT's prefetch `P` (fetched from `pc_before`, read as `opcode`) saw
+/// `IE AND IF` at its sample: the HALT was not entered, as when the flag
+/// already stood at HALT's own fetch (`op_halt`), and the core clock never
+/// gated. IME clear: the halt bug, `P`'s fetch leaves PC on the byte it read,
+/// which runs now and is fetched again. IME set: the dispatch follows with
+/// PC back on the HALT, so the handler returns into it (Pan Docs halt.md).
+fn halt_not_entered(cpu: &mut Cpu, bus: &mut impl Bus, pc_before: u16, opcode: u8) {
+    cpu.halted = false;
+    bus.run_dma();
+    let (exec_pc, opcode) = if cpu.ime {
+        cpu.regs.pc = pc_before.wrapping_sub(1);
+        bus.set_dispatching(true);
+        dispatch_interrupt(cpu, bus);
+        bus.set_dispatching(false);
+        let vec_pc = cpu.regs.pc;
+        let vector_opcode = fetch_opcode(cpu, bus);
+        bus.run_dma();
+        (vec_pc, vector_opcode)
+    } else {
+        cpu.regs.pc = pc_before;
+        (pc_before, opcode)
+    };
+    bus.profile_pc(exec_pc);
+    bus.check_exec(exec_pc, opcode);
+    execute(cpu, bus, opcode);
+}
+
 /// Interrupt dispatch, after the opcode fetch that found `IME && IE & IF`
-/// (`step`, the running path, and the halt wake with IME set). Called with
-/// `cpu.regs.pc` at the aborted instruction's address and `cpu.regs.sp` as
-/// the program left it. On return the dispatch's M-cycles have run on `bus`,
+/// (`step`: the running path, the halt wake with IME set, and
+/// [`halt_not_entered`] when HALT's prefetch found it). Called with
+/// `cpu.regs.pc` at the return address (the aborted instruction's; the
+/// HALT's own from [`halt_not_entered`], Pan Docs halt.md) and
+/// `cpu.regs.sp` as the program left it. On return the dispatch's M-cycles
+/// have run on `bus`,
 /// IME is clear (a pending EI enable swallowed), `cpu.regs.sp` points at the
 /// pushed return address and `cpu.regs.pc` is where the caller fetches the
 /// handler's first opcode. Behaviour: docs/rederivation/carryover.md, S1.
@@ -510,7 +569,10 @@ fn op_halt(cpu: &mut Cpu, bus: &mut impl Bus) {
     // Halt bug: HALT with IME=0 while IE & IF != 0 does not halt; instead
     // the next opcode fetch fails to increment PC (gbctr). An EI directly
     // before HALT behaves like the IME=1 case instead, because the delayed
-    // enable commits while halting (mooneye acceptance/halt_ime0_ei).
+    // enable commits while halting (mooneye acceptance/halt_ime0_ei). The
+    // decision is the sample of HALT's prefetch M-cycle: what stands now is
+    // taken here, a flag rising inside that M-cycle at the first halted
+    // fetch ([`halt_not_entered`]).
     if !cpu.ime && !cpu.ime_pending {
         if bus.pending_halt_entry() != 0 {
             cpu.halt_bug = true;
@@ -593,12 +655,13 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
         0x0A => cpu.regs.a = bus.read(cpu.regs.bc()),
         0x1A => cpu.regs.a = bus.read(cpu.regs.de()),
         // The 16-bit inc/dec unit adjusts HL in the same M-cycle as the
-        // read, which selects the OAM bug's "read during increase"
-        // pattern when HL is in $FE00-$FEFF (blargg
-        // oam_bug/8-instr_effect test 5). The HL+/-
-        // *store* variants above stay plain writes: the write-pattern
-        // corruption already covers them and no distinct write+increase
-        // pattern is documented.
+        // read, which selects the OAM bug's "read during increase/decrease"
+        // pattern when HL is in $FE00-$FEFF (Pan Docs OAM_Corruption_Bug.md,
+        // "Affected Operations", "Read During Increase/Decrease"; blargg
+        // oam_bug/8-instr_effect "LD A,(HL+/-) pattern", passed on
+        // DMG-CPU-08). The HL+/- *stores* above stay plain writes: a write
+        // during an increase "behaves just like a single write" (Pan Docs,
+        // "Write During Increase/Decrease").
         0x2A => {
             let hl = cpu.regs.hl();
             cpu.regs.a = bus.read_inc(hl);
@@ -610,9 +673,14 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
             cpu.regs.set_hl(hl.wrapping_sub(1));
         }
         // INC/DEC rp: one internal cycle, no flags. The *pre*-op value
-        // rides the address bus during that cycle — blargg oam_bug/
-        // 2-causes corrupts on INC DE from $FE00, 3-non_causes is clean
-        // from $FDFF (and on DEC DE from $FF00).
+        // rides the address bus during that cycle: the inc/dec unit "is
+        // directly tied to the address bus", and the bug needs the
+        // content "before the operation" in $FE00-$FEFF (Pan Docs
+        // OAM_Corruption_Bug.md). blargg oam_bug, passed on DMG-CPU-08:
+        // 2-causes corrupts on `INC DE` / `DEC DE` from $FE00 and `INC DE`
+        // from $FEFF, 4-scanline_timing and 5-timing_bug place `INC DE` in
+        // mode 2, 8-instr_effect checks the pattern; 3-non_causes is clean
+        // on `INC DE` from $FDFF and `DEC DE` from $FF00.
         0x03 | 0x13 | 0x23 | 0x33 => {
             let i = (op >> 4) & 3;
             let v = rp_get(cpu, i);
@@ -738,9 +806,12 @@ fn execute(cpu: &mut Cpu, bus: &mut impl Bus, op: u8) {
             rp2_set(cpu, (op >> 4) & 3, v);
         }
         // PUSH: internal cycle *before* the writes (POP has none). The
-        // not-yet-decremented SP rides the address bus during it — the
-        // 16-bit dec unit is preparing the push (blargg
-        // oam_bug/2-causes test 9 corrupts on PUSH with SP=$FE00).
+        // not-yet-decremented SP rides the address bus during it, the
+        // inc/dec unit preparing the push (Pan Docs OAM_Corruption_Bug.md:
+        // push's "implied `dec sp`" writes). blargg oam_bug/2-causes
+        // `LD SP,$FE00 : PUSH BC` corrupts although both writes land at
+        // $FDFF and $FDFE, outside OAM; 8-instr_effect checks the pattern
+        // (passed on DMG-CPU-08).
         0xC5 | 0xD5 | 0xE5 | 0xF5 => {
             bus.tick_addr(cpu.regs.sp);
             let v = rp2_get(cpu, (op >> 4) & 3);

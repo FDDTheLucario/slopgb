@@ -37,6 +37,9 @@ fn at(build: fn() -> Interconnect, setup: fn(&mut Interconnect), n: u32) -> Inte
     b
 }
 
+type Build = fn() -> Interconnect;
+type Setup = fn(&mut Interconnect);
+
 fn dmg() -> Interconnect {
     ic(Model::Dmg)
 }
@@ -59,39 +62,53 @@ fn lyc_source(b: &mut Interconnect) {
     b.write(0xFF41, 0x40);
 }
 
-/// HALT's entry decision is taken at the sample of the M-cycle after its
-/// fetch: in single speed it already sees the mode-0 STAT rise that cycle
-/// brings, one M-cycle ahead of IF (`halt/late_m0irq_halt_dec_scx2_2` halts
-/// not, `late_m0irq_halt_m0stat_scx3_{2a,2b}` halt).
+/// HALT's entry decision is the sample of `P`, the M-cycle after its fetch:
+/// what stood at the fetch is known at once (`Bus::pending_halt_entry`), a
+/// rise inside `P`, whatever its source and at either speed, once `P` has
+/// ticked (`Bus::pending_at_halt_prefetch`). Rows place the sample with the
+/// mode-0 rise: gambatte `halt/late_m0irq_halt_dec_scx2_2` halts not and
+/// `late_m0irq_halt_m0stat_scx3_{2a,2b}` halt; age `halt/halt-m0-interrupt`
+/// (DMG C, CGB B, C, E) halts not up to SCX 2 and halts from SCX 3. No row
+/// has another source's rise inside `P`
+/// (docs/rederivation/interrupts-halt-stop.md "De-bias", item 1).
 #[test]
-fn halt_entry_sees_the_next_m_cycles_mode0_rise() {
-    for model_build in [dmg as fn() -> Interconnect, ic_cgb_mode] {
-        let rise = first_rise(model_build, mode0_source, 0x02);
-        let mut b = at(model_build, mode0_source, rise - 1);
-        assert_eq!(b.pending(), 0);
-        assert_eq!(b.pending_halt_entry(), 0x02, "the rise one M-cycle ahead");
-        let mut b = at(model_build, mode0_source, rise - 2);
-        assert_eq!(b.pending_halt_entry(), 0, "two M-cycles ahead: halts");
+fn halt_entry_sees_every_rise_up_to_its_prefetch_sample() {
+    let cases: [(Build, Setup, &str); 4] = [
+        (dmg, mode0_source, "DMG mode 0"),
+        (ic_cgb_mode, mode0_source, "CGB mode 0"),
+        (dmg, lyc_source, "DMG LYC"),
+        (cgb_ds, mode0_source, "double-speed mode 0"),
+    ];
+    for (build, setup, what) in cases {
+        let rise = first_rise(build, setup, 0x02);
+        let mut b = at(build, setup, rise - 1);
+        assert_eq!(b.pending_halt_entry(), 0, "{what}: nothing at the fetch");
+        b.tick();
+        assert_eq!(b.pending_at_halt_prefetch(), 0x02, "{what}: rise in P");
+        let mut b = at(build, setup, rise - 2);
+        b.tick();
+        assert_eq!(b.pending_at_halt_prefetch(), 0, "{what}: rise after P");
     }
 }
 
-/// The entry decision does not look ahead for other sources, nor for the
-/// mode-0 rise in double speed: those are left to the wake check (oracle
-/// only, docs/rederivation/interrupts-halt-stop.md "Implementation status").
+/// Only the first idle fetch is `P`: once the core clock has gated, a rise
+/// is the wake check's.
 #[test]
-fn halt_entry_leaves_other_rises_to_the_wake_check() {
-    let rise = first_rise(dmg, lyc_source, 0x02);
-    let mut b = at(dmg, lyc_source, rise - 1);
-    assert_eq!(b.pending_halt_entry(), 0, "LYC");
-    let rise = first_rise(cgb_ds, mode0_source, 0x02);
-    let mut b = at(cgb_ds, mode0_source, rise - 1);
-    assert_eq!(b.pending_halt_entry(), 0, "double-speed mode 0");
+fn the_entry_decision_ends_when_the_clock_gates() {
+    let rise = first_rise(dmg, mode0_source, 0x02);
+    let mut b = at(dmg, mode0_source, rise - 1);
+    b.set_cpu_halted(true);
+    b.tick();
+    assert_eq!(b.pending(), 0x02);
+    assert_eq!(b.pending_at_halt_prefetch(), 0);
 }
 
 /// The first wake check after the core clock gates sees only the bits that
 /// stood before its M-cycle, on the DMG family too: a first-half rise in that
-/// M-cycle wakes one M-cycle later, while the same rise wakes in its own
-/// M-cycle once the gate has held a while (oracle only).
+/// M-cycle wakes one M-cycle later (`halt/late_m0irq_halt_m0stat_scx3_{2a,2b}`,
+/// `late_m0int_halt_m0stat_scx3_{2a,2b}` [dmg08]: resume at 266), while the
+/// same rise wakes in its own M-cycle once the gate has held a while (their
+/// `_1` rungs: 262).
 #[test]
 fn the_first_gated_m_cycle_sees_only_older_bits() {
     let rise = first_rise(dmg, mode0_source, 0x02);
@@ -109,23 +126,6 @@ fn the_first_gated_m_cycle_sees_only_older_bits() {
     assert_eq!(b.pending_halt_wake_mid(), 0);
     b.tick();
     assert_eq!(b.pending_halt_wake_mid(), 0x02, "a later gated M-cycle");
-}
-
-/// A HALT that does not hold gates the HBlank-DMA trigger off for the
-/// M-cycle after its prefetch (`dma/hdma_late_if_and_ie_halt_{1,2}`): the
-/// entry decision hands the VRAM DMA engine its unheld-HALT countdown, whose
-/// tick at the end of that M-cycle requests nothing.
-#[test]
-fn a_halt_that_does_not_hold_gates_the_hblank_trigger() {
-    let mut b = ic_cgb_mode();
-    b.ie = 0x01;
-    b.intf = 0x01;
-    assert_ne!(b.pending_halt_entry(), 0);
-    assert_eq!(b.vram_dma.unheld_halt, 2, "before HALT's prefetch M-cycle");
-    b.tick();
-    assert_eq!(b.vram_dma.unheld_halt, 1, "before the M-cycle after it");
-    b.tick();
-    assert_eq!(b.vram_dma.unheld_halt, 0);
 }
 
 /// An IF write takes effect one dot into the next M-cycle on every model, a

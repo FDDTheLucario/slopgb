@@ -319,7 +319,7 @@ found while implementing").
 
 ## Mode-0 end-of-line event grid
 
-- The visible flip and the mode-0 IRQ source rise come from one stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`); the rise takes it without objects on X 167 and without the window terms (`Ppu::rise_projection`).
+- The visible flip and the mode-0 IRQ source rise come from one stall/refill projection over committed renderer state that can **un-flip** when a late write arms a new stall (`m0_flip_events` / `m0_unflip` in `render/mode0.rs`); the rise takes it without objects on X 167; neither has a window term (`Ppu::rise_projection`).
 - `pipe end = 256 + SCX%8 + penalties` stays the palette anchor.
 
 ### Flip / m0-IRQ-rise offset from pipe end

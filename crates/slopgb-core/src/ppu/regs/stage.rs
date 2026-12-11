@@ -257,8 +257,9 @@ impl Ppu {
     /// ([`Self::tick_half`] and [`Self::tick`] each take one). The dot on
     /// which `dots_left` hits 0 is the transition dot: on the DMG family a
     /// palette register reads `old | new` for that one dot
-    /// (`line_clock::dmg_palette_blend_lag`; the mealybug `m3_bgp_change`
-    /// `_cgb_c` reference shows a clean switch), and from the next dot on
+    /// (`line_clock::dmg_palette_blend_lag`); the CGB family switches
+    /// clean (age `m3-bg-bgp`, verified on CPU CGB B, C and E in non-CGB mode,
+    /// fails with the blend on Cgb and CgbE), and from the next dot on
     /// the new value drives the pipeline view.
     pub(super) fn strobe_tick(&mut self) {
         let Some(s) = &mut self.staged else { return };
@@ -281,7 +282,12 @@ impl Ppu {
                 // The DMG render view is timed off the architectural commit:
                 // `Ppu::write`'s `commit_eff` re-arms it at the M-cycle end and
                 // `Ppu::dmg_lcdc_write_conflict` applies it, so the strobe must
-                // not start that countdown early.
+                // not start that countdown early. sprites/late_disable_{1,2},
+                // sprite_late_disable_spx{18,19}_{1,2} and
+                // sprite_late_late_disable_spx{18,19}_{1,2} (dmg08) clear
+                // OBJ_EN in mode 3 around an 8x16 object's fetch: `_1` ends
+                // mode 3 before the STAT read (out0); `_2`, written one
+                // M-cycle later, does not (out3).
                 self.render_lcdc_pending = render_pending;
             }
         }

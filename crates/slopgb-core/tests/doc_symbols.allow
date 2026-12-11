@@ -138,15 +138,14 @@ ppu/sgb/commands.rs
 # Names the ppu-pipeline plan's docs cite
 E_irq
 E_mode
-INT_HBL
 Window.md
 pixel_fifo.md
 
 # Names the vram-dma plan's docs cite
-dma_hiram_read
 gbc_dma_cont
 gdma_start
 gdma_weird
+hblank_lcdoff
 hdma_disable_display
 hdma_disabled_display
 hdma_late_destl
@@ -154,14 +153,20 @@ hdma_late_length
 hdma_late_wrambank
 hdma_m3halt_m1unhalt_hdma5
 hdma_vs_m0int_pc
+lcdoff_armed
 read_vram_dma_halt_state
+unheld_halt
+vram_dma_halt_not_taken
 write_vram_dma_halt_state
 
 # Names the interrupts-halt-stop plan's docs cite
 EdgeKind
 W41
 Wif
+channel_3_and_glitch
 event_phase
+halt_entry_impl
+halt_entry_rewind_impl
 halt_exit_blocks_hdma
 interconnect/phase.rs
 speedchange_ly44_m3_ly
@@ -172,6 +177,8 @@ _1_incrementing
 
 # Names the ppu-window plan's docs cite
 m3_lcdc_win_en_change_multiple
+window_call_off_due
+window_flip_lead_cut
 wxA6_weoff_at_xposA6
 wxA6_wy01_weoff_ly02_weon_ly60
 
@@ -181,10 +188,14 @@ eager_ff0f_read_peek_passes
 eager_window_m0irq_deliver_passes
 ff0f_stat_peek
 intr_2_timing
+m0_irq_rise_within
+m0_rise
 m0_stat_flip_reached
 stat_halt_late
 stat_m0_rise_within
 stat_update_tick
+the_double_speed_register_takes_lyc_on_every_dot
+the_window_terms_shorten_the_flips_lead_not_the_rises
 win_aborted
 win_stalled
 
@@ -205,3 +216,6 @@ stop_restart
 .claude/skills/rom-diff-weld/SKILL.md
 same_suite_cgb_c_matches_sameboy
 kernel_pair_matches_sameboy_target
+oam_dma_signature
+wx166_irq_latch
+wx166_latch_waits_for_the_last_pixel_position

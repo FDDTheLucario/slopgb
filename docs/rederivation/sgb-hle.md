@@ -8,7 +8,7 @@ Paths are under `crates/slopgb-core/src/`.
 
 ## Status (2026-12-08): replaced
 
-The SGB command layer is the clean-room HLE; the packet fuzzer and SGB observables (task 1) are in the oracle trace, and the border fade follows the oracle.
+The SGB command layer is the clean-room HLE; the packet fuzzer and SGB observables (task 1) are in the oracle trace, and the border fade follows the oracle. The 66 undrained fuzz cases that differ from the oracle (a cut or bad-stop packet keeps the pending command here) are an evidence decision, exempt exactly in `SGB_CUT_EXEMPT` (landed on `rederive` as fd8e2091, S; see De-bias). The K rules pass ([carryover](carryover.md)) re-sourced the reset-pulse test to Pan Docs `SGB_Command_Packet.md` and left the stop-bit discard "oracle only" (undecided, parity kept).
 ## What is ported today
 
 | Mechanism | Where | From | Class |
@@ -73,7 +73,8 @@ test sources; oracle runs. Forbidden: SameBoy `Core/sgb.c`; the text of
 | Behaviour | Evidence | Status |
 |---|---|---|
 | Packet framing: reset pulse, 128 bits LSB first, stop bit | Pan Docs `SGB_Command_Packet.md` | documented |
-| A set stop bit discards the packet; where a reset restarts reception | SameBoy only | **gap** |
+| A set stop bit discards the packet | oracle only | capture ROM case S1 |
+| A reset restarts reception | Pan Docs `SGB_Command_Packet.md` (Transferring Bits) | documented |
 | Single-packet commands in the `$F1` family | SameBoy only (exercised with this repo's own boot ROM) | **gap** |
 | MLT_REQ player count, ID sequence, glitched 3-player mode | Pan Docs `SGB_Command_Multiplayer.md`; SameSuite `sgb/command_mlt_req`, `command_mlt_req_1_incrementing` | pinned (hardware-verified suite) |
 | PAL01..PAL12, PAL_SET, PAL_TRN layouts | Pan Docs `SGB_Command_Palettes.md` | documented |
@@ -647,8 +648,23 @@ debugger's "SGB transfer start" edge), since the command is still being
 assembled. Test first: `sgb_a_malformed_packet_leaves_the_pending_command`
 (replacing the test that asserted the drop, and also asserting that edge) fails on the dropping code and passes on this.
 Census of the full battery identical to the unmodified tree; golden
-untouched (it runs no SGB model). The oracle corpus and fuzzer carry no
-unlocked SGB cart, so G8 does not see it. Against the oracle by hand,
+untouched (it runs no SGB model). The oracle corpus carries no unlocked SGB
+cart, so G8 does not see it. The fuzz ROMs do unlock SGB functions
+(`sgb_fuzz_rom`: `$146` = `$03`, `$14B` = `$33`) and see it: the cause (A) dates from `7ce6dfd4` and
+today's 66 cases from `e43f5026`; the undrained 2000 sequences differ from the oracle in 66 of 66 cases (33
+ROMs on `sgb` and `sgb2`), one cause, this row. `oracle_sgb_fuzz` therefore
+runs two sets. The exact set is `SLOPGB_SGB_FUZZ` sequences with a drain (seven
+one-packet `$1A` commands, no effect) before every sequence of the malformed,
+MLT_REQ and raw-write kinds: whatever command was pending completes, and the
+set matches the oracle with no exemption (107 ROMs, 214 cases at 2000, measured
+with the drain applied by a scratch edit). The exempt set is the undrained
+`sgb_fuzz_roms(2000)`, whatever `SLOPGB_SGB_FUZZ` says, listed by its first sequence number in
+`SGB_CUT_EXEMPT` (`tests/oracle/sgb_hle.rs`): each case, on `sgb` and `sgb2` only, must still
+differ, and its first difference must fall in the frame and kind listed there
+(a CPU line, pinned to its line number, or the first differing field `fb=`,
+`sgb=` or `snes=`); an entry matching no ROM fails. The
+frames and kinds are the ruling of task S3 (model of the receiver replayed
+over each script). Against the oracle by hand,
 [sgb-hle/pending-cut.asm](sgb-hle/pending-cut.asm) (a two-packet ATTR_BLK,
 then a start after N bits or a 1 in the stop slot, then MLT_REQ 1, one P15
 rise, the P1 read stored at `$C000`): with no pending command, or a start

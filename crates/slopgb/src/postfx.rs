@@ -107,7 +107,9 @@ pub fn contrast_px(px: u32, amount: f32) -> u32 {
 /// game takes on the washed-out GBC-screen look (bgb's "DMG on GBC LCD colors").
 /// The 8-bit channels are reduced to the 5-bit domain and run through the
 /// linear rgb15 → rgb32 formula the game-boy-test-roms howto publishes
-/// ("Screenshot Colors"), then expanded back.
+/// ("Screenshot Colors": red `(R * 13 + G * 2 + B) / 2`, green
+/// `(G * 3 + B) * 2`, blue `(R * 3 + G * 2 + B * 11) / 2`), whose results
+/// are the 8-bit channels. A display preference, not a hardware measurement.
 /// ponytail: linear matrix only, no gamma pass; add it if
 /// the tint reads too flat.
 #[must_use]
@@ -115,8 +117,9 @@ pub fn gbc_lcd_px(px: u32) -> u32 {
     let r = ((px >> 16) & 0xFF) >> 3; // 8-bit -> 5-bit
     let g = ((px >> 8) & 0xFF) >> 3;
     let b = (px & 0xFF) >> 3;
-    // Integer weights; the >>2 keeps the result in 0..=240 (the GBC
-    // panel never hits full 255, which is what gives the muted look).
+    // Each howto formula times 4, then `>> 2`: the howto's integer results,
+    // except that `min(960)` caps each channel at 240, below the howto's 248
+    // for white: this filter's own muted top end, not the howto's.
     let nr = (r * 26 + g * 4 + b * 2).min(960) >> 2;
     let ng = (g * 24 + b * 8).min(960) >> 2;
     let nb = (r * 6 + g * 4 + b * 22).min(960) >> 2;

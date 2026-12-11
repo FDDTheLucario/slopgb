@@ -373,6 +373,13 @@ impl Apu {
         self.units.seq.events.wrapping_sub(1) & 7
     }
 
+    /// The master-clock dots the APU has run (wrapping), for the speed
+    /// switch's tests.
+    #[cfg(test)]
+    pub(crate) fn dots(&self) -> u32 {
+        self.units.clock
+    }
+
     /// Advance channel 1's frequency unit by `cycles` 2 MHz cycles without
     /// running the rest of the APU: the post-boot install's beep tail
     /// ([`crate::PostBootState::beep_duty_advance`]), called once after the
@@ -402,7 +409,10 @@ impl Apu {
     /// CGB PCM12 (FF76): channel 1 digital output in the low nibble,
     /// channel 2 in the high nibble (Pan Docs "PCM amplitude readouts").
     /// Called by the CGB I/O read dispatch in the CPU's read M-cycle, after
-    /// that cycle's [`Self::tick`].
+    /// that cycle's [`Self::tick`]. On CPU CGB C a pulse channel's rising
+    /// output reads 0 for 4 dots of real time from its edge, a retrigger
+    /// inside them included (`Pulse::pcm_hiding_rise`; oracle only through a
+    /// retrigger).
     pub fn pcm12(&self) -> u8 {
         let u = &self.units;
         if u.revision != Revision::CgbC {

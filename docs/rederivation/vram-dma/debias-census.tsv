@@ -1,0 +1,28 @@
+mutation	item	rows_moved	golden_lines	rows
+src_hram	1	2	2	dma/dma_hiram_read dma/dma_hiram_read_result
+src_vram	1	1	1	dma/dma_vram_read
+src_oam	1	1	1	dma/dma_oam_read
+src_echo	1	0	0	
+src_openbus	1	0	0	
+carry_late	2	0	0	
+carry_lcd_uniform	2	0	0	
+carry_ff	2	0	0	
+cancel_keep_len	3	2	2	same-suite/dma/hdma_lcd_off same-suite/dma/hdma_mode0
+rewrite_requests	3	0	0	
+lcdoff_plain	4	0	0	
+lcdoff_edge_only	4	0	0	
+lcdoff_keep_armed	4	0	0	
+lcdon_line_high	4	0	0	
+no_first_dot	5	0	0	
+unheld_off	6	0	0	
+held_order	7	3	3	dma/hdma_transition_ei_halt_late_unhalt_ldaaimm_hdma_scx1_1 dma/hdma_transition_ei_halt_late_unhalt_scx1_1 dma/hdma_transition_halt_late_unhalt_scx1_1
+trailing_no_request	7	0	0	
+held_order+trailing_no_request	7	0	0	
+pause_copy_end	8	0	0	
+pause_copy_byte0	8	0	0	
+pause_irq_cuts	8	0	0	
+stop_deep_serve	8	0	0	
+level_irq	9	0	0	
+dispatch_after	10	8	8	irq_precedence/hdma_vs_m0_scx1 irq_precedence/hdma_vs_m0_scx3 irq_precedence/late_hdma_vs_ei_scx1_2 irq_precedence/late_hdma_vs_ei_scx2_2 irq_precedence/late_hdma_vs_ie_scx1_2 irq_precedence/late_hdma_vs_ie_scx2_2 irq_precedence/late_hdma_vs_tima_scx1_1 irq_precedence/late_hdma_vs_tima_scx2_1
+dispatching_inert	10	0	0	
+carry_late+carry_lcd_uniform+src_openbus+lcdoff_plain+unheld_off+no_first_dot	chosen	0	0	

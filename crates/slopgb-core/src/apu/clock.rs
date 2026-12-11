@@ -198,10 +198,12 @@ impl Apu {
         u.ch4.env.event(ev.envelope);
     }
 
-    /// The APU side of a switching STOP that leaves double speed. Called
-    /// by `switch_at_once` right after the switch and by `switch_with_pause`
-    /// before the pause: the next machine cycle is a dot short of real time
-    /// (`LEAVE_EXTRA_DOTS`).
+    /// The APU side of a switching STOP that leaves double speed through the
+    /// pause. Called by `switch_with_pause` before the pause: the next
+    /// machine cycle is a dot short of real time (`LEAVE_EXTRA_DOTS`). A
+    /// switch taken with an interrupt pending has no pause and holds the PPU
+    /// no dot, so it does not call this (Pan Docs KEY1: the LCD and the sound
+    /// keep one clock through a speed switch).
     pub fn leave_double_speed(&mut self) {
         self.units.adjust = LEAVE_EXTRA_DOTS;
     }

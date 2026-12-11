@@ -355,11 +355,19 @@ Written 2026-12-07 in the implementation role (`interconnect/oam_dma.rs`,
   (`read_oam_dma_state_v36`). The PPU byte kept its meaning. Every fixture
   v1-v35 loads and runs on; the v36 fixture needs `regen.sh` at the last
   v36 commit (history, not available to this role).
-- **Finding, outside this plan.** The commit of an FF0F / FF41 write that
-  is still in flight after the write's step is not in the save state, so a
-  state saved right after such a write (on either build) loads one dot off:
-  `oamdma_late_halt_stat_2` saved at the step after its `ldh (0f),a`
-  diverges after loading. `oracle_oam_dma_save_state` skips those instants.
+- **Finding, outside this plan.** A write's commit runs one PPU dot into
+  the next M-cycle (`irq_write_commit_lead`), so right after an FF0F write
+  (or an FF41 write on a CGB in single speed) that dot is owed. This tree's
+  state carries it since v40 (`lead_steps`, `lead_rose`); a v36-v39 stream
+  has no field for it, so such a state loads one dot ahead until the ROM next
+  switches the LCD off: the oracle's states saved at those instants, loaded
+  here, run a dot ahead of the oracle (`oamdma_late_halt_stat_2` saved at the
+  step after its `ldh (0f),a`: only the frame lines' hashes move).
+  `oracle_oam_dma_save_state` compares those instants through
+  `write_commit::write_commit_load` (this tree's own save and round trip must
+  match the oracle exactly; the import must match once this tree's two
+  run-ahead bytes are copied in) and `write_commit::WRITE_COMMIT_LOADS`
+  lists how many differ per case (this ROM, all 8 models, one load each).
 
 ### Clean-room record
 

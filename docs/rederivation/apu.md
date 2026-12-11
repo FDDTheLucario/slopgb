@@ -8,7 +8,7 @@ Paths are under `crates/slopgb-core/src/apu/`.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Open: `oracle_irq_halt_stop` differs from the oracle in 12 CPU CGB C cases (gambatte `speedchange*_ch1*_duty0_pos6_to_pos7_timing*_2`): one M-cycle's PCM12 read gives `0C` where the oracle gives `00`. The census and golden do not see it. It needs a fifth implementation round.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Round 5 (2026-12-10) closed the 12 CPU CGB C `oracle_irq_halt_stop` cases: PCM12's rise lag now runs through a retrigger, saved from STATE_VERSION 44 (landed on `rederive` as 5041b708, C; the gate passes outright, no oracle exemption).
 
 ## What is ported today
 
@@ -1012,10 +1012,128 @@ are written as 0 and read over.
 - Whether channel 2's read takes channel 4's mask when channel 2 steps from
   0 in the same cycle (this tree: channel 4's mask wins).
 
+### Round 5: PCM12's rise lag through a retrigger (specification)
+
+Task C4 (a) of `docs/rederivation/attack-meta-prompt.md`, from the C3 ruling (a derivation). Behaviour only: the APU here is already the clean-room module, so there are no stubs. The user approved `STATE_VERSION` 44 for the new saved lag state on 2026-12-10.
+
+
+**The rule this extends.** On CPU CGB C (`Model::Cgb`), PCM12 (FF76)
+shows a pulse channel's rising digital output 4 dots late: a read whose
+machine cycle ends less than 4 dots after the 2 MHz edge of the duty step
+that raised the output reads that channel's nibble as 0; a fall shows at
+once (docs/rederivation/apu.md: Analysis: task 3, "The mechanism", item 5;
+the pulse table's P5; same-suite `channel_1_freq_change_timing-cgb0BC`,
+single-speed row: a read in the rising step's machine cycle reads 0). The
+tree implements that today, except for the clause below.
+
+**The clause.** The lag is real time counted from that edge. An NRx4
+trigger of the running channel inside the lag does not end it: the read
+in the machine cycle after the trigger's write still reads that nibble as
+0 when the read's cycle ends less than 4 dots after the edge, and the
+first read 4 or more dots after the edge reads the output. Why: a trigger
+of a running pulse channel changes neither its duty position nor its
+output (Pan Docs `Audio_details.md`, "Pulse channels (CH1, CH2)": the
+duty step counter cannot be reset except by turning the APU off; Pan Docs
+`Audio.md`, "Triggering", its footnote on pulse channels: their phase
+position is only ever reset by turning the APU off; apu.md P1′, the position kept, and
+§Pulse channels, the output latch cleared only by the APU reset), so the
+path from the output to PCM12 has nothing that sees the trigger.
+
+**Where it shows.** Only in double speed. In single speed the machine
+cycle after a write in the rising step's cycle ends at least 4 dots after
+the step's edge, so no read falls inside the lag after such a write. In
+double speed, with the trigger written in the machine cycle whose 2 MHz
+edge is the rising step: the write's cycle reads 0 (as today), the next
+machine cycle reads 0 (today it reads the output), the one after reads
+the output. A trigger written one double-speed cycle after the step, or
+later, is already past the lag's reads; one written a cycle before the
+step drops the step (P1′). Both are unchanged. Channels 1 and 2 alike.
+
+Rows: gambatte `speedchange{,2,3,5}*_ch1*duty0_pos6_to_pos7_timing*_2_cgb04c_outaudio1`
+(12 ROMs under `test-roms/game-boy-test-roms-v7.0/gambatte/speedchange/`,
+sources in `~/.cache/slopgb-test-rom-src/gambatte/test/hwtests/speedchange/`)
+write their first loop retrigger (NR14 = `$80`, NR12 = `$C0` just before)
+in the rising step's double-speed machine cycle. Their verdict is audio
+and none reads a PCM register: the clause's instant on them is oracle
+only (`oracle_irq_halt_stop` in `tests/oracle.rs` records PCM12 at every
+M-cycle; the census does not see it).
+
+**What does not change.** A trigger still ends every other effect of the
+last duty step: a period write after the trigger, the NRx4 step-back and
+the sweep write-back's reload behave exactly as now (none of them sees
+the step that came before the trigger). A trigger from off still restarts
+the output at 0 (no rise to lag). PCM34 and its channel 4 rule, CPU CGB E,
+the AGB and the DMG family: unchanged. The pulse output itself, the raw
+audio and NR52: unchanged (the clause is about the read only).
+
+**Save states.** The lag must survive a save at any step boundary: a
+state saved right after the trigger's instruction, loaded, reads 0 on the
+next read as an unbroken run does. After a trigger, the version 43 stream
+holds the same fields whether the trigger fell inside the lag or outside
+it, so the round adds state: `STATE_VERSION` 44, as
+crates/slopgb-core/CLAUDE.md says (append the new field, read it behind
+`r.version() >= 44`; absent, a fresh machine's value: no lag running), a
+row for 44 in `docs/ui-state/save-states-and-link.md`'s version table. Do
+not touch `tests/savestate_fixtures/` or `regen.sh`: the version 43
+fixture is made outside the sandbox after landing. If the state can be
+carried without a new version, do that instead and say why in the plan.
+
+**Evidence status.** The mechanism is the plan's (item 5, P5); the
+clause's instant is oracle only. What would settle it on hardware: a
+`channel_1_freq_change_timing-cgb0BC`-style kernel run on a CPU CGB C in
+double speed whose second NR14 write triggers (`$87`), at each machine
+cycle around the rising step, with PCM12 read in the next machine cycle.
+
+**Unit tests** (in the APU's own test module, each failing before the
+change):
+- CPU CGB C, double speed, channel 1: a retrigger written in the machine
+  cycle of the rising step; PCM12 reads 0 in the next machine cycle and
+  the output in the one after.
+- The same on channel 2 (high nibble).
+- The same sequence in single speed: the read after the write shows the
+  output (passes before and after; it pins that single speed is
+  untouched).
+- A save state taken right after the retrigger's write loads and reads 0
+  on the next read, then the output.
+
+### Implementation round 5
+
+Implementation role, 2026-12-10 (`apu/pulse.rs`, `apu/state.rs`).
+
+- **What the evidence measures.** Same-suite
+  `channel_1_freq_change_timing-cgb0BC`'s single-speed row: a PCM12 read in
+  the rising step's machine cycle reads 0 (P5). Pan Docs `Audio_details.md`
+  "Pulse channels (CH1, CH2)" and `Audio.md` "Triggering" (its pulse
+  footnote): a trigger resets neither the duty position nor, with it, the
+  output the read sees. The 12 gambatte
+  `speedchange{,2,3,5}*_ch1*duty0_pos6_to_pos7_timing*_2_cgb04c` sources
+  retrigger (`ld a,80 ; ldff(14),a` after `ldff(12),a`) in the rise's
+  double-speed machine cycle and judge by audio, so the read's instant on
+  them is oracle only.
+- **Verdict.** The clause holds: before the change all 12 differed from
+  the oracle on `cgb` in one M-cycle record each, the cycle after the NR14
+  write (PCM12 `$0C` here, `$00` the oracle's); after it they agree.
+- **Change.** The lag is a real-time age: `Pulse::since_rise`, the 2 MHz
+  cycles since a tick last raised the output latch, counted on every edge
+  and cleared only by the APU reset; a trigger does not touch it.
+  `Pulse::pcm_hiding_rise` reads 0 while it is at most 1, which is the
+  old rule (the rising tick's `since_tick` at most 1) everywhere but after
+  a trigger, where `since_tick` restarts. It replaces the "last tick raised
+  the output" flag. The period reload, the NRx4 step-back and the sweep's
+  reload still read `since_tick`, which the trigger still ends.
+- **Oracle differences expected:** none. **Golden lines moved:** none
+  (`fingerprint.txt` unchanged): no golden row reads PCM12 after a
+  retrigger in a rise's double-speed cycle.
+- **State.** `STATE_VERSION` 44: the pulse block drops the flag and
+  appends `since_rise` after `loaded`. A v43 stream converts exactly but
+  for a trigger inside the lag, which it cannot hold: the set flag gives
+  `since_tick`, a clear one none.
+
 ### Save states
 
 Implementation role, 2026-12-07; revised 2026-12-08. The channel block is
-`STATE_VERSION` 43's (`apu/state.rs`): the units' fields, the clock
+`STATE_VERSION` 43's (`apu/state.rs`; v44 changes one pulse field,
+[round 5](#implementation-round-5)): the units' fields, the clock
 (`clock`, `released`, `grid2`, `grid1`, `adjust`), the sampler's input and
 last divider, and the sweep's die pieces. Every older block (v1-v42) is
 converted (`read_old_channels`): first rewritten into the v31-v42 form as
@@ -1037,7 +1155,7 @@ fuzz programs, each set beside this tree's state at the same instant.
 | a pulse channel's restart flag | `hold` = 2 (pulse only: the v36 noise channel has none, and neither has this tree's) |
 | the pulse period counter `c` and its start delay `d` (`d - 1` cycles left, 0 when none) | `wait = d - 1`, `countdown = c + 1 - wait`; `c = $FFFF` is a counter the APU reset cleared (`triggered = false`) |
 | duty position, output latch, the "silent until the first tick" flag | `position`, `high` = latch and not the flag |
-| ticked since the trigger | `since_tick` = the cycles since the tick when the counter is within one cycle of its reload, else saturated; `loaded` = the period; `rose` from the duty table at the previous position |
+| ticked since the trigger | `since_tick` = the cycles since the tick when the counter is within one cycle of its reload, else saturated; `loaded` = the period; `since_rise` = `since_tick` when the duty table at the previous position was low and the latch is high |
 | noise NR43 as shift, width, divisor; counter, divider, trigger realignment, counted flag, DMG start wait, LFSR | the same fields of `Noise` |
 | the 2 MHz count (stored with the noise channel) | `released` counted back from the last 2 MHz edge |
 | the step the sequencer last took, its power-on window state (0, 1: saw the bit high, 2: between the two falls) | `events = step + 1`; `SawHigh` with 0 events, `Misread` with 1 |
@@ -1144,6 +1262,7 @@ add to the README's open-evidence table when this plan lands.
 | Where a speed switch's extra dots fall: entering, the pause's first double-speed cycle runs 2 dots long; leaving, the first cycle after the leave runs 1 short (`ENTER_EXTRA_DOTS`, `LEAVE_EXTRA_DOTS`) | oracle only: K1 and K2 fix the totals, not the place | the in-pause PCM12 of a channel running through a switch |
 | Between the first two falls after a power-on that finds the sequencer bit high, the NRx4 extra length clock reads as if the next event would not clock the length counters (`PowerOnPhase::Misread`) | oracle only: no gambatte `sound` or same-suite row writes NRx4 in that window | a power cycle with the bit high, a fall and an NRx4 length enable |
 | A sweep write-back at a tick's reload whose new period is already past leaves the counter one 2 MHz cycle to run (`Pulse::retarget`) | oracle only | a `channel_1_sweep`-style kernel whose write-back lands at a tick's reload |
+| CPU CGB C: a trigger of a running pulse channel inside the PCM12 rise lag does not end it; the read in the next double-speed machine cycle still reads 0 (`Pulse::since_rise`, `Pulse::pcm_hiding_rise`) | oracle only: the 12 `speedchange{,2,3,5}*_ch1*duty0_pos6_to_pos7_timing*_2_cgb04c` rows retrigger there but judge by audio; the mechanism (item 5, P5, P1′, Pan Docs) fixes the direction, not the instant | a `channel_1_freq_change_timing-cgb0BC`-style kernel in double speed on a CPU CGB C whose second NR14 write triggers (`$87`), at each machine cycle around the rise, reading PCM12 in the next machine cycle |
 
 ### Test-ROM families
 
@@ -1279,6 +1398,15 @@ a bisection of the write-back instant. Verdict PASS-WITH-CHANGES: those
 marks, a die-sheet citation narrowed to the sheet read, a save-state comment
 kept to what the code does, and this record. The launch prompt should say
 outright that history is denied, so the rounds stop retrying it.
+
+Implementation round 5 (`c2710983`, a sandboxed session with no subagents):
+its transcript shows reads only in its clone, its temp directory, the
+oracle (run) and the `speedchange` ROM sources, and no git-history, diff or
+checkout call. The audit (2026-12-10) found no copied expression: the
+real-time hide equals the old port's behaviour, forced by the oracle and the
+item-5 mechanism, in a different form (a per-channel rise age). Verdict
+PASS-WITH-CHANGES: the oracle-only row for the retrigger rule and this
+record.
 
 ## Tasks
 

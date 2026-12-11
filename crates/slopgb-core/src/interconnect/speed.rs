@@ -96,7 +96,11 @@ impl Interconnect {
         self.irq_raise(bits, cc > 2);
     }
 
-    /// The serial port's IF bits for this M-cycle, set at its end.
+    /// The serial port's and the joypad's IF bits for this M-cycle, set at
+    /// its end: both flags are clocked on the divider's edge (DMG-CPU-B
+    /// sheet 6: `CALY` from the 16384 Hz tap; sheet 2: the joypad through
+    /// `BATU`, `ACEF`, `AGEM`, `APUG`, `ASOK` on the 1 MHz clock), as the
+    /// timer's is.
     pub(super) fn irq_fold_serial(&mut self, iff: u8) {
         self.irq_raise(iff & !self.irq.acked_at_divider_edge, true);
     }
@@ -202,47 +206,37 @@ impl Interconnect {
     /// M-cycle's divider edge, folded in the next M-cycle: before `A` on the
     /// CGB family, after it on DMG (`tima/tc00_irq_late_retrigger_2`,
     /// `serial/start_wait_trigger_int8_read_if_2`: `E4` / `E8` on dmg08, `E0`
-    /// on cgb04c; the `_3` rungs `E0` on both). The joypad flag has no row
-    /// and is not consumed.
+    /// on cgb04c; the `_3` rungs `E0` on both). The joypad flag, clocked on
+    /// the same edge, is consumed alike; no row times it.
     pub(super) fn ack_impl(&mut self, bit: u8) {
         let mask = 1 << bit;
         self.intf &= !mask;
         match bit {
             0 | 1 => self.irq.acked_to_a = mask,
-            2 | 3 if self.model.is_cgb() => self.irq.acked_at_divider_edge = mask,
+            2..=4 if self.model.is_cgb() => self.irq.acked_at_divider_edge = mask,
             _ => {}
         }
     }
 
-    /// `Bus::pending_halt_entry`: HALT's own entry decision with IME clear,
-    /// nonzero meaning "do not halt, arm the halt bug". The decision is
-    /// taken at the sample of `P`, the M-cycle after HALT's fetch: in single
-    /// speed it sees the mode-0 STAT rise that `P` brings
-    /// (`halt/late_m0irq_halt_dec_scx2_2` against
-    /// `late_m0irq_halt_m0stat_scx3_{2a,2b}`); other rises in `P`, and any
-    /// in double speed, are left to the wake check (oracle only).
-    pub(super) fn halt_entry_impl(&mut self) -> u8 {
-        let m0 = if !self.double_speed && self.ppu.m0_irq_rise_within(4) {
-            0x02
-        } else {
-            0
-        };
-        (self.intf | m0) & self.ie & IF_MASK
-    }
-
-    /// `Bus::halt_entry_rewind`: HALT with IME set (or EI pending). True
-    /// when the halt is not entered, by the same decision as
-    /// [`Self::halt_entry_impl`].
-    pub(super) fn halt_entry_rewind_impl(&mut self) -> bool {
-        self.halt_entry_impl() != 0
+    /// `Bus::pending_at_halt_prefetch`: HALT's entry decision is the sample
+    /// of `P`, the M-cycle after its fetch, for every source and at either
+    /// speed. What stood at the fetch was decided there
+    /// (`Bus::pending_halt_entry`); this is the rest, a rise inside `P`,
+    /// asked once `P` has ticked and before the core clock gates. The rows
+    /// place the sample with the mode-0 rise: `halt/late_m0irq_halt_dec_scx2_2`
+    /// (not entered) against `late_m0irq_halt_m0stat_scx3_{2a,2b}` (entered),
+    /// age `halt/halt-m0-interrupt` SCX 2 against 3 (DMG C, CGB B, C, E).
+    pub(super) fn halt_prefetch_entry_impl(&mut self) -> u8 {
+        if self.cpu_halted {
+            return 0;
+        }
+        self.intf & self.ie & IF_MASK
     }
 
     /// The acknowledge, halt and STOP portion of the interconnect's
     /// save-state stream, between `ie` and the OAM DMA portion: what can be
     /// in flight at an instruction boundary (a write commit's run-ahead dot,
-    /// the first gated M-cycle, a deferred divider clear). The HBlank-DMA
-    /// gate after a HALT that did not hold is the VRAM DMA engine's, in its
-    /// own portion.
+    /// the first gated M-cycle, a deferred divider clear).
     pub(super) fn write_irq_halt_stop_state(&self, w: &mut Writer) {
         w.u8(self.irq.lead_steps);
         w.u8(self.irq.lead_rose);

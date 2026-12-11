@@ -41,6 +41,10 @@ struct TestBus {
     halt_held: bool,
     /// What [`Bus::halt_entry_rewind`] answers.
     entry_rewind: bool,
+    /// [`Bus::pending_at_halt_prefetch`] reports `pending()` while the core
+    /// clock is not gated, as the interconnect does; off, it reports nothing
+    /// (the trait default).
+    prefetch_entry: bool,
     /// M-cycles elapsed since construction (`take_log` does not reset
     /// this).
     cycles: usize,
@@ -76,6 +80,7 @@ impl TestBus {
             stop_kept: None,
             halt_held: false,
             entry_rewind: false,
+            prefetch_entry: false,
             cycles: 0,
             raise_if: None,
             late_if: false,
@@ -185,6 +190,14 @@ impl Bus for TestBus {
 
     fn halt_entry_rewind(&mut self) -> bool {
         self.entry_rewind
+    }
+
+    fn pending_at_halt_prefetch(&mut self) -> u8 {
+        if self.prefetch_entry && !self.halted_state {
+            self.pending()
+        } else {
+            0
+        }
     }
 
     fn check_exec(&mut self, pc: u16, opcode: u8) {

@@ -22,11 +22,11 @@ impl Ppu {
     /// The mode-0 STAT IRQ rise and the externally visible mode-0 flip
     /// (STAT mode bits read 0, OAM/VRAM unblock), evaluated once per
     /// mode-3 dot (after the dot's render step). The flip leads the pipe
-    /// end *including every late stall* by 2 dots on a bare line — 254 +
-    /// SCX%8 + penalties — 1 dot in double speed or on a line with a window
-    /// (the `lead` computation below). The rise keeps the bare line's 2 dots
-    /// at both speeds and on a line with a window ([`Self::rise_projection`]),
-    /// so on a bare single-speed line the two land on the same dot.
+    /// end *including every late stall* by 2 dots (254 + SCX%8 + penalties
+    /// on a bare line), 1 dot in double speed, on every line class (the
+    /// `lead` computation below). The rise keeps the 2 dots at both speeds
+    /// ([`Self::rise_projection`]), so on a single-speed line with nothing
+    /// on X 167 the rise and the flip fall on the same dot.
     /// The pins: the gbmicrotest hblank_int_scx0-7 dispatch
     /// grid and hblank_int_scx*_if_b/c FF0F-vs-dispatch races (IRQ),
     /// the wilbertpol intr_2_mode0_scx*_nops STAT polls and mooneye's
@@ -48,9 +48,6 @@ impl Ppu {
             return;
         }
         let (proj, lead) = self.flip_projection();
-        if !self.irq_done && self.window_draws_nothing() && self.line < 144 {
-            self.wx166_irq_latch();
-        }
         // Double speed: the mode-0 interrupt rises at
         // `p (254, 255] + SCX`, with the mode-0 reading and a dot before the
         // render's flip (`m2int_m0irq/m2int_m0irq{,_scx5}_ds_{1,2}`: FF0F
@@ -110,8 +107,7 @@ impl Ppu {
     /// earlier), as [`Self::m0_flip_events`] evaluates it each mode-3 dot:
     /// the flip projection without the fetches of objects still ahead on
     /// the last pixel position (X 167), which the interrupt does not wait
-    /// for, and with the bare line's lead over the pipe end on a line with
-    /// a window.
+    /// for.
     ///
     /// The rise is the pixel counter reaching its end value, and the FF41
     /// mode flip follows it by one dot (`docs/rederivation/stat-irq.md`,
@@ -170,16 +166,25 @@ impl Ppu {
                 }
             }
         }
-        // A window start still ahead.
-        proj += self.window_flip_projection_dots();
+        // A window start still ahead. The interrupt does not wait for one on
+        // the last pixel position (CGB WX 166): its stall starts on the edge
+        // after the WX match, the one that took the counter to its end
+        // (`window/m2int_wxA6_m0irq_{1,2}` [cgb04c]: FF0F clear at `p = 254`,
+        // set at 258, while FF41 leaves mode 3 six dots late,
+        // `m2int_wxA6_m3stat_{2,3}`).
+        if !(irq && self.window_draws_nothing()) {
+            proj += self.window_flip_projection_dots();
+        }
         // Sprite-laden lines flip 3 dots before the pipe end: the 6-dot
         // object fetch (`OBJ_FETCH_DOTS`) puts the pixels a dot later than
         // the mode-0 flip the mooneye/gbmicrotest IRQ grids hold (the
         // photographs move the pixels, the IRQ grids hold the flip).
-        // A window on the line shortens the visible flip's lead, not the
-        // interrupt's ([`Self::rise_projection`]).
-        let window = if irq { 0 } else { self.window_flip_lead_cut() };
-        let lead = (2 + u16::from(r.fetched != 0) - u16::from(self.ds)).saturating_sub(window);
+        // No window term: a window start moves the pipe end itself (its
+        // restart, in `proj`). DMG-CPU B sheet 21: INT_HBL (`TARU`) and
+        // FF41's mode (`XYMU`, reset through `VOGA`) both come from `WODU`,
+        // which has no window input (`docs/rederivation/ppu-window.md`,
+        // de-bias D2).
+        let lead = 2 + u16::from(r.fetched != 0) - u16::from(self.ds);
         (proj, lead)
     }
 

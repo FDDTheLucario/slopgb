@@ -161,7 +161,7 @@ fn a_v36_mode3_window_state_keeps_the_window_drawing() {
         let q = load_earlier(Model::Cgb, &block, version);
         let w = &q.window;
         assert!(w.active && w.fetching && w.started && !w.restarting);
-        assert_eq!((w.start_m3, w.start_lx, w.grid), (106, 93, -93));
+        assert_eq!((w.start_lx, w.grid), (93, -93));
         assert_eq!((w.h, w.row), (118, 108));
         assert!(w.sample.is_some_and(|s| s.h == 117 && s.wx == 100));
     }

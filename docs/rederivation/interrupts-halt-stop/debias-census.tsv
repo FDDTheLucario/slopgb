@@ -1,0 +1,20 @@
+variant	what it changes	census rows that fail	golden lines that move	notes
+entry_none	HALT entry without the look-ahead into P	13: halt/late_m0irq_halt_dec_scx{2,3}_2 [Dmg,Cgb]; late_m0int_halt_m0stat_scx{2,3}_3a [Dmg,Cgb]; late_m0int_halt_m0stat_scx3_3b [Dmg]; late_m0irq_halt_m0stat_scx3_3b [Dmg]; age halt-m0-interrupt [Dmg,Cgb,CgbE]	not finished	also gbtr eager_halt_wake_passes, eager_halt_entry_m0_rise_passes_dmg
+entry_all	HALT entry sees IE AND IF after P's tick, every source, both speeds	0	0	mooneye 94/94; adopted (item 1)
+probe_entry_other	panic on a rise in P the old decision missed	0	0	no row reaches it
+pause_lag	CGB halted lag applied to the pause's wake check	2: age spsw-interrupts-cgbBC [Cgb], spsw-interrupts-cgbE [CgbE]	2: the same ROMs [Cgb]	
+pause_cut_nospeed	a pause cut short keeps the old speed	0	0	
+ds_halt_timer	double-speed halted check sees timer/serial bits in their own M-cycle	1: dma/hdma_late_m0unhalt_ds_1 [Cgb]	1: the same	
+ds_vector	double-speed vector chosen at F+3's sample	0	0	probe: no row reaches a differing vector
+ds_wif_a	double-speed PC-low push into FF0F sets the bit after the clear	0	0	probe: no row pushes into FF0F in double speed
+cgbe_reach	CPU CGB E uses CPU CGB C's carry reach	1: age spsw-tima-cgbE [CgbE]	n/a (golden runs Dmg and Cgb)	
+agb_c	AGB on CPU CGB C's immediate switch and carry reach	0	n/a	probe: no AGB row switches at once
+lcdoff_0	no realignment on an LCD-off leave	0	0	probe: 14 rows reach it (count 4: 12, count 0: 2)
+serial_pause	serial frozen during the pause	0	0	
+stop_plain_noskip	unarmed STOP without the operand M-cycle	0	0	probe: no row executes an unarmed STOP
+probe_stop_ime0	panic on an armed STOP with IME clear, no EI pending, interrupt pending	0	0	
+joy	joypad bit folded on the divider edge, consumed by the CGB acknowledge	0	0	mooneye 94/94; probe: tellinglys, rtc3test reach joypad interrupts; adopted (item 11)
+apu_imm_leave	immediate leave does not move the APU grid	0	0	mooneye 94/94; adopted (item 12)
+fs_edge	leaving STOP's clear takes the ordinary DIV-write frame-sequencer edge	3: speedchange2_ch2_nr52_1a, speedchange4_ch2_nr52_1a, speedchange_ch2_nr52_ds_1a [Cgb]	3: the same	
+ds_lag	no 2 extra APU dots on the first double-speed M-cycle entering	15: speedchange*_ch1_*duty0_pos6_to_pos7_timing*_2 [Cgb]	15 + spsw-ch2-lc-delay [Cgb]	
+split_enter	entering, P1 at double speed, the PPU given 2 dots back at the release	15: the same as ds_lag	the same as ds_lag	
