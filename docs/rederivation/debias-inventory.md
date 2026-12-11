@@ -134,7 +134,7 @@ in reach is, and how little the change costs.
 9. **S-DSP rules both documents contradict** (SNES-3, SNES-5, SNES-8,
    SNES-9, SNES-10, SNES-12). Each is a small change, and anomie's
    document and fullsnes agree with each other against the oracle. Done
-   2026-12-11, uncommitted ([snes-audio](snes-audio.md#six-rules-to-the-documents-2026-12-11)),
+   2026-12-11, a0acdcce ([snes-audio](snes-audio.md#six-rules-to-the-documents-2026-12-11)),
    except O8b and the FIR's final mask, where the documents turned out not
    to agree.
 10. **Unobserved rules with no evidence either way** (IHS-1, IHS-2,
@@ -158,8 +158,8 @@ superseded.
 | APU round 5 (C) | 5041b708 | `STATE_VERSION` 44; the 12 CPU CGB C `oracle_irq_halt_stop` cases closed; no exemption |
 | SGB fuzz (S) | fd8e2091 | 66 cut-packet cases exempt exactly (an evidence decision, `SGB_CUT_EXEMPT`); the exact set is drained |
 | Rules citations (K) | 401e1e0a | comments only: R1, R2, R3, R4, R6, T4, T5, W25 re-sourced; D1 cite-only; T3 undecided with oracle parity kept |
-| Final pass (FD) | uncommitted, 2026-12-11 | 60 mutations measured ([final-debias.md](final-debias.md)); APU-28 changed on die evidence; two dead staging arms deleted; comments re-sourced; census identical, golden untouched, no exemption added, no stream change |
-| S-DSP to the documents (SNES-3, -5, -8, -9, -10, -12) | uncommitted, 2026-12-11 | the six rules follow fullsnes and anomie (O8b and the FIR mask kept: not agreed); `dsp_oracle` on streams kept off the triggers, 100 000 equal; recorded traces, fixtures and two plugin blobs listed exactly; gbtr census identical, SGB fuzz unchanged |
+| Final pass (FD) | dbc2a135, 2026-12-11 | 60 mutations measured ([final-debias.md](final-debias.md)); APU-28 changed on die evidence; two dead staging arms deleted; comments re-sourced; census identical, golden untouched, no exemption added, no stream change |
+| S-DSP to the documents (SNES-3, -5, -8, -9, -10, -12) | a0acdcce, 2026-12-11 | the six rules follow fullsnes and anomie (O8b and the FIR mask kept: not agreed); `dsp_oracle` on streams kept off the triggers, 100 000 equal; recorded traces, fixtures and two plugin blobs listed exactly; gbtr census identical, SGB fuzz unchanged |
 | Strict exemptions (B5) | a9cbb9b2 | `RISE_EXEMPT` (83 cases) and `WRITE_COMMIT_LOADS` (102 loads) fail when a listed case stops differing |
 
 `STATE_VERSION` moved only once, to 44 (APU round 5); no de-bias pass changed
@@ -179,7 +179,7 @@ glitch is `apu/channel_1_freq_change_timing-cgb0BC`.
 | ID | Where | Rule | Recorded | Evidence | Could pin it | Closes | D |
 |---|---|---|---|---|---|---|---|
 | APU-1 | `apu/mod.rs:239` | a period write reaches a tick's reload up to N cycles late: N per revision and speed | P OO, R4 | one SameSuite capture per revision | `apu/channel_1_freq_change_timing-*`; gambatte `speedchange/*pos6_to_pos7*` | rom | M |
-| APU-2 | `apu/pulse.rs:136`, `apu/mod.rs:250` | a non-trigger NRx4 write near a tick that takes the period from `$700` or more to below it steps the duty position back | P OO, A §3 (suspected artefact) | none: captures read PCM12, not the position | none | landed FD (final-debias, uncommitted): re-sourced, 2 rows; the `$700` bound: rom | M |
+| APU-2 | `apu/pulse.rs:136`, `apu/mod.rs:250` | a non-trigger NRx4 write near a tick that takes the period from `$700` or more to below it steps the duty position back | P OO, A §3 (suspected artefact) | none: captures read PCM12, not the position | none | landed FD dbc2a135: re-sourced, 2 rows; the `$700` bound: rom | M |
 | APU-3 | `apu/pulse.rs:196` | CPU CGB E: a retrigger steps the duty position when the counter has reached `$400` and the new period has not | P OO, A §3 (suspected artefact) | `apu/channel_{1,2}_restart` fit it | gambatte `sound/ch{1,2}_init_pos_*`; `apu/div_write_trigger*` | rom (FD: nothing moves; ROM named in the code) | M |
 | APU-4 | `apu/pulse.rs:174` | the first trigger after boot takes the APU-3 shift, one after an NR52 power cycle does not | P OO | gambatte `sound/ch2_init_pos_*` on E | the APU-3 rows | rom (FD: nothing moves) | M |
 | APU-5 | `apu/pulse.rs:203` | a sweep write-back landing on a reload leaves the counter at least one cycle | A §3.8 | none | none | rom | S |
@@ -200,12 +200,12 @@ glitch is `apu/channel_1_freq_change_timing-cgb0BC`.
 | APU-20 | `apu/noise.rs:299` | `level_mask`: DMG and C NR43 write clocks when the counter meets a gathered mask (stage 11 for select 10 in 7-bit mode) | R3, R4, A4 #1 (a row of the port's table) | none on C or DMG | `apu/channel_4_lfsr_{15_7,7_15}`, `apu/channel_4_freq_change` (E) | rom (FD: no row; one `[Cgb]` golden line) | M |
 | APU-21 | `apu/noise.rs:118` | `write_select`: E compares bit 12 under select 4; the AGB the selected bit alone | R4, A4 #2 (a row of the port's table) | rows do not separate it | `apu/channel_4_freq_change`, `apu/channel_4_lfsr_15_7` | rom (FD: nothing moves) | M |
 | APU-22 | `apu/noise.rs:226` | DMG and C: the NR43 clock writes bit 6 in either width | R4, A4 #3 (the port's 7-bit-step rule) | none | `apu/channel_4_lfsr_7_15` on C | rom (FD: no row; one `[Cgb]` golden line) | M |
-| APU-23 | `apu/noise.rs:232` | after an NR43 write in a counting cycle the divider reloads on a 512 kHz grid | P (N4), R4 | instants only, no mechanism | `apu/channel_4_freq_change` (E) | landed FD (final-debias, uncommitted): pinned by `channel_4_freq_change` [CgbE] | L |
+| APU-23 | `apu/noise.rs:232` | after an NR43 write in a counting cycle the divider reloads on a 512 kHz grid | P (N4), R4 | instants only, no mechanism | `apu/channel_4_freq_change` (E) | landed FD dbc2a135: pinned by `channel_4_freq_change` [CgbE] | L |
 | APU-24 | `apu/noise.rs:52` | DMG start wait 6 and its first-count table | A §2 (the port's constant) | die structure; the DMG has no PCM34 | none | rom | M |
 | APU-25 | `apu/noise.rs:86` | the DMG noise counter runs from power-up | P OO | die sheet 20 | none | rom | S |
 | APU-26 | `apu/sweep.rs:84` | the APU reset leaves the sweep timer at 7 with the write-back armed | R4, A4 #7 (coincides with the port's value) | none | none | rom | S |
 | APU-27 | `apu/sweep.rs:51` | the write-back is never disarmed | R4, P OO | none | none | rom | S |
-| APU-28 | `apu/sweep.rs:153` | a tick during the restart's own calculation writes back the shifted copy alone | P task 7 | the die gives 0: evidence against the oracle | none | landed FD (final-debias, uncommitted): changed to the die's sum | M |
+| APU-28 | `apu/sweep.rs:153` | a tick during the restart's own calculation writes back the shifted copy alone | P task 7 | the die gives 0: evidence against the oracle | none | landed FD dbc2a135: changed to the die's sum | M |
 | APU-29 | `apu/sweep.rs:209` | a stalled calculation resumes with its old shift count; clearing the direction at step 0 turns the channel off | P task 7 | the die disagrees on the second | none | rom (FD: the stall is pinned by `channel_1_sweep_restart`; the resume is not) | M |
 | APU-30 | `apu/sweep.rs:219` | CPU CGB C: an NR10 write during a calculation latches the adder at once | P task 7 | no C capture | `apu/channel_1_sweep_restart` on C | hw | S |
 | APU-31 | `apu/clock.rs:260` | CPU CGB C, double speed: sweep trigger lead 5 dots (3 otherwise) | A4 #8 (fitted constant) | none | none | rom | S |
@@ -214,14 +214,14 @@ glitch is `apu/channel_1_freq_change_timing-cgb0BC`.
 | APU-34 | `apu/clock.rs:226` | sweep calculation instant for steps 1 to 6, in double speed and from off | P task 7 (W3, W4) | steps 0 and 7 pinned | `apu/channel_1_sweep*` | rom | M |
 | APU-35 | `apu/sweep.rs:164` | pace 0 to non-zero at timer end ticks at once; direction set between calculation and write-back adds 1 | P task 7 | die and Pan Docs | none | rom | M |
 | APU-36 | `apu/clock.rs:56` | the single-speed sequencer samples a fall 3 dots before the cycle end (rows fit 1 to 4) | P (K9, W1) | brackets only | `apu/channel_1_sweep*`, `apu/div_write_trigger*` | rom | M |
-| APU-37 | `apu/clock.rs:76` | at a speed switch the sampler is re-read and no event added | P OO | gambatte `speedchange/*ch2_nr52*` pin counts only | those rows; age `speed-switch/spsw-ch2-lc-delay-cgbBCE` | landed FD (final-debias, uncommitted): re-sourced, 3 rows | M |
+| APU-37 | `apu/clock.rs:76` | at a speed switch the sampler is re-read and no event added | P OO | gambatte `speedchange/*ch2_nr52*` pin counts only | those rows; age `speed-switch/spsw-ch2-lc-delay-cgbBCE` | landed FD dbc2a135: re-sourced, 3 rows | M |
 | APU-38 | `apu/mod.rs:81` | the switch's extra dots fall at fixed places inside the pause | P (K1, K2) | totals pinned, the place is not | none | rom | M |
 | APU-39 | `apu/mod.rs:176`, `apu/io.rs:264` | first 1 MHz edge 3 or 4 dots after power-on; C's grid anchored at power-off | P (K6, K7) | bracketed to a machine cycle | `apu/channel_1_align_cpu` on C | rom | M |
 | APU-40 | `apu/sequencer.rs:35` | after a power-on that finds the bit high, NRx4's extra length clock reads as not clocking until the second fall | P OO | no ROM writes NRx4 there | none | rom | S |
 | APU-41 | `apu/mod.rs:119` | a power-on that moves the 2 MHz grid samples one dot twice or skips one | P OO | none | none: the raw stream is the emulator's | never | S |
 | APU-42 | `apu/mod.rs:58` | five DMG-family models share the DMG arms; the AGB shares E's except APU-1, APU-2, APU-21 | unmarked | `dmg08` rows and one AGB ROM | none per model | hw | S |
 | APU-43 | `model.rs:313`, `interconnect/boot.rs:156` | post-boot duty advance 860 or 1300 and `apu_div_step` reused across models | unmarked | gambatte `sound/ch1_init_pos_*`, DMG and C only | none for E or the AGB | hw | M |
-| APU-44 | `apu/io.rs:257` | NR52 power-on clears the wave sample buffer and keeps the position | unmarked | `apu/channel_3_delay` (E) | `apu/channel_3_*` | landed FD (final-debias, uncommitted): re-sourced, 16 rows | S |
+| APU-44 | `apu/io.rs:257` | NR52 power-on clears the wave sample buffer and keeps the position | unmarked | `apu/channel_3_delay` (E) | `apu/channel_3_*` | landed FD dbc2a135: re-sourced, 16 rows | S |
 | APU-45 | `apu/wave.rs:103` | wave trigger delay 6 on every model; DMG access and corruption windows | unmarked (the plan calls the wave channel clean) | blargg `dmg_sound` 09, 10, 12 | those; gambatte `sound/ch3_*` | now | S |
 | APU-46 | `apu/output.rs:25` | one high-pass charge factor for every model | unmarked | a DMG measurement | none: affects only the resampled stream | now | S |
 
@@ -305,8 +305,8 @@ Plan: [ppu-window.md](ppu-window.md). Records: `~/rederive/records/ppu-window-au
 | WIN-7 | `ppu/render/window/machine.rs:215` | the restart empties the pipe while the position counter runs on, so a prefill object is fetched during the restart | P, DEB D8 (undecided) | none | none | rom | M |
 | WIN-8 | `ppu/render/window.rs:232` | a CGB FF4A read returns the old WY until the write reaches the compare | P, A, DEB D1 (undecided) | die sheet 27 (DMG) | none | rom | S |
 | WIN-9 | `ppu/render/window/machine.rs:351` | after a mid-line window end the next BG column carries a lag of 1 (DMG) or 0 (CGB) | P fix session, A, DEB D5 | die sheet 26 gives the form; the lag is oracle probes | none | rom | M |
-| WIN-10 | `ppu/render/window.rs:380` | a CGB start whose clear lands on its first dot starts and ends at once | A, N follow-up (a) | gambatte `window/late_disable_early_scx03_wx0f_1` | that row | landed FD (final-debias, uncommitted): pinned by 5 rows | S |
-| WIN-11 | `ppu/render/window.rs:395` | a CGB request is cleared at the last pixel position | A, N (a) | gambatte `window/m2int_wxA6_*` on `cgb04c` | those rows | landed FD (final-debias, uncommitted): pinned by 30 rows | S |
+| WIN-10 | `ppu/render/window.rs:380` | a CGB start whose clear lands on its first dot starts and ends at once | A, N follow-up (a) | gambatte `window/late_disable_early_scx03_wx0f_1` | that row | landed FD dbc2a135: pinned by 5 rows | S |
+| WIN-11 | `ppu/render/window.rs:395` | a CGB request is cleared at the last pixel position | A, N (a) | gambatte `window/m2int_wxA6_*` on `cgb04c` | those rows | landed FD dbc2a135: pinned by 30 rows | S |
 | WIN-12 | `ppu/render/window/machine.rs:298` | the last WX a start takes is 165 on the DMG, 166 on the CGB | A, N (a) | gambatte `on_screen/wxA5_*`, `on_screen/wxA6_*` | those rows | now | S |
 | WIN-13 | `ppu/render/window.rs:316` | outside the pixel transfer a held request sets the window latch as soon as LCDC.5 allows | A, N (a) | gambatte `on_screen/wxA6_late_we_reenable_*` | those rows | now | S |
 | WIN-14 | `ppu/render/window/machine.rs:323` | a match that starts no window on a tile's last pixel holds the next tile load, for WX above 7 only | P, DEB D7 | mealybug DMG photo; no capture at WX 7 or below | none | landed B4 524f0bf5 | M |
@@ -333,7 +333,7 @@ unmarked finding of the scan.
 | PIPE-3 | `ppu/render/pipeline/objects.rs:136` | an LCDC.1 clear cancels whichever object of the group is fetching and drops the rest | P DB 5, 6 | netlist gate; "stays fetched" has 3 rows; `sprites/late_disable_group_image_{1..9}` have no reference picture | gambatte `sprites/sprite_late_disable_spx1A_1` | rom | M |
 | PIPE-4 | `ppu/render/pipeline/objects.rs:53` | object plane reads 3 and 1 dots before the fetch end (DMG), 4 and 2 (CGB), at both CGB speeds | P Open cells | mealybug photos at single speed | none in double speed | rom | M |
 | PIPE-5 | `ppu/line_clock.rs:218` | `lcdc_pipe_lag`: CGB LCDC.0, LCDC.1 and LCDC.2 use the single-speed instant in double speed | P DB 2 | `_ds` rows pin bits 3 and 4 only | none | rom | M |
-| PIPE-6 | `ppu/render/pipeline.rs:455` | `cgb_pipeline_write_debt`: 8 half-dots in double speed, 12 or 10 for palettes, 14 for SCY and SCX | P clean-room record (totals equal the port's) | 15 gambatte `scx_during_m3/*_ds_*` rows fail at 6; mealybug and age for palettes | those rows | landed FD (final-debias, uncommitted): re-sourced, two-sided | M |
+| PIPE-6 | `ppu/render/pipeline.rs:455` | `cgb_pipeline_write_debt`: 8 half-dots in double speed, 12 or 10 for palettes, 14 for SCY and SCX | P clean-room record (totals equal the port's) | 15 gambatte `scx_during_m3/*_ds_*` rows fail at 6; mealybug and age for palettes | those rows | landed FD dbc2a135: re-sourced, two-sided | M |
 | PIPE-8 | `ppu/access.rs:155`, `interconnect/hdma.rs:703` | the HBlank-DMA level follows the pipe end, not the interrupt rise, on lines objects lengthen | P DB 8, R; VRAM DMA plan §6 | Pan Docs "during each HBlank"; every `dma/hdma_start` row has both instants equal | none | rom | M |
 | PIPE-9 | `ppu/render/pipeline.rs:411` | the CGB palette unlock is at the 160th pixel's dot | P DB 8 | Pan Docs | none on an X = 167 line | rom | M |
 | PIPE-10 | `ppu/render/mode0.rs:182` | flip and interrupt lead = 2, plus 1 once any object is fetched, minus 1 in double speed | N follow-up (b); `docs/hardware-state/ppu-timing.md` | mooneye `intr_2_mode0_timing_sprites`; gbmicrotest `hblank_int_scx*`; the docs say photographs and interrupt grids disagree by a dot on object lines. Verified: identical to the `rederive-oracle` tag | those rows pin values at M-cycle resolution | now (FD: base and double-speed terms re-sourced; the object term is decided by sheet 21 and not landed: 66 oracle cases need exemptions) | L |
@@ -343,7 +343,7 @@ unmarked finding of the scan.
 | PIPE-15 | `ppu/render/sprite.rs:195` | an object at X = 0 is matched before the discard with a wait constant of 5 | P Open cells | mooneye X = 0 cases at SCX 0 on a 4-dot grid | none at SCX above 0 | rom | M |
 | PIPE-16 | `ppu/render/sprite.rs:104` | the CGB scan's height compare; in double speed a grow's cut-off is taken equal to a shrink's | code comment ("no capture") | gambatte `sprites/late_sizechange*` on a 4-dot grid | none | rom | S |
 | PIPE-17 | `ppu/render/sprite.rs:270` | OBP0, OBP1 and an LCDC.1 set also take the DMG pixel-0 latch | P DB 10 | netlist reasoning | none | rom | S |
-| PIPE-18 | `ppu/engine.rs:105`, `ppu/regs/stage.rs:31` | LCD-off arms of the write staging | `docs/hardware-state/line-start-timeline.md` | none | possibly unreachable | landed FD (final-debias, uncommitted): the double-speed SCX arm deleted; the LCDC.4 arm is MISC-7 | S |
+| PIPE-18 | `ppu/engine.rs:105`, `ppu/regs/stage.rs:31` | LCD-off arms of the write staging | `docs/hardware-state/line-start-timeline.md` | none | possibly unreachable | landed FD dbc2a135: the double-speed SCX arm deleted; the LCDC.4 arm is MISC-7 | S |
 | PIPE-19 | `ppu/regs/stage.rs:16` | `stage_write_dots`: per-register stage offsets, with SCY at 2 plus the dot's parity in single speed | unmarked; the comments say which rows a value "fixes" or "holds" | gambatte `scx_during_m3/*`, `scy/*`; mealybug `m3_scy_change` | those rows | now (FD: two dead arms deleted, the rest re-sourced; the single-table rewrite is open) | L |
 | PIPE-20 | `ppu/regs/stage.rs:114` | DMG debts: SCY 8, WX 12, SCX 6 under four guards, palettes from the blend lag | unmarked ("calibrated one fetch-step ahead of CGB") | mealybug `m3_scx_*`, `m3_wx_{4,5,6}_change`; the pictures behind the SCX guards are emulator-drawn | those rows | now (FD: every debt re-sourced two-sided; the single-table rewrite is open) | L |
 | PIPE-21 | `ppu/access_lock.rs:22` | lock dots picked inside M-cycle-wide brackets (OAM read at dot 0, VRAM at 80 and 84, LCD-on at 78) | the docs say "is taken" | gambatte `oam_access/*`, `vram_m3/*` | none below an M-cycle on a DMG | rom | S |
@@ -480,16 +480,16 @@ a change here: there is no hardware vector set for the S-DSP.
 |---|---|---|---|---|---|---|---|
 | SNES-1 | `crates/slopgb-snes-apu/src/dsp/mod.rs:167` | a register write reaches the very next sample for every voice; one sample per 32 cycles after the whole instruction | P O1a, O1b, O10e | both documents place each register at its own cycle: against the oracle | none | hw | L |
 | SNES-2 | `crates/slopgb-snes-apu/src/dsp/mod.rs:203` | KON and KOFF act every sample | P O2a, O2b | both documents: a 16 kHz poll; its phase is random at power-on | none | hw | M |
-| SNES-3 | `crates/slopgb-snes-apu/src/dsp/voice.rs:39` | the envelope runs during the five empty key-on samples | P O2c | both documents: frozen until the fifth | none | documents (2026-12-11, uncommitted): frozen to k+5 | S |
+| SNES-3 | `crates/slopgb-snes-apu/src/dsp/voice.rs:39` | the envelope runs during the five empty key-on samples | P O2c | both documents: frozen until the fifth | none | documents a0acdcce: frozen to k+5 | S |
 | SNES-4 | `crates/slopgb-snes-apu/src/dsp/voice.rs:172` | a whole 9-byte block is decoded when its first sample becomes the newest tap | P O3 | anomie: groups of four on demand | none | hw | L |
-| SNES-5 | `crates/slopgb-snes-apu/src/dsp/voice.rs:204` | an end block without the loop bit stops the voice's decoding | P O10a, O10b | both documents: decoding never stops | none | documents (2026-12-11, uncommitted): End+Mute loops and decodes on | M |
+| SNES-5 | `crates/slopgb-snes-apu/src/dsp/voice.rs:204` | an end block without the loop bit stops the voice's decoding | P O10a, O10b | both documents: decoding never stops | none | documents a0acdcce: End+Mute loops and decodes on | M |
 | SNES-6 | `crates/slopgb-snes-apu/src/dsp/voice.rs:75` | the loop word is read at key-on only; ENDX set after the crossing sample | P O10c, O10d | anomie: loaded when the voice loops | none | hw | M |
 | SNES-7 | `crates/slopgb-snes-apu/src/dsp/mod.rs:159` | FLG bit 7 releases every voice once per write, not as a level | P O11a, O11c | the documents disagree with each other | none | hw | S |
-| SNES-8 | `crates/slopgb-snes-apu/src/dsp/mod.rs:307` | FLG bit 7 also mutes the output | P O11b ("artefact (both documents)") | both documents: mute is bit 6 only | none | documents (2026-12-11, uncommitted) | S |
-| SNES-9 | `crates/slopgb-snes-apu/src/dsp/mod.rs:242` | the main sum is unclamped; the echo sum clamps once; the echo store keeps bit 0 | P O8a to O8c | both documents: clamp per add, mask bit 0 | none | documents for O8a and O8c (2026-12-11, uncommitted); O8b stays: fullsnes gives the echo sum no overflow handling | S |
-| SNES-10 | `crates/slopgb-snes-apu/src/dsp/mod.rs:284` | FIR as one 8-term sum of 16-bit words | P O4b | both documents: 15-bit words, per-term shift, seven terms wrap | none | documents (2026-12-11, uncommitted); the final `& ~1` stays off: anomie only | S |
+| SNES-8 | `crates/slopgb-snes-apu/src/dsp/mod.rs:307` | FLG bit 7 also mutes the output | P O11b ("artefact (both documents)") | both documents: mute is bit 6 only | none | documents a0acdcce | S |
+| SNES-9 | `crates/slopgb-snes-apu/src/dsp/mod.rs:242` | the main sum is unclamped; the echo sum clamps once; the echo store keeps bit 0 | P O8a to O8c | both documents: clamp per add, mask bit 0 | none | documents for O8a and O8c a0acdcce; O8b stays: fullsnes gives the echo sum no overflow handling | S |
+| SNES-10 | `crates/slopgb-snes-apu/src/dsp/mod.rs:284` | FIR as one 8-term sum of 16-bit words | P O4b | both documents: 15-bit words, per-term shift, seven terms wrap | none | documents a0acdcce; the final `& ~1` stays off: anomie only | S |
 | SNES-11 | `crates/slopgb-snes-apu/src/dsp/voice.rs:241` | interpolation in fullsnes's form | P O4a | fullsnes fits 126 of 126 oracle probes, anomie misses 14: the documents disagree | none | hw | S |
-| SNES-12 | `crates/slopgb-snes-apu/src/dsp/voice.rs:292` | GAIN modes never move the envelope phase | P O6a ("artefact (both documents)") | both documents: the phase moves | none | documents (2026-12-11, uncommitted): the move conditions stay (SNES-13) | S |
+| SNES-12 | `crates/slopgb-snes-apu/src/dsp/voice.rs:292` | GAIN modes never move the envelope phase | P O6a ("artefact (both documents)") | both documents: the phase moves | none | documents a0acdcce: the move conditions stay (SNES-13) | S |
 | SNES-13 | `crates/slopgb-snes-apu/src/dsp/voice.rs:293` | the decay-to-sustain compare and the bent-increase test | P O6b, O6c | the documents disagree with each other | none | hw | S |
 | SNES-14 | `crates/slopgb-snes-apu/src/dsp/mod.rs:225` | the pitch-modulation step cap | P O7b | the documents disagree | none | hw | S |
 | SNES-15 | `crates/slopgb-snes-apu/src/dsp/mod.rs:112` | power-on register state; a never-keyed voice reads no block | P O9a to O9c | chip-dependent per both documents | none | hw | S |
