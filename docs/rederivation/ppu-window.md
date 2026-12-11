@@ -1391,3 +1391,24 @@ records). Single speed unless stated.
    on a line whose window a clear ended, would be a window term in the
    hold, which the die does not have. The CGB keeps the source up through
    those fetches (one IF edge, on the rise): unchanged, not yours.
+
+**Pinned by** (`crates/slopgb-core/src/ppu/stat_engine_tests.rs`):
+
+- `a_window_moves_the_rise_and_the_flip_only_through_the_pipe_end`
+  (item 1): on line 5 under STAT = `08`, the dot the flag sets on, the
+  visible flip (`flip_dot`) and the first dot FF41 reads mode 0, on DMG,
+  CGB and CPU CGB double speed at SCX 0-7, for a bare line, window lines
+  (WX `07`, `50`, `57`, `A5`) and lines whose window an LCDC.5 clear ended
+  (WX `07` cleared by a write whose M-cycle starts on dot 124, WX `50` and
+  `57` on 200, driven through the bus's staged-write path), with the
+  fetcher checked off the window map at the end of each cut line. WX `A5`
+  leaves no room for a clear after its first tile.
+- `the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line` (item 2):
+  the DMG table above, as the two IF edges of line 5 and FF41's first
+  mode-0 dot. The 11 dots of the two objects' fetches are the tree's
+  (oracle only: no row reads a two-object line on X = 167).
+
+Both fail when the visible flip's lead takes a window term (one dot less on
+a window line, two once a clear ended it), the rise left without one: the
+flip reads 261 against 260 (window) and 262 (cut window), and the hold's
+second edge 272 and 273 against 271.
