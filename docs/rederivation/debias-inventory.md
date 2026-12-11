@@ -532,7 +532,7 @@ first and last rows now too: `RISE_EXEMPT` and `WRITE_COMMIT_LOADS`, B5).
 | `ORACLE_DMG0_TILE_19` | `tests/oracle.rs:784` | the DMG0 trademark tile, every DMG0 run | yes |
 | `oam_dma_exempt` with `oam_dma_signature` | `tests/oracle.rs:1154` | seed 11 on three CGB-family models | yes, and when it differs beyond the signature |
 | `oam_bug_exempt` | `tests/oracle/small_items.rs:78` | seeds 0 to 7 on two models | yes, same |
-| two save-state skips (instants right after an FF0F or FF41 write) | `tests/oracle.rs:153`, `tests/oracle.rs:288` | a rule | no |
+| two save-state skips (instants right after an FF0F or FF41 write) | `tests/oracle.rs:153`, `tests/oracle.rs:288` | a rule | no; B5: compared, 102 loads differ and only in the owed run-ahead dot the oracle's v36 state cannot hold (`write_commit::WRITE_COMMIT_LOADS`, signature `write_commit_load`) |
 
 The first and last rows did not meet the "fails when it stops differing"
 rule the meta prompt sets; B5 closed them with exact counts per case.

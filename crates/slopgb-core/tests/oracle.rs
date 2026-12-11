@@ -15,7 +15,7 @@
 //! fuzz instants of `STAT_FUZZ_WINDOW_EXEMPT` (15 on the DMG family, 20 on the
 //! CGB family);
 //! the loads right after an FF0F or FF41 write of two save-state tests
-//! (`write_commit::WRITE_COMMIT_LOADS`: 102 loads: 81 differ in frame hashes alone, 21 further); the
+//! (`write_commit::WRITE_COMMIT_LOADS`: 102 loads that differ in the owed run-ahead dot alone); the
 //! `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
 //! (`small_items::oam_bug_exempt`); the `oracle_fuzz` seed-3 CGB-family
@@ -157,11 +157,11 @@ fn oracle_oam_dma() {
 /// of their first two transfers load and trace on like the oracle.
 /// `SLOPGB_ORACLE_FILTER` narrows them as for [`oracle_oam_dma`].
 ///
-/// An instant right after a step that wrote FF0F or FF41 may differ in the
-/// first loaded frame's `mc=` hash alone, as many times as
-/// `write_commit::WRITE_COMMIT_LOADS` lists for the case: such a write's
-/// commit can still be in flight there, and the save state does not carry it
-/// on either side.
+/// An instant right after a step whose FF0F or FF41 write owes the PPU a dot
+/// ([`Step::owes_commit_dot`]) is compared by `write_commit::write_commit_load`:
+/// the oracle's v36 state has no field for that dot, so the import may run a
+/// dot ahead, as often as `write_commit::WRITE_COMMIT_LOADS` lists for the
+/// case, and only so.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_oam_dma_save_state() {
@@ -183,27 +183,23 @@ fn oracle_oam_dma_save_state() {
     check_all(roms.iter(), |rom, model| {
         let steps = steps(rom, model)?;
         let writes = steps.iter().filter(|s| s.ff46).take(2);
-        let mut found = [0usize; 2];
+        let mut differing = 0;
         for write in writes {
             for m in [0u64, 1, 2, 3, 40, 159, 160, 161, 162] {
                 let at = write.end + 4 * m;
                 let Some(saved) = steps.iter().find(|s| s.end >= at) else {
                     continue;
                 };
-                if saved.if_stat_write {
+                if saved.owes_commit_dot(rom, model) {
                     let load =
                         write_commit::write_commit_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
-                    match load {
-                        write_commit::Load::Same => {}
-                        write_commit::Load::Keys => found[0] += 1,
-                        write_commit::Load::Beyond => found[1] += 1,
-                    }
+                    differing += usize::from(load);
                 } else {
                     compare_after_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
                 }
             }
         }
-        write_commit::write_commit_exact(rom, model, found)
+        write_commit::write_commit_exact(rom, model, differing)
     });
 }
 
@@ -301,9 +297,9 @@ const STAT_FRAMES_AFTER_LOAD: u32 = 4;
 /// The STAT interrupt plan's save-state check: the oracle's states saved at
 /// instants after the first FF41 / FF45 writes of rows that time them load
 /// and trace on like the oracle. An instant right after a write the
-/// interconnect commits with a one-dot borrow is compared as in
-/// [`oracle_oam_dma_save_state`]: every FF0F write, and FF41 on a CGB in
-/// single speed. A double-speed CGB FF41 write is still on its way at the
+/// interconnect commits with a one-dot lead is compared as in
+/// [`oracle_oam_dma_save_state`] ([`Step::owes_commit_dot`]: every FF0F write,
+/// and FF41 on a CGB in single speed). A double-speed CGB FF41 write is still on its way at the
 /// step boundary after it, so those rows carry the engine's pending write
 /// across the save. A load [`lyc_cadence::departs`] lists must depart from
 /// the oracle as that exemption allows, and every other load must match.
@@ -330,26 +326,18 @@ fn oracle_stat_irq_save_state() {
     .filter(|p| p.to_string_lossy().contains(&filter))
     .collect();
     check_all(roms.iter(), |rom, model| {
-        let ds = rom.to_string_lossy().contains("_ds_");
-        let cgb = !matches!(model, "dmg0" | "dmg" | "mgb" | "sgb" | "sgb2");
         let steps = steps(rom, model)?;
-        let mut found = [0usize; 2];
+        let mut differing = 0;
         for (w, write) in steps.iter().filter(|s| s.stat).take(4).enumerate() {
             for m in [0u64, 1, 2, 3, 57, 114] {
                 let at = write.end + 4 * m;
                 let Some(saved) = steps.iter().find(|s| s.end >= at) else {
                     continue;
                 };
-                let ff41_borrow = saved.if_stat_write && cgb && !ds;
-                let ff0f = saved.if_stat_write && !saved.stat;
-                if ff41_borrow || ff0f {
+                if saved.owes_commit_dot(rom, model) {
                     let load =
                         write_commit::write_commit_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
-                    match load {
-                        write_commit::Load::Same => {}
-                        write_commit::Load::Keys => found[0] += 1,
-                        write_commit::Load::Beyond => found[1] += 1,
-                    }
+                    differing += usize::from(load);
                     continue;
                 }
                 if lyc_cadence::departs(rom, model, w, m) {
@@ -359,7 +347,7 @@ fn oracle_stat_irq_save_state() {
                 }
             }
         }
-        write_commit::write_commit_exact(rom, model, found)
+        write_commit::write_commit_exact(rom, model, differing)
     });
 }
 
@@ -546,6 +534,20 @@ struct Step {
     ff46: bool,
     if_stat_write: bool,
     stat: bool,
+}
+
+impl Step {
+    /// Whether this step's write leaves a commit owed one PPU dot at its end
+    /// (`Interconnect::irq_write_commit_lead`): FF0F on any model, FF41 on a
+    /// CGB in single speed (a DMG FF41 write owes none; in double speed the
+    /// engine's pending write is in the state instead).
+    fn owes_commit_dot(&self, rom: &Path, model: &str) -> bool {
+        let ds = rom.to_string_lossy().contains("_ds_");
+        let cgb = !matches!(model, "dmg0" | "dmg" | "mgb" | "sgb" | "sgb2");
+        let ff41_borrow = self.if_stat_write && cgb && !ds;
+        let ff0f = self.if_stat_write && !self.stat;
+        ff41_borrow || ff0f
+    }
 }
 
 /// Every step of the first [`OAM_DMA_FRAMES`] frames of `rom` on `model`.
