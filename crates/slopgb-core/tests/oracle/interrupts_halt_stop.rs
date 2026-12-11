@@ -164,6 +164,15 @@ pub(super) fn check(rom: &Path, model: &str, frames: u32) -> Result<(), String> 
     }
 }
 
+/// The name of an item in a report.
+fn item_name(item: Item) -> &'static str {
+    match item {
+        HaltEntry => "item 1 (HALT entry)",
+        ApuGrid => "item 12 (APU grid)",
+        OamDma => "OAM DMA item 7",
+    }
+}
+
 /// The `F` fields an item's case may differ in besides the steps' own.
 fn item_field(item: Item) -> Option<&'static str> {
     match item {
@@ -239,8 +248,11 @@ fn audio_only(diffs: &[(String, String)]) -> bool {
 /// case's last frame. A dumped frame is one of:
 ///
 /// - a differing step [`entry_step`] accepts, the frame's `F` lines then
-///   differing only in `steps=` (and `mc=` where the shape reads another
-///   address, [`Shape`]) and the fields of the case's other items;
+///   differing only in `steps=` (and `mc=` where the shape reads the HALT's
+///   address again, [`Shape::extra`]) and the fields of the case's other
+///   items; for a dispatch ([`Shape::Dispatched`]) the program's different
+///   path is not read off the frame but compared from the oracle's state
+///   ([`dispatch_state_check`]);
 /// - no differing step, the `F` lines differing in those items' fields only.
 ///
 /// The case fails when an item it lists is never seen.
@@ -275,8 +287,8 @@ fn follow(rom: &Path, model: &str, frames: u32, items: &[Item]) -> Result<(), St
             Some(s) => s.dump(rom, model, frame, &mut dumps)?,
         };
         let loaded = at.map_or(String::new(), |t| format!("from the state at {t}: "));
-        let (resume, found) =
-            frame_step(&ours, &theirs, items).map_err(|e| format!("{loaded}frame {frame}: {e}"))?;
+        let (resume, found) = frame_step(rom, model, state, &ours, &theirs, items)
+            .map_err(|e| format!("{loaded}frame {frame}: {e}"))?;
         eprintln!(
             "{} [{model}]: {loaded}frame {frame}: exempt ({} items)",
             rom.display(),
@@ -290,10 +302,9 @@ fn follow(rom: &Path, model: &str, frames: u32, items: &[Item]) -> Result<(), St
     }
     match items.iter().find(|i| !seen.contains(i)) {
         None => Ok(()),
-        Some(_) => Err(format!(
-            "exempt for {} items but only {} seen: drop the exemption",
-            items.len(),
-            seen.len()
+        Some(&missing) => Err(format!(
+            "exempt for {} but never seen: drop it from the exemption",
+            item_name(missing)
         )),
     }
 }
@@ -301,13 +312,18 @@ fn follow(rom: &Path, model: &str, frames: u32, items: &[Item]) -> Result<(), St
 /// One dumped frame of [`follow`]: the T-cycle to resume the comparison at
 /// and the items the frame shows.
 fn frame_step(
+    rom: &Path,
+    model: &str,
+    state: Option<&[u8]>,
     ours: &[String],
     theirs: &[String],
     items: &[Item],
 ) -> Result<(u64, Vec<Item>), String> {
     if let Some((end, shape)) = entry_step(ours, theirs) {
-        let extra = shape.extra();
-        let mut found = frame_fields(ours, theirs, items, extra)?;
+        let mut found = match shape {
+            Shape::Dispatched(t) => dispatch_state_check(rom, model, state, t, items)?,
+            _ => frame_fields(ours, theirs, items, shape.extra())?,
+        };
         found.push(HaltEntry);
         return Ok((resume_after(theirs, end), found));
     }
@@ -325,6 +341,53 @@ fn frame_step(
         return Err("the frame differs in no step and no item's field".to_owned());
     }
     Ok((end, found))
+}
+
+/// A dispatch taken a step apart ([`Shape::Dispatched`]) sends the program
+/// down a different path (the pushed address, the frame's end, the samples
+/// taken), which the frame's own fields cannot tell from another difference.
+/// So the machine is compared from the instant `t`, the start of the
+/// differing step, where both sides agree: this tree's frame from `t` on its
+/// own state, against its frame from `t` on the oracle's state saved at `t`.
+/// They must be equal but for the fields of the case's other items. Returns
+/// the items whose field differs.
+fn dispatch_state_check(
+    rom: &Path,
+    model: &str,
+    state: Option<&[u8]>,
+    t: u64,
+    items: &[Item],
+) -> Result<Vec<Item>, String> {
+    let mut cut = run_of(1, None);
+    cut.save_at = Some(t);
+    let own = local_trace(rom, model, cut, state)?.lines;
+    let own = own
+        .iter()
+        .position(|l| l.starts_with("save "))
+        .and_then(|i| own[i + 1..].iter().find(|l| l.starts_with("F ")))
+        .cloned()
+        .ok_or("this tree's run has no frame after the cut at the dispatch")?;
+    let saved = oracle_from(rom, model, t, 1)?;
+    if saved.at != t {
+        return Err(format!("the oracle saved at {}, not at {t}", saved.at));
+    }
+    let from = local_trace(rom, model, run_of(1, None), Some(&saved.state))?.lines;
+    let from = from
+        .iter()
+        .find(|l| l.starts_with("F "))
+        .ok_or("no frame from the oracle's state")?;
+    let mut seen = Vec::new();
+    for f in differing_fields(&own, from) {
+        match items.iter().find(|&&i| item_field(i) == Some(f)) {
+            Some(&i) => seen.push(i),
+            None => {
+                return Err(format!(
+                    "the state at T-cycle {t} differs in {f}=, which no item of the case allows"
+                ));
+            }
+        }
+    }
+    Ok(seen)
 }
 
 /// The first differing step of two dumps when it is De-bias 1's, as the
@@ -395,7 +458,10 @@ fn entry_step(ours: &[String], theirs: &[String]) -> Option<(u64, Shape)> {
         && push(ma, halt)
         && push(&next_b.1, halt.wrapping_add(1));
     if dispatched {
-        return Some((step_cycles(next_b.0), Shape::Dispatched));
+        return Some((
+            step_cycles(next_b.0),
+            Shape::Dispatched(step_cycles(b[k - 1].0)),
+        ));
     }
     not_entered(&a, &b, k).then(|| (step_cycles(next_b.0), Shape::NotEntered))
 }
@@ -405,8 +471,9 @@ fn entry_step(ours: &[String], theirs: &[String]) -> Option<(u64, Shape)> {
 enum Shape {
     /// The HALT entered here, the decision pending.
     Entered,
-    /// `P`'s step dispatches where the oracle halts a step longer.
-    Dispatched,
+    /// `P`'s step dispatches where the oracle halts a step longer; the
+    /// T-cycle the differing step starts at.
+    Dispatched(u64),
     /// IME clear: a flag rising inside `P` keeps the HALT from being
     /// entered, the oracle halting for `P`'s step. The bus records equal.
     NotEntered,
@@ -414,14 +481,14 @@ enum Shape {
 
 impl Shape {
     /// The `F` fields besides `steps=` the shape moves: where the HALT's
-    /// address is read again (`mc=`), or pushed a step apart (the stack's
-    /// memory, the frame's end, `io=` and the samples taken up to it, `au=`). The third
-    /// shape's bus records are equal, so it moves none.
+    /// address is read again (`mc=`). The third shape's bus records are
+    /// equal, so it moves none. A dispatch's after-effect is the program's
+    /// different path, compared from the oracle's state instead
+    /// ([`dispatch_state_check`]).
     fn extra(self) -> &'static [&'static str] {
         match self {
             Shape::Entered => &["mc"],
-            Shape::Dispatched => &["mc", "wram", "hram", "cycles", "io", "au"],
-            Shape::NotEntered => &[],
+            Shape::Dispatched(_) | Shape::NotEntered => &[],
         }
     }
 }

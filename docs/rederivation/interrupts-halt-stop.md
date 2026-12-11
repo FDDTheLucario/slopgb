@@ -1436,7 +1436,8 @@ Item 12: `spsw-interrupts-cgbBC` / `-cgbE` and `irq_seed3_1`, `irq_seed12_1`,
 on `cgb`; their `KEY1 ; stop` rounds run with the timer flag set), only the
 audio hash differing. Counts: 218 cases exempt: item 1, 182 (the 11 `halt/late_m0` ROMs and
 `halt-m0-interrupt` on 8 models each, 88 + 8, 24 fuzz, and the 62 below); item 12,
-36 (6 + 9 + 21), of which the 27 CGB-family cases of the 62 also carry it.
+36 cases on it alone (6 + 9 + 21); the 27 CGB-family cases of the 62 carry it
+too (counted under item 1).
 
 Item 1, third shape (`oracle_oam_dma_fuzz`): the 62 cases of seeds 0, 2, 3,
 4, 7, 11 and 14 on every model, seed 6 on the CGB family, seed 5 on `cgb`
@@ -1452,8 +1453,13 @@ differs only in `steps=`. No hardware row has a divider-clocked rise inside
 it. A case lists every item it shows (`EXEMPT`; seed 11 on the CGB family
 also takes the OAM DMA item 7 from `oam_dma_exempt`) and fails when one is
 never seen. A frame's `F` line may differ only in `steps=`, the fields of the
-case's other items (`au=`, `oam=`) and, for the first two shapes, the fields
-the shape moves (`Shape::extra`). The seed-11 OAM exemption failed "beyond its
+case's other items (`au=`, `oam=`), and `mc=` where the HALT entered here
+and `P` read the HALT's address again. A dispatch taken a step apart (the
+second shape) sends the program down a different path, which the frame's
+fields cannot tell from another difference: the case instead compares this
+tree's frame from the start of the differing step on its own state with its
+frame from the oracle's state saved at that instant, and they must be equal
+but for the case's other items' fields. The seed-11 OAM exemption failed "beyond its
 signature" at B2.2 because these HALT-flag steps came with its `oam=` hash.
 
 **Commands relied on** (this clone, offline, `CARGO_TARGET_DIR=target/debias`):
