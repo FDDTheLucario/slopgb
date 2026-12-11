@@ -297,7 +297,7 @@ the WY cadence (line-start-timeline.md D5, its render-register table, and
 | The WX = 0 match through the discard; Pan Docs "WX = 0 shifted by SCX & 7" | netlist sheet 24 (CLKPIPE gated by ROXY); C5; `m2int_wx00_m3stat_{1,2}`, `m2int_wx03_*` | pinned (start); the window's pixel offset: mealybug `m3_window_timing_wx_0`, not checked here |
 | Restart: 6-dot stall, fetcher reset, window column 0 | netlist (NUNY, RYDY, PORY, XACO); C10; the 98 `m2int_*_m3stat` rows without objects | pinned to 5..6 by rows |
 | DMG LCDC.5 set and clear against `T` | C6, C8; line-start-timeline.md DMG photograph table (`m3_lcdc_win_en_change_multiple_wx`, blob and CPU B) | pinned two-sided |
-| CGB LCDC.5 set and clear | C7, C9; the 74 CGB `late_disable*`, `late_reenable*`, `late_scx_late_disable`, `reenable_ds` rows | pinned two-sided |
+| CGB LCDC.5 set and clear | C7, C9; the 74 CGB `late_disable*`, `late_reenable*`, `late_scx_late_disable_0` to _2 (window/), `reenable_ds` rows | pinned two-sided |
 | Window ends at a tile boundary after a clear in a drawn window | `on_screen/wx17_weoff_wxA5_weon` (DMG x 104, CGB x 112); `on_screen/weon_wx18_weoff_weon_wx80`; timeline LCDC.5 row ("on the tile-number read's cut-off") | pinned (pictures) |
 | DMG WX = 166 carry-over, line 0 from line 143, column 1 at x 0 | netlist (PYCO clocked by the pixel clock only); `on_screen/wxA6_*` [dmg08] (14 pictures); `m2int_wxA6_*` [dmg08] (line ends bare) | pinned |
 | Carried request survives an LCDC.5 clear and starts an HBlank episode | `on_screen/wxA6_weoff_at_xposA6_dmg08` (two rows a line from line 17) | pinned |

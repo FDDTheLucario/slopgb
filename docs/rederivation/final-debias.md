@@ -258,7 +258,7 @@ The code comment at the term says the same.
 | `cargo test -p slopgb-core --lib` | 1151 passed |
 | `source_size`, `savestate_migration` | 2 passed; 11 passed |
 | clippy `--workspace --all-targets -D warnings`, `cargo fmt --all --check` | clean |
-| oracle: `oracle_stat_irq`, `_save_state`, `_save_state_line_start`, `oracle_window`, `oracle_oam_dma`, `_fuzz`, `_save_state`, `oracle_small_items_corpus`, `oracle_serial_fuzz`, `oracle_oam_bug_fuzz`, `oracle_apu_state_runs_on`, `oracle_corpus`, `oracle_save_state`, `oracle_fuzz`, `oracle_apu_fuzz`, `_double_speed`, `oracle_irq_halt_stop`, `oracle_irq_fuzz` | pass, no exemption added |
+| oracle: `oracle_stat_irq`, `oracle_stat_irq_save_state`, `oracle_stat_irq_save_state_line_start`, `oracle_window`, `oracle_oam_dma`, `oracle_oam_dma_fuzz`, `oracle_oam_dma_save_state`, `oracle_small_items_corpus`, `oracle_serial_fuzz`, `oracle_oam_bug_fuzz`, `oracle_apu_state_runs_on`, `oracle_corpus`, `oracle_save_state`, `oracle_fuzz`, `oracle_apu_fuzz`, `oracle_apu_fuzz_double_speed`, `oracle_irq_halt_stop`, `oracle_irq_fuzz` | pass, no exemption added |
 | oracle: `oracle_stat_fuzz` | passes, run in pieces: seeds 0-2, 3-4, 6 and 7 each in one run; seed 5 (a chain of several thousand window-rise resyncs, over 20 minutes on the untouched tree too) on the five DMG-family models in one run, and on `cgb`, `cgbe` and `agb` in three pieces resumed at the last verified instant (to T-cycle 2 432 058, then 3 766 314, then the end). No case differs |
 | `oracle_sgb_fuzz` | not run (no SGB code touched) |
 | `provenance` | fails in this clone on `.claude/settings.local.json` alone (the sandbox's own settings file names the quarantined sources); no source file is reported |

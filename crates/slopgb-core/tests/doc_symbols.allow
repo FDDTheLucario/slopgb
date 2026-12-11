@@ -204,9 +204,7 @@ ch2_late_reset_nr52
 channel_1_align_cpu
 channel_1_delay
 channel_1_freq_change
-channel_1_restart
 channel_1_stop_div
-CH1_FREQ_UPD
 duty_delay
 late_reset_nr52
 pos6_to_pos7
