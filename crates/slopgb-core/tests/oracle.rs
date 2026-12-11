@@ -505,17 +505,11 @@ fn oracle_window() {
     assert!(!roms.is_empty(), "no ROM matched");
     check_all(roms.iter(), |rom, model| {
         if window_d6_exempt(rom, model) {
-            return exempt_case(rom, model, WINDOW_FRAMES, d6_signature);
+            return exempt_case(rom, model, WINDOW_FRAMES, ours_mode3);
         }
-        let result = compare_frames(rom, model, WINDOW_FRAMES);
-        if !window_decision_exempt(rom, model) {
-            return result;
-        }
-        match result {
-            Ok(()) => Err("exempt by the 2026-12-08 decision but matches the oracle: \
-                 drop it from WINDOW_DECISION_EXEMPT"
-                .to_owned()),
-            Err(_) => Ok(()),
+        match window_decision_exempt(rom, model) {
+            Some(shape) => exempt_case(rom, model, WINDOW_FRAMES, shape),
+            None => compare_frames(rom, model, WINDOW_FRAMES),
         }
     });
 }
@@ -937,7 +931,7 @@ fn compare_stretch(
             let (ours, theirs) = (dumped(&ours), dumped(&theirs));
             let j = first_diff(&ours, &theirs);
             if let Some((step, resume)) =
-                j.and_then(|j| window_decision(rom, model, &theirs, j, &windows))
+                j.and_then(|j| window_decision(rom, model, (&ours, &theirs), j, &windows))
             {
                 eprintln!(
                     "{} [{model}]: {loaded}frame {frame}: window decision exempt \

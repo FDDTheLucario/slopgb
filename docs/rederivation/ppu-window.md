@@ -1132,17 +1132,18 @@ smallsuites (no window).
 | D15 | DMG: an LCDC.5 set inside a carried line's first fetch costs nothing ("Netlist against the oracle" row 2) | not run | | undecided | none |
 | D16 | DMG row counter on clears outside mode 3 ("Netlist against the oracle" row 3) | none needed: this tree already counts as the netlist | | netlist, unpinned | none; claim corrected |
 
-Golden: the four CGB lines above move and nothing else (recaptured; none of
-the four ROMs ships a CGB reference). Oracle: `oracle_window` gains the
-cases of D2 (`m2int_wxA5_m0irq_{1,2}` and mealybug `win_without_bg`, every
-model) and D6 (`late_disable_late_scx00_wx{0f,10}_ds_1` [CGB family]),
-`oracle_fuzz` the D4 case (`io_seed7` [DMG family]), `oracle_stat_fuzz` the D4
-instants: `WINDOW_D6_EXEMPT`, `FUZZ_DECISION_EXEMPT` and
-`STAT_FUZZ_WINDOW_EXEMPT` in `tests/oracle/` (the branch's own were in
+Golden: the four CGB lines above move and nothing else against the branch's
+base (recaptured; none of the four ROMs ships a CGB reference). On `rederive`
+three move: `win_without_bg` [Cgb] already holds the branch's hash (the STAT
+engine's task 5). Oracle: D2's cases (`m2int_wxA5_m0irq_{1,2}` and mealybug
+`win_without_bg`, every model) are the window-line rise's on `rederive`
+(`window_rise`), not in this plan's lists. D6 (`late_disable_late_scx00_wx{0f,10}_ds_1`
+[CGB family]) is `WINDOW_D6_EXEMPT`, `oracle_fuzz`'s D4 case (`io_seed7` [DMG
+family]) `FUZZ_DECISION_EXEMPT`, and `oracle_stat_fuzz`'s D4 instants are in
+`STAT_FUZZ_WINDOW_EXEMPT`, all in `tests/oracle/` (the branch's own were in
 `tests/oracle.rs`; "Oracle exemptions on the STAT engine" below has the
-counts). Every other case of
-`oracle_window`, `oracle_corpus`, `oracle_fuzz` and `oracle_save_state`
-matches but the DMG0's (its boot tile, above).
+counts). Every other case of `oracle_window`, `oracle_corpus`, `oracle_fuzz`
+and `oracle_save_state` matches but the DMG0's (its boot tile, above).
 
 **D1, CGB FF4A readback.** Rows: none read FF4A inside the lag. The oracle-matching code
 held one WY register that a CGB write reaches late; the compare's lag is
@@ -1439,13 +1440,39 @@ lists, with what each accepts:
 
 | List | Entries | Signature (fails when it does not hold, and when the case stops differing) |
 |---|---|---|
-| `WINDOW_DECISION_EXEMPT` (groups B-E) | 46 cases | none: the 2026-12-08 decision's entries stay as `rederive` has them |
-| `WINDOW_D6_EXEMPT` (D6) | 2 ROMs x 3 models = 6 cases | `d6_signature`: every differing line is an `M` record whose STAT snapshot alone differs, ours mode 3 against the oracle's mode 0 (one record in the two ROMs), or an `F` line differing in `mc=` alone |
+| `WINDOW_DECISION_EXEMPT` (groups B-E) | 46 cases | per entry, through `exempt_case`: `ours_mode3` (B and C: `late_disable_{ds_1,scx2_1,scx3_1,scx5_ds_1}` [CGB family], `late_disable_scx5_0` [DMG family]), `ours_mode0` (D `late_scx_late_disable_{1,2}`, `m3_wx_4_change_sprites` on every model, `multiple_wx` [DMG family]), `ours_mode3_picture` (`multiple_wx` and `m3_wx_6_change` [CGB family]); the shapes below |
+| `WINDOW_D6_EXEMPT` (D6) | 2 ROMs x 3 models = 6 cases | `ours_mode3` |
 | `FUZZ_DECISION_EXEMPT` (D4) | `io_seed7` x 5 DMG models = 5 cases | `d4_signature`: the same record kinds, the flip either way round (39 lines at the first differing frame on the DMG, 36 `M` and 3 `F`) |
-| `STAT_FUZZ_WINDOW_EXEMPT`, findings 4 and 6 | 3 instants (2 DMG, 1 CGB) = 13 cases | instant only, as before |
-| `STAT_FUZZ_WINDOW_EXEMPT`, D4 | 32 instants (13 DMG, 19 CGB) = 122 case-instants, 11 of them the cases above | `wx0_grid`: our step covering the instant is on a line with a started window, WX 0 and SCX & 7 other than 0 (the two grids agree at 0) |
+| `STAT_FUZZ_WINDOW_EXEMPT`, findings 4 and 6 | 3 instants (2 DMG, 1 CGB) = 13 cases | `mode_end_moved` of the first differing pair, and the line: no started window (finding 4: 600 312 `M` STAT `F3`/`F0`, line 60; 436 816 an `S` line, line 75), a started window (finding 6: 143 736 `M` STAT `D3`/`D0`, line 138, WX 1) |
+| `STAT_FUZZ_WINDOW_EXEMPT`, D4 | 32 instants (13 DMG, 19 CGB) = 122 case-instants, 11 of them the cases above | `wx0_grid` (our step covering the instant is on a line with a started window, WX 0 and SCX & 7 other than 0: the two grids agree at 0) and `mode_end_moved` |
+
+The shapes. `mode_flip_only` takes every differing line of the first differing
+frame: an `M` record with the same access and value whose STAT alone differs,
+in bits 0-1 as mode 0 against mode 3, or an `F` line differing in `mc=` (and,
+for the picture shape, `fb=` and `lines=`). `ours_mode3` has mode 3 here and
+0 in the oracle (the line's mode 3 ends later here), `ours_mode0` the reverse.
+Measured at the first differing frame (an audit of 2026-12-11): B and C one or
+two such records; D one; `multiple_wx` [DMG family] 23 records of ours mode 0,
+`m3_wx_4_change_sprites` 128; `multiple_wx` [CGB family] 4 records and 21
+picture lines, `m3_wx_6_change` 29 and 19. The finding states the direction
+for B (3), C (4) and D (7); the others are measured only. `multiple_wx` [CGB
+family] is finding 3 and, since the de-bias, D6 too (its golden line moved with
+it; with D6 reverted the oracle difference is the same but for one frame's
+`mc=`). `mode_end_moved` is true for an `M` pair with the same access and value
+and every read equal but STAT bits 0-1 (equal or 0 against 3) and IF bit 1, one
+of them differing, or for two `S` lines whose step end differs (a dispatch or
+HALT wake that a moved IF bit shifted: the CPU registers after it are not
+checked, which is the most an `S` line can say).
+
+D6's direction. The clear of `late_disable_late_scx00_wx{0f,10}_ds_1` lands 3
+(WX `0F`) and 2 (WX `10`) mode-3 dots after a start past the first output
+pixel, the case the oracle-matching code called off on the restart's third
+dot; line 1 flips on 259 and 258 with D6 against 257 before it, so our STAT
+shows mode 3 where the oracle's shows 0. The direction belongs to these two
+ROMs because of where their clear lands: across the clear's position D6 is
+one dot shorter, equal, one and two dots longer, then one dot shorter.
 
 `stat_seed1` CGB 76 966 is no longer an instant: the WX 0 window it rewrote
 matches the oracle with D4. The signature functions have unit tests, and each
 list was bitten both ways in a scratch run (an entry removed, an instant that
-does not differ added, a signature made false).
+does not differ added, a signature made false, a direction flipped).

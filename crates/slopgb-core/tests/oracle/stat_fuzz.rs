@@ -6,9 +6,9 @@
 
 use super::*;
 
-/// What a listed instant must show of the machine here: the [`Window`] at
-/// the end of our step that covers it.
-pub(super) type Signature = fn(&Window) -> bool;
+/// What a listed instant must show: the [`Window`] at the end of our step
+/// that covers it, and our and the oracle's first differing line.
+pub(super) type Signature = fn(&Window, &str, &str) -> bool;
 
 /// The STAT fuzz instants where the window machine follows the evidence
 /// against the oracle (docs/rederivation/ppu-window.md, "Decision
@@ -18,56 +18,98 @@ pub(super) type Signature = fn(&Window) -> bool;
 /// there must have. There the comparison resumes from the oracle's state on
 /// the next line ([`window_decision`]); a listed instant that stops
 /// differing, or whose signature fails, fails the case, so the list stays
-/// exact. The findings' entries (4 and 6) carry [`any_step`]: they were
-/// listed by instant alone.
+/// exact. Every signature holds [`mode_end_moved`] of the first differing
+/// lines: the difference is the line's mode-3 end (or what a moved end does
+/// to the CPU), nothing else.
 pub(super) const STAT_FUZZ_WINDOW_EXEMPT: &[(&str, &[&str], u64, Signature)] = &[
     // Finding 4: a DMG LCDC.5 clear on an armed line before the start (line
     // 60, WX $EB, SCX & 7 = 6; line 75, WX $A0, SCX & 7 = 3).
-    ("stat_seed1.gbc", DMG_FAMILY, 600_312, any_step),
-    ("stat_seed3.gbc", DMG_FAMILY, 436_816, any_step),
+    ("stat_seed1.gbc", DMG_FAMILY, 600_312, finding4),
+    ("stat_seed3.gbc", DMG_FAMILY, 436_816, finding4),
     // Finding 6's LCDC.5-clear case: the object charge after an LCDC.5 clear
     // inside the drawing window (line 138, double speed, WX 1, two objects
     // after it).
-    ("stat_seed7.gbc", CGB_FAMILY, 143_736, any_step),
+    ("stat_seed7.gbc", CGB_FAMILY, 143_736, finding6),
     // De-bias D4: a WX = 0 window under a fine scroll aligns objects on its
     // own tiles, one instant per line it moves (`wx0_grid`).
-    ("stat_seed1.gbc", DMG_FAMILY, 14_080, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 14_532, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 14_984, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 15_440, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 15_888, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 16_344, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 16_808, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 17_312, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 17_736, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 18_224, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 18_676, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 19_596, wx0_grid),
-    ("stat_seed1.gbc", DMG_FAMILY, 22_288, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 72_408, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 72_866, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 73_336, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 73_792, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 74_236, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 74_694, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 75_152, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 75_604, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 76_052, wx0_grid),
-    ("stat_seed1.gbc", CGB_FAMILY, 76_514, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 316_282, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 316_738, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 317_170, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 317_640, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 318_096, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 319_452, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 319_904, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 320_360, wx0_grid),
-    ("stat_seed3.gbc", CGB_FAMILY, 320_816, wx0_grid),
+    ("stat_seed1.gbc", DMG_FAMILY, 14_080, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 14_532, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 14_984, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 15_440, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 15_888, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 16_344, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 16_808, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 17_312, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 17_736, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 18_224, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 18_676, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 19_596, d4_instant),
+    ("stat_seed1.gbc", DMG_FAMILY, 22_288, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 72_408, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 72_866, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 73_336, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 73_792, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 74_236, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 74_694, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 75_152, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 75_604, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 76_052, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 76_514, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 316_282, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 316_738, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 317_170, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 317_640, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 318_096, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 319_452, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 319_904, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 320_360, d4_instant),
+    ("stat_seed3.gbc", CGB_FAMILY, 320_816, d4_instant),
 ];
 
-/// No condition beyond the instant (the findings' entries).
-pub(super) fn any_step(_: &Window) -> bool {
-    true
+/// Finding 4 (an LCDC.5 clear on an armed line before the start): no window
+/// has started on the line.
+pub(super) fn finding4(w: &Window, ours: &str, theirs: &str) -> bool {
+    !w.2 && mode_end_moved(ours, theirs)
+}
+
+/// Finding 6 (objects after a WX rewrite or LCDC.5 clear inside the drawing
+/// window): a window has started on the line.
+pub(super) fn finding6(w: &Window, ours: &str, theirs: &str) -> bool {
+    w.2 && mode_end_moved(ours, theirs)
+}
+
+/// De-bias D4: the line of [`wx0_grid`] and a moved mode-3 end.
+pub(super) fn d4_instant(w: &Window, ours: &str, theirs: &str) -> bool {
+    wx0_grid(w) && mode_end_moved(ours, theirs)
+}
+
+/// Whether the first differing pair of lines is a moved mode-3 end: two `M`
+/// records with the same access and value whose reads are equal but for STAT
+/// bits 0-1 (equal or swapped 0 and 3) and IF bit 1, at least one of them
+/// differing; or two `S` lines whose step end (the T-cycle field) differs,
+/// the CPU state after a dispatch or HALT wake that a moved IF bit shifted.
+pub(super) fn mode_end_moved(ours: &str, theirs: &str) -> bool {
+    const IF: usize = 2; // MCYCLE_READS: DIV, TIMA, IF, STAT, ...
+    const STAT: usize = 3;
+    if ours.starts_with("S ") && theirs.starts_with("S ") {
+        return ours.len() >= 52 && theirs.len() >= 52 && step_cycles(ours) != step_cycles(theirs);
+    }
+    if !(ours.starts_with("M ") && theirs.starts_with("M ")) {
+        return false;
+    }
+    let (Some((ra, aa, va)), Some((rb, ab, vb))) = (parse_record(ours), parse_record(theirs))
+    else {
+        return false;
+    };
+    let modes = (ra[STAT] & 3, rb[STAT] & 3);
+    ra.len() == rb.len()
+        && aa == ab
+        && va == vb
+        && (0..ra.len()).all(|k| k == IF || k == STAT || ra[k] == rb[k])
+        && ra[IF] & !2 == rb[IF] & !2
+        && ra[STAT] & !3 == rb[STAT] & !3
+        && (modes.0 == modes.1 || matches!(modes, (0, 3) | (3, 0)))
+        && ra != rb
 }
 
 /// De-bias D4 (a WX = 0 window aligns objects on the window's own tiles
@@ -118,19 +160,21 @@ pub(super) fn record_ly(m: &str) -> Option<u8> {
 /// When the oracle's dump `theirs` first differs at line `j` in a step that
 /// [`STAT_FUZZ_WINDOW_EXEMPT`] lists for `rom` on `model`: that step's end,
 /// and where to resume ([`resume_after`] the first step on a later line).
-/// `windows` are our steps' [`Window`]s: the first step ending at or after the
-/// oracle's must pass the entry's [`Signature`].
+/// `lines` are our dump and the oracle's; `windows` are our steps'
+/// [`Window`]s: the first step ending at or after the oracle's, with the
+/// first differing pair, must pass the entry's [`Signature`].
 pub(super) fn window_decision(
     rom: &Path,
     model: &str,
-    theirs: &[String],
+    lines: (&[String], &[String]),
     j: usize,
     windows: &[Window],
 ) -> Option<(u64, u64)> {
+    let theirs = lines.1;
     let step = step_cycles(step_at(theirs, j)?);
     let (_, signature) = window_decision_entries(rom, model).find(|e| e.0 == step)?;
-    let ours = windows.get(windows.partition_point(|w| w.0 < step))?;
-    if !signature(ours) {
+    let window = windows.get(windows.partition_point(|w| w.0 < step))?;
+    if !signature(window, lines.0.get(j)?, theirs.get(j)?) {
         return None;
     }
     let ly = theirs[..=j]
@@ -168,4 +212,33 @@ fn the_wx0_grid_signature_needs_a_started_wx0_window_under_a_fine_scroll() {
     assert!(!wx0_grid(&(1, 7, false, 0, 34)), "no window started");
     assert!(!wx0_grid(&(1, 7, true, 1, 34)), "WX is not 0");
     assert!(!wx0_grid(&(1, 7, true, 0, 32)), "SCX & 7 is 0");
+}
+
+#[test]
+fn a_moved_mode_end_is_four_kinds_of_pair_and_nothing_else() {
+    let m = |if_: u8, stat: u8, ly: u8, access: &str| {
+        format!("M 3500{if_:02X}{stat:02X}{ly:02X}FFF1000003 {access}")
+    };
+    let a = "- 0000 00";
+    // The measured kinds: STAT 0 <-> 3, IF bit 1, both, and the S line.
+    assert!(mode_end_moved(&m(0xE6, 0x8B, 3, a), &m(0xE6, 0x88, 3, a)));
+    assert!(mode_end_moved(&m(0xE6, 0x88, 3, a), &m(0xE4, 0x88, 3, a)));
+    assert!(mode_end_moved(&m(0xF2, 0x98, 3, a), &m(0xF0, 0x9B, 3, a)));
+    let s = |b: u8, end: u8| {
+        format!("S BF40D0140000FEA0FEFFA70301000000{b:02X}18{end:02X}000000000000")
+    };
+    assert!(mode_end_moved(&s(0, 0x37), &s(0, 0x36)));
+    // Not: LY or DIV, IF bit 0, STAT 0 <-> 2, an access value, equal lines,
+    // S lines with the same step end.
+    assert!(!mode_end_moved(&m(0xE6, 0x88, 3, a), &m(0xE6, 0x88, 4, a)));
+    let div = m(0xE6, 0x88, 3, a).replacen("3500", "3600", 1);
+    assert!(!mode_end_moved(&m(0xE6, 0x88, 3, a), &div));
+    assert!(!mode_end_moved(&m(0xE6, 0x88, 3, a), &m(0xE7, 0x88, 3, a)));
+    assert!(!mode_end_moved(&m(0xE6, 0x88, 3, a), &m(0xE6, 0x8A, 3, a)));
+    assert!(!mode_end_moved(
+        &m(0xE6, 0x8B, 3, "r 04EA FD"),
+        &m(0xE6, 0x88, 3, "r 04EA FE")
+    ));
+    assert!(!mode_end_moved(&m(0xE6, 0x88, 3, a), &m(0xE6, 0x88, 3, a)));
+    assert!(!mode_end_moved(&s(0, 0x37), &s(1, 0x37)));
 }

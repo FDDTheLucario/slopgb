@@ -6,71 +6,95 @@
 
 use super::*;
 
+/// What the first differing frame of an exempt `oracle_window` case may hold:
+/// the [`dump_diffs`] lines, accepted or not.
+pub(super) type Shape = fn(&[(String, String)]) -> bool;
+
 /// The `oracle_window` cases the 2026-12-08 decision exempts
 /// (docs/rederivation/ppu-window.md, "Decision (2026-12-08)"): there the
 /// window machine follows the netlist and Pan Docs where the oracle keeps an
 /// artefact of the ported machine ("Findings: oracle behaviour contrary to
 /// the netlist", the finding numbered on each line). Every one passes its
-/// gbtr row either way. An exempt case must still differ, so the list stays
-/// exact.
-pub(super) const WINDOW_DECISION_EXEMPT: &[(&str, &[&str])] = &[
+/// gbtr row either way. An exempt case must still differ, and only as its
+/// [`Shape`] says, so the list stays exact. The direction of each shape is
+/// measured (the first differing frame of each case), except where the
+/// finding states it: B finding 3 (the oracle's line ends before the bare
+/// one: ours longer), C finding 4 (ours longer), D finding 7 (ours shorter).
+pub(super) const WINDOW_DECISION_EXEMPT: &[(&str, &[&str], Shape)] = &[
     // B, finding 3: a CGB LCDC.5 clear inside a WX 1-7 restart.
     (
         "gambatte/window/late_disable_ds_1_cgb04c_out0.gbc",
         CGB_FAMILY,
+        ours_mode3,
     ),
     (
         "gambatte/window/late_disable_scx2_1_dmg08_out3_cgb04c_out0.gbc",
         CGB_FAMILY,
+        ours_mode3,
     ),
     (
         "gambatte/window/late_disable_scx3_1_dmg08_out3_cgb04c_out0.gbc",
         CGB_FAMILY,
+        ours_mode3,
     ),
     (
         "gambatte/window/late_disable_scx5_ds_1_cgb04c_out0.gbc",
         CGB_FAMILY,
+        ours_mode3,
     ),
     // C, finding 4: a DMG LCDC.5 clear before the start on an armed line.
     (
         "gambatte/window/late_disable_scx5_0_dmg08_cgb04c_out0.gbc",
         DMG_FAMILY,
+        ours_mode3,
     ),
     // D, finding 7: a late SCX write on a DMG window line.
     (
         "gambatte/window/late_scx_late_disable_1_dmg08_out3_cgb04c_out0.gbc",
         DMG_FAMILY,
+        ours_mode0,
     ),
     (
         "gambatte/window/late_scx_late_disable_2_dmg08_cgb04c_out3.gbc",
         DMG_FAMILY,
+        ours_mode0,
     ),
-    // E: the mealybug window ROMs. Finding 3 (CGB, lines 1-4 at SCX 0); the
-    // DMG lines 1-15 are the WX 1-15 family of findings 1-4, not separated.
+    // E: the mealybug window ROMs. Finding 3 (CGB, lines 1-4 at SCX 0, and
+    // since the de-bias D6 too: its golden line moved with it, and the
+    // oracle difference is the same but for one frame's `mc=`); the DMG
+    // lines 1-15 are the WX 1-15 family of findings 1-4, not separated.
     (
         "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
         CGB_FAMILY,
+        ours_mode3_picture,
     ),
     (
         "mealybug-tearoom-tests/ppu/m3_lcdc_win_en_change_multiple_wx.gb",
         DMG_FAMILY,
+        ours_mode0,
     ),
     // E, finding 6: objects after a WX rewrite inside the drawing window.
     (
         "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
         DMG_FAMILY,
+        ours_mode0,
     ),
     (
         "mealybug-tearoom-tests/ppu/m3_wx_4_change_sprites.gb",
         CGB_FAMILY,
+        ours_mode0,
     ),
     // E, finding 2: the WX 1-7 start decision instant.
-    ("mealybug-tearoom-tests/ppu/m3_wx_6_change.gb", CGB_FAMILY),
+    (
+        "mealybug-tearoom-tests/ppu/m3_wx_6_change.gb",
+        CGB_FAMILY,
+        ours_mode3_picture,
+    ),
 ];
 
 /// The `oracle_window` cases de-bias D6 exempts (docs/rederivation/ppu-window.md,
 /// "De-bias: ROM-source analysis"): a CGB clear calls the restart off where
-/// it lands for every WX. Each must differ as [`d6_signature`] says, and
+/// it lands for every WX. Each must differ as [`ours_mode3`] says, and
 /// still differ.
 pub(super) const WINDOW_D6_EXEMPT: &[(&str, &[&str])] = &[
     (
@@ -90,12 +114,25 @@ pub(super) fn window_d6_exempt(rom: &Path, model: &str) -> bool {
         .any(|(path, models)| rom.ends_with(path) && models.contains(&model))
 }
 
-/// Whether `diffs` ([`dump_diffs`] of a D6 case) is the exempt signature:
-/// the mode-0/3 flip of [`mode_flip_only`], with our mode 3 where the
-/// oracle's is 0 (the restart's call-off moves the line's mode-0 dot; no row
-/// reads that dot).
-pub(super) fn d6_signature(diffs: &[(String, String)]) -> bool {
-    mode_flip_only(diffs, Some(3))
+/// The mode-0/3 flip of [`mode_flip_only`] with our mode 3 where the oracle's
+/// is 0 (our line's mode 3 ends later; `F` lines differ in `mc=` alone): the
+/// shape of D6's two ROMs (the restart's call-off moves the line's mode-0
+/// dot; no row reads that dot) and of the B and C groups.
+pub(super) fn ours_mode3(diffs: &[(String, String)]) -> bool {
+    mode_flip_only(diffs, Some(3), &[])
+}
+
+/// [`ours_mode3`] the other way round: our mode 0 where the oracle's is 3
+/// (the D group, `m3_wx_4_change_sprites`, `multiple_wx` on the DMG family).
+pub(super) fn ours_mode0(diffs: &[(String, String)]) -> bool {
+    mode_flip_only(diffs, Some(0), &[])
+}
+
+/// [`ours_mode3`] with the `F` lines' `fb=` and `lines=` also free to differ:
+/// the cases whose golden picture moved (`multiple_wx` and `m3_wx_6_change`
+/// on the CGB family).
+pub(super) fn ours_mode3_picture(diffs: &[(String, String)]) -> bool {
+    mode_flip_only(diffs, Some(3), &["fb=", "lines="])
 }
 
 /// Whether `diffs` ([`dump_diffs`] of an `oracle_fuzz` case) is the D4
@@ -103,26 +140,29 @@ pub(super) fn d6_signature(diffs: &[(String, String)]) -> bool {
 /// WX = 0 window's objects wait a different number of dots, so the line's
 /// mode 3 ends on another dot, and nothing the CPU reads moves otherwise).
 pub(super) fn d4_signature(diffs: &[(String, String)]) -> bool {
-    mode_flip_only(diffs, None)
+    mode_flip_only(diffs, None, &[])
 }
 
 /// A difference of exactly one kind: every differing line is an `M` record
 /// with the same access and value whose STAT snapshot alone differs, in the
-/// mode bits, as mode 0 against mode 3 (`ours` fixes which side holds mode 3
-/// if given), or an `F` line differing in its M-cycle hash `mc=` alone; and
-/// at least one record differs. A flip that moves an IF bit, an access, a
+/// mode bits, as mode 0 against mode 3 (`ours` fixes which side holds that
+/// mode if given), or an `F` line differing in its M-cycle hash `mc=` and the
+/// `free` keys (`fb=`, `lines=`) alone; and at least one record differs. A flip that moves an IF bit, an access, a
 /// register another record reads or any frame hash but `mc=` is not it.
-pub(super) fn mode_flip_only(diffs: &[(String, String)], ours: Option<u8>) -> bool {
+pub(super) fn mode_flip_only(diffs: &[(String, String)], ours: Option<u8>, free: &[&str]) -> bool {
     const STAT: usize = 3; // MCYCLE_READS: DIV, TIMA, IF, STAT, ...
     let mut records = 0;
     for (a, b) in diffs {
         if a.starts_with("F ") && b.starts_with("F ") {
             let (fa, fb): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
             let mc_only = fa.len() == fb.len()
-                && fa
-                    .iter()
-                    .zip(&fb)
-                    .all(|(x, y)| x == y || (x.starts_with("mc=") && y.starts_with("mc=")));
+                && fa.iter().zip(&fb).all(|(x, y)| {
+                    x == y
+                        || ["mc="]
+                            .iter()
+                            .chain(free)
+                            .any(|k| x.starts_with(k) && y.starts_with(k))
+                });
             if !mc_only {
                 return false;
             }
@@ -148,11 +188,12 @@ pub(super) fn mode_flip_only(diffs: &[(String, String)], ours: Option<u8>) -> bo
     records > 0
 }
 
-/// Whether [`WINDOW_DECISION_EXEMPT`] lists `rom` on `model`.
-pub(super) fn window_decision_exempt(rom: &Path, model: &str) -> bool {
+/// The [`Shape`] of [`WINDOW_DECISION_EXEMPT`]'s entry for `rom` on `model`.
+pub(super) fn window_decision_exempt(rom: &Path, model: &str) -> Option<Shape> {
     WINDOW_DECISION_EXEMPT
         .iter()
-        .any(|(path, models)| rom.ends_with(path) && models.contains(&model))
+        .find(|(path, models, _)| rom.ends_with(path) && models.contains(&model))
+        .map(|e| e.2)
 }
 
 /// The `oracle_fuzz` cases where the window machine follows the evidence
@@ -369,8 +410,22 @@ fn the_mode_flip_signature_takes_only_a_mode_flip() {
     assert!(d4_signature(&[flip.clone(), hash.clone()]));
     assert!(d4_signature(&[(flip.1.clone(), flip.0.clone())]));
     // Either way round for D4, ours in mode 3 for D6.
-    assert!(!d6_signature(std::slice::from_ref(&flip)));
-    assert!(d6_signature(&[
+    assert!(!ours_mode3(std::slice::from_ref(&flip)));
+    // Ours mode 0 is the other direction; the picture keys `fb=` and `lines=`
+    // are free only to the picture shape, `vram=` to none.
+    assert!(ours_mode0(std::slice::from_ref(&flip)));
+    assert!(!ours_mode0(&[(flip.1.clone(), flip.0.clone())]));
+    let pic = |fb: &str, vram: &str| format!("F 5 206172 mc=1 fb={fb} vram={vram} lines=a");
+    let (p1, p2) = (pic("1", "7"), pic("2", "7"));
+    let swapped = (flip.1.clone(), flip.0.clone());
+    assert!(ours_mode3_picture(&[
+        swapped.clone(),
+        (p1.clone(), p2.clone())
+    ]));
+    assert!(!ours_mode3(&[swapped.clone(), (p1.clone(), p2.clone())]));
+    assert!(!ours_mode0(&[flip.clone(), (p1.clone(), p2)]));
+    assert!(!ours_mode3_picture(&[swapped, (p1.clone(), pic("1", "8"))]));
+    assert!(ours_mode3(&[
         (flip.1.clone(), flip.0.clone()),
         hash.clone()
     ]));
