@@ -57,11 +57,12 @@ impl Interconnect {
     /// WRAM read for a CPU or DMA access: the DMG-family WRAM chip sits on
     /// the cartridge bus, so its reads drive it. On the CGB "the cartridge
     /// and WRAM are on separate buses" (Pan Docs OAM_DMA_Transfer.md, "OAM
-    /// DMA bus conflicts"), so the cartridge bus keeps its last value; the
-    /// AGB is taken to follow (no AGB row). oamdma/
-    /// oamdma_src{C000,DF00}_busypop{9FFF,BFFF}_2 pop across the undriven
-    /// $A000-$BFFF area during a WRAM-source OAM DMA: where the dmg08
-    /// result shows a byte, the cgb04c result shows $FF.
+    /// DMA bus conflicts"), so the cartridge bus keeps its last value.
+    /// oamdma/oamdma_src{C000,DF00}_busypop{9FFF,BFFF}_2 pop across the
+    /// undriven $A000-$BFFF area during a WRAM-source OAM DMA: where the
+    /// dmg08 result shows a byte, the cgb04c result shows $FF. The AGB arm
+    /// is oracle only: no AGB row or document; those rows run on an AGB
+    /// would settle it.
     pub(super) fn read_wram_bus(&mut self, addr: u16) -> u8 {
         let value = self.wram[self.wram_index(addr)];
         if self.model.is_cgb() {
