@@ -66,8 +66,13 @@ pub(super) const WINDOW_DECISION_EXEMPT: &[(&str, &[&str])] = &[
     ),
     // E, finding 2: the WX 1-7 start decision instant.
     ("mealybug-tearoom-tests/ppu/m3_wx_6_change.gb", CGB_FAMILY),
-    // F, de-bias D6 ("De-bias: ROM-source analysis"): a CGB clear calls the
-    // restart off where it lands for every WX.
+];
+
+/// The `oracle_window` cases de-bias D6 exempts (docs/rederivation/ppu-window.md,
+/// "De-bias: ROM-source analysis"): a CGB clear calls the restart off where
+/// it lands for every WX. Each must differ as [`d6_signature`] says, and
+/// still differ.
+pub(super) const WINDOW_D6_EXEMPT: &[(&str, &[&str])] = &[
     (
         "gambatte/window/late_disable_late_scx00_wx0f_ds_1_cgb04c_out0.gbc",
         CGB_FAMILY,
@@ -78,6 +83,71 @@ pub(super) const WINDOW_DECISION_EXEMPT: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Whether [`WINDOW_D6_EXEMPT`] lists `rom` on `model`.
+pub(super) fn window_d6_exempt(rom: &Path, model: &str) -> bool {
+    WINDOW_D6_EXEMPT
+        .iter()
+        .any(|(path, models)| rom.ends_with(path) && models.contains(&model))
+}
+
+/// Whether `diffs` ([`dump_diffs`] of a D6 case) is the exempt signature:
+/// the mode-0/3 flip of [`mode_flip_only`], with our mode 3 where the
+/// oracle's is 0 (the restart's call-off moves the line's mode-0 dot; no row
+/// reads that dot).
+pub(super) fn d6_signature(diffs: &[(String, String)]) -> bool {
+    mode_flip_only(diffs, Some(3))
+}
+
+/// Whether `diffs` ([`dump_diffs`] of an `oracle_fuzz` case) is the D4
+/// signature: the mode-0/3 flip of [`mode_flip_only`], either way round (a
+/// WX = 0 window's objects wait a different number of dots, so the line's
+/// mode 3 ends on another dot, and nothing the CPU reads moves otherwise).
+pub(super) fn d4_signature(diffs: &[(String, String)]) -> bool {
+    mode_flip_only(diffs, None)
+}
+
+/// A difference of exactly one kind: every differing line is an `M` record
+/// with the same access and value whose STAT snapshot alone differs, in the
+/// mode bits, as mode 0 against mode 3 (`ours` fixes which side holds mode 3
+/// if given), or an `F` line differing in its M-cycle hash `mc=` alone; and
+/// at least one record differs. A flip that moves an IF bit, an access, a
+/// register another record reads or any frame hash but `mc=` is not it.
+pub(super) fn mode_flip_only(diffs: &[(String, String)], ours: Option<u8>) -> bool {
+    const STAT: usize = 3; // MCYCLE_READS: DIV, TIMA, IF, STAT, ...
+    let mut records = 0;
+    for (a, b) in diffs {
+        if a.starts_with("F ") && b.starts_with("F ") {
+            let (fa, fb): (Vec<&str>, Vec<&str>) = (a.split(' ').collect(), b.split(' ').collect());
+            let mc_only = fa.len() == fb.len()
+                && fa
+                    .iter()
+                    .zip(&fb)
+                    .all(|(x, y)| x == y || (x.starts_with("mc=") && y.starts_with("mc=")));
+            if !mc_only {
+                return false;
+            }
+        } else if let (true, true, Some((ra, aa, va)), Some((rb, ab, vb))) = (
+            a.starts_with("M "),
+            b.starts_with("M "),
+            parse_record(a),
+            parse_record(b),
+        ) {
+            let others = ra.len() == rb.len()
+                && (0..ra.len()).all(|k| k == STAT || ra[k] == rb[k])
+                && ra[STAT] & !3 == rb[STAT] & !3;
+            let modes = (ra[STAT] & 3, rb[STAT] & 3);
+            let flips = matches!(modes, (0, 3) | (3, 0)) && ours.is_none_or(|m| modes.0 == m);
+            if !(others && flips && aa == ab && va == vb) {
+                return false;
+            }
+            records += 1;
+        } else {
+            return false;
+        }
+    }
+    records > 0
+}
+
 /// Whether [`WINDOW_DECISION_EXEMPT`] lists `rom` on `model`.
 pub(super) fn window_decision_exempt(rom: &Path, model: &str) -> bool {
     WINDOW_DECISION_EXEMPT
@@ -87,7 +157,8 @@ pub(super) fn window_decision_exempt(rom: &Path, model: &str) -> bool {
 
 /// The `oracle_fuzz` cases where the window machine follows the evidence
 /// against the oracle (docs/rederivation/ppu-window.md, "De-bias: ROM-source
-/// analysis", the item on each line). An exempt case must still differ.
+/// analysis", the item on each line). An exempt case must still differ, and
+/// only as [`d4_signature`] says.
 pub(super) const FUZZ_DECISION_EXEMPT: &[(&str, &[&str])] = &[
     // D4: a WX = 0 window aligns objects on its own tiles.
     ("io_seed7.gbc", DMG_FAMILY),
@@ -263,9 +334,9 @@ pub(super) fn window_lines(windows: &[Window], at: &[(u64, u8)]) -> bool {
     })
 }
 
-/// After a step: its closing T-cycle, LY and whether a window started on
-/// that line (`GameBoy::ppu_window_started`).
-pub(super) type Window = (u64, u8, bool);
+/// After a step: its closing T-cycle, LY, whether a window started on that
+/// line (`GameBoy::ppu_window_started`), and FF4B (WX) and FF43 (SCX).
+pub(super) type Window = (u64, u8, bool, u8, u8);
 
 /// [`local_trace`]'s lines with each step's [`Window`].
 pub(super) fn local_windows(
@@ -277,8 +348,46 @@ pub(super) fn local_windows(
     let mut gb = local_machine(rom, model, state)?;
     let mut windows = Vec::new();
     let lines = trace::trace_with(&mut gb, run, |gb| {
-        windows.push((gb.cycles(), gb.ppu_scan_pos().0, gb.ppu_window_started()));
+        windows.push((
+            gb.cycles(),
+            gb.ppu_scan_pos().0,
+            gb.ppu_window_started(),
+            gb.debug_read(0xFF4B),
+            gb.debug_read(0xFF43),
+        ));
     })
     .lines;
     Ok((lines, windows))
+}
+
+#[test]
+fn the_mode_flip_signature_takes_only_a_mode_flip() {
+    let m = |stat: u8, access: &str| format!("M 3100E9{stat:02X}36FFF1FFFF00 {access}");
+    let f = |mc: &str, vram: &str| format!("F 5 206172 mc={mc} vram={vram}");
+    let flip = (m(0x80, "r 04EA FD"), m(0x83, "r 04EA FD"));
+    let hash = (f("1", "7"), f("2", "7"));
+    assert!(d4_signature(&[flip.clone(), hash.clone()]));
+    assert!(d4_signature(&[(flip.1.clone(), flip.0.clone())]));
+    // Either way round for D4, ours in mode 3 for D6.
+    assert!(!d6_signature(std::slice::from_ref(&flip)));
+    assert!(d6_signature(&[
+        (flip.1.clone(), flip.0.clone()),
+        hash.clone()
+    ]));
+    // No flip at all, a flip of other bits, an access or a hash that moved.
+    assert!(!d4_signature(&[]));
+    assert!(!d4_signature(std::slice::from_ref(&hash)));
+    assert!(!d4_signature(&[(
+        m(0x80, "r 04EA FD"),
+        m(0x81, "r 04EA FD")
+    )]));
+    assert!(!d4_signature(&[(
+        m(0x80, "r 04EA FD"),
+        m(0x83, "r 04EA FE")
+    )]));
+    assert!(!d4_signature(&[flip.clone(), (f("1", "7"), f("2", "8"))]));
+    assert!(!d4_signature(&[
+        flip,
+        ("S 00".to_owned(), "S 01".to_owned())
+    ]));
 }

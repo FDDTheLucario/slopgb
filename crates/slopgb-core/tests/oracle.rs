@@ -8,10 +8,11 @@
 //! both sides run again with that frame dumped, and the failure names the
 //! first differing step or M-cycle. Exempt, each on purpose and each failing
 //! once it stops differing: the mode-0 interrupt's rise on a line where the
-//! window started (`window_rise`); the 52 `oracle_window` cases of
-//! `WINDOW_DECISION_EXEMPT`; the `oracle_fuzz` seed-7 DMG-family case
-//! (`FUZZ_DECISION_EXEMPT`); the four STAT fuzz instants of
-//! `STAT_FUZZ_WINDOW_EXEMPT` (two on the DMG family, two on the CGB family);
+//! window started (`window_rise`); the 46 `oracle_window` cases of
+//! `WINDOW_DECISION_EXEMPT` and the 6 of `WINDOW_D6_EXEMPT`; the
+//! `oracle_fuzz` seed-7 DMG-family case (`FUZZ_DECISION_EXEMPT`); the 35 STAT
+//! fuzz instants of `STAT_FUZZ_WINDOW_EXEMPT` (15 on the DMG family, 20 on the
+//! CGB family);
 //! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
 //! (`small_items::oam_bug_exempt`); the `oracle_fuzz` seed-3 CGB-family
@@ -503,6 +504,9 @@ fn oracle_window() {
     roms.sort();
     assert!(!roms.is_empty(), "no ROM matched");
     check_all(roms.iter(), |rom, model| {
+        if window_d6_exempt(rom, model) {
+            return exempt_case(rom, model, WINDOW_FRAMES, d6_signature);
+        }
         let result = compare_frames(rom, model, WINDOW_FRAMES);
         if !window_decision_exempt(rom, model) {
             return result;
@@ -567,12 +571,7 @@ fn oracle_fuzz() {
         if vram_dma_exempt(rom, model) {
             exempt_case(rom, model, FRAMES, vram_dma_signature)
         } else if fuzz_decision_exempt(rom, model) {
-            match compare(rom, model) {
-                Ok(()) => Err("exempt but matches the oracle: drop it from \
-                     FUZZ_DECISION_EXEMPT"
-                    .to_owned()),
-                Err(_) => Ok(()),
-            }
+            exempt_case(rom, model, FRAMES, d4_signature)
         } else {
             compare(rom, model)
         }
@@ -937,7 +936,9 @@ fn compare_stretch(
             };
             let (ours, theirs) = (dumped(&ours), dumped(&theirs));
             let j = first_diff(&ours, &theirs);
-            if let Some((step, resume)) = j.and_then(|j| window_decision(rom, model, &theirs, j)) {
+            if let Some((step, resume)) =
+                j.and_then(|j| window_decision(rom, model, &theirs, j, &windows))
+            {
                 eprintln!(
                     "{} [{model}]: {loaded}frame {frame}: window decision exempt \
                      at the step ending {step}",

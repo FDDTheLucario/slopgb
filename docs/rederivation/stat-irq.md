@@ -1133,7 +1133,9 @@ The steps ending at 600 312 and 436 816 (DMG family, seeds 1 and 3) and at
 76 966 and 143 736 (CGB family, seeds 1 and 7) follow the 2026-12-08 window
 decision ([ppu-window.md](ppu-window.md), "Decision (2026-12-08)"): the
 comparison resumes there from the oracle's state, and
-`STAT_FUZZ_WINDOW_EXEMPT` fails a listed instant that stops differing.
+`STAT_FUZZ_WINDOW_EXEMPT` fails a listed instant that stops differing. (With
+the window de-bias landed, 76 966 matches the oracle: [ppu-window.md](ppu-window.md),
+"Oracle exemptions on the STAT engine".)
 
 In all, 692 of 3 840 case-frames before, 3 840 after (the four exempt instants resynchronised). Seeds 0-4, 6 and 7 ran
 as one test process each (`SLOPGB_STAT_FUZZ_FIRST`); seed 5 ran per model in

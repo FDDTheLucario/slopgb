@@ -10,7 +10,7 @@ Paths are under `crates/slopgb-core/src/ppu/`. Lands with or after
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass (f9750bd1, from `rederive-debias/ppu-window`) is landed on branch `rederive-land/ppu-window` (2026-12-11), not yet on `rederive`, on top of the STAT de-bias: D2 stands there (the D2 paragraph below); the golden moves three `[Cgb]` lines, `ppu_win_vs_wx` and `m3_lcdc_win_en_change_multiple_wx` (D6) and `ppu_wx_early` (D3), `win_without_bg` having moved to the same hash with the STAT engine's task 5; D2's `oracle_window` cases are the window-line rise's (`window_rise`), so `WINDOW_DECISION_EXEMPT` group F holds the D6 cases alone, and group F and `FUZZ_DECISION_EXEMPT` live in `tests/oracle/window.rs`. The module audit's comment and citation follow-ups are open.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass (f9750bd1, from `rederive-debias/ppu-window`) is landed on branch `rederive-land/ppu-window` (2026-12-11), not yet on `rederive`, on top of the STAT de-bias: D2 stands there (the D2 paragraph below); the golden moves three `[Cgb]` lines, `ppu_win_vs_wx` and `m3_lcdc_win_en_change_multiple_wx` (D6) and `ppu_wx_early` (D3), `win_without_bg` having moved to the same hash with the STAT engine's task 5; D2's `oracle_window` cases are the window-line rise's (`window_rise`), so the D6 cases alone are exempt (`WINDOW_D6_EXEMPT`), and `WINDOW_D6_EXEMPT`, `FUZZ_DECISION_EXEMPT` (D4) and the D4 instants of `STAT_FUZZ_WINDOW_EXEMPT` each carry a signature check ("Oracle exemptions on the STAT engine" below). The module audit's comment and citation follow-ups are open.
 
 ## What is ported today
 
@@ -1136,8 +1136,11 @@ Golden: the four CGB lines above move and nothing else (recaptured; none of
 the four ROMs ships a CGB reference). Oracle: `oracle_window` gains the
 cases of D2 (`m2int_wxA5_m0irq_{1,2}` and mealybug `win_without_bg`, every
 model) and D6 (`late_disable_late_scx00_wx{0f,10}_ds_1` [CGB family]),
-`oracle_fuzz` the D4 case (`io_seed7` [DMG family]): `WINDOW_DECISION_EXEMPT`
-group F and `FUZZ_DECISION_EXEMPT` in `tests/oracle.rs`. Every other case of
+`oracle_fuzz` the D4 case (`io_seed7` [DMG family]), `oracle_stat_fuzz` the D4
+instants: `WINDOW_D6_EXEMPT`, `FUZZ_DECISION_EXEMPT` and
+`STAT_FUZZ_WINDOW_EXEMPT` in `tests/oracle/` (the branch's own were in
+`tests/oracle.rs`; "Oracle exemptions on the STAT engine" below has the
+counts). Every other case of
 `oracle_window`, `oracle_corpus`, `oracle_fuzz` and `oracle_save_state`
 matches but the DMG0's (its boot tile, above).
 
@@ -1412,3 +1415,37 @@ Both fail when the visible flip's lead takes a window term (one dot less on
 a window line, two once a clear ended it), the rise left without one: the
 flip reads 261 against 260 (window) and 262 (cut window), and the hold's
 second edge 272 and 273 against 271.
+
+### Oracle exemptions on the STAT engine (B4.3)
+
+The landing's oracle run (the STAT de-bias under the window de-bias, golden
+and census as above) differs from the oracle in 11 `oracle_stat_fuzz` cases
+beyond what `rederive` exempts, and nowhere else but the cases below. Each
+was dumped on both sides (`obs_trace --dump`) and mutated: with D4's grid
+put back to the oracle-matching code's (the pixel-7 grid whatever the fine
+scroll) all 11 match the oracle and the instant `stat_seed1` CGB family 76 966
+(finding 6, a WX 0 window rewritten to `$BB`) differs again, as the reference
+patch has it. All 11 are D4; none matches no item.
+
+| Case | First difference | Item |
+|---|---|---|
+| `stat_seed1` dmg0, dmg, mgb, sgb, sgb2 | frame 0, step ending 14 080 (line 7): our mode 0 and IF bit 1 ahead of the oracle's, so the HALT wake and the F register after it move | D4 |
+| `stat_seed1` cgb, cgbe, agb | from the state at 71 976, step ending 72 408 (line 3): STAT `8B` (mode 3) here against `88` (mode 0) | D4 |
+| `stat_seed3` cgb, cgbe, agb | frame 4, step ending 316 282 (line 112): the CPU state after the step (`S` line) differs | D4 |
+
+At every one of these instants our step is on a line with a started window,
+WX 0 and SCX & 7 = 2 (SCX `$22` in seed 1, `$02` in seed 3). The exempt
+lists, with what each accepts:
+
+| List | Entries | Signature (fails when it does not hold, and when the case stops differing) |
+|---|---|---|
+| `WINDOW_DECISION_EXEMPT` (groups B-E) | 46 cases | none: the 2026-12-08 decision's entries stay as `rederive` has them |
+| `WINDOW_D6_EXEMPT` (D6) | 2 ROMs x 3 models = 6 cases | `d6_signature`: every differing line is an `M` record whose STAT snapshot alone differs, ours mode 3 against the oracle's mode 0 (one record in the two ROMs), or an `F` line differing in `mc=` alone |
+| `FUZZ_DECISION_EXEMPT` (D4) | `io_seed7` x 5 DMG models = 5 cases | `d4_signature`: the same record kinds, the flip either way round (39 lines at the first differing frame on the DMG, 36 `M` and 3 `F`) |
+| `STAT_FUZZ_WINDOW_EXEMPT`, findings 4 and 6 | 3 instants (2 DMG, 1 CGB) = 13 cases | instant only, as before |
+| `STAT_FUZZ_WINDOW_EXEMPT`, D4 | 32 instants (13 DMG, 19 CGB) = 122 case-instants, 11 of them the cases above | `wx0_grid`: our step covering the instant is on a line with a started window, WX 0 and SCX & 7 other than 0 (the two grids agree at 0) |
+
+`stat_seed1` CGB 76 966 is no longer an instant: the WX 0 window it rewrote
+matches the oracle with D4. The signature functions have unit tests, and each
+list was bitten both ways in a scratch run (an entry removed, an instant that
+does not differ added, a signature made false).
