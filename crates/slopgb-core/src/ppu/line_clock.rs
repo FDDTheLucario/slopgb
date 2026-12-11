@@ -304,6 +304,10 @@ impl Ppu {
     ///
     /// The double-speed rows of `ly-cgbE` and `lcd-align-ly-cgbE` are the
     /// `-cgbBC` builds'.
+    ///
+    /// The AGB: wilbertpol `stat_irq_blocking`, verified on an AGB, passes
+    /// there only with these later dots; the `-C` rows above were verified
+    /// on a CGB and an AGS, their headers leaving the AGB unchecked.
     pub(crate) fn ly_late(&self) -> bool {
         self.ds || self.later_revision()
     }

@@ -27,13 +27,11 @@ use crate::model::Model;
 ///   beyond the DMG OAM corruption bug (any $FE00-$FEFF access during the
 ///   mode-2 OAM scan corrupts OAM — Pan Docs "OAM Corruption Bug");
 ///   otherwise a read may differ from [`tick`](Bus::tick) only in the
-///   value it returns. The halted CPU issues a discarded prefetch read of
-///   PC every idle M-cycle to model its NOP-loop-equivalent wake timing
-///   (see `execute::step`), even though the halted CPU performs no bus
-///   accesses on hardware; the interconnect therefore suppresses the OAM
-///   bug while the core clock is gated off (see
-///   `Interconnect::set_cpu_halted`), keeping those phantom reads
-///   side-effect-free.
+///   value it returns. The halted CPU issues a discarded read of PC every
+///   idle M-cycle (see `execute::step`); after HALT's prefetch these stand
+///   for M-cycles of a gated core clock, so while the gate is on the
+///   interconnect gives them no bus effect: no OAM bug, no cartridge-bus
+///   drive (see `Interconnect::set_cpu_halted`).
 /// * [`pending`](Bus::pending) and [`ack`](Bus::ack) take no time.
 pub trait Bus {
     /// One M-cycle ending in a memory read.

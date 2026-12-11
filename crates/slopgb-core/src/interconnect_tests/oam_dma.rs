@@ -157,10 +157,11 @@ fn oam_dma_freezes_while_cpu_halted() {
 
 /// Releasing the core-clock gate after a halt advances a frozen OAM DMA
 /// by one M-cycle at the release itself, before the CPU's first
-/// post-wake cycle. Pinned by gambatte oamdma/oamdmasrc80_halt_lycirq_read8000
-/// / _m2irq_read8000 (out81, both models), dma/hdma_transition_oamdma_2
-/// (out67) and dma/hdma_transition_speedchange_oamdma (out71), all of
-/// which observe the in-flight source index after a wake.
+/// post-wake cycle: oamdma/oamdmasrc80_halt_lycirq_read8000 and
+/// _m2irq_read8000 (out81, dmg08 and cgb04c) and dma/hdma_transition_oamdma_2
+/// (out67, cgb04c) read the transfer's progress after a HALT wake. That the
+/// byte is stored at the release, not at the next M-cycle's head, no row
+/// or document separates: oracle only.
 #[test]
 fn halt_wake_advances_oam_dma_one_catchup_cycle() {
     let mut b = ic(Model::Dmg);
@@ -184,9 +185,11 @@ fn halt_wake_advances_oam_dma_one_catchup_cycle() {
 
 /// The speed-switch pause releases the same core-clock gate but
 /// performs *no* catch-up cycle: the next OAM DMA byte copies on the
-/// first machine cycle after the pause, not at the release (gambatte
-/// oamdma/oamdmasrcC0_speedchange_readC000 out11 pins the exact
-/// post-pause in-flight index, one position below a caught-up resume).
+/// first machine cycle after the pause, not at the release.
+/// oamdma/oamdmasrcC0_speedchange_readC000 (out11) and
+/// dma/hdma_transition_speedchange_oamdma (out71), both cgb04c, read the
+/// transfer's progress right after the STOP, one copy below a caught-up
+/// resume.
 #[test]
 fn speed_switch_pause_exit_does_not_catch_up_oam_dma() {
     let mut b = ic_cgb_mode();

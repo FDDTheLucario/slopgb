@@ -307,8 +307,13 @@ fn sgb_multiplayer_key_reads_keep_working() {
     assert_eq!(j.read() & 0x0F, 0x0E, "ID read: P15 edge advanced to 2");
 }
 
-/// A "1" pulse in stop-bit position corrupts the packet: the command
-/// must not execute.
+/// A "1" pulse in the stop-bit slot: the packet is not delivered, so the
+/// command does not execute; the next packet's start resets the receiver
+/// and that packet works (Pan Docs SGB_Command_Packet.md, "Transferring
+/// Bits"). Pan Docs says only that the stop bit "must be" 0 ("Packet
+/// format"): the discard is oracle only. Case S1 of
+/// docs/rederivation/sgb-hle/capture-rom-receiver.md, run on an SGB,
+/// settles it.
 #[test]
 fn sgb_corrupt_stop_bit_discards_packet() {
     let mut j = sgb_joypad();
@@ -330,7 +335,10 @@ fn sgb_corrupt_stop_bit_discards_packet() {
     assert_eq!(j.read(), 0xFE);
 }
 
-/// A reset pulse mid-packet restarts the command from scratch.
+/// A reset pulse mid-packet restarts reception: a start "will reset and
+/// start the ICD2 packet receiving circuit" (Pan Docs
+/// SGB_Command_Packet.md, "Transferring Bits"), so the half packet is
+/// abandoned and the full MLT_REQ after it executes.
 #[test]
 fn sgb_reset_pulse_mid_packet_restarts() {
     let mut j = sgb_joypad();

@@ -55,10 +55,13 @@ impl Interconnect {
     }
 
     /// WRAM read for a CPU or DMA access: the DMG-family WRAM chip sits on
-    /// the cartridge bus, so its reads drive it; CGB/AGB WRAM is on the SoC's
-    /// own bus (the CGB schematic wires the work RAM to the SoC, not to the
-    /// cartridge connector), so the cartridge bus keeps its last value. The
-    /// `gambatte/oamdma` rows with a WRAM DMA source on CGB see it.
+    /// the cartridge bus, so its reads drive it. On the CGB "the cartridge
+    /// and WRAM are on separate buses" (Pan Docs OAM_DMA_Transfer.md, "OAM
+    /// DMA bus conflicts"), so the cartridge bus keeps its last value; the
+    /// AGB is taken to follow (no AGB row). oamdma/
+    /// oamdma_src{C000,DF00}_busypop{9FFF,BFFF}_2 pop across the undriven
+    /// $A000-$BFFF area during a WRAM-source OAM DMA: where the dmg08
+    /// result shows a byte, the cgb04c result shows $FF.
     pub(super) fn read_wram_bus(&mut self, addr: u16) -> u8 {
         let value = self.wram[self.wram_index(addr)];
         if self.model.is_cgb() {
@@ -78,9 +81,9 @@ impl Interconnect {
     /// oam_bug/8-instr_effect pops from $FEF0). Suppressed
     ///
     /// * on CGB/AGB — the bug is DMG-family-only,
-    /// * while the core clock is gated off — the halted CPU performs no
-    ///   bus accesses on hardware, keeping the discarded halt prefetch
-    ///   (see `cpu::execute::step`) phantom-free, and
+    /// * while the core clock is gated off: the halted CPU's idle reads
+    ///   after HALT's prefetch (see `cpu::execute::step`) stand for no bus
+    ///   access, and
     /// * while the OAM DMA takes the access ([`Self::oam_dma_claims`]) —
     ///   the scan does not touch OAM then: on the DMG-CPU-B die trace
     ///   (furrtek, DMG-CPU-Inside "OAM" page) ACYL, which enables the

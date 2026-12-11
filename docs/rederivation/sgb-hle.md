@@ -73,7 +73,8 @@ test sources; oracle runs. Forbidden: SameBoy `Core/sgb.c`; the text of
 | Behaviour | Evidence | Status |
 |---|---|---|
 | Packet framing: reset pulse, 128 bits LSB first, stop bit | Pan Docs `SGB_Command_Packet.md` | documented |
-| A set stop bit discards the packet; where a reset restarts reception | SameBoy only | **gap** |
+| A set stop bit discards the packet | oracle only | capture ROM case S1 |
+| A reset restarts reception | Pan Docs `SGB_Command_Packet.md` (Transferring Bits) | documented |
 | Single-packet commands in the `$F1` family | SameBoy only (exercised with this repo's own boot ROM) | **gap** |
 | MLT_REQ player count, ID sequence, glitched 3-player mode | Pan Docs `SGB_Command_Multiplayer.md`; SameSuite `sgb/command_mlt_req`, `command_mlt_req_1_incrementing` | pinned (hardware-verified suite) |
 | PAL01..PAL12, PAL_SET, PAL_TRN layouts | Pan Docs `SGB_Command_Palettes.md` | documented |

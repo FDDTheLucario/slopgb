@@ -251,7 +251,12 @@ fn div_write_with_one_bit_left_delays_completion_to_next_div_256() {
 /// Rewriting SC with bit 7 set mid-transfer restarts the bit counter:
 /// 8 more shifts are needed before completion, and SB keeps the
 /// partially shifted contents. A shift has just happened at the rewrite,
-/// so it adds no extra shift.
+/// so it adds no extra shift. DMG-CPU-B die trace page 6: the FF02 write
+/// decode (UWAM) resets the counter flip-flops through CARO, while SB's
+/// flip-flops load only from the FF01 write (URYS).
+/// serial/start_wait_restart_read_if_{1,2} (dmg08, cgb04c) rewrite SC = $81
+/// mid-transfer and read IF one M-cycle either side of the restarted
+/// transfer's completion (outE0, outE8).
 #[test]
 fn sc_rewrite_mid_transfer_restarts_bit_counter() {
     let mut s = Serial::new(false);
