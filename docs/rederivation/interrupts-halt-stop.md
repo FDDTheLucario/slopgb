@@ -1327,6 +1327,50 @@ with CGB features on, on the same three models, in their audio hash only
 (unmodified `rederive`, which has the call, matches the oracle in all of
 them).
 
+**Item 12, specification for the replacement unit test (behaviour only;
+session attack-ihs).** Task B2.1s of `docs/rederivation/attack-meta-prompt.md`,
+from the B0a ruling. No stubs: the session writes one unit test and changes
+no emulator behaviour.
+
+An armed CGB speed switch (CGB mode, KEY1 bit 0 set) that STOP executes
+while `IE AND IF` is non-zero takes no pause: the CPU runs at the new speed
+from the M-cycle after STOP's fetch (interrupts-halt-stop.md, "Armed,
+interrupt pending, IME = 1"; age `speed-switch/caution/spsw-interrupts-cgbBC`
+and `-cgbE`, the "immediate interrupt" rows). Across such a switch, in
+either direction, the APU's clock advances by exactly the dots of the
+machine cycles that run: 2 for each double-speed M-cycle, 4 for each
+single-speed one. No dot is added or removed, so the APU keeps its phase
+against the CPU's machine-cycle ends, as the PPU does (this tree holds the
+PPU no dot in a switch without a pause).
+
+A switch with a pause is unchanged and is not yours: entering, its first
+double-speed M-cycle runs 2 dots long for the APU; leaving, the first
+M-cycle after the leave runs 1 dot short (docs/rederivation/apu.md K1, K2:
+65548 and 131077 real dots; `ENTER_EXTRA_DOTS`, `LEAVE_EXTRA_DOTS`).
+
+Why (read these yourself and cite them in the test's doc comment):
+- Pan Docs `CGB_Registers.md`, "FF4D — KEY1/SPD": in double speed "the
+  following will keep operating as usual: LCD Video Controller, HDMA
+  Transfer to VRAM, All Sound Timings and Frequencies". The LCD and the APU
+  run on one undivided clock.
+- Pan Docs `Audio.md`: "The length of APU ticks is not affected by CGB
+  double speed".
+- docs/rederivation/apu.md, "Clock tree" (die sheets 1, 9, 15, 20: every
+  APU clock is a divider of the master clock) and "Analysis: task 3", "The
+  mechanism", item 1: a paused leave's dot is the CPU's machine-cycle ends
+  moving one dot against the master clock, the same slip the PPU takes;
+  docs/hardware-state/apu.md, "The APU keeps real time through a speed
+  switch": the APU's pause values equal the PPU's.
+- So the APU takes at a switch exactly the slip the PPU takes. Whether a
+  switch without a pause slips both by a dot is decided by no row:
+  docs/hardware-state/line-start-timeline.md (no captured row switches with
+  an interrupt pending and the LCD on); the age `spsw-interrupts` ROMs
+  (sources in ~/.cache/slopgb-test-rom-src/age-test-roms/src/speed-switch/caution/)
+  turn the sound off and read DIV, TIMA and IF only. Say this in the test's
+  comment: the test pins the APU to the PPU, and what would settle the
+  direction is a capture of a channel's PCM12, or of STAT, after a switch
+  taken with an interrupt pending.
+
 **13. A pause cut short.** Variant *pause_cut_nospeed* (a cut pause keeps the
 old speed) breaks nothing, golden same: `spsw-interrupts` reads only
 divider-based values after its cut pauses. The flowchart's node "HALT
