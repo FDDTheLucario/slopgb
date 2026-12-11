@@ -17,6 +17,10 @@
 
 #[path = "dsp_oracle/fuzz.rs"]
 mod fuzz;
+#[path = "dsp_oracle/restrict.rs"]
+mod restrict;
+#[path = "dsp_oracle/rules.rs"]
+mod rules;
 #[path = "dsp_oracle/stream.rs"]
 mod stream;
 
@@ -27,6 +31,7 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rules::{DOCUMENT_RULE_CHANGES, FIXTURE_RULE_CHANGES};
 use slopgb_snes_apu::dsp::SDsp;
 use slopgb_snes_apu::state::{Reader, Writer};
 use stream::{Aram, Fnv, Item, Stream, ram_hash};
@@ -117,6 +122,7 @@ fn dsp_fuzz_matches_oracle() {
     let first = env_u64("SLOPGB_DSP_FUZZ_SEED", 0);
     let next = AtomicU64::new(0);
     let failed = Mutex::new(Vec::new());
+    let changes = Mutex::new([0u64; 8]);
     let jobs = std::thread::available_parallelism().map_or(4, |j| j.get());
     std::thread::scope(|s| {
         for _ in 0..jobs {
@@ -127,7 +133,18 @@ fn dsp_fuzz_matches_oracle() {
                         break;
                     }
                     let seeds = first + b..first + n.min(b + BATCH);
-                    let streams: Vec<Stream> = seeds.clone().map(fuzz::stream).collect();
+                    let mut acts = [0u64; 8];
+                    let streams: Vec<Stream> = seeds
+                        .clone()
+                        .map(|k| {
+                            let (s, a) = restrict::restricted(k, None);
+                            acts.iter_mut().zip(a).for_each(|(t, a)| *t += u64::from(a));
+                            s
+                        })
+                        .collect();
+                    let mut c = changes.lock().unwrap();
+                    c.iter_mut().zip(acts).for_each(|(t, a)| *t += a);
+                    drop(c);
                     let theirs = oracle(bin, &streams, &["--hash"]);
                     assert_eq!(theirs.len(), streams.len(), "oracle line count");
                     for ((seed, st), line) in seeds.zip(streams).zip(theirs) {
@@ -139,6 +156,11 @@ fn dsp_fuzz_matches_oracle() {
             });
         }
     });
+    let changes = changes.into_inner().unwrap();
+    eprintln!(
+        "restriction changes over {n} streams: {:?}",
+        restrict::RULES.iter().zip(changes).collect::<Vec<_>>()
+    );
     let mut failed = failed.into_inner().unwrap();
     failed.sort_by_key(|(seed, _)| *seed);
     let shown: Vec<String> = failed.iter().take(5).map(|(_, s)| locate(bin, s)).collect();
@@ -151,23 +173,49 @@ fn dsp_fuzz_matches_oracle() {
     );
 }
 
-/// The oracle output recorded beside the specification
-/// (`docs/rederivation/snes-audio/`), reproduced without the binary: every
-/// probe's `--hash` lines, every hand stream's `--voices` trace, and the
-/// twenty fuzz seeds (the stream text and its hash).
+/// Each restriction of [`restrict::restricted`] is still needed: for every
+/// [`restrict::Rule`], the first seed whose stream it changes, made without
+/// it (the other rules still applied), differs from the oracle. A rule that
+/// matches the oracle again fails here, and its restriction goes.
 #[test]
-fn recorded_oracle_traces_reproduce() {
+#[ignore = "needs SLOPGB_DSP_ORACLE=<dsp_trace binary>"]
+fn restrictions_are_needed() {
+    let bin = std::env::var_os("SLOPGB_DSP_ORACLE")
+        .expect("set SLOPGB_DSP_ORACLE to the oracle's dsp_trace binary");
+    let bin = Path::new(&bin);
+    for rule in restrict::RULES {
+        let seed = (0..2000)
+            .find(|&k| restrict::restricted(k, None).1[rule as usize] > 0)
+            .unwrap_or_else(|| panic!("{rule:?} changes no stream of seeds 0-1999"));
+        let (s, _) = restrict::restricted(seed, Some(rule));
+        let theirs = oracle(bin, std::slice::from_ref(&s), &["--hash"]);
+        assert_ne!(
+            stream::hash_line(&s, &ZERO),
+            theirs[0],
+            "{rule:?}: seed {seed} without its restriction matches the oracle"
+        );
+    }
+}
+
+/// Every recorded oracle output beside the specification
+/// (`docs/rederivation/snes-audio/`) with whether the in-tree `SDsp`
+/// reproduces it: each probe stream's `--hash` line (`probes/<file>/<stream>`),
+/// each hand stream's `--voices` trace (`streams/<name>`) and the twenty fuzz
+/// seeds' hashes (`fuzz/seed<n>`, whose stream text must also match).
+fn recorded() -> Vec<(String, bool)> {
     let dir = spec_dir();
+    let mut out = Vec::new();
     let probes = with_ext("probes", "stream");
     assert!(probes.len() >= 11, "probe files: {probes:?}");
     for p in probes {
+        let file = p.file_stem().unwrap().to_str().unwrap().to_owned();
         let want = read(&p.with_extension("oracle-hash"));
-        let got: Vec<String> = stream::parse(&read(&p))
-            .unwrap()
-            .iter()
-            .map(|s| stream::hash_line(s, &ZERO))
-            .collect();
-        assert_eq!(got, want.lines().collect::<Vec<_>>(), "{p:?}");
+        let streams = stream::parse(&read(&p)).unwrap();
+        assert_eq!(streams.len(), want.lines().count(), "{p:?}");
+        for (s, want) in streams.iter().zip(want.lines()) {
+            let same = stream::hash_line(s, &ZERO) == want;
+            out.push((format!("probes/{file}/{}", s.name), same));
+        }
     }
     let hand = with_ext("oracle-traces/streams", "stream");
     assert_eq!(hand.len(), 13);
@@ -177,19 +225,47 @@ fn recorded_oracle_traces_reproduce() {
         let [s] = &stream::parse(&read(&p)).unwrap()[..] else {
             panic!("{p:?}: one stream")
         };
-        assert_eq!(
-            stream::dump(s, &ZERO, true),
-            want.lines().collect::<Vec<_>>(),
-            "{name}"
-        );
+        let same = stream::dump(s, &ZERO, true) == want.lines().collect::<Vec<_>>();
+        out.push((format!("streams/{name}"), same));
     }
     let hashes = read(&dir.join("oracle-traces/fuzz/hashes.txt"));
     for (seed, want) in hashes.lines().enumerate() {
         let text = read(&dir.join(format!("oracle-traces/fuzz/seed{seed}.stream")));
         let s = fuzz::stream(seed as u64);
         assert_eq!(s.to_text(), text, "fuzz seed {seed}");
-        assert_eq!(stream::hash_line(&s, &ZERO), want, "fuzz seed {seed}");
+        let same = stream::hash_line(&s, &ZERO) == want;
+        out.push((format!("fuzz/seed{seed}"), same));
     }
+    out
+}
+
+/// The recorded oracle output is reproduced, except exactly the items of
+/// [`DOCUMENT_RULE_CHANGES`], which must differ: each hits a rule the
+/// tree now takes from the documents.
+#[test]
+fn recorded_oracle_traces_reproduce() {
+    let got = recorded();
+    for (name, _) in DOCUMENT_RULE_CHANGES {
+        assert!(
+            got.iter().any(|(n, _)| n == name),
+            "{name}: listed but not recorded"
+        );
+    }
+    let wrong: Vec<String> = got
+        .iter()
+        .filter(|(n, same)| *same == DOCUMENT_RULE_CHANGES.iter().any(|(x, _)| x == n))
+        .map(|(n, same)| {
+            format!(
+                "{n}: {}",
+                if *same {
+                    "reproduced, but listed"
+                } else {
+                    "differs"
+                }
+            )
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Size of the S-DSP block in a save state, and where its voice records sit
@@ -245,57 +321,84 @@ fn field(k: usize) -> String {
     }
 }
 
-/// `got` equals the fixture `want` byte for byte, except the phase byte of a
-/// voice the fixture has stopped: that one may hold the phase at the stop
-/// (0-2) in the fixture, and a writer puts 3 there.
-fn assert_block(got: &[u8], want: &[u8], at: &str) {
-    assert_eq!(got.len(), BLOCK, "{at}: block length");
-    for k in 0..BLOCK {
+/// The first byte where `got` differs from the fixture `want`, ignoring
+/// the phase byte of a voice the fixture has stopped: that one may hold the
+/// phase at the stop (0-2) in the fixture, and a writer puts 3 there.
+fn block_diff(got: &[u8], want: &[u8]) -> Option<String> {
+    assert_eq!(got.len(), BLOCK, "block length");
+    (0..BLOCK).find_map(|k| {
         let x = k.wrapping_sub(VOICE0) / VOICE_LEN;
-        if x < 8 && k == VOICE0 + VOICE_LEN * x + PHASE && want[k + STOPPED - PHASE] != 0 {
-            assert_eq!(got[k], 3, "{at}: stopped voice {x}'s phase");
+        let stopped_phase =
+            x < 8 && k == VOICE0 + VOICE_LEN * x + PHASE && want[k + STOPPED - PHASE] != 0;
+        let ok = if stopped_phase {
+            got[k] == 3
         } else {
-            assert_eq!(got[k], want[k], "{at}: byte {k} ({})", field(k));
+            got[k] == want[k]
+        };
+        (!ok).then(|| format!("byte {k} ({}): {} against {}", field(k), got[k], want[k]))
+    })
+}
+
+/// Samples n to the end of `s` from `dsp` and `ram` (sample n's items
+/// already applied): the hash of their records and of the final RAM.
+fn run_on(s: &Stream, n: u32, mut dsp: SDsp, ram: &Aram) -> (u64, u64) {
+    let mut ram = Box::new(*ram);
+    let mut h = Fnv::new();
+    for i in n..s.samples {
+        if i > n {
+            stream::apply(s, i, &mut dsp, &mut ram);
         }
+        stream::sample(&mut dsp, &mut ram).hash(&mut h);
     }
+    (h.0, ram_hash(&ram))
 }
 
 /// Cut `cut` of `s`, reached by the stream run from power-on: `dsp` and
 /// `ram` hold the state after sample n's items, before sample n.
-fn check_cut(s: &Stream, cut: &Cut, dsp: &SDsp, ram: &Aram) {
+///
+/// Asserted whatever the rules: the fixture loads, the reader takes all of
+/// it, and it writes back unchanged; the block this `SDsp` writes at the cut
+/// loads into a fresh one that runs on exactly as this one does. Returned:
+/// whether the written block and the RAM at the cut equal the fixture's, and
+/// whether the loaded fixture runs on to the fixture's record and final-RAM
+/// hashes.
+fn check_cut(s: &Stream, cut: &Cut, dsp: &SDsp, ram: &Aram) -> (bool, bool) {
     let at = format!("{} cut {}", s.name, cut.n);
-    assert_eq!(ram_hash(ram), cut.ram_at_cut, "{at}: RAM at the cut");
-    assert_block(&state_of(dsp), &cut.block, &format!("{at}, written"));
     let mut loaded = SDsp::new();
     let mut r = Reader::new(&cut.block);
     loaded.read_state(&mut r).unwrap();
     assert_eq!(r.remaining(), 0, "{at}: the reader takes the whole block");
-    assert_block(&state_of(&loaded), &cut.block, &format!("{at}, loaded"));
-    let mut ram = Box::new(*ram);
-    let mut h = Fnv::new();
-    for i in cut.n..s.samples {
-        if i > cut.n {
-            stream::apply(s, i, &mut loaded, &mut ram);
-        }
-        stream::sample(&mut loaded, &mut ram).hash(&mut h);
-    }
+    let back = block_diff(&state_of(&loaded), &cut.block);
+    assert!(back.is_none(), "{at}, loaded and written back: {back:?}");
+    let own = state_of(dsp);
+    let mut copy = SDsp::new();
+    copy.read_state(&mut Reader::new(&own)).unwrap();
+    assert_eq!(state_of(&copy), own, "{at}: own block written back");
     assert_eq!(
-        (h.0, ram_hash(&ram)),
-        (cut.records, cut.final_ram),
-        "{at}: records from the cut and final RAM, run on from the loaded block"
+        run_on(s, cut.n, copy, ram),
+        run_on(s, cut.n, dsp.clone(), ram),
+        "{at}: own block runs on as the original"
     );
+    let written = ram_hash(ram) == cut.ram_at_cut && block_diff(&own, &cut.block).is_none();
+    let continued = run_on(s, cut.n, loaded, ram) == (cut.records, cut.final_ram);
+    (written, continued)
 }
 
 /// The frozen save-state layout against the blocks the ported S-DSP wrote
-/// (`snes-audio/state-fixtures`, every line). Running a stream from
-/// power-on to cut n gives the line's RAM hash and writes the line's block;
-/// a power-on `SDsp` that reads the block, with that RAM, writes it back and
-/// runs samples n to the end to the line's record and final-RAM hashes.
+/// (`snes-audio/state-fixtures`, every line). Every fixture loads and writes
+/// back unchanged, and every block this `SDsp` writes loads losslessly
+/// ([`check_cut`]). Running a stream from power-on to cut n gives the line's
+/// RAM hash and writes the line's block, and the loaded block runs samples n
+/// to the end to the line's record and final-RAM hashes, except exactly at
+/// the cuts [`FIXTURE_RULE_CHANGES`] lists, where a rule now taken from the
+/// documents changes the state or what follows.
 #[test]
 fn state_fixtures_load_and_write_back() {
     let dir = spec_dir();
     let mut cuts_checked = 0;
+    let mut wrong = Vec::new();
     for file in with_ext("state-fixtures", "state") {
+        let stem = file.file_stem().unwrap().to_str().unwrap().to_owned();
         let text = read(&file);
         let mut notes = text.lines().filter(|l| l.starts_with('#'));
         let from = notes
@@ -313,19 +416,42 @@ fn state_fixtures_load_and_write_back() {
             .collect();
         let mut pending = cuts.iter().peekable();
         let (mut dsp, mut ram, mut h) = (SDsp::new(), Box::new(ZERO), Fnv::new());
+        let (mut written, mut continued) = (Vec::new(), Vec::new());
         for i in 0..s.samples {
             stream::apply(s, i, &mut dsp, &mut ram);
             while let Some(cut) = pending.next_if(|c| c.n == i) {
-                check_cut(s, cut, &dsp, &ram);
+                let (w, c) = check_cut(s, cut, &dsp, &ram);
+                if !w {
+                    written.push(cut.n);
+                }
+                if !c {
+                    continued.push(cut.n);
+                }
                 cuts_checked += 1;
             }
             stream::sample(&mut dsp, &mut ram).hash(&mut h);
         }
         assert!(pending.next().is_none(), "{file:?}: cuts out of order");
         let got = format!("# whole {} {:016x} {:016x}", s.name, h.0, ram_hash(&ram));
-        assert_eq!(got, whole, "{file:?}");
+        let want = FIXTURE_RULE_CHANGES.iter().find(|e| e.0 == stem);
+        let have = (got != whole, &written[..], &continued[..]);
+        let listed = want.map_or((false, &[][..], &[][..]), |e| (e.1, e.2, e.3));
+        if have != listed {
+            wrong.push(format!(
+                "(\"{stem}\", {}, &{written:?}, &{continued:?}, &[...]), listed {listed:?}",
+                have.0
+            ));
+        }
     }
     assert_eq!(cuts_checked, 364);
+    for e in FIXTURE_RULE_CHANGES {
+        assert!(
+            !e.4.is_empty() && dir.join(format!("state-fixtures/{}.state", e.0)).exists(),
+            "{}: a listed fixture must exist and name its items",
+            e.0
+        );
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

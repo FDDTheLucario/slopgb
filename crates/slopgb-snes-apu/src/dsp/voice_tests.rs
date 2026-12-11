@@ -110,33 +110,84 @@ fn gain_direct_sets_the_level_every_sample() {
     );
 }
 
+/// The GAIN modes step on their rate. SNES-12 (O6a): the phase moves in
+/// them too, on the ADSR conditions (fullsnes "Gain Notes": "Even in Gain
+/// modes, the hardware does internally keep track of whether it is in
+/// Attack/Decay/Sustain phase"; anomie: "These updates happen even when ADSR
+/// mode is not selected"), with the sustain level from GAIN bits 7-5.
 #[test]
-fn gain_modes_step_on_their_rate_and_never_move_the_phase() {
+fn gain_modes_step_on_their_rate_and_move_the_phase() {
     let g = |mode: u8| 0x80 | mode << 5 | 31;
+    // A decrease below 0 does not end the attack (the compare is signed:
+    // anomie's "Negative values also trigger this" is not in fullsnes).
     let mut v = voice(0x10, Phase::Attack);
     assert_eq!(step(&mut v, 0, 0, g(0), FIRE_POW2), (0, Phase::Attack));
+    // Mode 1 is GAIN $BF: SL 5 from its bits 7-5, and $2FD >> 8 = 2 <= 5.
     let mut v = voice(0x300, Phase::Decay);
-    assert_eq!(step(&mut v, 0, 0, g(1), FIRE_POW2), (0x2FD, Phase::Decay));
+    assert_eq!(step(&mut v, 0, 0, g(1), FIRE_POW2), (0x2FD, Phase::Sustain));
+    // An increase past $7FF ends the attack.
     let mut v = voice(0x7F0, Phase::Attack);
-    assert_eq!(step(&mut v, 0, 0, g(2), FIRE_POW2), (0x7FF, Phase::Attack));
+    assert_eq!(step(&mut v, 0, 0, g(2), FIRE_POW2), (0x7FF, Phase::Decay));
     // Bent: +32 below $600, +8 from it, decided on the level before the step.
     let mut v = voice(0x5FF, Phase::Attack);
     assert_eq!(step(&mut v, 0, 0, g(3), FIRE_POW2), (0x61F, Phase::Attack));
     assert_eq!(step(&mut v, 0, 0, g(3), FIRE_POW2), (0x627, Phase::Attack));
-    // Rate 0 never steps.
-    let mut v = voice(0x300, Phase::Attack);
-    assert_eq!(step(&mut v, 0, 0, 0xC0, FIRE_POW2), (0x300, Phase::Attack));
+    // Rate 0 never steps, so nothing moves.
+    let mut v = voice(0x300, Phase::Decay);
+    assert_eq!(step(&mut v, 0, 0, 0xA0, FIRE_POW2), (0x300, Phase::Decay));
+}
+
+/// SNES-12: in GAIN mode the decay ends on GAIN bits 7-5, not on ADSR2's
+/// sustain level (fullsnes: "reading a garbage boundary value from
+/// VxGAIN.Bit7-5 instead of from VxADSR2.Bit7-5"; anomie: "If 'e' is clear,
+/// the top 3 bits of VxGAIN are used instead").
+#[test]
+fn gain_decay_ends_on_the_gain_sustain_level() {
+    // GAIN $BF: SL 5. ADSR2 $E0 (SL 7) would end the decay at $7F7.
+    let mut v = voice(0x7FF, Phase::Decay);
+    assert_eq!(
+        step(&mut v, 0, 0xE0, 0xBF, FIRE_POW2),
+        (0x7F7, Phase::Decay)
+    );
+    let mut v = voice(0x5FF, Phase::Decay);
+    assert_eq!(
+        step(&mut v, 0, 0xE0, 0xBF, FIRE_POW2),
+        (0x5F9, Phase::Sustain)
+    );
+}
+
+/// SNES-12: direct GAIN sets the level every sample, and the phase moves on
+/// it every sample (SL = GAIN bits 7-5, 0-3 here); it never ends an attack,
+/// its level being at most `$7F0`.
+#[test]
+fn gain_direct_moves_the_phase_every_sample() {
+    let mut v = voice(0x123, Phase::Decay);
+    assert_eq!(
+        step(&mut v, 0, 0, 0x05, FIRE_29_NOT_30),
+        (0x50, Phase::Sustain)
+    );
+    let mut v = voice(0x7FF, Phase::Decay);
+    assert_eq!(
+        step(&mut v, 0, 0, 0x7F, FIRE_29_NOT_30),
+        (0x7F0, Phase::Decay)
+    );
+    let mut v = voice(0, Phase::Attack);
+    assert_eq!(
+        step(&mut v, 0, 0, 0x7F, FIRE_29_NOT_30),
+        (0x7F0, Phase::Attack)
+    );
 }
 
 #[test]
-fn adsr_continues_the_phase_kept_through_gain() {
-    // Keyed in GAIN (phase attack), switched to ADSR: attack carries on.
+fn adsr_continues_the_phase_reached_in_gain() {
+    // Keyed in GAIN (phase attack), an increase past $7FF moves it to decay;
+    // switched to ADSR, the decay carries on (rate 16, SL 0).
     let mut v = voice(0x7F0, Phase::Attack);
     assert_eq!(
         step(&mut v, 0x00, 0, 0xDF, FIRE_POW2),
-        (0x7FF, Phase::Attack)
+        (0x7FF, Phase::Decay)
     );
-    assert_eq!(step(&mut v, 0x8F, 0, 0, FIRE_POW2), (0x7FF, Phase::Decay));
+    assert_eq!(step(&mut v, 0x80, 0, 0, FIRE_POW2), (0x7F7, Phase::Decay));
 }
 
 fn at(pos: u32, taps: [i16; 4]) -> i32 {
@@ -220,9 +271,11 @@ fn block_end_bits_choose_the_next_block() {
     assert_eq!(play_one_block(0x02).addr, 0x309);
     // End + loop: the loop address ($0312, header $20).
     assert_eq!(play_one_block(0x03).addr, 0x312);
-    // End alone: the ended block again, its flags kept.
+    // End alone (SNES-5): the loop address too, decoding on (fullsnes "Code
+    // 1 = End+Mute (jump to Loop-address ...)"; anomie: "it always loops
+    // after reaching a block with 'e' set").
     let v = play_one_block(0x01);
-    assert_eq!((v.addr, v.end_loop), (0x300, 1));
+    assert_eq!((v.addr, v.end_loop, v.playing), (0x312, 0, true));
 }
 
 #[test]

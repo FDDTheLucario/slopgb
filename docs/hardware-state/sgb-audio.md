@@ -466,7 +466,11 @@ SGB-view flag, and a v4-v9 SNES-APU tail dropped —
 - **Oracle differential** (`tests/dsp_oracle.rs`, ignored): seeded write
   streams through `SDsp` and a frozen `dsp_trace` build, every sample's
   stereo output, ENVX, OUTX, ENDX and the final RAM compared
-  (`docs/rederivation/snes-audio/oracle-traces/README.md`).
+  (`docs/rederivation/snes-audio/oracle-traces/README.md`). Six S-DSP rules
+  follow fullsnes and anomie over that build since 2026-12-11; the streams
+  are kept off their triggers (`tests/dsp_oracle/restrict.rs`) and the
+  recorded output they change is listed exactly (`tests/dsp_oracle/rules.rs`;
+  `docs/rederivation/snes-audio.md`, "Six rules to the documents").
 - **The empty slot** (`lib_tests/sgb.rs`): SOUND/SOU_TRN/DATA_SND/JUMP are
   consumed cleanly with no coprocessor (bounded queues, colorization and the
   latched JUMP still live), and Game Boy audio with SGB SOUND commands is

@@ -75,9 +75,9 @@ ROM that would settle it. D is the size of that work, not of the capture.
 | Small items | 13 | 8 | 5 | 0 | 0 | 2 | 8 | 3 | 0 | 0 |
 | Boot and power-on data | 11 | 6 | 4 | 1 | 0 | 5 | 0 | 4 | 2 | 0 |
 | SGB HLE | 15 | 9 | 6 | 0 | 0 | 2 | 9 | 1 | 0 | 3 |
-| SNES audio | 18 | 11 | 4 | 3 | 0 | 7 | 0 | 10 | 1 | 0 |
+| SNES audio | 18 | 11 | 4 | 3 | 6 | 1 | 0 | 10 | 1 | 0 |
 | Outside the plans | 8 | 6 | 2 | 0 | 0 | 4 | 3 | 0 | 1 | 0 |
-| **Total** | **223** | **128** | **79** | **16** | **29** | **50** | **93** | **37** | **8** | **6** |
+| **Total** | **223** | **128** | **79** | **16** | **35** | **44** | **93** | **37** | **8** | **6** |
 
 So 79 rows (`landed` and `now`) are settled or can be with what is in reach,
 130 wait for a ROM or a capture, 8 for the user, and 6 have no hardware
@@ -133,7 +133,10 @@ in reach is, and how little the change costs.
    oracle-only values against firmware, with no new hardware.
 9. **S-DSP rules both documents contradict** (SNES-3, SNES-5, SNES-8,
    SNES-9, SNES-10, SNES-12). Each is a small change, and anomie's
-   document and fullsnes agree with each other against the oracle.
+   document and fullsnes agree with each other against the oracle. Done
+   2026-12-11, uncommitted ([snes-audio](snes-audio.md#six-rules-to-the-documents-2026-12-11)),
+   except O8b and the FIR's final mask, where the documents turned out not
+   to agree.
 10. **Unobserved rules with no evidence either way** (IHS-1, IHS-2,
     SMALL-6, SMALL-7, SMALL-9, ODMA-2, ODMA-3). No row, golden line or
     mooneye case moves without them. README decision 5 is still open:
@@ -156,6 +159,7 @@ superseded.
 | SGB fuzz (S) | fd8e2091 | 66 cut-packet cases exempt exactly (an evidence decision, `SGB_CUT_EXEMPT`); the exact set is drained |
 | Rules citations (K) | 401e1e0a | comments only: R1, R2, R3, R4, R6, T4, T5, W25 re-sourced; D1 cite-only; T3 undecided with oracle parity kept |
 | Final pass (FD) | uncommitted, 2026-12-11 | 60 mutations measured ([final-debias.md](final-debias.md)); APU-28 changed on die evidence; two dead staging arms deleted; comments re-sourced; census identical, golden untouched, no exemption added, no stream change |
+| S-DSP to the documents (SNES-3, -5, -8, -9, -10, -12) | uncommitted, 2026-12-11 | the six rules follow fullsnes and anomie (O8b and the FIR mask kept: not agreed); `dsp_oracle` on streams kept off the triggers, 100 000 equal; recorded traces, fixtures and two plugin blobs listed exactly; gbtr census identical, SGB fuzz unchanged |
 | Strict exemptions (B5) | a9cbb9b2 | `RISE_EXEMPT` (83 cases) and `WRITE_COMMIT_LOADS` (102 loads) fail when a listed case stops differing |
 
 `STATE_VERSION` moved only once, to 44 (APU round 5); no de-bias pass changed
@@ -476,16 +480,16 @@ a change here: there is no hardware vector set for the S-DSP.
 |---|---|---|---|---|---|---|---|
 | SNES-1 | `crates/slopgb-snes-apu/src/dsp/mod.rs:167` | a register write reaches the very next sample for every voice; one sample per 32 cycles after the whole instruction | P O1a, O1b, O10e | both documents place each register at its own cycle: against the oracle | none | hw | L |
 | SNES-2 | `crates/slopgb-snes-apu/src/dsp/mod.rs:203` | KON and KOFF act every sample | P O2a, O2b | both documents: a 16 kHz poll; its phase is random at power-on | none | hw | M |
-| SNES-3 | `crates/slopgb-snes-apu/src/dsp/voice.rs:39` | the envelope runs during the five empty key-on samples | P O2c | both documents: frozen until the fifth | none | now | S |
+| SNES-3 | `crates/slopgb-snes-apu/src/dsp/voice.rs:39` | the envelope runs during the five empty key-on samples | P O2c | both documents: frozen until the fifth | none | documents (2026-12-11, uncommitted): frozen to k+5 | S |
 | SNES-4 | `crates/slopgb-snes-apu/src/dsp/voice.rs:172` | a whole 9-byte block is decoded when its first sample becomes the newest tap | P O3 | anomie: groups of four on demand | none | hw | L |
-| SNES-5 | `crates/slopgb-snes-apu/src/dsp/voice.rs:204` | an end block without the loop bit stops the voice's decoding | P O10a, O10b | both documents: decoding never stops | none | now | M |
+| SNES-5 | `crates/slopgb-snes-apu/src/dsp/voice.rs:204` | an end block without the loop bit stops the voice's decoding | P O10a, O10b | both documents: decoding never stops | none | documents (2026-12-11, uncommitted): End+Mute loops and decodes on | M |
 | SNES-6 | `crates/slopgb-snes-apu/src/dsp/voice.rs:75` | the loop word is read at key-on only; ENDX set after the crossing sample | P O10c, O10d | anomie: loaded when the voice loops | none | hw | M |
 | SNES-7 | `crates/slopgb-snes-apu/src/dsp/mod.rs:159` | FLG bit 7 releases every voice once per write, not as a level | P O11a, O11c | the documents disagree with each other | none | hw | S |
-| SNES-8 | `crates/slopgb-snes-apu/src/dsp/mod.rs:307` | FLG bit 7 also mutes the output | P O11b ("artefact (both documents)") | both documents: mute is bit 6 only | none | now | S |
-| SNES-9 | `crates/slopgb-snes-apu/src/dsp/mod.rs:242` | the main sum is unclamped; the echo sum clamps once; the echo store keeps bit 0 | P O8a to O8c | both documents: clamp per add, mask bit 0 | none | now | S |
-| SNES-10 | `crates/slopgb-snes-apu/src/dsp/mod.rs:284` | FIR as one 8-term sum of 16-bit words | P O4b | both documents: 15-bit words, per-term shift, seven terms wrap | none | now | S |
+| SNES-8 | `crates/slopgb-snes-apu/src/dsp/mod.rs:307` | FLG bit 7 also mutes the output | P O11b ("artefact (both documents)") | both documents: mute is bit 6 only | none | documents (2026-12-11, uncommitted) | S |
+| SNES-9 | `crates/slopgb-snes-apu/src/dsp/mod.rs:242` | the main sum is unclamped; the echo sum clamps once; the echo store keeps bit 0 | P O8a to O8c | both documents: clamp per add, mask bit 0 | none | documents for O8a and O8c (2026-12-11, uncommitted); O8b stays: fullsnes gives the echo sum no overflow handling | S |
+| SNES-10 | `crates/slopgb-snes-apu/src/dsp/mod.rs:284` | FIR as one 8-term sum of 16-bit words | P O4b | both documents: 15-bit words, per-term shift, seven terms wrap | none | documents (2026-12-11, uncommitted); the final `& ~1` stays off: anomie only | S |
 | SNES-11 | `crates/slopgb-snes-apu/src/dsp/voice.rs:241` | interpolation in fullsnes's form | P O4a | fullsnes fits 126 of 126 oracle probes, anomie misses 14: the documents disagree | none | hw | S |
-| SNES-12 | `crates/slopgb-snes-apu/src/dsp/voice.rs:292` | GAIN modes never move the envelope phase | P O6a ("artefact (both documents)") | both documents: the phase moves | none | now | S |
+| SNES-12 | `crates/slopgb-snes-apu/src/dsp/voice.rs:292` | GAIN modes never move the envelope phase | P O6a ("artefact (both documents)") | both documents: the phase moves | none | documents (2026-12-11, uncommitted): the move conditions stay (SNES-13) | S |
 | SNES-13 | `crates/slopgb-snes-apu/src/dsp/voice.rs:293` | the decay-to-sustain compare and the bent-increase test | P O6b, O6c | the documents disagree with each other | none | hw | S |
 | SNES-14 | `crates/slopgb-snes-apu/src/dsp/mod.rs:225` | the pitch-modulation step cap | P O7b | the documents disagree | none | hw | S |
 | SNES-15 | `crates/slopgb-snes-apu/src/dsp/mod.rs:112` | power-on register state; a never-keyed voice reads no block | P O9a to O9c | chip-dependent per both documents | none | hw | S |

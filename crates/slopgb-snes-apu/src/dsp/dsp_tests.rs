@@ -253,9 +253,12 @@ fn power_on_state() {
     assert!((0..0x80).filter(|&a| a != 0x6C).all(|a| dsp.read(a) == 0));
 }
 
-/// O2: a KON written before sample k keys on at k+1 (the envelope steps
-/// from there), the source stays 0 to k+5, k+6 is the first source sample
-/// (taps 0, 0, 0, d0 at fraction 0: still 0) and k+7 the first sound.
+/// O2 (oracle): a KON written before sample k keys on at k+1, the source
+/// stays 0 to k+5, k+6 is the first source sample (taps 0, 0, 0, d0 at
+/// fraction 0: still 0) and k+7 the first sound. SNES-3: the envelope does
+/// not move until k+5, the fifth empty sample (anomie "BRR DECODING": #1-#4
+/// "No ... envelope updating", "#5 = Envelope updating begins"; fullsnes and
+/// anomie KON: "5 'empty' samples before envelope updates ... begin").
 #[test]
 fn key_on_timeline() {
     let (mut dsp, mut ram) = probe_setup();
@@ -266,9 +269,25 @@ fn key_on_timeline() {
         left.push(dsp.sample(&mut ram).0);
         envx.push(dsp.read(0x08));
     }
-    assert_eq!(envx, [0, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F]);
+    assert_eq!(envx, [0, 0, 0, 0, 0, 0x7F, 0x7F, 0x7F]);
     assert_eq!(left[..7], [0; 7]);
     assert_ne!(left[7], 0);
+}
+
+/// SNES-3 in ADSR mode: attack rate 31 (+1024 every sample) first steps at
+/// k+5, so the level is 1024 there and `$7FF` at k+6.
+#[test]
+fn key_on_holds_the_attack_until_the_fifth_empty_sample() {
+    let (mut dsp, mut ram) = probe_setup();
+    dsp.write(0x05, 0x8F);
+    dsp.write(0x4C, 0x01);
+    let envx: Vec<u8> = (0..7)
+        .map(|_| {
+            dsp.sample(&mut ram);
+            dsp.read(0x08)
+        })
+        .collect();
+    assert_eq!(envx, [0, 0, 0, 0, 0, 0x40, 0x7F]);
 }
 
 /// O2: KON writes before one sample OR together.
@@ -278,8 +297,9 @@ fn key_on_writes_accumulate() {
     dsp.write(0x17, 0x7F); // voice 1: direct GAIN too
     dsp.write(0x4C, 0x01);
     dsp.write(0x4C, 0x02);
-    dsp.sample(&mut ram);
-    dsp.sample(&mut ram);
+    for _ in 0..6 {
+        dsp.sample(&mut ram);
+    }
     assert_eq!((dsp.read(0x08), dsp.read(0x18)), (0x7F, 0x7F));
 }
 
@@ -304,42 +324,59 @@ fn key_off_releases_by_8_per_sample() {
 }
 
 /// O10: an end block without loop sets ENDX in the sample whose newest tap
-/// crosses it (that sample is still heard), then the voice is silent until
-/// the next key-on; an ENDX write clears every flag.
+/// crosses it (that sample is still heard; oracle), releases the voice at
+/// level 0, and an ENDX write clears every flag. SNES-5: decoding goes on
+/// at the loop address (fullsnes: "Code 1 = End+Mute (jump to
+/// Loop-address, set ENDx flag, Release, Env=000h)"; anomie: "BRR decoding
+/// never stops for a voice"), so the next pass over the end block sets ENDX
+/// again, though the voice stays silent.
 #[test]
-fn end_without_loop_sets_endx_and_stops_the_voice() {
+fn end_without_loop_releases_and_keeps_decoding() {
     let (mut dsp, mut ram) = probe_setup();
     ram[0x300] = 0xB1;
     dsp.write(0x4C, 0x01);
     // Key-on at 1, wait to 5, position $1000 at 6: the newest tap leaves the
-    // block at position 17, sample 22.
+    // block at position 17, sample 22, and every 16 samples after.
     let mut rows = Vec::new();
-    for _ in 0..40 {
+    for i in 0..70 {
+        if i == 40 {
+            dsp.write(0x7C, 0x55);
+            assert_eq!((dsp.read(0x7C), dsp.regs()[0x7C]), (0, 0));
+        }
         let (l, _) = dsp.sample(&mut ram);
         rows.push((l, dsp.read(0x7C), dsp.read(0x08)));
     }
     assert_eq!(rows[21].1, 0);
     assert_ne!(rows[22].0, 0);
     assert_eq!((rows[22].1, rows[22].2), (1, 0));
-    assert!(rows[23..].iter().all(|&r| r == (0, 1, 0)));
-    dsp.write(0x7C, 0x55);
-    assert_eq!((dsp.read(0x7C), dsp.regs()[0x7C]), (0, 0));
+    assert!(rows[23..40].iter().all(|&r| r == (0, 1, 0)));
+    assert!(rows[40..54].iter().all(|&r| r == (0, 0, 0)));
+    assert!(rows[54..].iter().all(|&r| r == (0, 1, 0)));
 }
 
-/// O11: FLG bit 7 releases every voice once per write (before that
-/// sample's key-ons) and mutes the output while it is set.
+/// O11a (oracle): FLG bit 7 releases every voice once per write, before
+/// that sample's key-ons. SNES-8: it does not mute, bit 6 alone does
+/// (fullsnes FLG: "Mute affects only the external amplifier"; anomie FLG
+/// 'r': "any remaining echo data will continue to echo and generate
+/// samples").
 #[test]
-fn soft_reset_acts_per_write_and_mutes_while_set() {
+fn soft_reset_acts_per_write_and_does_not_mute() {
     let (mut dsp, mut ram) = probe_setup();
     dsp.write(0x6C, 0xA0);
     dsp.write(0x4C, 0x01);
-    let mut heard = false;
-    for _ in 0..20 {
-        assert_eq!(dsp.sample(&mut ram), (0, 0));
-        heard |= dsp.read(0x09) != 0;
-    }
-    assert!(heard, "the voice keyed after the reset plays, muted");
+    let heard = (0..20).any(|_| dsp.sample(&mut ram) != (0, 0));
+    assert!(heard, "the voice keyed after the reset is heard");
     assert_eq!(dsp.read(0x08), 0x7F);
+    // Echo alone, under the reset: a word in the 4-byte buffer at ESA 0,
+    // through FIR7 and EVOLL, with the voice released.
+    dsp.write(0x6C, 0xA0);
+    ram[..4].copy_from_slice(&[0x00, 0x10, 0x00, 0x10]);
+    for (r, v) in [(0x7F, 0x40), (0x2C, 0x7F)] {
+        dsp.write(r, v);
+    }
+    assert!((0..8).any(|_| dsp.sample(&mut ram).0 != 0), "echo is heard");
+    dsp.write(0x6C, 0x60);
+    assert_eq!(dsp.sample(&mut ram), (0, 0), "bit 6 mutes");
     dsp.write(0x6C, 0x20);
     assert_ne!(dsp.sample(&mut ram), (0, 0));
     // The release happens at the write: ENVX reads 0 before the next sample,
@@ -353,11 +390,12 @@ fn soft_reset_acts_per_write_and_mutes_while_set() {
     assert_eq!((&v0[65..69], v0[69]), (&[0u8; 4][..], 3));
 }
 
-/// O8: the voices' main sum is not clamped before MVOL: two voices near
-/// +28 000 halved by MVOL `$40` stay near 28 000 (a clamp first would give
-/// at most 16 383).
+/// SNES-9 (O8a): the main sum clamps to 16 bits after each voice (fullsnes
+/// Output Mixer: "with 16bit overflow handling (after each addition)";
+/// anomie: "clamping to 16 bits after each addition"). Two voices near
+/// +28 000 clamp to 32 767 before MVOL `$40` halves it: 16 383.
 #[test]
-fn main_sum_is_not_clamped_before_main_volume() {
+fn main_sum_clamps_after_each_voice() {
     let (mut dsp, mut ram) = probe_setup();
     ram[0x300] = 0xC3; // shift 12, nibble 7: 14336
     ram[0x301..0x309].fill(0x77);
@@ -370,14 +408,17 @@ fn main_sum_is_not_clamped_before_main_volume() {
     for _ in 0..30 {
         l = dsp.sample(&mut ram).0;
     }
-    assert!(l > 20_000, "left {l}");
+    assert!(dsp.read(0x09) as i8 > 100, "each voice is loud alone");
+    assert_eq!(l, 16_383);
 }
 
-/// O8: the echo store keeps bit 0. VOL `$80` and MVOL `$80` make the left
-/// output equal the voice's output and the echo input its negation, so with
-/// no FIR or feedback the stored word is exactly -L (FLG 0: echo writes on).
+/// SNES-9 (O8c): the echo store clears bit 0 (fullsnes: "echo_input AND
+/// FFFEh"; anomie: a 15-bit sample "left-aligned in 16 bits"). VOL `$80`
+/// and MVOL `$80` make the left output equal the voice's output and the
+/// echo input its negation, so with no FIR or feedback the stored word is
+/// -L with bit 0 cleared (FLG 0: echo writes on).
 #[test]
-fn echo_store_keeps_bit_0() {
+fn echo_store_clears_bit_0() {
     let (mut dsp, mut ram) = probe_setup();
     for (r, v) in [
         (0x00, 0x80),
@@ -394,10 +435,48 @@ fn echo_store_keeps_bit_0() {
     for _ in 0..40 {
         let (l, _) = dsp.sample(&mut ram);
         let stored = i16::from_le_bytes([ram[0x4000], ram[0x4001]]);
-        assert_eq!(stored, l.wrapping_neg());
+        assert_eq!(stored, l.wrapping_neg() & !1);
         odd |= l & 1 != 0;
     }
     assert!(odd, "some output had bit 0 set");
+}
+
+/// The FIR output for an echo buffer holding `word` in every entry (EDL 0:
+/// one 4-byte entry at ESA `$40`, writes off) after eight samples fill the
+/// history, read through EVOLL `$80` (left = -FIR) with no voice.
+fn fir_out(word: u16, taps: [u8; 8]) -> i32 {
+    let mut ram = Box::new([0u8; 0x1_0000]);
+    for a in [0x4000, 0x4002] {
+        ram[a..a + 2].copy_from_slice(&word.to_le_bytes());
+    }
+    let mut dsp = SDsp::new();
+    for (r, v) in [(0x6C, 0x20), (0x6D, 0x40), (0x7D, 0), (0x2C, 0x80)] {
+        dsp.write(r, v);
+    }
+    for (k, c) in taps.into_iter().enumerate() {
+        dsp.write((k as u8) << 4 | 0x0F, c);
+    }
+    let mut l = 0;
+    for _ in 0..8 {
+        l = dsp.sample(&mut ram).0;
+    }
+    -i32::from(l)
+}
+
+/// SNES-10 (O4b): the FIR takes each word as 15 bits (`SAR 1`), shifts each
+/// term `SAR 6`, sums the oldest seven with a 16-bit wrap and saturates only
+/// on the newest (fullsnes FIR formula; anomie FFCx).
+#[test]
+fn fir_takes_15_bit_words_and_wraps_the_oldest_seven() {
+    // Word 3 is 1 in 15 bits: (1 * 127) >> 6 = 1 (one 16-bit sum >> 7: 2).
+    assert_eq!(fir_out(3, [0, 0, 0, 0, 0, 0, 0, 0x7F]), 1);
+    // $7FFE is 16383: each term 32510; seven of them, 227570, wrap to 30962.
+    assert_eq!(
+        fir_out(0x7FFE, [0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F, 0]),
+        30_962
+    );
+    // The newest term's addition saturates: 32510 + 32510.
+    assert_eq!(fir_out(0x7FFE, [0, 0, 0, 0, 0, 0, 0x7F, 0x7F]), 0x7FFF);
 }
 
 #[test]

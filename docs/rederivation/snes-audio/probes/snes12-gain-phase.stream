@@ -1,0 +1,26 @@
+# SNES-12 trigger (docs/rederivation/snes-audio.md, "Six rules to the documents"): the
+# phase moves in GAIN modes. Common setup as o6-envelope.stream, but keyed in direct GAIN
+# $00 (level 0 through the key-on wait, so SNES-3 does not apply). From sample 20, GAIN $DF
+# (linear increase, rate 31) passes $7FF near sample 85: the documents end the attack there,
+# the oracle keeps it. At sample 200, ADSR1 $F0 (ADSR, decay rate 30, attack rate 1) and
+# ADSR2 $00: in decay the level falls toward SL 0; in attack it stays at $7FF.
+stream gain-attack-then-adsr 400
+reg 0 6c 20
+reg 0 0c 7f
+reg 0 1c 7f
+reg 0 5d 02
+ram 0 0200 00030003
+ram 0 0300 c37777777777777777
+reg 0 00 80
+reg 0 01 80
+reg 0 02 00
+reg 0 03 10
+reg 0 04 00
+reg 0 05 00
+reg 0 06 00
+reg 0 07 00
+reg 0 0c 80
+reg 0 1c 80
+reg 2 4c 01
+reg 20 07 df
+reg 200 05 f0

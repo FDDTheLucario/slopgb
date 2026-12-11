@@ -22,7 +22,7 @@ mod tables;
 mod voice;
 
 pub use brr::{decode_block, decode_sample};
-pub use tables::RATE_PERIOD;
+pub use tables::{RATE_OFFSET, RATE_PERIOD};
 
 use crate::StateError;
 use crate::state::{Reader, Writer};
@@ -213,8 +213,11 @@ impl SDsp {
         self.echo_and_output(main, echo_in, ram)
     }
 
-    /// Step every voice; returns the main and echo-input sums (left, right),
-    /// unclamped (oracle, `o8-mix`).
+    /// Step every voice; returns the main and echo-input sums (left, right).
+    /// The main sum clamps to 16 bits after each voice (fullsnes Output
+    /// Mixer: "with 16bit overflow handling (after each addition)"; anomie:
+    /// "clamping to 16 bits after each addition"). The echo sum does not
+    /// (oracle, `o8-mix`: fullsnes gives no overflow handling for it).
     fn run_voices(&mut self, ram: &[u8; 0x1_0000]) -> ([i32; 2], [i32; 2]) {
         let (mut main, mut echo) = ([0i32; 2], [0i32; 2]);
         let mut prev_out = 0i32;
@@ -233,23 +236,31 @@ impl SDsp {
                 v.phase = Phase::Release;
             }
             let src = v.source(on(NON).then_some(self.noise));
-            v.envelope(r[5], r[6], r[7], self.counter);
+            // No envelope step in the first four empty key-on samples (wait
+            // 5 to 2); it begins at the fifth (anomie "BRR DECODING" #1-#5;
+            // fullsnes and anomie KON: "5 'empty' samples before envelope
+            // updates ... begin").
+            if v.wait <= 1 {
+                v.envelope(r[5], r[6], r[7], self.counter);
+            }
             let out = (src * i32::from(v.level)) >> 11;
             v.out = out as i16;
             prev_out = out;
             for (side, vol) in [r[0], r[1]].into_iter().enumerate() {
                 let s = scale(out, vol);
-                main[side] += s;
+                main[side] = clamp16(main[side] + s);
                 if on(EON) {
                     echo[side] += s;
                 }
             }
             // The end flag lands after this sample's output (oracle,
-            // `o10-end`); without the loop bit the voice stops.
+            // `o10-end`); without the loop bit the voice is released at
+            // level 0 and decodes on (fullsnes "Code 1 = End+Mute ...
+            // Release, Env=000h"; anomie: "'l' clear again just sets the
+            // envelope").
             if ended & 1 != 0 {
                 self.endx |= 1 << x;
                 if ended & 2 == 0 {
-                    v.playing = false;
                     v.phase = Phase::Release;
                     v.level = 0;
                 }
@@ -261,11 +272,10 @@ impl SDsp {
 
     /// The echo unit and the main output (fullsnes "Echo Registers"; anomie
     /// $6D-$7D, $xF). Reads this entry's two words (left at ESA·`$100` +
-    /// offset, right 2 bytes on) into the FIR history, filters them (one
-    /// 8-term sum, C0 on the oldest, then `>> 7` and a clamp: oracle,
-    /// `o4-sums`), mixes, writes the entry back unless FLG bit 5 (16 bits,
-    /// bit 0 kept, the echo input clamped once: oracle, `o8-mix`), and steps
-    /// the offset. FLG bit 6 or 7 mutes the output (oracle, `o11-flg7`).
+    /// offset, right 2 bytes on) into the FIR history, filters them (C0 on
+    /// the oldest), mixes, writes the entry back unless FLG bit 5 (bit 0
+    /// cleared; the echo input clamped once before the feedback is added:
+    /// oracle, `o8-mix`), and steps the offset. FLG bit 6 mutes the output.
     fn echo_and_output(
         &mut self,
         main: [i32; 2],
@@ -281,15 +291,21 @@ impl SDsp {
             let h = &mut self.echo.history[side];
             h.rotate_left(1);
             h[7] = i16::from_le_bytes([ram[usize::from(a)], ram[usize::from(a.wrapping_add(1))]]);
-            let sum: i32 = (0..8)
-                .map(|k| i32::from(h[k]) * i32::from(self.regs[k << 4 | 0xF] as i8))
-                .sum();
-            let fir = clamp16(sum >> 7);
+            // Each word as 15 bits, each term >> 6; the oldest seven summed
+            // with a 16-bit wrap, the newest added with saturation (fullsnes
+            // FIR formula; anomie FFCx). The output keeps bit 0: anomie's
+            // final `& ~1` is not in fullsnes (oracle).
+            let term =
+                |k: usize| (i32::from(h[k] >> 1) * i32::from(self.regs[k << 4 | 0xF] as i8)) >> 6;
+            let seven = (0..7).map(term).sum::<i32>() as i16;
+            let fir = clamp16(i32::from(seven) + term(7));
             let mvol = self.regs[[MVOLL, MVOLR][side]];
             let evol = self.regs[[EVOLL, EVOLR][side]];
             out[side] = clamp16(scale(main[side], mvol) + scale(fir, evol)) as i16;
             if flg & 0x20 == 0 {
-                let v = clamp16(clamp16(echo_in[side]) + scale(fir, self.regs[EFB])) as i16;
+                // The store drops bit 0 (fullsnes: "echo_input AND FFFEh";
+                // anomie: 15 bits "left-aligned in 16 bits").
+                let v = clamp16(clamp16(echo_in[side]) + scale(fir, self.regs[EFB])) as i16 & !1;
                 let [lo, hi] = v.to_le_bytes();
                 ram[usize::from(a)] = lo;
                 ram[usize::from(a.wrapping_add(1))] = hi;
@@ -304,7 +320,10 @@ impl SDsp {
         if self.echo.offset >= self.echo.length {
             self.echo.offset = 0;
         }
-        if flg & 0xC0 != 0 {
+        // Bit 6 alone mutes (fullsnes FLG: "Mute affects only the external
+        // amplifier"; anomie FLG: 'r' leaves echo "to echo and generate
+        // samples", 'm' outputs no sound).
+        if flg & 0x40 != 0 {
             return (0, 0);
         }
         (out[0], out[1])

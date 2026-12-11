@@ -60,7 +60,8 @@ fn fnv(bytes: impl IntoIterator<Item = u8>) -> String {
 /// `snes-audio/state-fixtures/plugin.blobs`). Each loads into a power-on
 /// plugin at the cycle it was cut, saves back unchanged, and runs on to the
 /// recorded PCM (every pair drained after the load, L then R, little-endian)
-/// and the recorded RAM.
+/// and the recorded RAM, except exactly the blobs [`RULE_CHANGED`] lists,
+/// which must differ in both.
 #[test]
 fn old_save_state_blobs_load_and_run_on() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -87,16 +88,27 @@ fn old_save_state_blobs_load_and_run_on() {
             .iter()
             .flat_map(|&(l, r)| [l.to_le_bytes(), r.to_le_bytes()])
             .flatten());
-        assert_eq!(got_pcm, pcm, "{name}: PCM from the cut");
+        let got_ram = fnv(cop.read_ram(0, 0x1_0000));
+        let listed = RULE_CHANGED.iter().any(|x| x.0 == name);
         assert_eq!(
-            fnv(cop.read_ram(0, 0x1_0000)),
-            ram,
-            "{name}: RAM at the end"
+            (got_pcm != pcm, got_ram != ram),
+            (listed, listed),
+            "{name}: PCM and RAM from the cut against the recorded ones (listed in RULE_CHANGED: {listed})"
         );
         blobs += 1;
     }
     assert_eq!(blobs, 3);
 }
+
+/// The blobs whose run on differs from the recorded one by design: their
+/// echo hits rules now taken from the documents over the ported DSP
+/// (`docs/rederivation/snes-audio.md`, "Six rules to the documents"), each
+/// listed item alone enough to change both the PCM and the RAM: SNES-9
+/// (the echo store clears bit 0) and SNES-10 (the FIR on 15-bit words).
+const RULE_CHANGED: &[(&str, &[&str])] = &[
+    ("plugin-voice-a", &["SNES-9", "SNES-10"]),
+    ("plugin-voice-b", &["SNES-9", "SNES-10"]),
+];
 
 /// A SNES-side port write lands in the APU input latch the SPC700 reads.
 #[test]

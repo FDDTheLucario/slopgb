@@ -10,8 +10,8 @@ use super::tables::{Counter, GAUSS};
 use crate::StateError;
 use crate::state::{Reader, Writer};
 
-/// The envelope phase. GAIN modes never change it (oracle, `o6-envelope`);
-/// it matters when ADSR1 bit 7 is set and for release.
+/// The envelope phase. It moves in every mode ([`Voice::envelope`]) and
+/// decides the step only when ADSR1 bit 7 is set, and for release.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Phase {
     Attack,
@@ -52,9 +52,10 @@ const POS_LIMIT: u32 = 17 * ONE - 1;
 
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub(super) struct Voice {
-    /// Keyed on and not stopped by an end-without-loop block. A voice that is
-    /// not playing is in release at level 0 until the next key-on, so its
-    /// output is 0 whatever its source would be.
+    /// Keyed on since power-on: only then does it read blocks. A voice not
+    /// playing is in release at level 0 until its first key-on. (A block
+    /// never stops a voice; an old save state may still hold one stopped by
+    /// an End+Mute block, which stays so until its next key-on.)
     pub(super) playing: bool,
     /// Key-on silence left, in samples.
     pub(super) wait: u8,
@@ -197,10 +198,12 @@ impl Voice {
 
     /// Advance the position by `step` and, when the newest tap passes the
     /// block being played, read the block after it. Returns the end and loop
-    /// bits of the block that just ended (0 if none did): end + loop reads
-    /// the loop address; end alone reads the ended block again (oracle,
-    /// `o10-end`); otherwise the next block. Only after the key-on wait, and
-    /// never once the voice has stopped.
+    /// bits of the block that just ended (0 if none did). A block with the
+    /// end bit is followed by the loop address, loop bit or not (fullsnes
+    /// "BRR Samples": codes 1 and 3 "jump to Loop-address"; anomie: "it
+    /// always loops after reaching a block with 'e' set"); otherwise the
+    /// next block. Only after the key-on wait, and never before the first
+    /// key-on.
     pub(super) fn advance(&mut self, step: u32, ram: &[u8; 0x1_0000]) -> u8 {
         if !self.playing || self.wait > 0 {
             return 0;
@@ -212,11 +215,11 @@ impl Voice {
         }
         self.pos -= 16 * ONE;
         let ended = self.end_loop;
-        match ended {
-            1 => {}
-            3 => self.addr = self.loop_addr,
-            _ => self.addr = self.addr.wrapping_add(9),
-        }
+        self.addr = if ended & 1 != 0 {
+            self.loop_addr
+        } else {
+            self.addr.wrapping_add(9)
+        };
         self.read_block(ram);
         ended
     }
@@ -250,10 +253,13 @@ impl Voice {
     /// One envelope step (fullsnes "ADSR/Gain Envelope"; anomie $x5-$x7).
     /// Release takes 8 every sample; GAIN direct sets the level every
     /// sample; every other mode moves only on a sample its rate fires, to its
-    /// new value clamped to 0-`$7FF`. With ADSR1 bit 7 set the phase then
-    /// moves: decay → sustain when level >> 8 ≤ SL (oracle `o6-envelope`:
-    /// ≤ on the stepped level), attack → decay when the unclamped value
-    /// passed `$7FF`.
+    /// new value clamped to 0-`$7FF`. The phase then moves, in the GAIN
+    /// modes too (fullsnes "Gain Notes"; anomie: "These updates happen even
+    /// when ADSR mode is not selected"): decay → sustain when level >> 8 ≤
+    /// SL, attack → decay when the unclamped value passed `$7FF` (oracle
+    /// `o6-envelope` for both compares, where the documents differ). SL is
+    /// ADSR2 bits 7-5 in ADSR mode and GAIN bits 7-5 otherwise (fullsnes
+    /// "Gain Notes"; anomie VxADSR2 note).
     pub(super) fn envelope(&mut self, adsr1: u8, adsr2: u8, gain: u8, counter: Counter) {
         let level = i32::from(self.level);
         // The exponential decrease (decay, sustain, GAIN mode 1).
@@ -270,10 +276,8 @@ impl Voice {
             }
             Phase::Decay if adsr => ((adsr1 >> 4 & 7) * 2 + 16, exp),
             Phase::Sustain if adsr => (adsr2 & 0x1F, exp),
-            _ if gain & 0x80 == 0 => {
-                self.level = u16::from(gain & 0x7F) * 16;
-                return;
-            }
+            // Direct: every sample, which is rate 31's period of 1.
+            _ if gain & 0x80 == 0 => (31, i32::from(gain & 0x7F) * 16),
             _ => {
                 let new = match gain >> 5 & 3 {
                     0 => level - 32,
@@ -289,13 +293,12 @@ impl Voice {
             return;
         }
         self.level = new.clamp(0, 0x7FF) as u16;
-        if adsr {
-            if self.phase == Phase::Decay && self.level >> 8 <= u16::from(adsr2 >> 5) {
-                self.phase = Phase::Sustain;
-            }
-            if self.phase == Phase::Attack && new > 0x7FF {
-                self.phase = Phase::Decay;
-            }
+        let sustain_level = if adsr { adsr2 } else { gain } >> 5;
+        if self.phase == Phase::Decay && self.level >> 8 <= u16::from(sustain_level) {
+            self.phase = Phase::Sustain;
+        }
+        if self.phase == Phase::Attack && new > 0x7FF {
+            self.phase = Phase::Decay;
         }
     }
 }
