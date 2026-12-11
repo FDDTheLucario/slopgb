@@ -21,7 +21,7 @@ all `todo!` with their contracts.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landing `rederive-land/interrupts-halt-stop`, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open. Oracle: `oracle_irq_halt_stop` and `oracle_irq_fuzz` pass with exact exemptions (items 1 and 12, [De-bias](#de-bias-rom-source-analysis)); `oracle_oam_dma_fuzz` passes with 62 more (item 1, third shape) per the analyst's ruling.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-11, landed on `rederive` as 525144d3, B2, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open. Oracle: `oracle_irq_halt_stop` and `oracle_irq_fuzz` pass with exact exemptions (items 1 and 12, [De-bias](#de-bias-rom-source-analysis)); `oracle_oam_dma_fuzz` passes with 62 more (item 1, third shape) per the analyst's ruling.
 
 ## What is ported today
 

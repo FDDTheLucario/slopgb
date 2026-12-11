@@ -8,7 +8,7 @@ Paths are under `crates/slopgb-core/src/apu/`.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Round 5 (2026-12-10) closed the 12 CPU CGB C `oracle_irq_halt_stop` cases: PCM12's rise lag now runs through a retrigger, saved from STATE_VERSION 44.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Round 5 (2026-12-10) closed the 12 CPU CGB C `oracle_irq_halt_stop` cases: PCM12's rise lag now runs through a retrigger, saved from STATE_VERSION 44 (landed on `rederive` as 5041b708, C; the gate passes outright, no oracle exemption).
 
 ## What is ported today
 

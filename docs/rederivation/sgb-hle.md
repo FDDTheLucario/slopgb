@@ -8,7 +8,7 @@ Paths are under `crates/slopgb-core/src/`.
 
 ## Status (2026-12-08): replaced
 
-The SGB command layer is the clean-room HLE; the packet fuzzer and SGB observables (task 1) are in the oracle trace, and the border fade follows the oracle.
+The SGB command layer is the clean-room HLE; the packet fuzzer and SGB observables (task 1) are in the oracle trace, and the border fade follows the oracle. The 66 undrained fuzz cases that differ from the oracle (a cut or bad-stop packet keeps the pending command here) are an evidence decision, exempt exactly in `SGB_CUT_EXEMPT` (landed on `rederive` as fd8e2091, S; see De-bias). The K rules pass ([carryover](carryover.md)) re-sourced the reset-pulse test to Pan Docs `SGB_Command_Packet.md` and left the stop-bit discard "oracle only" (undecided, parity kept).
 ## What is ported today
 
 | Mechanism | Where | From | Class |

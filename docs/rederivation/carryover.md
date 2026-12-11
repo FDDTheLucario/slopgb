@@ -17,6 +17,18 @@ oracle). Paths are under `crates/slopgb-core/src/` unless noted.
 | S5 | `interconnect/memory.rs` FF56 (RP): CPU CGB E bit 4 | deleted, no session | [S5](#s5-ff56-on-cpu-cgb-e-deleted) |
 | S6 | `ppu/oam_bug.rs` `oam_bug_write_pattern`, `oam_bug_read_pattern` | carryover-mem | [S6](#s6-the-oam-corruption-patterns) |
 
+## Status (2026-12-11)
+
+The five regions are re-derived and merged; the K rules pass landed on
+`rederive` as 401e1e0a (comments only, no code or test line). It re-sourced
+R1 (the HALT idle cycles; R1b held by the R1-1b census, 0 rows), R2 (the DMG
+FF40 restore), R3 (the WRAM bus read; its AGB arm is "oracle only"), R4 (the
+OAM-bug arms), R6 (the line clock's CPU CGB E and AGB arms), T4 (the SGB
+reset pulse), T5 (the serial SC rewrite) and W25 (the OAM DMA halt-wake and
+pause-exit tests); T3 (the SGB stop-bit discard) stays undecided with oracle
+parity kept, and D1 (the frontend's colour formula) is cite-only. The
+verdicts are in `~/rederive/records/attack/rules-ruling.md`.
+
 ## Common to every session
 
 - **Boundary.** Keep each stubbed function's signature: the callers named in

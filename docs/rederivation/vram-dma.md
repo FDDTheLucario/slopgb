@@ -11,7 +11,7 @@ HDMA state).
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landing `rederive-land/vram-dma`): census identical (7199 rows), golden unchanged, one oracle exemption (`oracle_fuzz` seed 3, item 1; see the end of the de-bias section).
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landed on `rederive` as 6a40e1e8, B1): census identical (7199 rows), golden unchanged, one oracle exemption (`oracle_fuzz` seed 3, item 1; see the end of the de-bias section).
 
 ## What is ported today
 

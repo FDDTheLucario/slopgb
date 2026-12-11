@@ -1,7 +1,9 @@
 # Emulator-source bias inventory
 
-State date: 2026-12-10, taken at `ed0191a8` (`main` and `rederive` are the same
-commit). Companion: [debias-meta-prompt.md](debias-meta-prompt.md), the task
+State date: 2026-12-10, taken at `ed0191a8` (`main` and `rederive` were the same
+commit); the `landed` marks, the de-bias state and the exemptions table were
+updated on 2026-12-11 (task Z2) from the landing commits. Paths and lines in the
+tables are as of the first date. Companion: [debias-meta-prompt.md](debias-meta-prompt.md), the task
 list that removes what is listed here.
 
 An **emulator-source bias** is a behaviour the tree has because the old port
@@ -14,7 +16,7 @@ the unmarked ones the scan found.
 - [Reading a row](#reading-a-row)
 - [Counts](#counts)
 - [Top ten by value](#top-ten-by-value)
-- [State of the unmerged de-bias work](#state-of-the-unmerged-de-bias-work)
+- [State of the de-bias work](#state-of-the-de-bias-work)
 - Tables: [APU](#apu) · [Interrupts, HALT, STOP](#interrupts-halt-stop) ·
   [STAT](#stat) · [Window](#window) · [Pipeline](#pipeline) ·
   [VRAM DMA](#vram-dma) · [OAM DMA](#oam-dma) · [Small items](#small-items) ·
@@ -52,7 +54,7 @@ or `tests/` (then `crates/slopgb-core/tests/`).
 | Recorded | where a plan or audit records it: P = the subsystem's plan in this directory, A = its audit record, N = `~/rederive/records/NOTES.md`, R = this directory's README (Open evidence); "unmarked" = nowhere |
 | Evidence | hardware evidence that speaks to it |
 | Could pin it | census rows or ROM sources that exercise it; "none" = no ROM in either bundle |
-| Closes | what ends the question: `branch` = removed or changed on an unmerged de-bias branch; `now` = decidable from evidence in reach (census, ROM sources, documents, die sheets, boot ROMs); `rom` = needs a new test ROM run on hardware; `hw` = needs an existing ROM or dumper run on a unit nobody has measured; `user` = needs a decision from the user; `never` = not observable on hardware (an emulator choice) |
+| Closes | what ends the question: `landed <step> <commit>` = removed or changed by a de-bias pass that is now on `rederive` (was `branch`); `now` = decidable from evidence in reach (census, ROM sources, documents, die sheets, boot ROMs); `rom` = needs a new test ROM run on hardware; `hw` = needs an existing ROM or dumper run on a unit nobody has measured; `user` = needs a decision from the user; `never` = not observable on hardware (an emulator choice) |
 | D | size of the work that can be done in the tree today: S = a deletion, citation, comment or one census; M = a mutation census, ROM-source reading and a derivation; L = a die-level derivation against conflicting evidence, or a structural rewrite |
 
 For a `rom` or `hw` row the work in the tree is the mutation census, the
@@ -61,7 +63,7 @@ ROM that would settle it. D is the size of that work, not of the capture.
 
 ## Counts
 
-| Subsystem | Rows | S | M | L | branch | now | rom | hw | user | never |
+| Subsystem | Rows | S | M | L | landed | now | rom | hw | user | never |
 |---|---|---|---|---|---|---|---|---|---|---|
 | APU | 46 | 22 | 21 | 3 | 0 | 17 | 17 | 10 | 1 | 1 |
 | Interrupts, HALT, STOP | 19 | 12 | 6 | 1 | 4 | 2 | 8 | 2 | 2 | 1 |
@@ -77,7 +79,7 @@ ROM that would settle it. D is the size of that work, not of the capture.
 | Outside the plans | 8 | 6 | 2 | 0 | 0 | 5 | 2 | 0 | 1 | 0 |
 | **Total** | **223** | **128** | **79** | **16** | **20** | **71** | **81** | **37** | **8** | **6** |
 
-So 91 rows (`branch` and `now`) can be settled with what is in reach, 118
+So 91 rows (`landed` and `now`) can be settled with what is in reach, 118
 wait for a ROM or a capture, 8 for the user, and 6 have no hardware
 answer. For the 118 the tree can still do the census, the verdict under
 the user's rule and the ROM's specification.
@@ -89,9 +91,10 @@ in reach is, and how little the change costs.
 
 1. **The four written de-bias passes** (WIN-1, WIN-2, WIN-3, WIN-4, WIN-6,
    WIN-14; STAT-1 to STAT-4; IHS-3, IHS-4, IHS-6, IHS-12; VDMA-1, VDMA-2,
-   VDMA-3, VDMA-6, VDMA-8, VDMA-9). Twenty rows are already removed, audited
-   and census-identical on branches that never merged. The one real
-   decision left is WIN-1 against the STAT rise.
+   VDMA-3, VDMA-6, VDMA-8, VDMA-9). Twenty rows were removed, audited
+   and census-identical on branches; they are now landed on `rederive`
+   (B1-B4). The WIN-1 against
+   the STAT rise question was ruled in B0b and landed with B4.
 2. **Rows whose expected result is another emulator's output** (APU-9,
    BOOT-8, BOOT-2, PIPE-14, MISC-21, MISC-22). "Census identical" binds the
    tree to these rows, and through them to an emulator. BOOT-8 is the
@@ -135,33 +138,27 @@ in reach is, and how little the change costs.
     mooneye case moves without them. README decision 5 is still open:
     reproduce the oracle (today's default) or remove.
 
-## State of the unmerged de-bias work
+## State of the de-bias work
 
-Verified on 2026-12-10 with read-only git. It differs from the notes of
-2026-12-08 in three places, marked **changed**.
+Updated 2026-12-11 (task Z2). Every pass below is on `rederive`, each landed
+by a gated fast-forward; census identical (7199 rows, none baselined) at
+each. The branches and dirty worktrees the 2026-12-10 version listed are
+superseded.
 
-| Work | Ref | Base | State |
-|---|---|---|---|
-| VRAM DMA | `rederive-debias/vram-dma` at 3a1effe4, 3 commits | 21035f8a, 25 commits behind `main` | audit PASS; G8 never run; `STATE_VERSION` 42 against `main`'s 43 |
-| Interrupts, HALT, STOP | `rederive-debias/interrupts-halt-stop` at 89c896ad, 6 commits | same | **changed:** it is rebased onto the VRAM DMA branch and contains its three commits. The hand-over function the audit told the merge to delete (vram_dma_halt_not_taken_at_prefetch) is on no ref; what is left is an empty `vram_dma_halt_not_taken` that `interconnect/bus.rs` still calls, and stale sentences in the plan. 19 oracle exemptions sit uncommitted in the `ihs-exempt` worktree (a staged new file under `tests/oracle/`, edits to `tests/oracle.rs` and the plan) |
-| STAT | `rederive-int/stat-debias` at 4a1791ee, 1 commit (`rederive-debias/stat-irq` at ed2cd529 is the session's original) | 21035f8a | audit PASS WITH CHANGES; the required comment fix (STAT-5) is uncommitted in the `int-stat-debias` worktree with four other files; 33 exemptions in a new file under `tests/oracle/` whose licence header predates the MIT relicense |
-| Window | `rederive-debias/ppu-window` at f9750bd1, 1 commit | e7716774, 42 commits behind | audit PASS WITH CHANGES (wording). **changed:** the integration branch `rederive-int/window-debias` has no commit of its own (887976a8 is an ancestor of `main`); the integration exists only as staged and unstaged edits to 14 files in the `int-window-debias` worktree |
-| APU round 5 | none | | not started |
+| Work | Landed on `rederive` | State |
+|---|---|---|
+| VRAM DMA (B1) | 6a40e1e8 | gate PASS outright; golden unchanged; one exemption, `oracle_fuzz` `io_seed3.gbc` on the CGB family (item 1) |
+| Interrupts, HALT, STOP (B2) | 525144d3 | gate PASS; audit PASS WITH CHANGES, C1-C3 applied; 218 exact exemptions (items 1, 12, 7); the empty `vram_dma_halt_not_taken` and its call are gone |
+| STAT (B3) | bcb821cc | gates PASS; audit PASS WITH CHANGES, C1-C3 applied; golden `lycdisable_ff45_ds_2_xout0` [Cgb]; 33 LYC-cadence exemptions and 13 listed save-state loads |
+| Window (B4) | 524f0bf5 | gates PASS; audit PASS WITH CHANGES, C1-C4 applied; golden three [Cgb] lines; 32 D4, 6 D6 and 46 B-E window exemptions, each with a signature; the window's D2 against the STAT rise was ruled in B0b and holds on the STAT engine |
+| APU round 5 (C) | 5041b708 | `STATE_VERSION` 44; the 12 CPU CGB C `oracle_irq_halt_stop` cases closed; no exemption |
+| SGB fuzz (S) | fd8e2091 | 66 cut-packet cases exempt exactly (an evidence decision, `SGB_CUT_EXEMPT`); the exact set is drained |
+| Rules citations (K) | 401e1e0a | comments only: R1, R2, R3, R4, R6, T4, T5, W25 re-sourced; D1 cite-only; T3 undecided with oracle parity kept |
+| Strict exemptions (B5) | a9cbb9b2 | `RISE_EXEMPT` (83 cases) and `WRITE_COMMIT_LOADS` (102 loads) fail when a listed case stops differing |
 
-Every branch predates the relicense (94588462) and the comment scrub
-(`ed0191a8`): new files need MIT headers and comments must name no other
-emulator. No branch changes the save-state stream, so `STATE_VERSION`
-stays 43.
-
-**changed:** "D2 against the STAT rise" is this. On `main` the interrupt's
-rise on a window line has no window term (dot 260) and the visible flip
-keeps one (261); the test
-`the_window_terms_shorten_the_flips_lead_not_the_rises` pins both. The
-window branch's D2 deletes `window_flip_lead_cut` because die sheet 21
-shows no window input to either source, which puts the flip at 260 too.
-The dirty worktree resolves it for D2. The STAT branch's DMG hold (STAT-4)
-ends at the visible flip, so D2 moves that hold's end on a window line
-with objects at X = 167: the two changes were never measured together.
+`STATE_VERSION` moved only once, to 44 (APU round 5); no de-bias pass changed
+the stream. The old comment-scrub and relicense notes about the branches no
+longer apply: the passes were rebuilt on the MIT tree.
 
 ## APU
 
@@ -241,15 +238,15 @@ two-sided and are not listed.
 |---|---|---|---|---|---|---|---|
 | IHS-1 | `interconnect/speed/stop.rs:92`, `ppu/mod.rs:289` | `lcd_half_dots`: a half-dot count since the LCD enable; every switch adds 4 | P Oracle-only, A item 7; unobserved by the whole corpus | none | none (plan task 8 specifies the ROM) | user | S |
 | IHS-2 | `interconnect/speed/stop.rs:143` | leaving double speed with the LCD off moves the CPU by 6 half-dots when that count reads 4, else 2 | same | none | none | user | S |
-| IHS-3 | `interconnect/speed.rs:224` | `halt_entry_impl`: HALT entry looks ahead for a mode-0 rise only, in single speed only | P Oracle findings, A item 1 | mode-0 rows pin the rise two-sided; nothing pins the restriction | gambatte `halt/late_m0irq_halt_dec_scx*`; age `halt-m0-interrupt` | branch | S |
-| IHS-4 | `interconnect/speed.rs:224` | a divider-clocked flag in the prefetch does not stop the halt | P Still open, A item 1 | die order by rule only | none | branch | S |
-| IHS-6 | `interconnect/tick.rs:48`, `interconnect/speed.rs:212` | the joypad flag has no set point and the acknowledge does not consume it | A item 11 | die sheet 2: the flag sits on the 1 MHz divider clock | none | branch | S |
+| IHS-3 | `interconnect/speed.rs:224` | `halt_entry_impl`: HALT entry looks ahead for a mode-0 rise only, in single speed only | P Oracle findings, A item 1 | mode-0 rows pin the rise two-sided; nothing pins the restriction | gambatte `halt/late_m0irq_halt_dec_scx*`; age `halt-m0-interrupt` | landed B2 525144d3 | S |
+| IHS-4 | `interconnect/speed.rs:224` | a divider-clocked flag in the prefetch does not stop the halt | P Still open, A item 1 | die order by rule only | none | landed B2 525144d3 | S |
+| IHS-6 | `interconnect/tick.rs:48`, `interconnect/speed.rs:212` | the joypad flag has no set point and the acknowledge does not consume it | A item 11 | die sheet 2: the flag sits on the 1 MHz divider clock | none | landed B2 525144d3 | S |
 | IHS-7 | `cpu/execute.rs:213`, `interconnect/speed.rs:207` | the vector choice and the PC-low push against the acknowledge use the single-speed rules in double speed | P Oracle-only, A item 4 | die gating by inference | none | rom | M |
 | IHS-8 | `interconnect/speed.rs:170` | a halted wake on a timer or serial flag in double speed is taken from L | P Oracle-only, A item 3 | one-sided | gambatte `dma/hdma_late_m0unhalt_ds_{1,2}` | rom | M |
 | IHS-9 | `interconnect/speed.rs:171` | the first wake check after the clock gates takes a whole M-cycle on every model | A (citation); test comment says oracle only | gambatte `halt/late_m0i*_halt_m0stat_scx3_{2a,2b}` on `dmg08` | those rows | now | S |
 | IHS-10 | `interconnect/speed.rs:171`, `ppu/line_clock.rs:314` | CPU CGB E and the AGB share CPU CGB C's acknowledge and halt rules | P Still open, A item 6 | age `*-cgbE`; no AGB row | none for the AGB | hw | S |
 | IHS-11 | `timer.rs:21` | `STOP_CARRY_REACH`: one carry reach per revision; the E value is the oracle's; the DMG family takes C's with no capture | P speed switch, A item 5 | age `spsw-tima-cgb{BC,E}`; gambatte `speedchange/*tima0*` | those; none on a DMG | hw | M |
-| IHS-12 | `interconnect/speed/stop.rs:49` | an immediate leave moves the APU grid a dot but not the PPU | A item 12 (artefact) | Pan Docs KEY1: both run on the dot clock | none | branch | S |
+| IHS-12 | `interconnect/speed/stop.rs:49` | an immediate leave moves the APU grid a dot but not the PPU | A item 12 (artefact) | Pan Docs KEY1: both run on the dot clock | none | landed B2 525144d3 | S |
 | IHS-13 | `interconnect/speed/stop.rs:73`, `apu/mod.rs:79` | where inside the pause the speed changes: the split of the extra dots | P Oracle-only, A item 14 | totals pinned two-sided; the split is not observable | 15 rows move under either variant | rom | L |
 | IHS-14 | `interconnect/speed/stop.rs:113` | the pause is cut by IE AND IF in the M-cycle whose tick sets it | P Oracle-only, A item 2 | age `caution/spsw-interrupts-cgb{BC,E}` pin it to the M-cycle | those two ROMs | now | S |
 | IHS-15 | `interconnect/speed/stop.rs:129` | a pause cut short still changes speed | A item 13 | Pan Docs flowchart | none | rom | S |
@@ -266,10 +263,10 @@ the plan's own constant census shows one or two runs on one side.
 
 | ID | Where | Rule | Recorded | Evidence | Could pin it | Closes | D |
 |---|---|---|---|---|---|---|---|
-| STAT-1 | `ppu/stat_engine.rs:143` | `take_lyc`: in double speed the LYC register compares every dot instead of on the 4-dot cadence | P Oracle-only, constant 9; A item 1 | die page 21 (the register's clock); the single-speed cadence | gambatte `m0enable/lycdisable_ff45_ds_{1,2}` (the second has no capture) | branch | S |
-| STAT-2 | `ppu/regs.rs:165`, `ppu/stat_write.rs:75` | LCD off freezes the LYC register to the FF41 flag's value, not its own | P Oracle-only; A item 2 | die: one flip-flop feeds both | no row separates them | branch | S |
-| STAT-3 | `ppu/render/pipeline.rs:432` | `wx166_irq_latch`: the CGB WX = 166 line raises mode 0 a dot after the bare line | P task 3 table; A item 3 | bracket 3 dots wide | gambatte `window/m2int_wxA6_m0irq*` on `cgb04c` | branch | S |
-| STAT-4 | `ppu/render/mode0.rs:160`, `ppu/stat_engine.rs:110` | DMG: the mode-0 level stays up while objects at X = 167 wait for their fetch | P task 3 table; A item 4 | die page 21 gate | gambatte `sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` pin the flag only | branch | S |
+| STAT-1 | `ppu/stat_engine.rs:143` | `take_lyc`: in double speed the LYC register compares every dot instead of on the 4-dot cadence | P Oracle-only, constant 9; A item 1 | die page 21 (the register's clock); the single-speed cadence | gambatte `m0enable/lycdisable_ff45_ds_{1,2}` (the second has no capture) | landed B3 bcb821cc | S |
+| STAT-2 | `ppu/regs.rs:165`, `ppu/stat_write.rs:75` | LCD off freezes the LYC register to the FF41 flag's value, not its own | P Oracle-only; A item 2 | die: one flip-flop feeds both | no row separates them | landed B3 bcb821cc | S |
+| STAT-3 | `ppu/render/pipeline.rs:432` | `wx166_irq_latch`: the CGB WX = 166 line raises mode 0 a dot after the bare line | P task 3 table; A item 3 | bracket 3 dots wide | gambatte `window/m2int_wxA6_m0irq*` on `cgb04c` | landed B3 bcb821cc | S |
+| STAT-4 | `ppu/render/mode0.rs:160`, `ppu/stat_engine.rs:110` | DMG: the mode-0 level stays up while objects at X = 167 wait for their fetch | P task 3 table; A item 4 | die page 21 gate | gambatte `sprites/10spritesPrLine_10xposA7_m0irq_{1,2}` pin the flag only | landed B3 bcb821cc | S |
 | STAT-5 | `ppu/render/mode0.rs:61` | CGB: the level stays up through those fetches | A item 4, required change | no CGB die; the cited rows fit both | none | rom | S |
 | STAT-6 | `ppu/render/mode0.rs:126` | the window-line rise also holds in double speed | P task 3 table | the bare-line rule | none (clone `window/m2int_wxA5_m0irq_*`) | rom | S |
 | STAT-11 | `ppu/line_clock.rs:307` | `later_revision`: CPU CGB E and the AGB take later dots in single speed; the AGB follows E everywhere | P Oracle-only, Models | age `*-cgbE`; wilbertpol `-C` rows run on an AGS | none below an M-cycle; none on an AGB | hw | S |
@@ -293,12 +290,12 @@ Plan: [ppu-window.md](ppu-window.md). Records: `~/rederive/records/ppu-window-au
 
 | ID | Where | Rule | Recorded | Evidence | Could pin it | Closes | D |
 |---|---|---|---|---|---|---|---|
-| WIN-1 | `ppu/render/window.rs:479`, `ppu/render/mode0.rs:181` | `window_flip_lead_cut`: the visible mode-0 flip leads the pipe end one dot less on a window line, two after a DMG clear past the first tile load | P, A, DEB D2, N | die sheet 21: no window input; gambatte `window/m2int_wxA5_m0irq_{1,2}` (4-dot bracket) | none discriminate | branch | L |
-| WIN-2 | `ppu/render/window/machine.rs:53` | `window_call_off_due`: a CGB start before the first pixel is called off where the clear lands, a later one on the restart's third dot | P, A, DEB D6 | gambatte `window/late_disable_*` on `cgb04c`: 4-dot brackets | those rows | branch | S |
-| WIN-3 | `ppu/render/window/machine.rs:130` | a single-speed CGB reads WX at the match for WX 0 to 7 and a dot later above | P, DEB D3 | gambatte `window/late_wx_*` accept either above 7; die sheet 27: one comparator | none above WX 7 | branch | S |
-| WIN-4 | `ppu/render/window/machine.rs:145` | a CGB start tests LCDC.5 as it stood a dot before the change | A, DEB D13 | gambatte `window/late_reenable_*`; `cgb-acid2` | those rows; the object-fetch case has none | branch | S |
+| WIN-1 | `ppu/render/window.rs:479`, `ppu/render/mode0.rs:181` | `window_flip_lead_cut`: the visible mode-0 flip leads the pipe end one dot less on a window line, two after a DMG clear past the first tile load | P, A, DEB D2, N | die sheet 21: no window input; gambatte `window/m2int_wxA5_m0irq_{1,2}` (4-dot bracket) | none discriminate | landed B4 524f0bf5 | L |
+| WIN-2 | `ppu/render/window/machine.rs:53` | `window_call_off_due`: a CGB start before the first pixel is called off where the clear lands, a later one on the restart's third dot | P, A, DEB D6 | gambatte `window/late_disable_*` on `cgb04c`: 4-dot brackets | those rows | landed B4 524f0bf5 | S |
+| WIN-3 | `ppu/render/window/machine.rs:130` | a single-speed CGB reads WX at the match for WX 0 to 7 and a dot later above | P, DEB D3 | gambatte `window/late_wx_*` accept either above 7; die sheet 27: one comparator | none above WX 7 | landed B4 524f0bf5 | S |
+| WIN-4 | `ppu/render/window/machine.rs:145` | a CGB start tests LCDC.5 as it stood a dot before the change | A, DEB D13 | gambatte `window/late_reenable_*`; `cgb-acid2` | those rows; the object-fetch case has none | landed B4 524f0bf5 | S |
 | WIN-5 | `ppu/render/window/machine.rs:192` | a CGB WX = 0 start reads LCDC.5 a dot old | unmarked (a leftover of the arm D13 removes) | none | none | now | S |
-| WIN-6 | `ppu/render/window/machine.rs:220` | a WX = 0 window aligns objects on window pixel 7's grid under any fine scroll | P, DEB D4 | Pan Docs "OBJ penalty algorithm", prose | none at SCX 1 to 7 | branch | M |
+| WIN-6 | `ppu/render/window/machine.rs:220` | a WX = 0 window aligns objects on window pixel 7's grid under any fine scroll | P, DEB D4 | Pan Docs "OBJ penalty algorithm", prose | none at SCX 1 to 7 | landed B4 524f0bf5 | M |
 | WIN-7 | `ppu/render/window/machine.rs:215` | the restart empties the pipe while the position counter runs on, so a prefill object is fetched during the restart | P, DEB D8 (undecided) | none | none | rom | M |
 | WIN-8 | `ppu/render/window.rs:232` | a CGB FF4A read returns the old WY until the write reaches the compare | P, A, DEB D1 (undecided) | die sheet 27 (DMG) | none | rom | S |
 | WIN-9 | `ppu/render/window/machine.rs:351` | after a mid-line window end the next BG column carries a lag of 1 (DMG) or 0 (CGB) | P fix session, A, DEB D5 | die sheet 26 gives the form; the lag is oracle probes | none | rom | M |
@@ -306,7 +303,7 @@ Plan: [ppu-window.md](ppu-window.md). Records: `~/rederive/records/ppu-window-au
 | WIN-11 | `ppu/render/window.rs:395` | a CGB request is cleared at the last pixel position | A, N (a) | gambatte `window/m2int_wxA6_*` on `cgb04c` | those rows | now | S |
 | WIN-12 | `ppu/render/window/machine.rs:298` | the last WX a start takes is 165 on the DMG, 166 on the CGB | A, N (a) | gambatte `on_screen/wxA5_*`, `on_screen/wxA6_*` | those rows | now | S |
 | WIN-13 | `ppu/render/window.rs:316` | outside the pixel transfer a held request sets the window latch as soon as LCDC.5 allows | A, N (a) | gambatte `on_screen/wxA6_late_we_reenable_*` | those rows | now | S |
-| WIN-14 | `ppu/render/window/machine.rs:323` | a match that starts no window on a tile's last pixel holds the next tile load, for WX above 7 only | P, DEB D7 | mealybug DMG photo; no capture at WX 7 or below | none | branch | M |
+| WIN-14 | `ppu/render/window/machine.rs:323` | a match that starts no window on a tile's last pixel holds the next tile load, for WX above 7 only | P, DEB D7 | mealybug DMG photo; no capture at WX 7 or below | none | landed B4 524f0bf5 | M |
 | WIN-15 | `ppu/render/window.rs:355` | `window_trigger_step`: on the DMG a held match consumes the dot before the object trigger, so an object at WX + 1 is never fetched | P task 2 (netlist against the oracle), DEB D14 | die sheet 27 says otherwise | gambatte `window/late_disable_spx10_wx0f_{1,2}` accept either | rom | L |
 | WIN-16 | `ppu/render/window/machine.rs:13` | a DMG LCDC.5 set inside a carried line's first fetch costs no mode-3 time (the netlist says 4 dots) | P task 2, DEB D15 | netlist only | none | rom | M |
 | WIN-17 | `ppu/render/window/machine.rs:84` | the plan says the row counter counts "as the oracle" outside mode 3; the branch's probes show the code counts as the netlist | P task 2, DEB D10, D16 | the claim is stale, not the code | gambatte `on_screen/wxA6_late_we_reenable_3` | now | S |
@@ -355,15 +352,15 @@ destination overflow "still needs to be investigated".
 
 | ID | Where | Rule | Recorded | Evidence | Could pin it | Closes | D |
 |---|---|---|---|---|---|---|---|
-| VDMA-1 | `interconnect/hdma.rs:641` | sources in `8000-9FFF` and `E000-FFFF` copy `$FF` | P §3, R, A item 1 | byte 7 is `$FF` for HRAM; nothing pins bytes 0 and 1 | gambatte `dma/dma_hiram_read_result` | branch | S |
-| VDMA-2 | `interconnect/hdma.rs:657` | after a destination carry FF55 reads `$FF` for a general-purpose transfer with the LCD off | P §2, A item 2 | none | none | branch | S |
-| VDMA-3 | `interconnect/hdma.rs:134` | FF55 reads stopped from the first stolen M-cycle of a transfer that will carry | P task 4 | none: the CPU cannot read it then | none | branch | S |
+| VDMA-1 | `interconnect/hdma.rs:641` | sources in `8000-9FFF` and `E000-FFFF` copy `$FF` | P §3, R, A item 1 | byte 7 is `$FF` for HRAM; nothing pins bytes 0 and 1 | gambatte `dma/dma_hiram_read_result` | landed B1 6a40e1e8 | S |
+| VDMA-2 | `interconnect/hdma.rs:657` | after a destination carry FF55 reads `$FF` for a general-purpose transfer with the LCD off | P §2, A item 2 | none | none | landed B1 6a40e1e8 | S |
+| VDMA-3 | `interconnect/hdma.rs:134` | FF55 reads stopped from the first stolen M-cycle of a transfer that will carry | P task 4 | none: the CPU cannot read it then | none | landed B1 6a40e1e8 | S |
 | VDMA-4 | `interconnect/hdma.rs:675` | a cancel loads the written low 7 bits | P §2, A item 3 | a zero write is pinned by SameSuite `dma/hdma_lcd_off`, `dma/hdma_mode0` | none for non-zero | rom | S |
 | VDMA-5 | `interconnect/hdma.rs:548` | a bit-7 rewrite of an active transfer inside HBlank requests nothing | P §2, A item 3 | one-sided | gambatte `dma/hdma_late_length_{1,2}` | rom | S |
-| VDMA-6 | `interconnect/hdma.rs:206` | the LCD-off write serves one block whatever the latch held, then freezes the active state | P §5, §7, R, A item 4 | the first block is pinned; the extra block and the freeze are not | gambatte `dma/hdma_disable_display_*` | branch | S |
+| VDMA-6 | `interconnect/hdma.rs:206` | the LCD-off write serves one block whatever the latch held, then freezes the active state | P §5, §7, R, A item 4 | the first block is pinned; the extra block and the freeze are not | gambatte `dma/hdma_disable_display_*` | landed B1 6a40e1e8 | S |
 | VDMA-7 | `interconnect/hdma.rs:716` | LCD back on: the arming survives and the first block comes at the LCD-on line's HBlank | R, P §7, A item 4 | rows read before the LCD returns | none | rom | S |
-| VDMA-8 | `interconnect/hdma.rs:259` | STOP's operand tick out of double speed skips the level on the next line's dot 0 | P task 4 ("a positional exception, not a mechanism") | none | none | branch | S |
-| VDMA-9 | `interconnect/hdma.rs:289`, `interconnect/bus.rs:164` | `unheld_halt`: the tick after the prefetch of a HALT that does not hold requests nothing | P §3, §7, A item 6 | gambatte `dma/hdma_late_if_and_ie_halt_{1,2}` end before it | none | branch | S |
+| VDMA-8 | `interconnect/hdma.rs:259` | STOP's operand tick out of double speed skips the level on the next line's dot 0 | P task 4 ("a positional exception, not a mechanism") | none | none | landed B1 6a40e1e8 | S |
+| VDMA-9 | `interconnect/hdma.rs:289`, `interconnect/bus.rs:164` | `unheld_halt`: the tick after the prefetch of a HALT that does not hold requests nothing | P §3, §7, A item 6 | gambatte `dma/hdma_late_if_and_ie_halt_{1,2}` end before it | none | landed B1 6a40e1e8 | S |
 | VDMA-10 | `interconnect/hdma.rs:146` | which of a prefetch-latched block's nine M-cycles is not a copy | P §3, A item 7 | total pinned; order moves 3 rows | gambatte `dma/hdma_transition_*halt_late_unhalt_scx1_1` | rom | M |
 | VDMA-11 | `interconnect/hdma.rs:395` | entering double speed with the request in STOP's operand cycle: all 16 bytes copy inside the pause | P §4, A item 8 | rows read FF55 and byte 0 only | none for bytes 1 to 15 | rom | S |
 | VDMA-12 | `interconnect/hdma.rs:588` | a pause carrying a kept block runs its 17 M-cycles even if an interrupt would end it | P task 4, A item 8 | none | none | rom | S |
@@ -376,9 +373,8 @@ destination overflow "still needs to be investigated".
 | VDMA-19 | `interconnect/hdma.rs:1` | one behaviour for CPU CGB C, CPU CGB E and the AGB | P Open after task 2 | rows are `cgb04c` only | none | hw | M |
 | VDMA-20 | `interconnect/hdma.rs:351` | STOP's operand tick out of double speed is taken two dots after the fetch's | unmarked; follows this emulator's structure | pinned two-sided | gambatte `dma/hdma_late_m3speedchange_*_ds_{1,2}` | now | M |
 
-Left on the branch after its removals: the empty `vram_dma_halt_not_taken`
-and its call, and three stale mentions of the unheld-HALT countdown in the
-interrupts plan and the `interconnect/speed.rs` comments.
+The leftovers of that removal (the empty `vram_dma_halt_not_taken`, its call
+and three stale mentions) were deleted by B2.
 
 ## OAM DMA
 
@@ -519,23 +515,30 @@ BOOT-3, BOOT-4, BOOT-11, SMALL-3).
 | MISC-22 | `tests/gbtr/acid.rs:63` | `cgb-acid-hell` is judged against a screenshot of unstated origin | unmarked | the howto | the same case | now | S |
 | MISC-24 | `cpu/execute.rs:195` | OAM-bug triggers Pan Docs lists but the code leaves out: interrupt dispatch, a PC increment inside OAM | unmarked (small-items D5 files it outside that plan) | Pan Docs OAM corruption bug | none | now | M |
 
-## Oracle exemptions on main
+## Oracle exemptions on rederive
 
-Each is on purpose and each fails when its case stops differing (the
-first and last rows now too: `RISE_EXEMPT` and `WRITE_COMMIT_LOADS`, B5).
+Each is on purpose and each fails when its case stops differing. Tables and
+signatures live in one module per plan under `tests/oracle/`; counts are the
+plans' and the landing commits'.
 
 | Exemption | Where | Cases | Fails when it stops differing |
 |---|---|---|---|
-| the mode-0 rise on a window line (`window_rise`) | `tests/oracle.rs:1233` | a rule, every comparing test | no: evaluated only on a frame that already differs |
-| `WINDOW_DECISION_EXEMPT` | `tests/oracle.rs:424` | 46 ROM and model cases of `oracle_window` | yes |
-| `STAT_FUZZ_WINDOW_EXEMPT` | `tests/oracle.rs:1005` | 4 entries, 16 instants of `oracle_stat_fuzz` | yes |
-| `ORACLE_DMG0_TILE_19` | `tests/oracle.rs:784` | the DMG0 trademark tile, every DMG0 run | yes |
-| `oam_dma_exempt` with `oam_dma_signature` | `tests/oracle.rs:1154` | seed 11 on three CGB-family models | yes, and when it differs beyond the signature |
-| `oam_bug_exempt` | `tests/oracle/small_items.rs:78` | seeds 0 to 7 on two models | yes, same |
-| two save-state skips (instants right after an FF0F or FF41 write) | `tests/oracle.rs:153`, `tests/oracle.rs:288` | a rule | no; B5: compared, 102 loads differ and only in the owed run-ahead dot the oracle's v36 state cannot hold (`write_commit::WRITE_COMMIT_LOADS`, signature `write_commit_load`) |
+| the mode-0 rise on a window line: `RISE_EXEMPT`, `rise_exempt_exact` (B5) | `tests/oracle/window.rs` | 83 cases (27 ROM, 56 `oracle_stat_fuzz`), each with its count of rise steps | yes: a count that moves, or an unlisted case with a rise |
+| `WINDOW_DECISION_EXEMPT` (groups B-E) | `tests/oracle/window.rs` | 46 cases of `oracle_window` | yes, with a signature per entry |
+| `WINDOW_D6_EXEMPT` | `tests/oracle/window.rs` | 6 cases (2 ROMs, 3 models) | yes, signature |
+| `FUZZ_DECISION_EXEMPT` (D4) | `tests/oracle/window.rs` | `io_seed7` on 5 DMG models | yes, signature |
+| `STAT_FUZZ_WINDOW_EXEMPT` | `tests/oracle/stat_fuzz.rs` | 3 finding instants and 32 D4 instants of `oracle_stat_fuzz` | yes, signature |
+| `ORACLE_DMG0_TILE_19` | `tests/oracle/dmg0_tile.rs` | the DMG0 trademark tile, every DMG0 run | yes |
+| `oam_dma_exempt` with `oam_dma_signature` | `tests/oracle/oam_dma.rs` | seed 11 on three CGB-family models | yes, and beyond the signature |
+| `oam_bug_exempt` | `tests/oracle/small_items.rs` | seeds 0 to 7 on two models | yes, same |
+| `vram_dma_exempt` with `vram_dma_signature` | `tests/oracle/vram_dma.rs` | `io_seed3.gbc` on the CGB family (B1) | yes, signature |
+| `EXEMPT` (items 1, 12, 7) | `tests/oracle/interrupts_halt_stop.rs` | 218 cases of `oracle_irq_halt_stop`, `oracle_irq_fuzz` and `oracle_oam_dma_fuzz` (B2) | yes, exact per case and item |
+| `LYC_CADENCE_EXEMPT`, `DEPARTING_LOADS` | `tests/oracle/lyc_cadence.rs` | 33 `oracle_stat_irq` cases and 13 save-state loads (B3) | yes |
+| `SGB_CUT_EXEMPT` | `tests/oracle/sgb_hle.rs` | 66 cases (33 ROMs on `sgb`, `sgb2`) of `oracle_sgb_fuzz` (S) | yes, a first-difference frame and kind per entry; an entry matching no ROM fails |
+| `WRITE_COMMIT_LOADS` with `write_commit_load` (B5) | `tests/oracle/write_commit.rs` | 102 save-state loads right after an FF0F or FF41 write | yes: a count per case; the signature accepts only the owed run-ahead dot the oracle's v36 state cannot hold |
 
-The first and last rows did not meet the "fails when it stops differing"
-rule the meta prompt sets; B5 closed them with exact counts per case.
+The window-line rise and the save-state skips did not meet the "fails when it
+stops differing" rule before B5; B5 closed them with exact counts per case.
 
 ## Left out on purpose
 
@@ -562,8 +565,9 @@ rule the meta prompt sets; B5 closed them with exact counts per case.
   the evidence columns repeat the plans.
 - Whether each "none" in "could pin it" is exhaustive: the readers looked
   at file listings of the ROM sources, not at every asm file.
-- Whether the unmerged branches still merge: no merge was attempted.
-- The exemption counts in the dirty worktrees (19 for interrupts, 52 and 35
-  for the window) come from reading the uncommitted files.
+- Z2 changed only the `landed` marks, the de-bias state table and the exemptions table; every other row is as of 2026-12-10.
+- The exemption counts in the last table come from the plans and the landing
+  commits' messages; only `WRITE_COMMIT_LOADS` was re-added from its file
+  (27 entries, 102 loads by the commit message).
 - The Closes and D columns are this inventory's judgement from the
   readers' reports, and the counts are tallied from them.
