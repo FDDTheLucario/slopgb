@@ -8,12 +8,15 @@
 //! both sides run again with that frame dumped, and the failure names the
 //! first differing step or M-cycle. Exempt, each on purpose and each failing
 //! once it stops differing: the mode-0 interrupt's rise on a line where the
-//! window started (`window_rise`); the 46 `oracle_window` cases of
+//! window started (`window_rise`, each case's count of rise steps in
+//! `window::RISE_EXEMPT`: 27 ROM cases and 56 `oracle_stat_fuzz` cases); the 46 `oracle_window` cases of
 //! `WINDOW_DECISION_EXEMPT` and the 6 of `WINDOW_D6_EXEMPT`; the
 //! `oracle_fuzz` seed-7 DMG-family case (`FUZZ_DECISION_EXEMPT`); the 35 STAT
 //! fuzz instants of `STAT_FUZZ_WINDOW_EXEMPT` (15 on the DMG family, 20 on the
 //! CGB family);
-//! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
+//! the loads right after an FF0F or FF41 write of two save-state tests
+//! (`write_commit::WRITE_COMMIT_LOADS`: 102 loads: 81 differ in frame hashes alone, 21 further); the
+//! `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
 //! (`small_items::oam_bug_exempt`); the `oracle_fuzz` seed-3 CGB-family
 //! case (`vram_dma_exempt`); and the 11 double-speed LYC ROMs of
@@ -39,6 +42,9 @@ mod small_items;
 
 #[path = "oracle/sgb_hle.rs"]
 mod sgb_hle;
+
+#[path = "oracle/write_commit.rs"]
+mod write_commit;
 
 #[path = "oracle/window.rs"]
 mod window;
@@ -151,9 +157,11 @@ fn oracle_oam_dma() {
 /// of their first two transfers load and trace on like the oracle.
 /// `SLOPGB_ORACLE_FILTER` narrows them as for [`oracle_oam_dma`].
 ///
-/// An instant right after a step that wrote FF0F or FF41 is skipped: such a
-/// write's commit can still be in flight there, and the save state does not
-/// carry it on either side.
+/// An instant right after a step that wrote FF0F or FF41 may differ in the
+/// first loaded frame's `mc=` hash alone, as many times as
+/// `write_commit::WRITE_COMMIT_LOADS` lists for the case: such a write's
+/// commit can still be in flight there, and the save state does not carry it
+/// on either side.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_oam_dma_save_state() {
@@ -175,18 +183,27 @@ fn oracle_oam_dma_save_state() {
     check_all(roms.iter(), |rom, model| {
         let steps = steps(rom, model)?;
         let writes = steps.iter().filter(|s| s.ff46).take(2);
+        let mut found = [0usize; 2];
         for write in writes {
             for m in [0u64, 1, 2, 3, 40, 159, 160, 161, 162] {
                 let at = write.end + 4 * m;
                 let Some(saved) = steps.iter().find(|s| s.end >= at) else {
                     continue;
                 };
-                if !saved.if_stat_write {
+                if saved.if_stat_write {
+                    let load =
+                        write_commit::write_commit_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
+                    match load {
+                        write_commit::Load::Same => {}
+                        write_commit::Load::Keys => found[0] += 1,
+                        write_commit::Load::Beyond => found[1] += 1,
+                    }
+                } else {
                     compare_after_load(rom, model, at, OAM_DMA_FRAMES_AFTER_LOAD)?;
                 }
             }
         }
-        Ok(())
+        write_commit::write_commit_exact(rom, model, found)
     });
 }
 
@@ -284,8 +301,8 @@ const STAT_FRAMES_AFTER_LOAD: u32 = 4;
 /// The STAT interrupt plan's save-state check: the oracle's states saved at
 /// instants after the first FF41 / FF45 writes of rows that time them load
 /// and trace on like the oracle. An instant right after a write the
-/// interconnect commits with a one-dot borrow is skipped (see
-/// [`oracle_oam_dma_save_state`]): every FF0F write, and FF41 on a CGB in
+/// interconnect commits with a one-dot borrow is compared as in
+/// [`oracle_oam_dma_save_state`]: every FF0F write, and FF41 on a CGB in
 /// single speed. A double-speed CGB FF41 write is still on its way at the
 /// step boundary after it, so those rows carry the engine's pending write
 /// across the save. A load [`lyc_cadence::departs`] lists must depart from
@@ -316,6 +333,7 @@ fn oracle_stat_irq_save_state() {
         let ds = rom.to_string_lossy().contains("_ds_");
         let cgb = !matches!(model, "dmg0" | "dmg" | "mgb" | "sgb" | "sgb2");
         let steps = steps(rom, model)?;
+        let mut found = [0usize; 2];
         for (w, write) in steps.iter().filter(|s| s.stat).take(4).enumerate() {
             for m in [0u64, 1, 2, 3, 57, 114] {
                 let at = write.end + 4 * m;
@@ -325,6 +343,13 @@ fn oracle_stat_irq_save_state() {
                 let ff41_borrow = saved.if_stat_write && cgb && !ds;
                 let ff0f = saved.if_stat_write && !saved.stat;
                 if ff41_borrow || ff0f {
+                    let load =
+                        write_commit::write_commit_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
+                    match load {
+                        write_commit::Load::Same => {}
+                        write_commit::Load::Keys => found[0] += 1,
+                        write_commit::Load::Beyond => found[1] += 1,
+                    }
                     continue;
                 }
                 if lyc_cadence::departs(rom, model, w, m) {
@@ -334,7 +359,7 @@ fn oracle_stat_irq_save_state() {
                 }
             }
         }
-        Ok(())
+        write_commit::write_commit_exact(rom, model, found)
     });
 }
 
@@ -819,10 +844,14 @@ fn compare_frames_from(
         }
     }
     let (mut at, mut resyncs, start) = (from, 0, done);
-    let (mut dumps, mut hits) = (Dumps::default(), Vec::new());
-    while let Some((frame, resume)) =
-        compare_stretch(rom, model, at, frames - done, &mut dumps, &mut hits)?
-    {
+    let (mut dumps, mut hits, mut rises) = (Dumps::default(), Vec::new(), Vec::new());
+    while let Some((frame, resume)) = compare_stretch(
+        rom,
+        model,
+        at,
+        frames - done,
+        (&mut dumps, &mut hits, &mut rises),
+    )? {
         if resyncs == 0 {
             eprintln!(
                 "{} [{model}]: without a resync compared to frame {} of {frames}",
@@ -839,6 +868,9 @@ fn compare_frames_from(
             "STAT_FUZZ_WINDOW_EXEMPT lists the step ending at {t}, \
              which no longer differs: drop it"
         ));
+    }
+    if from.is_none() {
+        rise_exempt_exact(rom, model, &mut rises)?;
     }
     if resyncs > 0 {
         eprintln!(
@@ -871,11 +903,10 @@ fn compare_stretch(
     model: &str,
     at: Option<u64>,
     frames: u32,
-    dumps: &mut Dumps,
-    hits: &mut Vec<u64>,
+    (dumps, hits, rises): (&mut Dumps, &mut Vec<u64>, &mut Vec<u64>),
 ) -> Result<Option<(u32, u64)>, String> {
     if at.is_some() && frames > 1 {
-        let ahead = compare_stretch(rom, model, at, 1, dumps, hits)?;
+        let ahead = compare_stretch(rom, model, at, 1, (dumps, hits, rises))?;
         if ahead.is_some() {
             return Ok(ahead);
         }
@@ -950,6 +981,7 @@ fn compare_stretch(
                 None => format!("{loaded}frame {frame}: {first} (the dumped runs agree)"),
             });
         }
+        rises.extend(lines.iter().map(|l| l.0));
         let how = if rise == Rise::Diverged {
             "the CPU saw it"
         } else {

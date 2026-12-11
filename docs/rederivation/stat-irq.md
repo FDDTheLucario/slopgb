@@ -990,7 +990,7 @@ frame whose only differences are exempt records (and so its M-cycle hash) is
 passed over and the comparison goes on. A case whose CPU then takes another
 path (a dispatch, a HALT wake or an FF0F read that saw the earlier rise) is
 compared up to that rise and not past it. Every other difference fails as
-before. The save-state comparisons have no exemption; none needed one.
+before. The window-line rise is exact (B5): `window::RISE_EXEMPT` lists each case with its count of distinct exempt rise steps, and a case that passes over another count fails. The save-state comparisons skip nothing (B5): a load right after an FF0F or FF41 write is compared, and `write_commit::WRITE_COMMIT_LOADS` lists per case how many differ (81 loads in frame hashes alone; 21 further, `m2enable/disable_ly0_1` on the CGB family, where the pending write's loss moves the picture, no signature).
 
 | Test | Result |
 |---|---|

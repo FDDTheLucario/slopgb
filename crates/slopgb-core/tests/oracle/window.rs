@@ -212,6 +212,124 @@ pub(super) fn fuzz_decision_exempt(rom: &Path, model: &str) -> bool {
         .any(|(name, models)| rom.ends_with(name) && models.contains(&model))
 }
 
+/// The cases that differ in the window-line rise ([`window_rise`]), each with
+/// the number of distinct exempt rise steps its comparison passes over (the
+/// step's closing T-cycle, counted once however many stretches look at it):
+/// the ROM (a path suffix; `stat_seedN.gbc` is `oracle_stat_fuzz`'s), the
+/// model and the count. A compared case that passes over a rise and is not
+/// here fails, and so does a listed case whose count moved, so a case that
+/// stops differing (or starts) shows. `STAT-6` and `D2` of the plans own the
+/// rows; the fuzz programs differ from the oracle's CPU path after a rise the
+/// dispatch sees, which is the same mechanism.
+pub(super) const RISE_EXEMPT: &[(&str, &str, usize)] = &[
+    ("enable_wxA6_2x_spxA7_ds_1_cgb04c_out2.gbc", "agb", 1),
+    ("enable_wxA6_2x_spxA7_ds_1_cgb04c_out2.gbc", "cgb", 1),
+    ("enable_wxA6_2x_spxA7_ds_1_cgb04c_out2.gbc", "cgbe", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "agb", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "cgb", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "cgbe", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "dmg", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "dmg0", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "mgb", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "sgb", 1),
+    ("m2int_wxA5_m0irq_1_dmg08_cgb04c_out0.gbc", "sgb2", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "agb", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "cgb", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "cgbe", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "dmg", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "dmg0", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "mgb", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "sgb", 1),
+    ("m2int_wxA5_m0irq_2_dmg08_cgb04c_out2.gbc", "sgb2", 1),
+    ("win_without_bg.gb", "agb", 2),
+    ("win_without_bg.gb", "cgb", 2),
+    ("win_without_bg.gb", "cgbe", 2),
+    ("win_without_bg.gb", "dmg", 2),
+    ("win_without_bg.gb", "dmg0", 2),
+    ("win_without_bg.gb", "mgb", 2),
+    ("win_without_bg.gb", "sgb", 2),
+    ("win_without_bg.gb", "sgb2", 2),
+    ("stat_seed0.gbc", "agb", 3),
+    ("stat_seed0.gbc", "cgb", 3),
+    ("stat_seed0.gbc", "cgbe", 3),
+    ("stat_seed1.gbc", "agb", 30),
+    ("stat_seed1.gbc", "cgb", 30),
+    ("stat_seed1.gbc", "cgbe", 30),
+    ("stat_seed1.gbc", "dmg", 22),
+    ("stat_seed1.gbc", "dmg0", 22),
+    ("stat_seed1.gbc", "mgb", 22),
+    ("stat_seed1.gbc", "sgb", 22),
+    ("stat_seed1.gbc", "sgb2", 22),
+    ("stat_seed2.gbc", "agb", 23),
+    ("stat_seed2.gbc", "cgb", 23),
+    ("stat_seed2.gbc", "cgbe", 23),
+    ("stat_seed2.gbc", "dmg", 50),
+    ("stat_seed2.gbc", "dmg0", 50),
+    ("stat_seed2.gbc", "mgb", 50),
+    ("stat_seed2.gbc", "sgb", 50),
+    ("stat_seed2.gbc", "sgb2", 50),
+    ("stat_seed3.gbc", "agb", 2),
+    ("stat_seed3.gbc", "cgb", 2),
+    ("stat_seed3.gbc", "cgbe", 2),
+    ("stat_seed3.gbc", "dmg", 26),
+    ("stat_seed3.gbc", "dmg0", 26),
+    ("stat_seed3.gbc", "mgb", 26),
+    ("stat_seed3.gbc", "sgb", 26),
+    ("stat_seed3.gbc", "sgb2", 26),
+    ("stat_seed4.gbc", "agb", 1),
+    ("stat_seed4.gbc", "cgb", 1),
+    ("stat_seed4.gbc", "cgbe", 1),
+    ("stat_seed4.gbc", "dmg", 1),
+    ("stat_seed4.gbc", "dmg0", 1),
+    ("stat_seed4.gbc", "mgb", 1),
+    ("stat_seed4.gbc", "sgb", 1),
+    ("stat_seed4.gbc", "sgb2", 1),
+    ("stat_seed5.gbc", "agb", 4395),
+    ("stat_seed5.gbc", "cgb", 4395),
+    ("stat_seed5.gbc", "cgbe", 4395),
+    ("stat_seed5.gbc", "dmg", 1779),
+    ("stat_seed5.gbc", "dmg0", 1779),
+    ("stat_seed5.gbc", "mgb", 1779),
+    ("stat_seed5.gbc", "sgb", 1779),
+    ("stat_seed5.gbc", "sgb2", 1779),
+    ("stat_seed6.gbc", "agb", 3),
+    ("stat_seed6.gbc", "cgb", 3),
+    ("stat_seed6.gbc", "cgbe", 3),
+    ("stat_seed6.gbc", "dmg", 2),
+    ("stat_seed6.gbc", "dmg0", 2),
+    ("stat_seed6.gbc", "mgb", 2),
+    ("stat_seed6.gbc", "sgb", 2),
+    ("stat_seed6.gbc", "sgb2", 2),
+    ("stat_seed7.gbc", "dmg", 2),
+    ("stat_seed7.gbc", "dmg0", 2),
+    ("stat_seed7.gbc", "mgb", 2),
+    ("stat_seed7.gbc", "sgb", 2),
+    ("stat_seed7.gbc", "sgb2", 2),
+];
+
+/// Fails unless the exempt rise steps `rises` of one compared case are
+/// exactly the count [`RISE_EXEMPT`] lists for it (none when unlisted).
+pub(super) fn rise_exempt_exact(
+    rom: &Path,
+    model: &str,
+    rises: &mut Vec<u64>,
+) -> Result<(), String> {
+    rises.sort_unstable();
+    rises.dedup();
+    let listed = RISE_EXEMPT
+        .iter()
+        .find(|(path, m, _)| rom.ends_with(path) && *m == model)
+        .map_or(0, |e| e.2);
+    if rises.len() == listed {
+        return Ok(());
+    }
+    Err(format!(
+        "RISE_EXEMPT lists {listed} exempt window-line rise steps for this case, \
+         the comparison passed over {}: {rises:?}",
+        rises.len()
+    ))
+}
+
 /// How a dumped frame differs from the oracle's, read by [`window_rise`].
 #[derive(PartialEq)]
 pub(super) enum Rise {

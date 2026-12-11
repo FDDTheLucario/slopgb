@@ -521,8 +521,8 @@ BOOT-3, BOOT-4, BOOT-11, SMALL-3).
 
 ## Oracle exemptions on main
 
-Each is on purpose and each fails when its case stops differing, except
-the first.
+Each is on purpose and each fails when its case stops differing (the
+first and last rows now too: `RISE_EXEMPT` and `WRITE_COMMIT_LOADS`, B5).
 
 | Exemption | Where | Cases | Fails when it stops differing |
 |---|---|---|---|
@@ -534,8 +534,8 @@ the first.
 | `oam_bug_exempt` | `tests/oracle/small_items.rs:78` | seeds 0 to 7 on two models | yes, same |
 | two save-state skips (instants right after an FF0F or FF41 write) | `tests/oracle.rs:153`, `tests/oracle.rs:288` | a rule | no |
 
-The first and last rows do not meet the "fails when it stops differing"
-rule the meta prompt sets; closing them is a task there.
+The first and last rows did not meet the "fails when it stops differing"
+rule the meta prompt sets; B5 closed them with exact counts per case.
 
 ## Left out on purpose
 

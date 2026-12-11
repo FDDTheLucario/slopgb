@@ -359,7 +359,7 @@ Written 2026-12-07 in the implementation role (`interconnect/oam_dma.rs`,
   is still in flight after the write's step is not in the save state, so a
   state saved right after such a write (on either build) loads one dot off:
   `oamdma_late_halt_stat_2` saved at the step after its `ldh (0f),a`
-  diverges after loading. `oracle_oam_dma_save_state` skips those instants.
+  diverges after loading. `oracle_oam_dma_save_state` compares those instants and `write_commit::WRITE_COMMIT_LOADS` lists how many differ per case (only `oamdma_late_halt_stat_2`, all 8 models, one load each, in the frame lines' hashes alone).
 
 ### Clean-room record
 
