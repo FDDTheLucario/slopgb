@@ -1224,11 +1224,7 @@ fn oracle_oam_dma_fuzz() {
         })
         .collect();
     check_all(roms.iter(), |rom, model| {
-        if oam_dma_exempt(rom, model) {
-            exempt_case(rom, model, OAM_DMA_FUZZ_FRAMES, oam_dma_signature)
-        } else {
-            interrupts_halt_stop::check(rom, model, OAM_DMA_FUZZ_FRAMES)
-        }
+        interrupts_halt_stop::check(rom, model, OAM_DMA_FUZZ_FRAMES)
     });
     let _ = std::fs::remove_dir_all(&dir);
 }

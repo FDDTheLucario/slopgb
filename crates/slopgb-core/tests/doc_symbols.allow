@@ -212,3 +212,4 @@ stop_restart
 .claude/skills/rom-diff-weld/SKILL.md
 same_suite_cgb_c_matches_sameboy
 kernel_pair_matches_sameboy_target
+oam_dma_signature

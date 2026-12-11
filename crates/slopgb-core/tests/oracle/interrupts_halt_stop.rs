@@ -4,14 +4,14 @@
 //! The oracle cases the interrupts / HALT / STOP de-bias changes
 //! (`docs/rederivation/interrupts-halt-stop.md`, "De-bias: ROM-source
 //! analysis"). `oracle_irq_halt_stop`, `oracle_irq_fuzz` and
-//! `oracle_oam_dma_fuzz` run every case
-//! through [`check`]: a case [`EXEMPT`] lists must differ from the oracle in
-//! its item's way only, and must still differ.
+//! `oracle_oam_dma_fuzz` run every case through [`check`]: a case [`EXEMPT`]
+//! lists must differ from the oracle in its items' ways only, and must show
+//! every item it lists.
 
 use super::*;
 
 /// The de-bias item an exempt case differs by.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Item {
     /// De-bias 1: HALT entry is decided at its prefetch `P`'s sample for
     /// every source ([`entry_step`]).
@@ -19,119 +19,205 @@ enum Item {
     /// De-bias 12: an immediate speed switch leaves the APU grid in place,
     /// so the frames differ only in their audio hash ([`audio_only`]).
     ApuGrid,
+    /// The OAM DMA plan's de-bias item 7 ([`oam_dma_exempt`]): the frame's
+    /// `oam=` hash. Added to a case by that predicate, never listed.
+    OamDma,
 }
 
-use Item::{ApuGrid, HaltEntry};
+use Item::{ApuGrid, HaltEntry, OamDma};
 
 /// Every model of [`trace::MODELS`].
 const ALL: &[&str] = &["dmg0", "dmg", "mgb", "sgb", "sgb2", "cgb", "cgbe", "agb"];
 
+/// The models of the DMG family.
+const DMG_FAMILY: &[&str] = &["dmg0", "dmg", "mgb", "sgb", "sgb2"];
+
 /// The exempt cases: the ROM (a path suffix; the fuzz ROMs by file name),
-/// its models and its item, as the plan's "Oracle differential" lines list
-/// them under items 1 and 12.
-const EXEMPT: &[(&str, &[&str], Item)] = &[
+/// its models and every item it shows, as the plan's "Oracle differential"
+/// lines list them under items 1 and 12.
+const EXEMPT: &[(&str, &[&str], &[Item])] = &[
     // 1: the mode-0 rise inside `P`, one frame's step hash (and M-cycle
     // hash with IME set).
     (
         "halt/late_m0int_halt_m0stat_scx2_3a_dmg08_cgb04c_out0.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0int_halt_m0stat_scx2_3b_dmg08_cgb04c_out2.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0int_halt_m0stat_scx3_3a_dmg08_cgb04c_out0.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0int_halt_m0stat_scx3_3b_dmg08_out0_cgb04c_out2.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0int_halt_m0stat_scx3_3c_dmg08_cgb04c_out2.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0irq_halt_dec_scx2_2_dmg08_cgb04c_out6.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0irq_halt_dec_scx3_2_dmg08_cgb04c_out6.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0irq_halt_m0stat_scx2_3a_dmg08_cgb04c_out0.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0irq_halt_m0stat_scx2_3b_dmg08_cgb04c_out2.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0irq_halt_m0stat_scx3_3a_dmg08_cgb04c_out0.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     (
         "halt/late_m0irq_halt_m0stat_scx3_3b_dmg08_cgb04c_out2.gbc",
         ALL,
-        HaltEntry,
+        &[HaltEntry],
     ),
     // 1: the age `halt-m0-interrupt` rows: the mode-0 rise inside `P`.
-    ("halt/halt-m0-interrupt-dmgC-cgbBCE.gb", ALL, HaltEntry),
+    ("halt/halt-m0-interrupt-dmgC-cgbBCE.gb", ALL, &[HaltEntry]),
     // 1: fuzz seeds 1 and 10, a mode-0 or timer rise inside `P`.
-    ("irq_seed1_0.gbc", ALL, HaltEntry),
-    ("irq_seed1_1.gbc", ALL, HaltEntry),
-    ("irq_seed10_0.gbc", ALL, HaltEntry),
+    ("irq_seed1_0.gbc", ALL, &[HaltEntry]),
+    ("irq_seed1_1.gbc", ALL, &[HaltEntry]),
+    ("irq_seed10_0.gbc", ALL, &[HaltEntry]),
     // 12: the immediate switches of `spsw-interrupts` and fuzz seeds 3, 12
     // and 13 with CGB features on.
     (
         "speed-switch/caution/spsw-interrupts-cgbBC.gb",
         CGB_FAMILY,
-        ApuGrid,
+        &[ApuGrid],
     ),
     (
         "speed-switch/caution/spsw-interrupts-cgbE.gb",
         CGB_FAMILY,
-        ApuGrid,
+        &[ApuGrid],
     ),
-    ("irq_seed3_1.gbc", CGB_FAMILY, ApuGrid),
-    ("irq_seed12_1.gbc", CGB_FAMILY, ApuGrid),
-    ("irq_seed13_1.gbc", CGB_FAMILY, ApuGrid),
+    ("irq_seed3_1.gbc", CGB_FAMILY, &[ApuGrid]),
+    ("irq_seed12_1.gbc", CGB_FAMILY, &[ApuGrid]),
+    ("irq_seed13_1.gbc", CGB_FAMILY, &[ApuGrid]),
     // 12: the OAM DMA fuzz's `KEY1 ; stop` rounds, taken with the timer
     // flag set (IE = timer), on the CGB family: only the audio hash differs.
-    ("oamdma_seed1.gbc", CGB_FAMILY, ApuGrid),
-    ("oamdma_seed5.gbc", &["cgbe", "agb"], ApuGrid),
-    ("oamdma_seed8.gbc", &["cgb"], ApuGrid),
-    ("oamdma_seed9.gbc", CGB_FAMILY, ApuGrid),
-    ("oamdma_seed10.gbc", CGB_FAMILY, ApuGrid),
-    ("oamdma_seed12.gbc", CGB_FAMILY, ApuGrid),
-    ("oamdma_seed13.gbc", CGB_FAMILY, ApuGrid),
-    ("oamdma_seed15.gbc", CGB_FAMILY, ApuGrid),
+    ("oamdma_seed1.gbc", CGB_FAMILY, &[ApuGrid]),
+    ("oamdma_seed5.gbc", &["cgbe", "agb"], &[ApuGrid]),
+    ("oamdma_seed8.gbc", &["cgb"], &[ApuGrid]),
+    ("oamdma_seed9.gbc", CGB_FAMILY, &[ApuGrid]),
+    ("oamdma_seed10.gbc", CGB_FAMILY, &[ApuGrid]),
+    ("oamdma_seed12.gbc", CGB_FAMILY, &[ApuGrid]),
+    ("oamdma_seed13.gbc", CGB_FAMILY, &[ApuGrid]),
+    ("oamdma_seed15.gbc", CGB_FAMILY, &[ApuGrid]),
+    // 1: the same fuzz's `xor a ; ldh (FF0F),a ; halt ; nop` rounds, IME
+    // clear: the timer rises inside `P` ([`entry_step`]'s third shape). The
+    // CGB family also shows 12 there, and seed 11's `oam=` item
+    // ([`oam_dma_exempt`]).
+    ("oamdma_seed0.gbc", DMG_FAMILY, &[HaltEntry]),
+    ("oamdma_seed0.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
+    ("oamdma_seed2.gbc", DMG_FAMILY, &[HaltEntry]),
+    ("oamdma_seed2.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
+    ("oamdma_seed3.gbc", DMG_FAMILY, &[HaltEntry]),
+    ("oamdma_seed3.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
+    ("oamdma_seed4.gbc", DMG_FAMILY, &[HaltEntry]),
+    ("oamdma_seed4.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
+    ("oamdma_seed5.gbc", &["cgb"], &[HaltEntry, ApuGrid]),
+    ("oamdma_seed6.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
+    ("oamdma_seed7.gbc", DMG_FAMILY, &[HaltEntry]),
+    ("oamdma_seed7.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
+    ("oamdma_seed8.gbc", &["cgbe", "agb"], &[HaltEntry, ApuGrid]),
+    ("oamdma_seed11.gbc", DMG_FAMILY, &[HaltEntry]),
+    ("oamdma_seed11.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
+    ("oamdma_seed14.gbc", DMG_FAMILY, &[HaltEntry]),
+    ("oamdma_seed14.gbc", CGB_FAMILY, &[HaltEntry, ApuGrid]),
 ];
 
-/// [`compare_frames`] over `frames` frames, or the exempt check of the item
+/// [`compare_frames`] over `frames` frames, or the exempt check of the items
 /// [`EXEMPT`] lists `rom` on `model` under.
 pub(super) fn check(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
-    let item = EXEMPT
+    let mut items: Vec<Item> = EXEMPT
         .iter()
         .find(|(path, models, _)| rom.ends_with(path) && models.contains(&model))
-        .map(|e| e.2);
-    match item {
-        None => compare_frames(rom, model, frames),
-        Some(ApuGrid) => exempt_case(rom, model, frames, audio_only),
-        Some(HaltEntry) => halt_entry(rom, model, frames),
+        .map_or_else(Vec::new, |e| e.2.to_vec());
+    if oam_dma_exempt(rom, model) {
+        items.push(OamDma);
     }
+    match items[..] {
+        [] => compare_frames(rom, model, frames),
+        [ApuGrid] => exempt_case(rom, model, frames, audio_only),
+        _ => follow(rom, model, frames, &items),
+    }
+}
+
+/// The `F` fields an item's case may differ in besides the steps' own.
+fn item_field(item: Item) -> Option<&'static str> {
+    match item {
+        HaltEntry => None,
+        ApuGrid => Some("au"),
+        OamDma => Some("oam"),
+    }
+}
+
+/// The `F` line of the dumped frame: the one after its last step.
+fn dumped_frame(lines: &[String]) -> Option<&String> {
+    let last = lines
+        .iter()
+        .rposition(|l| l.starts_with("S ") || l.starts_with("M "))?;
+    lines.get(last + 1).filter(|l| l.starts_with("F "))
+}
+
+/// The names of the fields in which two `F` lines differ.
+fn differing_fields<'a>(a: &'a str, b: &str) -> Vec<&'a str> {
+    a.split(' ')
+        .zip(b.split(' '))
+        .enumerate()
+        .filter(|(_, (x, y))| x != y)
+        .map(|(i, (x, _))| match i {
+            1 => "frame",
+            2 => "cycles",
+            _ => x.split('=').next().unwrap_or(x),
+        })
+        .collect()
+}
+
+/// The dumped frame's `F` lines differ only in `steps=`, the `extra` fields
+/// and the fields of the case's items. Returns the items whose field differs.
+fn frame_fields(
+    ours: &[String],
+    theirs: &[String],
+    items: &[Item],
+    extra: &[&str],
+) -> Result<Vec<Item>, String> {
+    let last = |l: &[String]| dumped_frame(l).cloned();
+    let (a, b) = last(ours)
+        .zip(last(theirs))
+        .ok_or("a dump without its F line")?;
+    let mut seen = Vec::new();
+    for f in differing_fields(&a, &b) {
+        if let Some(&i) = items.iter().find(|&&i| item_field(i) == Some(f)) {
+            seen.push(i);
+        } else if f != "steps" && !extra.contains(&f) {
+            return Err(format!(
+                "the frame's F line differs in {f}=, which no item of the case allows"
+            ));
+        }
+    }
+    Ok(seen)
 }
 
 /// Every differing line an `F` line whose only differing field is `au=`.
@@ -147,11 +233,19 @@ fn audio_only(diffs: &[(String, String)]) -> bool {
         })
 }
 
-/// De-bias 1's case: each difference from the oracle, first to last, is one
-/// [`entry_step`] accepts, and the comparison resumes from the oracle's
-/// state just after it ([`resume_after`]) to the case's last frame.
-fn halt_entry(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
-    let (mut at, mut seen, mut dumps) = (None, 0, Dumps::default());
+/// The cases that show several items, or item 1: each difference from the
+/// oracle, first to last, is one the case's items allow, and the comparison
+/// resumes from the oracle's state just after it ([`resume_after`]) to the
+/// case's last frame. A dumped frame is one of:
+///
+/// - a differing step [`entry_step`] accepts, the frame's `F` lines then
+///   differing only in `steps=` (and `mc=` where the shape reads another
+///   address, [`Shape`]) and the fields of the case's other items;
+/// - no differing step, the `F` lines differing in those items' fields only.
+///
+/// The case fails when an item it lists is never seen.
+fn follow(rom: &Path, model: &str, frames: u32, items: &[Item]) -> Result<(), String> {
+    let (mut at, mut seen, mut dumps) = (None, Vec::new(), Dumps::default());
     loop {
         let saved = at.map(|t| oracle_from(rom, model, t, frames)).transpose()?;
         let state = saved.as_ref().map(|s| &s.state[..]);
@@ -181,28 +275,56 @@ fn halt_entry(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
             Some(s) => s.dump(rom, model, frame, &mut dumps)?,
         };
         let loaded = at.map_or(String::new(), |t| format!("from the state at {t}: "));
-        let Some(end) = entry_step(&ours, &theirs) else {
-            let j = first_diff(&ours, &theirs).unwrap_or(0);
-            return Err(format!(
-                "{loaded}frame {frame}: not a HALT entry difference: {}",
-                describe(&ours, &theirs, j)
-            ));
-        };
+        let (resume, found) =
+            frame_step(&ours, &theirs, items).map_err(|e| format!("{loaded}frame {frame}: {e}"))?;
         eprintln!(
-            "{} [{model}]: {loaded}frame {frame}: HALT entry difference exempt",
-            rom.display()
+            "{} [{model}]: {loaded}frame {frame}: exempt ({} items)",
+            rom.display(),
+            found.len()
         );
-        let resume = resume_after(&theirs, end);
+        seen.extend(found);
         if at.is_some_and(|t| t >= resume) {
             return Err(format!("{loaded}no resync past T-cycle {resume}"));
         }
         at = Some(resume);
-        seen += 1;
     }
-    if seen == 0 {
-        return Err("exempt but matches the oracle: drop the exemption".to_owned());
+    match items.iter().find(|i| !seen.contains(i)) {
+        None => Ok(()),
+        Some(_) => Err(format!(
+            "exempt for {} items but only {} seen: drop the exemption",
+            items.len(),
+            seen.len()
+        )),
     }
-    Ok(())
+}
+
+/// One dumped frame of [`follow`]: the T-cycle to resume the comparison at
+/// and the items the frame shows.
+fn frame_step(
+    ours: &[String],
+    theirs: &[String],
+    items: &[Item],
+) -> Result<(u64, Vec<Item>), String> {
+    if let Some((end, shape)) = entry_step(ours, theirs) {
+        let extra = shape.extra();
+        let mut found = frame_fields(ours, theirs, items, extra)?;
+        found.push(HaltEntry);
+        return Ok((resume_after(theirs, end), found));
+    }
+    let (a, b) = (steps_of(ours), steps_of(theirs));
+    if a != b {
+        let j = first_diff(ours, theirs).unwrap_or(0);
+        return Err(format!(
+            "not a HALT entry difference: {}",
+            describe(ours, theirs, j)
+        ));
+    }
+    let found = frame_fields(ours, theirs, items, &[])?;
+    let end = dumped_frame(theirs).map_or(0, |f| frame_cycles(f));
+    if found.is_empty() {
+        return Err("the frame differs in no step and no item's field".to_owned());
+    }
+    Ok((end, found))
 }
 
 /// The first differing step of two dumps when it is De-bias 1's, as the
@@ -221,7 +343,7 @@ fn halt_entry(rom: &Path, model: &str, frames: u32) -> Result<(), String> {
 ///   halted for that M-cycle and dispatches on its next step with HALT + 1
 ///   pushed. Both land with the same registers, SP and flags; PC may
 ///   differ, the oracle's dispatch choosing its vector an M-cycle later.
-fn entry_step(ours: &[String], theirs: &[String]) -> Option<u64> {
+fn entry_step(ours: &[String], theirs: &[String]) -> Option<(u64, Shape)> {
     let (a, b) = (steps_of(ours), steps_of(theirs));
     let k = a.iter().zip(&b).position(|(x, y)| x != y)?;
     let ((sa, ma), (sb, mb)) = (&a[k], &b[k]);
@@ -248,7 +370,7 @@ fn entry_step(ours: &[String], theirs: &[String]) -> Option<u64> {
         })
         && a.get(k + 2) == b.get(k + 2);
     if entered {
-        return Some(step_cycles(next_b.0));
+        return Some((step_cycles(next_b.0), Shape::Entered));
     }
     let halt = pc(&rb).wrapping_sub(1);
     let rn = state_bytes(next_b.0)?;
@@ -272,16 +394,87 @@ fn entry_step(ours: &[String], theirs: &[String]) -> Option<u64> {
         && ma.first() == mb.first()
         && push(ma, halt)
         && push(&next_b.1, halt.wrapping_add(1));
-    dispatched.then(|| step_cycles(next_b.0))
+    if dispatched {
+        return Some((step_cycles(next_b.0), Shape::Dispatched));
+    }
+    not_entered(&a, &b, k).then(|| (step_cycles(next_b.0), Shape::NotEntered))
+}
+
+/// How a differing step of [`entry_step`] came about.
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    /// The HALT entered here, the decision pending.
+    Entered,
+    /// `P`'s step dispatches where the oracle halts a step longer.
+    Dispatched,
+    /// IME clear: a flag rising inside `P` keeps the HALT from being
+    /// entered, the oracle halting for `P`'s step. The bus records equal.
+    NotEntered,
+}
+
+impl Shape {
+    /// The `F` fields besides `steps=` the shape moves: where the HALT's
+    /// address is read again (`mc=`), or pushed a step apart (the stack's
+    /// memory, the frame's end, `io=` and the samples taken up to it, `au=`). The third
+    /// shape's bus records are equal, so it moves none.
+    fn extra(self) -> &'static [&'static str] {
+        match self {
+            Shape::Entered => &["mc"],
+            Shape::Dispatched => &["mc", "wram", "hram", "cycles", "io", "au"],
+            Shape::NotEntered => &[],
+        }
+    }
+}
+
+/// The IF and IE bytes of an `M` record.
+fn if_ie(m: &str) -> Option<(u8, u8)> {
+    let r = state_bytes_of(m.strip_prefix("M ")?.split(' ').next()?)?;
+    Some((*r.get(2)?, *r.get(9)?))
+}
+
+/// Shape [`Shape::NotEntered`] at differing step `k` of the steps `a` (here)
+/// and `b` (the oracle's): the oracle's step `k - 1` ends on the HALT's
+/// fetch with no `IF AND IE` flag, `P`'s record shows one; the two `S`
+/// records differ in the HALT flag only (here clear, the oracle's set; IME
+/// and its delay clear); `P`'s step is one equal read at PC; the next step is
+/// equal.
+fn not_entered(a: &[(&str, Vec<&str>)], b: &[(&str, Vec<&str>)], k: usize) -> bool {
+    let (Some(prev), Some((sa, ma)), Some((sb, mb))) =
+        (k.checked_sub(1).map(|p| &b[p]), a.get(k), b.get(k))
+    else {
+        return false;
+    };
+    let (Some(ra), Some(rb)) = (state_bytes(sa), state_bytes(sb)) else {
+        return false;
+    };
+    let pc = u16::from_le_bytes([rb[10], rb[11]]);
+    let rose = prev.1.last().zip(mb.first()).is_some_and(|(h, p)| {
+        h.ends_with(&format!(" r {:04X} 76", pc.wrapping_sub(1)))
+            && if_ie(h).is_some_and(|(f, e)| f & e & 0x1F == 0)
+            && if_ie(p).is_some_and(|(f, e)| f & e & 0x1F != 0)
+    });
+    rose && ra[14] == 0
+        && rb[14] == 1
+        && rb[12] == 0
+        && rb[13] == 0
+        && (0..25).all(|i| ra[i] == rb[i] || i == 14)
+        && ma == mb
+        && mb.len() == 1
+        && mb[0].contains(&format!(" r {pc:04X} "))
+        && a.get(k + 1).is_some()
+        && a.get(k + 1) == b.get(k + 1)
 }
 
 /// An `S` line's 25 bytes.
 fn state_bytes(s: &str) -> Option<Vec<u8>> {
-    let hex = s.strip_prefix("S ")?;
+    state_bytes_of(s.strip_prefix("S ")?).filter(|r| r.len() == 25)
+}
+
+/// The bytes of a hex string.
+fn state_bytes_of(hex: &str) -> Option<Vec<u8>> {
     (0..hex.len() / 2)
         .map(|i| u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok())
-        .collect::<Option<Vec<u8>>>()
-        .filter(|r| r.len() == 25)
+        .collect()
 }
 
 /// `ours` reads HALT + 1 where the oracle's `theirs` reads the HALT opcode
@@ -331,9 +524,9 @@ fn entry_step_takes_its_two_shapes_only() {
         "M 42FAE4D041FFF1FFFF0C w FFFC C2",
         "M 42FAE0D041FFF1FFFF0C r 0050 C3",
     ]);
-    assert_eq!(entry_step(&ours, &theirs), Some(0x75A4));
+    assert_eq!(entry_step(&ours, &theirs).map(|e| e.0), Some(0x75A4));
     ours[7] = "M 42FAE4D041FFF1FFFF0C w FFFC C2".to_owned();
-    assert_eq!(entry_step(&ours, &theirs), None, "pushed past the HALT");
+    assert!(entry_step(&ours, &theirs).is_none(), "pushed past the HALT");
     // `irq_seed1_1` on dmg, frame 1: the mode-0 rise inside `P` of the HALT
     // at $034E, IME set; here the HALT is entered and `P` reads $034F, the
     // oracle rewinds onto the HALT and reads it again.
@@ -355,7 +548,67 @@ fn entry_step_takes_its_two_shapes_only() {
     ]);
     ours.extend(lines(&tail));
     theirs.extend(lines(&tail));
-    assert_eq!(entry_step(&ours, &theirs), Some(0x0001_3B64));
+    assert_eq!(entry_step(&ours, &theirs).map(|e| e.0), Some(0x0001_3B64));
     ours[0] = "S 07D0001300D8C256FEFF4F030100000000403B010000000000".to_owned();
-    assert_eq!(entry_step(&ours, &theirs), None, "not halted here");
+    assert!(entry_step(&ours, &theirs).is_none(), "not halted here");
+}
+
+/// [`entry_step`]'s third shape, from `oamdma_seed2` on `dmg0`, frame 0: the
+/// timer flag rises inside `P` of a `halt ; nop` with IME clear; here the
+/// HALT is not entered, the oracle stays halted through `P`.
+#[test]
+fn entry_step_takes_a_rise_in_p_with_ime_clear() {
+    let lines = |ls: &[&str]| ls.iter().map(|l| (*l).to_owned()).collect::<Vec<String>>();
+    let halt = [
+        "S 0080000000C1116C7A53A7FF0000010000503A000000000000",
+        "M 0000E08218FFF1FFFF04 r FFA6 76",
+    ];
+    let p = "M 00FAE48218FFF1FFFF04 r FFA7 00";
+    let next = ["S 0080000000C1116C7A53A8FF0000000000583A000000000000", p];
+    let make = |s: &str| {
+        let mut v = lines(&halt);
+        v.push(s.to_owned());
+        v.push(p.to_owned());
+        v.extend(lines(&next));
+        v
+    };
+    let ours = make("S 0080000000C1116C7A53A7FF0000000000543A000000000000");
+    let theirs = make("S 0080000000C1116C7A53A7FF0000010000543A000000000000");
+    assert_eq!(
+        entry_step(&ours, &theirs).map(|e| (e.0, e.1 == Shape::NotEntered)),
+        Some((0x3A58, true))
+    );
+    // IME set: the oracle's state differs in byte 12 too.
+    let mut t = theirs.clone();
+    t[2] = "S 0080000000C1116C7A53A7FF0001010000543A000000000000".to_owned();
+    assert!(entry_step(&ours, &t).is_none(), "IME set");
+    // The step after differs.
+    let mut o = ours.clone();
+    o[4] = "S 0080000000C1116C7A53A8FF0000000000583B000000000000".to_owned();
+    assert!(entry_step(&o, &theirs).is_none(), "next step differs");
+    // `P`'s IF has no timer bit: nothing rose inside `P`.
+    let (mut o, mut t) = (ours.clone(), theirs.clone());
+    for v in [&mut o, &mut t] {
+        v[3] = "M 00FAE08218FFF1FFFF04 r FFA7 00".to_owned();
+    }
+    assert!(entry_step(&o, &t).is_none(), "no flag in P");
+}
+
+/// [`frame_fields`]: `steps=` and the listed items' fields only.
+#[test]
+fn frame_fields_allow_the_cases_items_only() {
+    let f = |steps: &str, mc: &str, au: &str| {
+        vec![
+            "S 00".to_owned(),
+            format!("F 0 100 steps={steps} mc={mc} fb=1 au={au} oam=2"),
+            "F 1 200 steps=0 mc=0 fb=0 au=0 oam=0".to_owned(),
+        ]
+    };
+    let base = f("a", "b", "c");
+    assert!(frame_fields(&base, &f("x", "b", "c"), &[HaltEntry], &[]).is_ok());
+    assert!(frame_fields(&base, &f("x", "y", "c"), &[HaltEntry], &[]).is_err());
+    assert!(frame_fields(&base, &f("x", "y", "c"), &[HaltEntry], &["mc"]).is_ok());
+    assert!(frame_fields(&base, &f("x", "b", "z"), &[HaltEntry], &[]).is_err());
+    let seen = frame_fields(&base, &f("x", "b", "z"), &[HaltEntry, ApuGrid], &[]);
+    assert!(matches!(seen.as_deref(), Ok([ApuGrid])));
 }

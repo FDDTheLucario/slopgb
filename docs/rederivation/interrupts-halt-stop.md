@@ -21,7 +21,7 @@ all `todo!` with their contracts.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landing `rederive-land/interrupts-halt-stop`, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open. Oracle: `oracle_irq_halt_stop` and `oracle_irq_fuzz` pass with 156 exact exemptions (items 1 and 12, [De-bias](#de-bias-rom-source-analysis)); `oracle_oam_dma_fuzz` still differs on 62 cases that match neither item (open finding there).
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landing `rederive-land/interrupts-halt-stop`, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open. Oracle: `oracle_irq_halt_stop` and `oracle_irq_fuzz` pass with exact exemptions (items 1 and 12, [De-bias](#de-bias-rom-source-analysis)); `oracle_oam_dma_fuzz` passes with 62 more (item 1, third shape) per the analyst's ruling.
 
 ## What is ported today
 
@@ -1434,22 +1434,27 @@ Item 12: `spsw-interrupts-cgbBC` / `-cgbE` and `irq_seed3_1`, `irq_seed12_1`,
 `irq_seed13_1` on the CGB family, and 21 `oracle_oam_dma_fuzz` cases (seeds
 1, 9, 10, 12, 13 and 15 on the CGB family, seed 5 on `cgbe` / `agb`, seed 8
 on `cgb`; their `KEY1 ; stop` rounds run with the timer flag set), only the
-audio hash differing. Counts: 156 cases exempt: item 1, 120 (the 11 `halt/late_m0` ROMs
-and `halt-m0-interrupt` on 8 models each, 88 + 8, and 24 fuzz); item 12, 36
-(6 + 9 + 21).
+audio hash differing. Counts: 218 cases exempt: item 1, 182 (the 11 `halt/late_m0` ROMs and
+`halt-m0-interrupt` on 8 models each, 88 + 8, 24 fuzz, and the 62 below); item 12,
+36 (6 + 9 + 21), of which the 27 CGB-family cases of the 62 also carry it.
 
-**Open, not exempt.** 62 `oracle_oam_dma_fuzz` cases (seeds 0, 2, 3, 4, 6,
-7, 11 and 14 on every model, seed 5 on `cgb`, seed 8 on `cgbe` / `agb`)
-differ from the oracle at an `S` line whose only differing byte is the HALT
-flag: the HALT of a `ldh ($0F),a ; halt ; nop` round enters halted on both
-(IME clear, PC unchanged), and on the next step this tree reports it woken
-where the oracle still reports it halted; PC, registers, the T-cycle count
-and every later step agree. That is neither of item 1's two shapes (the
-entry step itself differs there, and a dispatch follows) nor audio-only, so
-it is not exempt: a finding for the interrupts analyst. It also makes the
-seed-11 `cgb` / `cgbe` / `agb` OAM DMA exemption fail with "differs beyond
-its signature": its dumped frame now holds these `S` differences besides
-the one `oam=` hash.
+Item 1, third shape (`oracle_oam_dma_fuzz`): the 62 cases of seeds 0, 2, 3,
+4, 7, 11 and 14 on every model, seed 6 on the CGB family, seed 5 on `cgb`
+and seed 8 on `cgbe` / `agb`. At each `xor a ; ldh (FF0F),a ; halt ; nop`
+round with IME clear, a timer flag rises between the HALT's fetch and `P`:
+`P`'s sample sees it (rule: a sample sees `D(P - 1)`, "HALT entry against a
+`D`-clocked flag"), so this tree does not enter the HALT, and the oracle's
+halted check, one M-cycle behind, misses it and stays halted through `P`.
+The bus records, registers and T-cycles are equal; the one step state's HALT
+bit differs (`entry_step`'s `Shape::NotEntered`), and the frame's `F` line
+differs only in `steps=`. No hardware row has a divider-clocked rise inside
+`P`; a timer version of `halt/late_m0irq_halt_dec_scx2_{1,2}` would settle
+it. A case lists every item it shows (`EXEMPT`; seed 11 on the CGB family
+also takes the OAM DMA item 7 from `oam_dma_exempt`) and fails when one is
+never seen. A frame's `F` line may differ only in `steps=`, the fields of the
+case's other items (`au=`, `oam=`) and, for the first two shapes, the fields
+the shape moves (`Shape::extra`). The seed-11 OAM exemption failed "beyond its
+signature" at B2.2 because these HALT-flag steps came with its `oam=` hash.
 
 **Commands relied on** (this clone, offline, `CARGO_TARGET_DIR=target/debias`):
 
