@@ -71,6 +71,53 @@ pub(super) fn signature(diffs: &[(String, String)]) -> bool {
     diffs.iter().any(|(a, _)| a.starts_with("M "))
 }
 
+/// [`compare_after_load`] for a [`LYC_CADENCE_EXEMPT`] case: the run on
+/// from the oracle's state saved at `at` may depart from the oracle's only
+/// as [`signature`] allows, in its first differing frame. Whether it
+/// departed.
+pub(super) fn after_load(rom: &Path, model: &str, at: u64, frames: u32) -> Result<bool, String> {
+    let saved = oracle_from(rom, model, at, frames)?;
+    let ours = local_trace(rom, model, run_of(frames, None), Some(&saved.state))?.lines;
+    let Some(i) = first_diff(&ours, &saved.lines) else {
+        return Ok(false);
+    };
+    let frame = ours[..i].iter().filter(|l| l.starts_with("F ")).count() as u32;
+    let ours = local_trace(
+        rom,
+        model,
+        run_of(frame + 1, Some(frame)),
+        Some(&saved.state),
+    )?;
+    let theirs = saved.dump(rom, model, frame, &mut Dumps::default())?;
+    // The dumped frame's steps and `F` line: our run prints the frames
+    // before it too.
+    let steps = |v: &[String]| -> Vec<String> {
+        v.iter()
+            .skip_while(|l| !l.starts_with("S "))
+            .cloned()
+            .collect()
+    };
+    let (ours, theirs) = (steps(&ours.lines), steps(&theirs));
+    let diffs: Vec<(String, String)> = ours
+        .iter()
+        .cloned()
+        .zip(theirs.iter().cloned())
+        .filter(|(a, b)| a != b)
+        .collect();
+    if ours.len() == theirs.len() && signature(&diffs) {
+        Ok(true)
+    } else {
+        Err(format!(
+            "save {} after loading at {at}: frame {frame} differs beyond its signature \
+             ({} lines against the oracle's {}, first: {:.200?})",
+            saved.at,
+            ours.len(),
+            theirs.len(),
+            diffs.first()
+        ))
+    }
+}
+
 /// Two M-cycle records that differ only in IF bit 1, in the IF read and in
 /// the value an FF0F read returns.
 fn if_bit_1_apart(ours: &str, theirs: &str) -> bool {

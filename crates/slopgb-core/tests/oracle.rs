@@ -286,7 +286,9 @@ const STAT_FRAMES_AFTER_LOAD: u32 = 4;
 /// [`oracle_oam_dma_save_state`]): every FF0F write, and FF41 on a CGB in
 /// single speed. A double-speed CGB FF41 write is still on its way at the
 /// step boundary after it, so those rows carry the engine's pending write
-/// across the save. `SLOPGB_ORACLE_FILTER` narrows the ROMs.
+/// across the save. A [`lyc_cadence::exempt`] case may depart
+/// only as that exemption allows, and must still depart after some load.
+/// `SLOPGB_ORACLE_FILTER` narrows the ROMs.
 #[test]
 #[ignore = "needs SLOPGB_ORACLE=<obs_trace binary>"]
 fn oracle_stat_irq_save_state() {
@@ -312,6 +314,8 @@ fn oracle_stat_irq_save_state() {
         let ds = rom.to_string_lossy().contains("_ds_");
         let cgb = !matches!(model, "dmg0" | "dmg" | "mgb" | "sgb" | "sgb2");
         let steps = steps(rom, model)?;
+        let exempt = lyc_cadence::exempt(rom, model);
+        let mut departed = false;
         for write in steps.iter().filter(|s| s.stat).take(4) {
             for m in [0u64, 1, 2, 3, 57, 114] {
                 let at = write.end + 4 * m;
@@ -320,10 +324,18 @@ fn oracle_stat_irq_save_state() {
                 };
                 let ff41_borrow = saved.if_stat_write && cgb && !ds;
                 let ff0f = saved.if_stat_write && !saved.stat;
-                if !ff41_borrow && !ff0f {
+                if ff41_borrow || ff0f {
+                    continue;
+                }
+                if exempt {
+                    departed |= lyc_cadence::after_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
+                } else {
                     compare_after_load(rom, model, at, STAT_FRAMES_AFTER_LOAD)?;
                 }
             }
+        }
+        if exempt && !departed {
+            return Err("exempt but matches the oracle: drop the exemption".to_owned());
         }
         Ok(())
     });
