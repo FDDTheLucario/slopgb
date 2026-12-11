@@ -1318,3 +1318,76 @@ concatenated) is identical to this tree's before the change, 7204 lines;
 differs but the DMG0's and the exempt ones. `cargo test -p slopgb --bins`
 passes (empty config home); fmt and clippy `-D warnings` (slopgb-core, all
 targets) clean. Not run: the seed sweep (G9).
+
+### Reconciliation with the STAT pass (attack-window)
+
+Specification for the `attack-window` session (behaviour only). D2 lands on
+top of the STAT de-bias; the visible mode-0 flip and the DMG object hold
+then take no window term. The emulator already behaves so; the session
+writes the two unit tests that pin it
+(`ppu/stat_engine_tests.rs`, stubbed `todo!("rederive: attack-window")`).
+
+Coordinates: `s` = SCX mod 8; "dot" is the line dot on which the PPU's
+tick sets the IF bit; "FF41 reads mode 0 from" is the first line dot after
+whose tick a FF41 read returns mode 0 (the read convention of
+`docs/hardware-state/line-start-timeline.md`); "the visible flip" is the
+dot the render marks mode 3 over (the flip the line's mode-0 bookkeeping
+records). Single speed unless stated.
+
+1. **No window term.** A window that starts on the line lengthens mode 3 by
+   the 6 dots of its first tile fetch and by nothing else (Pan Docs
+   `Rendering.md`, "Mode 3 length": the window's 6-dot penalty; mode 0 is
+   376 minus mode 3). An LCDC.5 clear that ends the window after its first
+   tile has loaded gives no dot back and costs none. The mode-0 interrupt's
+   rise and the visible flip keep the bare line's relation to the end of
+   the line on every line class:
+
+   | Line (nothing on X = 167) | Rise | Visible flip | FF41 mode 0 from |
+   |---|---|---|---|
+   | bare | `254 + s` | `254 + s` | `253 + s` |
+   | a window started (WX `07`, `50`, `57`, `A5`) | `260 + s` | `260 + s` | `259 + s` |
+   | the same, LCDC.5 cleared after the window's first tile loaded | `260 + s` | `260 + s` | `259 + s` |
+
+   Both models. CPU CGB double speed: on all three line classes the rise
+   is on the same dot as in single speed, FF41 reads mode 0 from that same
+   dot and the visible flip is one dot later (bare `254 + s`, `254 + s`,
+   `255 + s`; window and cut window `260 + s`, `260 + s`, `261 + s`), the
+   bare line's relation.
+
+   Why: DMG-CPU B sheet 21 (`~/.cache/slopgb-evidence/DMG-CPU-Inside/Schematics/21_VIDEO_CONTROL.png`):
+   the mode-0 source INT_HBL is `TARU` = `WODU` AND not vblank (`TOLU`);
+   `WODU` = `XANO` (NOT `XUGU`, the NAND of H0, H1, H2, H5, H7: the pixel
+   counter at 167) AND `XENA` (NOT `FEPO`, an object matched at the
+   counter). FF41's mode bits come from `XYMU` (through `SADU`, `XATY`),
+   which `VOGA` resets one `CLK2` edge after it takes `WODU`. No window
+   signal enters `XUGU`, `XANO`, `XENA`, `WODU`, `TARU`, `VOGA`, `WEGO` or
+   `XYMU`: a window can move these only by moving the pixel counter. Rows:
+   gambatte `window/m2int_wxA5_m0irq_1` and `_2` [dmg08, cgb04c]
+   (sources in `~/.cache/slopgb-test-rom-src/gambatte/test/hwtests/window/`:
+   STAT = `08` written in a mode-2 handler, FF0F read by `ldff a, (0f)` at
+   `.text@1033` / `@1034`, one M-cycle apart, `out0` / `out2`) bracket the
+   rise to dots 257..260; `m2int_wxA5_m3stat_1` and `_2` (FF41 read by
+   `ldff a, (c)` at `@1036` / `@1037`, reaching the same two instants,
+   `out3` / `out0`) bracket FF41's flip to the same four dots.
+
+2. **The DMG object hold ends on the line's mode-0 read.** On the DMG,
+   objects matched on the last pixel position (OAM X = 167) hold the
+   mode-0 source down from the dot after the rise until their fetches end
+   (sheet 21: `FEPO` into `WODU`); the flag still sets on the rise's dot.
+   The source comes back up on the dot FF41 first reads mode 0, whatever
+   the line class: the window does not enter `FEPO`, `XENA` or `WODU`, so
+   the hold's end keeps the bare line's relation to FF41's flip. With two
+   objects on X = 167 on line 5, STAT = `08`, LCDC with objects on, SCX 0,
+   IF bit 1 sets twice on the line:
+
+   | Line | First (the rise) | Second (the hold ends) = FF41 mode 0 from |
+   |---|---|---|
+   | bare | 254 | 265 |
+   | window from pixel 80 (WX `57`) | 260 | 271 |
+   | the same, LCDC.5 cleared by a write whose M-cycle starts on dot 200 (after the first window tile) | 260 | 271 |
+   | window from pixel 8 (WX `0F`), LCDC.5 cleared by a write whose M-cycle starts on dot 124 | 260 | 271 |
+
+   A window line's hold that ended a dot after FF41's flip, or two after it
+   on a line whose window a clear ended, would be a window term in the
+   hold, which the die does not have. The CGB keeps the source up through
+   those fetches (one IF edge, on the rise): unchanged, not yours.

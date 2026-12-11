@@ -306,6 +306,20 @@ fn objects_on_the_last_position_hold_the_dmg_mode_0_source_down() {
 }
 
 #[test]
+fn a_window_moves_the_rise_and_the_flip_only_through_the_pipe_end() {
+    // docs/rederivation/ppu-window.md, "Reconciliation with the STAT pass
+    // (attack-window)", item 1.
+    todo!("rederive: attack-window")
+}
+
+#[test]
+fn the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line() {
+    // docs/rederivation/ppu-window.md, "Reconciliation with the STAT pass
+    // (attack-window)", item 2.
+    todo!("rederive: attack-window")
+}
+
+#[test]
 fn a_v36_write_on_its_way_lands_on_the_next_dot() {
     // v36-v41: enables 00, the write `Some(08, 00)`, a mode byte; then a
     // mode byte, the level and the LYC register.
