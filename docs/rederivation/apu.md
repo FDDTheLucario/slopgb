@@ -8,7 +8,7 @@ Paths are under `crates/slopgb-core/src/apu/`.
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Open: `oracle_irq_halt_stop` differs from the oracle in 12 CPU CGB C cases (gambatte `speedchange*_ch1*_duty0_pos6_to_pos7_timing*_2`): one M-cycle's PCM12 read gives `0C` where the oracle gives `00`. The census and golden do not see it. It needs a fifth implementation round.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Round 5 (2026-12-10) closed the 12 CPU CGB C `oracle_irq_halt_stop` cases: PCM12's rise lag now runs through a retrigger, saved from STATE_VERSION 44.
 
 ## What is ported today
 
@@ -1262,6 +1262,7 @@ add to the README's open-evidence table when this plan lands.
 | Where a speed switch's extra dots fall: entering, the pause's first double-speed cycle runs 2 dots long; leaving, the first cycle after the leave runs 1 short (`ENTER_EXTRA_DOTS`, `LEAVE_EXTRA_DOTS`) | oracle only: K1 and K2 fix the totals, not the place | the in-pause PCM12 of a channel running through a switch |
 | Between the first two falls after a power-on that finds the sequencer bit high, the NRx4 extra length clock reads as if the next event would not clock the length counters (`PowerOnPhase::Misread`) | oracle only: no gambatte `sound` or same-suite row writes NRx4 in that window | a power cycle with the bit high, a fall and an NRx4 length enable |
 | A sweep write-back at a tick's reload whose new period is already past leaves the counter one 2 MHz cycle to run (`Pulse::retarget`) | oracle only | a `channel_1_sweep`-style kernel whose write-back lands at a tick's reload |
+| CPU CGB C: a trigger of a running pulse channel inside the PCM12 rise lag does not end it; the read in the next double-speed machine cycle still reads 0 (`Pulse::since_rise`, `Pulse::pcm_hiding_rise`) | oracle only: the 12 `speedchange{,2,3,5}*_ch1*duty0_pos6_to_pos7_timing*_2_cgb04c` rows retrigger there but judge by audio; the mechanism (item 5, P5, P1′, Pan Docs) fixes the direction, not the instant | a `channel_1_freq_change_timing-cgb0BC`-style kernel in double speed on a CPU CGB C whose second NR14 write triggers (`$87`), at each machine cycle around the rise, reading PCM12 in the next machine cycle |
 
 ### Test-ROM families
 
@@ -1397,6 +1398,15 @@ a bisection of the write-back instant. Verdict PASS-WITH-CHANGES: those
 marks, a die-sheet citation narrowed to the sheet read, a save-state comment
 kept to what the code does, and this record. The launch prompt should say
 outright that history is denied, so the rounds stop retrying it.
+
+Implementation round 5 (`c2710983`, a sandboxed session with no subagents):
+its transcript shows reads only in its clone, its temp directory, the
+oracle (run) and the `speedchange` ROM sources, and no git-history, diff or
+checkout call. The audit (2026-12-10) found no copied expression: the
+real-time hide equals the old port's behaviour, forced by the oracle and the
+item-5 mechanism, in a different form (a per-channel rise age). Verdict
+PASS-WITH-CHANGES: the oracle-only row for the retrigger rule and this
+record.
 
 ## Tasks
 
