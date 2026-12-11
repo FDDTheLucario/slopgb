@@ -143,10 +143,10 @@ Window.md
 pixel_fifo.md
 
 # Names the vram-dma plan's docs cite
-dma_hiram_read
 gbc_dma_cont
 gdma_start
 gdma_weird
+hblank_lcdoff
 hdma_disable_display
 hdma_disabled_display
 hdma_late_destl
@@ -154,7 +154,9 @@ hdma_late_length
 hdma_late_wrambank
 hdma_m3halt_m1unhalt_hdma5
 hdma_vs_m0int_pc
+lcdoff_armed
 read_vram_dma_halt_state
+unheld_halt
 write_vram_dma_halt_state
 
 # Names the interrupts-halt-stop plan's docs cite

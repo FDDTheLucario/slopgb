@@ -11,7 +11,7 @@ HDMA state).
 
 ## Status (2026-12-08): replaced
 
-The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is committed on branch `rederive-debias/vram-dma` and not merged yet.
+The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landing `rederive-land/vram-dma`): census identical (7199 rows), golden unchanged, one oracle exemption (`oracle_fuzz` seed 3, item 1; see the end of the de-bias section).
 
 ## What is ported today
 
@@ -1080,6 +1080,24 @@ exactly those boundaries; their native runs now differ from the old
 continuation (measured: the pre-change tree reproduces it, this one does
 not), so their `native` column reads `differs` and the loader test reports
 them instead of asserting.
+
+**Oracle differences measured at the merge (2026-12-10).** The differential,
+run on the merged tree, differs on one case beyond the open APU list:
+`oracle_fuzz` seed 3 (`io_seed3.gbc`) on CGB, CGB E and AGB. Its FF51-FF52
+(`$7EB0`) and an FF55 write of `$E5` start an HBlank transfer of 102 blocks
+that runs on from the cartridge into `8000`. The copy there reads the
+undriven external bus (item 1): bytes 0-1 of each block take the byte the
+CPU's loop last fetched (`05`, `20`), the other bytes `$FF`; the oracle reads
+`$FF` throughout. A scratch edit returning `$FF` for those sources makes the
+case equal on all three models; without it 236 VRAM bytes differ in frames 2
+and 3, each the first or second byte of a block, and one OAM byte after them
+(inferred: the OAM DMA running while such a block was stolen took the same bus
+byte). The case is exempt (`vram_dma_exempt` in
+`crates/slopgb-core/tests/oracle/vram_dma.rs`, rule 7): it must still differ,
+and only in `vram=` (the first line) and `oam=`. The other items' predicted
+differences (FF55 after a carry, the LCD-off rules, the STOP operand tick,
+the unheld-HALT tick) are not met by another case of the gate's oracle run; the
+two save-state fixtures read `differs` as above. No golden line moves.
 
 ## Tasks
 

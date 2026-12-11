@@ -11,9 +11,10 @@
 //! window started (`window_rise`); the 46 `oracle_window` cases of
 //! `WINDOW_DECISION_EXEMPT`; the four STAT fuzz instants of
 //! `STAT_FUZZ_WINDOW_EXEMPT` (two on the DMG family, two on the CGB family);
-//! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`); and
+//! the `oracle_oam_dma_fuzz` seed-11 CGB-family case (`oam_dma_exempt`);
 //! the `oracle_oam_bug_fuzz` seeds 0-7 on CPU CGB E and AGB
-//! (`small_items::oam_bug_exempt`). The trace also reports FF56 on CPU CGB
+//! (`small_items::oam_bug_exempt`); and the `oracle_fuzz` seed-3 CGB-family
+//! case (`vram_dma_exempt`). The trace also reports FF56 on CPU CGB
 //! E as the oracle reads it (`trace::io_read`, a deleted revision split).
 //!
 //! The comparisons are ignored by default:
@@ -47,6 +48,10 @@ use stat_fuzz::*;
 #[path = "oracle/oam_dma.rs"]
 mod oam_dma;
 use oam_dma::*;
+
+#[path = "oracle/vram_dma.rs"]
+mod vram_dma;
+use vram_dma::*;
 
 #[path = "oracle/dmg0_tile.rs"]
 mod dmg0_tile;
@@ -539,7 +544,13 @@ fn oracle_fuzz() {
             path
         })
         .collect();
-    check_all(roms.iter(), compare);
+    check_all(roms.iter(), |rom, model| {
+        if vram_dma_exempt(rom, model) {
+            exempt_case(rom, model, FRAMES, vram_dma_signature)
+        } else {
+            compare(rom, model)
+        }
+    });
     let _ = std::fs::remove_dir_all(&dir);
 }
 
