@@ -1024,10 +1024,11 @@ puts a copy on the rise, which takes no request; copying from the wake's
 M-cycle on and adding a trailing M-cycle puts a non-copy M-cycle there and
 breaks `_1` and its two `ei` / `ld a,(nn)` siblings. With the trailing
 M-cycle also taking no request the rows pass again, and no row moves for an
-ordinary block's trailing M-cycle alone. Pan Docs' text describes the
-trailing M-cycle, but the audit could not see an A15 capture of it, so
-whether the copy's address logic still holds the bus there is not
-established; the rows fit either. Undecided: what
+ordinary block's trailing M-cycle alone. Pan Docs' captures show that
+M-cycle with A15 high and the address of the CPU's last fetch (`8194` at
+normal speed, `8B14` at double speed; §Specification 4); they do not show
+which unit drives the bus there, so whether the copy's address logic still
+holds it is not established; the rows fit either. Undecided: what
 the rows pin is that the ninth M-cycle takes no request; the code keeps the
 copy there. Settles it: a bus capture of a HALT wake with a request
 pending. (The scratch variant set the OAM DMA's steal flag in the trailing
