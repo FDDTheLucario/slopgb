@@ -71,15 +71,48 @@ pub(super) fn signature(diffs: &[(String, String)]) -> bool {
     diffs.iter().any(|(a, _)| a.starts_with("M "))
 }
 
-/// [`compare_after_load`] for a [`LYC_CADENCE_EXEMPT`] case: the run on
-/// from the oracle's state saved at `at` may depart from the oracle's only
-/// as [`signature`] allows, in its first differing frame. Whether it
-/// departed.
-pub(super) fn after_load(rom: &Path, model: &str, at: u64, frames: u32) -> Result<bool, String> {
+/// The one [`LYC_CADENCE_EXEMPT`] ROM `oracle_stat_irq_save_state` loads.
+const SAVE_STATE_ROM: &str =
+    "miscmstatirq/lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_2_cgb04c_outE2.gbc";
+
+/// The loads of [`SAVE_STATE_ROM`] on the CGB family that depart from the
+/// oracle, as `(write, m)`: the STAT write's index among the ROM's STAT
+/// writes, and the M-cycles after its end the state is saved at. Writes 0 and
+/// 1 at every `m` the test tries, and write 2 at `m = 0`.
+const DEPARTING_LOADS: &[(usize, u64)] = &[
+    (0, 0),
+    (0, 1),
+    (0, 2),
+    (0, 3),
+    (0, 57),
+    (0, 114),
+    (1, 0),
+    (1, 1),
+    (1, 2),
+    (1, 3),
+    (1, 57),
+    (1, 114),
+    (2, 0),
+];
+
+/// Whether the load after STAT write `write` plus `m` M-cycles of `rom` on
+/// `model` is listed in [`DEPARTING_LOADS`].
+pub(super) fn departs(rom: &Path, model: &str, write: usize, m: u64) -> bool {
+    CGB_FAMILY.contains(&model)
+        && rom.ends_with(SAVE_STATE_ROM)
+        && DEPARTING_LOADS.contains(&(write, m))
+}
+
+/// [`compare_after_load`] for a [`DEPARTING_LOADS`] load: the run on from
+/// the oracle's state saved at `at` must depart from the oracle's, in its
+/// first differing frame by two lines that [`signature`] allows.
+pub(super) fn after_load(rom: &Path, model: &str, at: u64, frames: u32) -> Result<(), String> {
     let saved = oracle_from(rom, model, at, frames)?;
     let ours = local_trace(rom, model, run_of(frames, None), Some(&saved.state))?.lines;
     let Some(i) = first_diff(&ours, &saved.lines) else {
-        return Ok(false);
+        return Err(format!(
+            "listed load at {at} matches the oracle: drop it from DEPARTING_LOADS"
+        ));
     };
     let frame = ours[..i].iter().filter(|l| l.starts_with("F ")).count() as u32;
     let ours = local_trace(
@@ -104,8 +137,8 @@ pub(super) fn after_load(rom: &Path, model: &str, at: u64, frames: u32) -> Resul
         .zip(theirs.iter().cloned())
         .filter(|(a, b)| a != b)
         .collect();
-    if ours.len() == theirs.len() && signature(&diffs) {
-        Ok(true)
+    if ours.len() == theirs.len() && diffs.len() == 2 && signature(&diffs) {
+        Ok(())
     } else {
         Err(format!(
             "save {} after loading at {at}: frame {frame} differs beyond its signature \
