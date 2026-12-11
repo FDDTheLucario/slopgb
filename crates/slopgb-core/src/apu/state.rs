@@ -324,7 +324,9 @@ fn old_pulse(b: &[u8], powered: bool) -> Pulse {
     } else {
         u8::MAX
     };
-    p.rose = p.high && p.since_tick <= 1 && !p.duty_bit(p.position.wrapping_sub(1));
+    if p.high && !p.duty_bit(p.position.wrapping_sub(1)) {
+        p.since_rise = p.since_tick;
+    }
     p
 }
 
@@ -399,8 +401,8 @@ impl Pulse {
         w.u8(self.position);
         w.bool(self.high);
         w.u8(self.since_tick);
-        w.bool(self.rose);
         w.u16(self.loaded);
+        w.u8(self.since_rise);
     }
 
     fn read_state(&mut self, r: &mut Reader<'_>) -> Result<(), StateError> {
@@ -415,8 +417,17 @@ impl Pulse {
         self.position = r.u8()? & 7;
         self.high = r.bool()?;
         self.since_tick = r.u8()?;
-        self.rose = r.bool()?;
+        if r.version() < 44 {
+            // v43 kept a rise as "the last tick raised the latch", aged by
+            // `since_tick`, which a trigger ends: exact but for a trigger
+            // inside the lag, which v43 cannot hold.
+            let rose = r.bool()?;
+            self.since_rise = if rose { self.since_tick } else { u8::MAX };
+        }
         self.loaded = r.u16()? & 0x7FF;
+        if r.version() >= 44 {
+            self.since_rise = r.u8()?;
+        }
         Ok(())
     }
 }

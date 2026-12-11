@@ -6,7 +6,7 @@ Channels 1, 2 and 4, the envelopes, the frame sequencer and the clock phases
 are the behavioural specification of `docs/rederivation/apu.md`
 (§Specification), one module per unit: `apu/sequencer.rs`, `apu/envelope.rs`,
 `apu/pulse.rs` (with the sweep), `apu/noise.rs`, `apu/io.rs` (register
-writes), `apu/state.rs` (save state, `STATE_VERSION` 43). The wave channel,
+writes), `apu/state.rs` (save state, `STATE_VERSION` 44). The wave channel,
 the length counter and the output stage are unchanged. What the oracle
 alone fixes is listed under "Oracle-only and open behaviours" there; the
 sweep's timing (task 7) and the speed-switch sequencer (task 3) are open,

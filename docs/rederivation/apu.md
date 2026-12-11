@@ -1096,10 +1096,44 @@ change):
 - A save state taken right after the retrigger's write loads and reads 0
   on the next read, then the output.
 
+### Implementation round 5
+
+Implementation role, 2026-12-10 (`apu/pulse.rs`, `apu/state.rs`).
+
+- **What the evidence measures.** Same-suite
+  `channel_1_freq_change_timing-cgb0BC`'s single-speed row: a PCM12 read in
+  the rising step's machine cycle reads 0 (P5). Pan Docs `Audio_details.md`
+  "Pulse channels (CH1, CH2)" and `Audio.md` "Triggering" (its pulse
+  footnote): a trigger resets neither the duty position nor, with it, the
+  output the read sees. The 12 gambatte
+  `speedchange{,2,3,5}*_ch1*duty0_pos6_to_pos7_timing*_2_cgb04c` sources
+  retrigger (`ld a,80 ; ldff(14),a` after `ldff(12),a`) in the rise's
+  double-speed machine cycle and judge by audio, so the read's instant on
+  them is oracle only.
+- **Verdict.** The clause holds: before the change all 12 differed from
+  the oracle on `cgb` in one M-cycle record each, the cycle after the NR14
+  write (PCM12 `$0C` here, `$00` the oracle's); after it they agree.
+- **Change.** The lag is a real-time age: `Pulse::since_rise`, the 2 MHz
+  cycles since a tick last raised the output latch, counted on every edge
+  and cleared only by the APU reset; a trigger does not touch it.
+  `Pulse::pcm_hiding_rise` reads 0 while it is at most 1, which is the
+  old rule (the rising tick's `since_tick` at most 1) everywhere but after
+  a trigger, where `since_tick` restarts. It replaces the "last tick raised
+  the output" flag. The period reload, the NRx4 step-back and the sweep's
+  reload still read `since_tick`, which the trigger still ends.
+- **Oracle differences expected:** none. **Golden lines moved:** none
+  (`fingerprint.txt` unchanged): no golden row reads PCM12 after a
+  retrigger in a rise's double-speed cycle.
+- **State.** `STATE_VERSION` 44: the pulse block drops the flag and
+  appends `since_rise` after `loaded`. A v43 stream converts exactly but
+  for a trigger inside the lag, which it cannot hold: the set flag gives
+  `since_tick`, a clear one none.
+
 ### Save states
 
 Implementation role, 2026-12-07; revised 2026-12-08. The channel block is
-`STATE_VERSION` 43's (`apu/state.rs`): the units' fields, the clock
+`STATE_VERSION` 43's (`apu/state.rs`; v44 changes one pulse field,
+[round 5](#implementation-round-5)): the units' fields, the clock
 (`clock`, `released`, `grid2`, `grid1`, `adjust`), the sampler's input and
 last divider, and the sweep's die pieces. Every older block (v1-v42) is
 converted (`read_old_channels`): first rewritten into the v31-v42 form as
@@ -1121,7 +1155,7 @@ fuzz programs, each set beside this tree's state at the same instant.
 | a pulse channel's restart flag | `hold` = 2 (pulse only: the v36 noise channel has none, and neither has this tree's) |
 | the pulse period counter `c` and its start delay `d` (`d - 1` cycles left, 0 when none) | `wait = d - 1`, `countdown = c + 1 - wait`; `c = $FFFF` is a counter the APU reset cleared (`triggered = false`) |
 | duty position, output latch, the "silent until the first tick" flag | `position`, `high` = latch and not the flag |
-| ticked since the trigger | `since_tick` = the cycles since the tick when the counter is within one cycle of its reload, else saturated; `loaded` = the period; `rose` from the duty table at the previous position |
+| ticked since the trigger | `since_tick` = the cycles since the tick when the counter is within one cycle of its reload, else saturated; `loaded` = the period; `since_rise` = `since_tick` when the duty table at the previous position was low and the latch is high |
 | noise NR43 as shift, width, divisor; counter, divider, trigger realignment, counted flag, DMG start wait, LFSR | the same fields of `Noise` |
 | the 2 MHz count (stored with the noise channel) | `released` counted back from the last 2 MHz edge |
 | the step the sequencer last took, its power-on window state (0, 1: saw the bit high, 2: between the two falls) | `events = step + 1`; `SawHigh` with 0 events, `Misread` with 1 |
