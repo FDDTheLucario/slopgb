@@ -361,7 +361,7 @@ Read from the saved runs under `/tmp/slopgb-sgb-fuzz-*` and from git, on
   first kind of difference exactly: after a cut packet or a bad stop with
   a command pending, a P1 read gives `FF` here and `FE` in the oracle. It
   also says the fuzzer cannot see the change, which was true of the
-  session's base and is false since `340ab322`. No exemption was written.
+  session's base and is false: the fuzzer sees it (`7ce6dfd4` is cause A, `e43f5026` dates today's 66). No exemption was written.
 - The four ROMs whose first difference is a CPU step show that signature
   (A after a P1 read: `FF` against `FE` three times, `FD` against `FF`
   once). The other 62 first differ in the `sgb=` or `snes=` state hash,

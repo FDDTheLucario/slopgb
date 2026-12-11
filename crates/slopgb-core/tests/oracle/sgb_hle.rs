@@ -177,9 +177,11 @@ impl Script {
     }
 
     /// Seven one-packet commands `$1A` (a stub with no effect, Pan Docs
-    /// "SGB Command $1A-$1F"), drawing no random number: a command pending
-    /// before them (at most six packets more, Pan Docs "Packet format")
-    /// completes, and the rest run as commands of their own.
+    /// "Undocumented SGB commands", "Stubbed commands"), drawing no random
+    /// number: a command pending before them (at most six packets more, Pan
+    /// Docs "Packet format") completes, and the rest run as commands of
+    /// their own. Seven, not six: the first can be garbled when a raw-write
+    /// sequence leaves the receiver held.
     fn drain(&mut self) {
         for _ in 0..7 {
             let mut p = [0; 16];
@@ -464,42 +466,43 @@ const SGB_CUT_SEQUENCES: u64 = 2000;
 /// command is pending keeps the command here (the SNES program sees only
 /// completed packets: fullsnes "SGB Port 6002h", "SGB Port 7000h-700Fh") and
 /// drops it in the oracle. Each entry: `first`, the frame of the first
-/// difference and its kind (`step` a CPU line, else the first differing
-/// field of the frame line).
-const SGB_CUT_EXEMPT: [(u64, u32, &str); 33] = [
-    (0, 34, "snes"),
-    (65, 14, "snes"),
-    (138, 14, "sgb"),
-    (198, 16, "snes"),
-    (260, 15, "sgb"),
-    (330, 13, "step"),
-    (392, 7, "sgb"),
-    (461, 31, "step"),
-    (515, 15, "fb"),
-    (564, 17, "snes"),
-    (627, 20, "sgb"),
-    (701, 34, "snes"),
-    (774, 10, "snes"),
-    (839, 38, "sgb"),
-    (894, 19, "fb"),
-    (939, 12, "snes"),
-    (999, 26, "step"),
-    (1052, 19, "fb"),
-    (1102, 12, "step"),
-    (1160, 15, "fb"),
-    (1218, 13, "sgb"),
-    (1278, 29, "snes"),
-    (1346, 9, "sgb"),
-    (1402, 44, "fb"),
-    (1466, 16, "snes"),
-    (1530, 17, "snes"),
-    (1588, 11, "sgb"),
-    (1643, 20, "snes"),
-    (1696, 9, "snes"),
-    (1770, 9, "fb"),
-    (1846, 18, "fb"),
-    (1906, 10, "sgb"),
-    (1970, 21, "sgb"),
+/// difference, its kind (`step` a CPU line, else the first differing field of
+/// the frame line) and, for `step`, the line number (0 otherwise; it is the
+/// same on `sgb` and `sgb2`).
+const SGB_CUT_EXEMPT: [(u64, u32, &str, u32); 33] = [
+    (0, 34, "snes", 0),
+    (65, 14, "snes", 0),
+    (138, 14, "sgb", 0),
+    (198, 16, "snes", 0),
+    (260, 15, "sgb", 0),
+    (330, 13, "step", 4796),
+    (392, 7, "sgb", 0),
+    (461, 31, "step", 4772),
+    (515, 15, "fb", 0),
+    (564, 17, "snes", 0),
+    (627, 20, "sgb", 0),
+    (701, 34, "snes", 0),
+    (774, 10, "snes", 0),
+    (839, 38, "sgb", 0),
+    (894, 19, "fb", 0),
+    (939, 12, "snes", 0),
+    (999, 26, "step", 4962),
+    (1052, 19, "fb", 0),
+    (1102, 12, "step", 10927),
+    (1160, 15, "fb", 0),
+    (1218, 13, "sgb", 0),
+    (1278, 29, "snes", 0),
+    (1346, 9, "sgb", 0),
+    (1402, 44, "fb", 0),
+    (1466, 16, "snes", 0),
+    (1530, 17, "snes", 0),
+    (1588, 11, "sgb", 0),
+    (1643, 20, "snes", 0),
+    (1696, 9, "snes", 0),
+    (1770, 9, "fb", 0),
+    (1846, 18, "fb", 0),
+    (1906, 10, "sgb", 0),
+    (1970, 21, "sgb", 0),
 ];
 
 /// The kind of the first difference `e` of [`first_difference`] names:
@@ -519,18 +522,34 @@ fn sgb_kind(e: &str) -> Option<&str> {
         .map(|(_, k)| k.trim_end_matches('='))
 }
 
+/// The CPU line number of a `step` difference `e`, else 0.
+fn sgb_line(e: &str) -> u32 {
+    let n = e.split_once(": line ").map_or("", |x| x.1);
+    let n = &n[..n.find(|c: char| !c.is_ascii_digit()).unwrap_or(n.len())];
+    if sgb_kind(e) == Some("step") {
+        n.parse().unwrap_or(0)
+    } else {
+        0
+    }
+}
+
 /// An exempt case: it must differ, first in the frame and kind of its
 /// [`SGB_CUT_EXEMPT`] entry.
-fn sgb_exempt_case(first: u64, got: Option<(u32, String)>) -> Result<(), String> {
+fn sgb_exempt_case(first: u64, model: &str, got: Option<(u32, String)>) -> Result<(), String> {
+    if !["sgb", "sgb2"].contains(&model) {
+        return Err(format!("exempt on sgb and sgb2 only, not {model}"));
+    }
     let Some((frame, e)) = got else {
         return Err("exempt but matches the oracle: drop the exemption".to_owned());
     };
-    let &(_, want_frame, want_kind) = SGB_CUT_EXEMPT
+    let &(_, want_frame, want_kind, want_line) = SGB_CUT_EXEMPT
         .iter()
         .find(|x| x.0 == first)
         .ok_or("no entry")?;
     match sgb_kind(&e) {
-        Some(kind) if frame == want_frame && kind == want_kind => Ok(()),
+        Some(kind) if frame == want_frame && kind == want_kind && sgb_line(&e) == want_line => {
+            Ok(())
+        }
         _ => Err(format!(
             "exempt, but first differs beyond its signature (frame {want_frame}, {want_kind}): {e}"
         )),
@@ -566,6 +585,12 @@ fn oracle_sgb_fuzz() {
             .all(|r| SGB_CUT_EXEMPT.iter().any(|x| x.0 == r.first)),
         "an undrained ROM has no SGB_CUT_EXEMPT entry"
     );
+    let used: std::collections::HashSet<u64> = cut.iter().map(|r| r.first).collect();
+    assert_eq!(
+        used.len(),
+        SGB_CUT_EXEMPT.len(),
+        "a SGB_CUT_EXEMPT entry names no undrained ROM"
+    );
     roms.extend(cut);
     let paths: Vec<PathBuf> = roms
         .iter()
@@ -589,7 +614,7 @@ fn oracle_sgb_fuzz() {
         };
         let got = first_difference(&paths[r], model, run)?;
         if r >= exact {
-            return sgb_exempt_case(roms[r].first, got);
+            return sgb_exempt_case(roms[r].first, model, got);
         }
         match got {
             None => Ok(()),
