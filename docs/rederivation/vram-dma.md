@@ -13,6 +13,8 @@ HDMA state).
 
 The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-10, landed on `rederive` as 6a40e1e8, B1): census identical (7199 rows), golden unchanged, one oracle exemption (`oracle_fuzz` seed 3, item 1; see the end of the de-bias section).
 
+Final pass (2026-12-11, [final-debias.md](final-debias.md)): the dispatch guard on the service is measured (no row moves) and marked oracle only in the code; no behaviour change.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

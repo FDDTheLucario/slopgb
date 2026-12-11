@@ -254,9 +254,13 @@ impl Apu {
         }
         u.powered = on;
         if on {
-            // Power-on clears the wave channel's sample buffer; its position
-            // survives (oracle; same-suite `channel_3_delay` retriggers after
-            // a power cycle and reads 0 until the first fetch).
+            // Power-on clears the wave channel's sample buffer: same-suite
+            // `channel_3_delay`, `_first_sample`, `_and_glitch`,
+            // `_freq_change_delay`, `_restart_during_delay`,
+            // `_restart_stop_delay`, `_shift_skip_delay` and `_wave_ram_sync`
+            // [CgbE, Cgb] retrigger after a power cycle and read 0 until the
+            // first fetch; all eight fail when the buffer survives. That the
+            // position survives is oracle only (no row reads it).
             self.ch3.sample_byte = 0;
             let u = &mut self.units;
             u.seq.reset();

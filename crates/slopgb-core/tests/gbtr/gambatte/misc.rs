@@ -354,17 +354,16 @@ fn eager_scx_during_m3_map_column_passes() {
         ),
         (
             // The other side of that lead: line 0's STAT handler starts one
-            // double-speed M-cycle later than on lines 1-143, so its SCX
-            // writes defer nothing (`stage_write_dots`, FF43 `line != 0`).
-            // With the usual 2-dot defer this row's first tile misses its
-            // dot-90 commit.
+            // double-speed M-cycle later than on lines 1-143; its SCX write
+            // reaches the fetcher 8 half-dots after the stage like any other
+            // (`Ppu::cgb_pipeline_write_debt`).
             "gambatte/scx_during_m3/scx_0060c0/scx_during_m3_ds_1.gbc",
             "_cgb04c",
             Model::Cgb,
         ),
         (
             // A double-speed SCX write landing ON the fine-scroll comparator
-            // lock takes the POST-lock commit debt (`stage_write_dots`): raw dot 92 == the lock, and its
+            // lock takes the same 8 half-dots (`Ppu::cgb_pipeline_write_debt`): raw dot 92 == the lock, and its
             // dot-98 first-tile read must see it. With `>` it commits a dot
             // late and the tile lands on an odd column.
             "gambatte/scx_during_m3/scx_0360c0/scx_during_m3_ds_6.gbc",

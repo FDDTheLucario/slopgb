@@ -111,7 +111,10 @@ impl Interconnect {
     /// `tick_machine`, hands its (source address, byte) pairs in order to
     /// [`Self::oam_dma_bus_capture`], which a running OAM DMA latches.
     /// Does nothing while the CPU's interrupt dispatch is in progress
-    /// ([`Self::vram_dma_set_dispatching`]) or when nothing is flagged.
+    /// ([`Self::vram_dma_set_dispatching`]) or when nothing is flagged. The
+    /// dispatch guard is oracle only: without it no gbtr row and no golden
+    /// line moves (gambatte `irq_precedence/hdma_vs_m0_scx*` pin the block's
+    /// place against the dispatch, and pass either way).
     pub(super) fn service_vram_dma(&mut self) {
         if self.vram_dma.dispatching {
             return;

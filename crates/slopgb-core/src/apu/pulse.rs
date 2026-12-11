@@ -129,9 +129,14 @@ impl Pulse {
     ///
     /// An NRx4 write that does not trigger (`step_back`), within
     /// `step_open` cycles of the tick, that takes the period's high bits off
-    /// 7 also steps the duty position back (oracle only; no row isolates it;
-    /// the window is CPU CGB C's even where its single-speed reload has
-    /// closed). A trigger there keeps the tick's step.
+    /// 7 also steps the duty position back: same-suite
+    /// `channel_1_freq_change_timing-cgbDE` [CgbE] and `-cgb0BC` [Cgb] write
+    /// NR14 = `$00` over a `$7FC` period at each machine cycle around a tick
+    /// and read PCM12, and both fail without the step. Those rows write only
+    /// `$7xx` to `$0xx`: the `$700` bound itself is oracle only (the same
+    /// kernel with NR14 = `$06` and `$05` over `$7FC`, and `$00` over
+    /// `$6FC`, would settle it), as is CPU CGB C's window where its
+    /// single-speed reload has closed. A trigger there keeps the tick's step.
     pub(super) fn write_period(&mut self, period: u16, open: u8, step_open: u8, step_back: bool) {
         self.period = period;
         if !self.on {
@@ -213,6 +218,12 @@ impl Pulse {
     /// same-suite `channel_{1,2}_restart` rows fit it): one step forward when
     /// the period counter has reached `$400` and the new period has not, its
     /// bit 10 cleared under the counter's. The other revisions take none.
+    /// Without it, and with it on the first trigger after power-on too, no
+    /// gbtr row and no golden line moves: every `channel_{1,2}_restart` row
+    /// retriggers at period `$7FC`, never below `$400`. Pan Docs
+    /// `Audio_details.md` has the duty step counter moved by its timer alone;
+    /// `channel_1_restart` with the second NR14 = `$83` written once the
+    /// counter has passed `$400` would settle it.
     fn retrigger_shift(&self, revision: Revision) -> i8 {
         let cleared = self.counter() >= 0x400 && self.period < 0x400;
         i8::from(revision == Revision::CgbE && cleared)

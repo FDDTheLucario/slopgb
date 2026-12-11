@@ -12,6 +12,8 @@ Paths are under `crates/slopgb-core/src/`.
 
 The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass (4a1791ee, from `int-stat-debias`) is landed on `rederive` as bcb821cc (2026-12-11, B3): census identical (7199 rows, 0 differ); the golden's one moved line is `m0enable/lycdisable_ff45_ds_2_xout0` on `Cgb` (`0285199a1610657c` to `28ceffd1b2178f25`, item 1: its FF0F verdict read sees IF bit 1 not yet raised); the oracle differs on exactly 33 `oracle_stat_irq` cases (11 double-speed LYC ROMs on `cgb`, `cgbe`, `agb`, all item 1), exempt in `LYC_CADENCE_EXEMPT` (`tests/oracle/lyc_cadence.rs`), and on 3 `oracle_stat_irq_save_state` cases (the same item-1 ROM `lycstatwirq_trigger_ly00_10_50_ds_lcdoffset1_2` on those models, the 13 loads of `DEPARTING_LOADS` depart, every other load matches). Every other oracle test passes. The CGB side of the DMG object hold (item 4) is not derived.
 
+Final pass (2026-12-11, [final-debias.md](final-debias.md)): the mode-0 source's drop dot and `m0_unflip` are measured (no row moves) and marked oracle only in the code; no behaviour change.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

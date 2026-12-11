@@ -113,3 +113,18 @@ fn the_apu_reset_arms_the_write_back_seven_timer_clocks_from_its_end() {
         assert_eq!(h.apu.units.ch1.period, 0x400 | written);
     }
 }
+
+#[test]
+fn a_tick_inside_the_restarts_calculation_writes_the_cleared_latches_sum() {
+    // DMG-CPU B sheets 12 and 13: the restart clears both adder latches
+    // (`KYLY`), only the shift counter's end strobes them (`BYTE`, `ADAD`),
+    // and the sweep tick (`BEXA`) clocks the adder's sum into the frequency
+    // register. A tick before the strobe writes the carry-in alone.
+    for (nr10, written) in [(0x17, 0), (0x1F, 1)] {
+        let mut s = Sweep::reset();
+        s.reg = nr10;
+        s.restart(0x400, 0, 100);
+        assert!(s.calc_at.is_some(), "the restart's calculation is shifting");
+        assert_eq!(s.tick(0x400, 200), Some(written), "NR10 = {nr10:02X}");
+    }
+}

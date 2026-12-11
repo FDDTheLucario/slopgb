@@ -175,10 +175,23 @@ impl Ppu {
         if !(irq && self.window_draws_nothing()) {
             proj += self.window_flip_projection_dots();
         }
-        // Sprite-laden lines flip 3 dots before the pipe end: the 6-dot
-        // object fetch (`OBJ_FETCH_DOTS`) puts the pixels a dot later than
-        // the mode-0 flip the mooneye/gbmicrotest IRQ grids hold (the
-        // photographs move the pixels, the IRQ grids hold the flip).
+        // The flip and the interrupt lead the pipe end by 2 dots (1 in
+        // double speed): at 1, 135 rows fail (age `halt-m0-interrupt` and
+        // `stat-int`, gambatte `halt`, `enable_display`); at 3, 288 (those,
+        // age `stat-mode-sprites`, mooneye and wilbertpol
+        // `intr_2_mode0_timing*`, gbmicrotest); without the double-speed
+        // term, 123 (`m0enable/*_ds_*`, `sprites/*_ds_*` [cgb04c]).
+        //
+        // One more once an object has been fetched on the line. Oracle only,
+        // and against the die: `WODU` has no input that remembers a fetch,
+        // and the interrupt and FF41's mode both follow it (sheet 21). Two
+        // more fails 164 rows; none fails no gbtr row and moves no golden
+        // line, the rise then coming a dot later on object lines. It stays
+        // because 64 `oracle_stat_fuzz` cases and `oracle_fuzz` `io_seed1`
+        // [dmg, mgb] differ without it and have no exemption yet
+        // (docs/rederivation/final-debias.md, PIPE-10). FF0F read on each
+        // dot around the rise on a line with one object at X 8-159 and
+        // STAT = `08`, on a DMG, would settle it.
         // No window term: a window start moves the pipe end itself (its
         // restart, in `proj`). DMG-CPU B sheet 21: INT_HBL (`TARU`) and
         // FF41's mode (`XYMU`, reset through `VOGA`) both come from `WODU`,
@@ -193,8 +206,12 @@ impl Ppu {
     /// tile): the flip is a combinational level on hardware — the fetcher
     /// waking back up drops STAT back to mode 3, re-blocks OAM/VRAM and
     /// lowers the IRQ source until the projection re-fires (an IF bit
-    /// already latched stays latched, matching the edge-pulse the hardware
-    /// line produced).
+    /// already latched stays latched). DMG-CPU B sheet 21: the source,
+    /// `WODU`, is the pixel counter at 167 without an object match, a level.
+    /// Oracle only beyond that: without this function no gbtr row and no
+    /// golden line moves; an LCDC.1 set or WX write on the last pixels of a
+    /// line with STAT = `08`, FF0F cleared after the first rise and read
+    /// again, would settle it.
     pub(super) fn m0_unflip(&mut self) {
         if self.m0_src && self.render.active {
             self.m0_src = false;

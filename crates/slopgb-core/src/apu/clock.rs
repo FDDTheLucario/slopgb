@@ -69,10 +69,11 @@ impl Apu {
 
     /// STOP's DIV reset after a switch out of double speed (`stop_div_clear`,
     /// `stop_div_clear_late`): the sampler takes the cleared bit without an
-    /// event (oracle only: a leave with the divider's bits 13 and 12 at any
-    /// of their four values adds no event, `speedchange_ch2_nr52_ds_1{a,b}`
-    /// among them; the event `_ds_2{a,b}` need is bit 12's fall in the
-    /// operand read, see [`Self::tick`]).
+    /// event (a leave with the divider's bits 13 and 12 at any of their four
+    /// values adds no event: gambatte `speedchange_ch2_nr52_ds_1{a,b}`
+    /// [cgb04c] pin one of the four, the others are oracle only; the event
+    /// `_ds_2{a,b}` need is bit 12's fall in the operand read, see
+    /// [`Self::tick`]).
     pub fn div_write_switching(&mut self) {
         let u = &mut self.units;
         u.seq.seen_high = false;
@@ -90,11 +91,12 @@ impl Apu {
         if u.double_speed != double_speed && u.seq.phase != sequencer::PowerOnPhase::Released {
             // The sequencer bit's select follows the speed: the sampler's
             // last view is re-read as the newly selected bit of the divider
-            // it saw, so the switch itself is no edge (oracle only: a leave
-            // whose operand read sees bit 12 fall, `speedchange_ch2_nr52_ds_2
-            // {a,b}`, is an event; one that only moves the select to a
-            // different level is not). A sampler released by a power-on and
-            // not yet sampled keeps its reset view.
+            // it saw, so the switch itself is no edge: gambatte
+            // `speedchange/speedchange_ch2_nr52_ds_2b`,
+            // `speedchange2_ch2_nr52_2b` and `speedchange4_ch2_nr52_2b`
+            // [cgb04c] (NR52 = `F0`) fail when the select's move counts as
+            // one. A sampler released by a power-on and not yet sampled
+            // keeps its reset view.
             let seen = Self::sequencer_bit(u.seq.div, double_speed);
             u.seq.seen_high = seen;
             u.seq.input = seen;

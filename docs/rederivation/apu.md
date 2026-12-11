@@ -10,6 +10,8 @@ Paths are under `crates/slopgb-core/src/apu/`.
 
 The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Round 5 (2026-12-10) closed the 12 CPU CGB C `oracle_irq_halt_stop` cases: PCM12's rise lag now runs through a retrigger, saved from STATE_VERSION 44 (landed on `rederive` as 5041b708, C; the gate passes outright, no oracle exemption).
 
+Final pass (2026-12-11, [final-debias.md](final-debias.md)): the first mutation census of the APU (23 mutations). A sweep tick inside the restart's own calculation now writes the cleared latches' sum, as die sheets 12 and 13 give it (the "oracle only; the die gives 0" row of the NR10 table below is closed that way); the duty step-back, the sampler across a speed switch and the wave buffer clear cite the rows that pin them. Census identical, golden untouched, no oracle exemption, no stream change.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

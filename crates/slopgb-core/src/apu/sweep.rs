@@ -40,7 +40,7 @@ pub(super) struct Sweep {
     /// The calculation instant, while the shift counter runs.
     pub(super) calc_at: Option<u32>,
     /// The calculation in flight was started by the restart, not by a sweep
-    /// tick.
+    /// tick. No rule reads it: it is kept for the save-state layout.
     pub(super) from_restart: bool,
     /// A calculation the shift clock's gate stopped (NR10's step written 0
     /// while it ran).
@@ -150,17 +150,17 @@ impl Sweep {
     /// write-back is armed ([`Self::live`]); then the next calculation
     /// starts from the frequency, at `calc`.
     ///
-    /// A tick while the restart's own calculation still shifts writes back
-    /// the shifted copy alone, as if A were 0 and the shifts done (oracle
-    /// only: the die's latches are both clear then, which would write 0; a
-    /// `channel_1_sweep_restart`-style kernel with the tick inside the
-    /// restart's calculation would settle it).
+    /// The write-back is the adder's sum of the latches as they stand, so a
+    /// tick while the restart's own calculation still shifts writes the
+    /// cleared latches' sum, the carry-in alone (DMG-CPU B sheets 12 and 13:
+    /// the restart clears both latches through `KYLY`; they load only on
+    /// `ADAD`, the strobe `BYTE` raises when the shift counter ends, and the
+    /// tick `BEXA` resets `BYTE` and reloads that counter; `BEXA` clocks the
+    /// sum into the frequency register, `CH1_FREQ_UPD`). No row has a tick
+    /// there: a `channel_1_sweep_restart`-style kernel with the tick inside
+    /// the restart's calculation, reading the period it plays, would show it.
     pub(super) fn tick(&mut self, period: u16, calc: u32) -> Option<u16> {
         self.timer = self.pace();
-        if self.calc_at.is_some() && self.from_restart {
-            self.a = 0;
-            self.b = self.shifted();
-        }
         let new = (self.step() != 0 && self.live).then(|| self.sum() & 0x7FF);
         self.copy = new.unwrap_or(period);
         self.shifts = self.step();

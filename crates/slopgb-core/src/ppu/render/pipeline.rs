@@ -428,12 +428,24 @@ impl Ppu {
     /// Counted from the stage: single speed, the palettes reach the mixer
     /// 12 half-dots on (CPU CGB C; 10 on CPU CGB E and the AGB) and SCY and
     /// SCX the fetcher 14; double speed, every register 8.
-    /// `cgb_render_registers_land_on_their_write_instants` and
-    /// `later_cgb_revisions_show_a_palette_write_one_dot_earlier` hold the
-    /// single-speed values (mealybug `m3_bgp_change` [Cgb] line 5; age
-    /// `m3-bg-bgp-ncmE` against `-ncmBC`), `ds_scx_lands_on_its_write_instant`
-    /// the double-speed one: at 6 the golden moves on 16 `_ds` runs
-    /// (gambatte `scx_during_m3/*/scx_during_m3_ds_*` among them).
+    /// Each is bracketed a dot (2 half-dots) either way by rows
+    /// (docs/rederivation/final-debias.md, mutation census):
+    /// - palettes: age `m3-bg-bgp` [Cgb, CgbE] (verified on CPU CGB B, C and
+    ///   E) fails a dot sooner and a dot later, with mealybug `m3_bgp_change`
+    ///   and `m3_obp0_change` [Cgb];
+    /// - SCY and SCX: a dot later fails gambatte
+    ///   `scx_during_m3/scx_m3_extend_1` [cgb04c] (18 more picture rows); a
+    ///   dot sooner fails picture rows only, gambatte
+    ///   `scy/scy_during_m3_{2,4,6}`, `scy/scy_during_m3_spx0{8,9,A,B}_*`
+    ///   and mealybug `m3_scy_change` [Cgb];
+    /// - double speed: a dot later fails gambatte
+    ///   `m2int_m3stat/scx/late_scx4_ds_1` [cgb04c] (88 rows); a dot sooner
+    ///   fails picture rows only, `scx_during_m3/*/scx_during_m3_ds_*` and
+    ///   `scy/scy_during_m3_spx08_ds_{1..4}` (15 rows).
+    ///
+    /// `cgb_render_registers_land_on_their_write_instants`,
+    /// `later_cgb_revisions_show_a_palette_write_one_dot_earlier` and
+    /// `ds_scx_lands_on_its_write_instant` hold the values.
     pub(in crate::ppu) fn cgb_pipeline_write_debt(&self, addr: u16, dots: u8) -> i32 {
         let total = if self.ds {
             8

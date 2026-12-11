@@ -101,7 +101,10 @@ impl Ppu {
             if self.model.is_cgb() {
                 // An LCDC.4 change glitches the tile-data read on the dot it
                 // lands (see `Ppu::tile_data_read`), in either direction; with
-                // the LCD off only a single-speed clear arms it.
+                // the LCD off only a single-speed clear arms it (oracle only:
+                // arming a set there too moves no row and no golden line; no
+                // ROM writes LCDC.4 with the LCD off and reads tile data
+                // through the next line).
                 let falls = old & LCDC_TILE_DATA != 0 && value & LCDC_TILE_DATA == 0;
                 let flips = (old ^ value) & LCDC_TILE_DATA != 0;
                 if flips && (falls || self.ds || self.enabled) {
@@ -195,9 +198,13 @@ impl Ppu {
 
     fn step_dot(&mut self) {
         if self.dot == 4 {
-            // The mode-0 IRQ source level (raised by the previous line's
-            // `m0_flip_events`) drops when the mode-2 window becomes
-            // visible.
+            // The mode-0 source level (raised by the previous line's
+            // `m0_flip_events`) drops here. Never dropping it fails 161
+            // rows (age `halt-m0-interrupt` and `stat-int`, gambatte `halt`,
+            // `irq_precedence`, `enable_display` among them). The dot is
+            // oracle only: at 3 or 5 no row and no golden line moves. An
+            // STAT = `08` write on each of dots 0-7 of a line after a mode-0
+            // rise, with FF0F read back, would settle it.
             self.m0_src = false;
         }
         // The window-Y compare runs on its own cadence

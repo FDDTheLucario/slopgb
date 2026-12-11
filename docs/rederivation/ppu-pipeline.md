@@ -15,6 +15,8 @@ dots per read, an eight-pixel shift FIFO, a stall counter. What is ported is
 
 The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged.
 
+Final pass (2026-12-11, [final-debias.md](final-debias.md)): every write-staging total is bracketed a dot either way by census rows and cited in `ppu/regs/stage.rs` and `Ppu::cgb_pipeline_write_debt`; the double-speed SCX stage arm and SCY's dot-parity term, which no input can reach with an effect, are deleted. The mode-0 lead's object term is decided against the oracle by die sheet 21 and not landed (66 oracle cases need exemptions). Census identical, golden untouched.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |
