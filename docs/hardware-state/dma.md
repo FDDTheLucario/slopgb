@@ -56,4 +56,11 @@ Bus ownership, from the specification in `docs/rederivation/oam-dma.md`
 
 ## CGB VRAM DMA
 
-Being re-derived: `docs/rederivation/vram-dma.md`.
+Being re-derived: `docs/rederivation/vram-dma.md` (its §De-bias for what
+the rows pin and what they leave open). Behaviour the rows leave open now
+follows the engine's mechanisms rather than the old emulator: sources off
+the cartridge bus and WRAM read the undriven external bus
+(`ext_open_bus`); FF55 after a destination carry reads `$80 | L` with the
+LCD on or off; the LCD reaches the request latch only through the HBlank
+level (high while the LCD is off), so an active transfer survives an
+LCD-off write and resumes on the LCD-on line.

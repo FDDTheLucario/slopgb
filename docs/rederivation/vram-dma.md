@@ -102,7 +102,7 @@ Rows are under `gambatte/dma/` unless prefixed.
 | A block that meets the M-cycle after HALT | `hdma_late_m3halt_m2unhalt_{ly,inc}` (18), `hdma_late_ei_m3halt_m2unhalt_{ly,pc}` (9) | pinned |
 | STOP and the speed-switch pause | `hdma_late_m3speedchange_*` (33), `hdma_transition_speedchange_*` (9), `dma/hdma_m0speedchange_late_m3wakeup`, `dma/hdma_m3speedchange_late_m0wakeup` | pinned |
 | The 3-dot margin before the line end in the halt and STOP views | by probe: `hdma_late_enable_lcdoffset3_2`, `hdma_late_m3speedchange_hdma5_scx1_ds_1`, `hdma_late_m3speedchange_read_hdmadst00_scx1_ds_1`, `hdma_late_m3speedchange_tima_scx1_ds_{1,2}` | pinned (5 rows); cite them at the code |
-| Invalid sources copy `$FF` | unit test only; the comment notes gambatte behaves differently | **gap** |
+| Invalid sources copy `$FF` | unit test only; the comment notes gambatte behaves differently | **gap**; now the undriven bus ([De-bias](#de-bias-rom-source-analysis) 1) |
 
 ## Design
 
@@ -215,8 +215,9 @@ The carry stop sets `S` too: the oracle reads `$80` OR `L`, `L` counted down
 once per copied block, after an HBlank block (LCD on or off) and after a
 general-purpose transfer with the LCD on (oracle only, probe `carry`). A
 general-purpose transfer that carries with the LCD off reads `$FF` (oracle
-only, probe `overflow`, which runs with the LCD off). A transfer whose last
-block carries reads `$FF` as any complete one.
+only, probe `overflow`, which runs with the LCD off; the code now reads
+`$80` OR `L` there too, [De-bias](#de-bias-rom-source-analysis) 2). A
+transfer whose last block carries reads `$FF` as any complete one.
 
 **3. Source bus.** Source bytes are read through the cartridge bus and WRAM,
 with the banks current at the read (`hdma_late_wrambank_{1,2}`: an SVBK
@@ -360,7 +361,7 @@ state.
 | destination stop | carry out of bit 15 | `dma_dst_wrap_1` (`DFF0` goes on) | `dma_dst_wrap_2` (`FFF0` stops) | pinned two-sided |
 | source wrap | `FFFF` to `0000`, goes on | `dma_src_wrap` | none | one-sided |
 | HRAM source byte | `$FF` | `dma_hiram_read_result` | same | pinned |
-| other invalid source bytes | `$FF` (`8000-9FFF`, `E000-FFFF`) | `dma_vram_read`, `dma_oam_read` (not the source data) | none | oracle only beyond "not the source" |
+| other invalid source bytes | the undriven external bus (`$FF` once drained) for `8000-9FFF`, `E000-FFFF` ([De-bias](#de-bias-rom-source-analysis) 1; the oracle: `$FF`) | `dma_vram_read`, `dma_oam_read` (not the source data) | none | the value has no row |
 | FF55 after a cancel | `$80` OR the written low 7 bits | SameSuite `hdma_lcd_off`, `hdma_mode0` (written `$00`) | none for non-zero bits | zero write pinned, the rest oracle only |
 
 ### Evidence table
@@ -391,14 +392,14 @@ state.
 
 | behaviour | oracle | what would settle it |
 |---|---|---|
-| invalid sources other than HRAM | `$FF` for `8000-9FFF`, `E000-FFFF`; the last cartridge-bus byte for a RAM-less `A000` (probe `sources`) | a CGB run of the probe: one-block transfers from echo RAM, `FEA0`, `FF00`, VRAM, OAM, read back |
+| invalid sources other than HRAM | `$FF` for `8000-9FFF`, `E000-FFFF`; the last cartridge-bus byte for a RAM-less `A000` (probe `sources`); now the undriven bus for all ([De-bias](#de-bias-rom-source-analysis) 1) | a CGB run of the probe: one-block transfers from echo RAM, `FEA0`, `FF00`, VRAM, OAM, read back |
 | cancel with non-zero low bits | `$80` OR the written bits (probe `cancel`) | a CGB read of FF55 after cancelling with `$05` |
 | bit-7 rewrite of an active transfer inside `H` | no request | a CGB rewrite inside the HBlank whose block was taken, VRAM read back |
 | destination carry: stall and FF55 | stall stops after the carrying block; FF55 `$80` OR `L` after an HBlank block and after a general-purpose transfer with the LCD on (probe `carry`) | a DIV-timed carry and an FF55 read, as mealybug `hdma_timing-C` does for whole blocks |
-| destination carry of a general-purpose transfer with the LCD off: FF55 | `$FF`, as a complete transfer (probe `overflow`, LCD off) | a CGB read of FF55 after such a carry with the LCD off |
+| destination carry of a general-purpose transfer with the LCD off: FF55 | `$FF`, as a complete transfer (probe `overflow`, LCD off); now `$80 \| L` as with the LCD on ([De-bias](#de-bias-rom-source-analysis) 2) | a CGB read of FF55 after such a carry with the LCD off |
 | the block's place in a dispatch | after the dispatch's first M-cycle | a dispatch row whose pushed PC or a bus read depends on it |
 | `T` on object and window lines | one dot after that line's mode-0 interrupt rise | an `hdma_start`-style ladder with objects |
-| LCD back on, and the LCD-off freeze (section 7) | three cases, probes `lcdon`, `lcdoff_armed`, `hblank_lcdoff` | the two small ROMs of the README's open-evidence row: arm with the LCD off / on, LCD off, LCD on, read FF55 and VRAM a few lines later; plus the LCD off inside a served HBlank |
+| LCD back on, and the LCD-off freeze (section 7) | three cases, probes `lcdon`, `lcdoff_armed`, `hblank_lcdoff`; the freeze and the extra block are removed ([De-bias](#de-bias-rom-source-analysis) 4) | the two small ROMs of the README's open-evidence row: arm with the LCD off / on, LCD off, LCD on, read FF55 and VRAM a few lines later; plus the LCD off inside a served HBlank |
 | the LCD-on line's HBlank instant for a block | served after the fetch at `W + 256` | an `hdma_start` ladder on the LCD-on line |
 
 ### Per family
@@ -611,7 +612,8 @@ cycles then the trailing cycle fits every row equally; only the oracle
 chooses, and a bus capture of a wake with the request pending would settle
 it.
 
-**Oracle only: the M-cycle after a prefetch that did not hold.** In
+**Oracle only: the M-cycle after a prefetch that did not hold** (removed
+from the code: [De-bias](#de-bias-rom-source-analysis) 6). In
 `hdma_late_if_and_ie_halt_1` the level rises at the boundary of the operand
 read after `pf`. The row ends at the read (`00`), which the rule gives. Past
 it the rule serves the next opcode fetch (sampled 270); the oracle copies
@@ -663,9 +665,10 @@ only and not characterised here.
 
 #### 5. LCD off and on
 
-Decision for section 7: the implementation reproduces the oracle, as the
-gate requires for oracle-only behaviour, and it can do so without a new
-mode. The oracle's behaviour is one rule on the LCD-off write, on top of the
+Decision for section 7 (superseded by [De-bias](#de-bias-rom-source-analysis) 4: the code now has the
+plain latch and no LCD-off rule): the implementation reproduces the oracle,
+as the gate requires for oracle-only behaviour, and it can do so without a
+new mode. The oracle's behaviour is one rule on the LCD-off write, on top of the
 latch with `H = 1` while the LCD is off:
 
 - **LCD-off write with `A = 1`:** `R` is set whatever `Q` holds; when that
@@ -747,14 +750,14 @@ Still oracle only, with what would settle each:
 
 | behaviour | oracle | what would settle it |
 |---|---|---|
-| the LCD-off write's rule (section 5) | block whatever `Q`; `A` cleared without `S` | the README's two ROMs; an LCD-off inside a served HBlank, VRAM and FF55 read back |
-| the M-cycle after a prefetch that did not hold | a rise at its boundary sets `Q` without `R` | `hdma_late_if_and_ie_halt_1` with a second read two M-cycles later, on a CGB |
+| the LCD-off write's rule (section 5; removed, [De-bias](#de-bias-rom-source-analysis) 4) | block whatever `Q`; `A` cleared without `S` | the README's two ROMs; an LCD-off inside a served HBlank, VRAM and FF55 read back |
+| the M-cycle after a prefetch that did not hold (removed, [De-bias](#de-bias-rom-source-analysis) 6) | a rise at its boundary sets `Q` without `R` | `hdma_late_if_and_ie_halt_1` with a second read two M-cycles later, on a CGB |
 | order inside the nine M-cycles of a prefetch-latched block | lead cycle, eight copy cycles, no trailing cycle | a bus capture of a HALT wake with the request pending |
 | entering double speed with the request in the operand cycle: bytes 1-15, and when the copy runs | all 16 copied; time not observable | the row's ROM reading the other bytes; a bus capture across the switch |
 | STOP without a switch, STOP with an interrupt pending, a general-purpose request at a STOP | not characterised | rows in the style of `hdma_late_m3speedchange_*` without KEY1 armed, on a CGB |
 | a rise during the trailing cycle of an ordinary block | not reachable by the rows' programs (a block starts inside the level) | none needed unless the fuzzer reaches it |
 | FF55 after a destination carry | `$80 OR L`, `L` counted once per copied block, after an HBlank block and after a general-purpose transfer with the LCD on (probe `carry`) | a CGB read of FF55 after a carry |
-| FF55 after a general-purpose transfer's carry with the LCD off | `$FF` (probe `overflow`, LCD off) | a CGB read of FF55 after such a carry with the LCD off |
+| FF55 after a general-purpose transfer's carry with the LCD off (now `$80 \| L`, [De-bias](#de-bias-rom-source-analysis) 2) | `$FF` (probe `overflow`, LCD off) | a CGB read of FF55 after such a carry with the LCD off |
 
 #### 8. Corrections to the sections above
 
@@ -849,7 +852,8 @@ Where the rules sit in the emulator:
   the per-dot hook after its second dot (`early_tick`). The first M-cycle
   after the pause ticks itself; `vram_dma_unhalt(false)` takes no tick.
 - **Save states.** v39 holds the counters, FF55, the arming, the request,
-  the latch and the unheld-HALT countdown. The v37 HALT bytes were read off
+  the latch and the unheld-HALT countdown (now a reserved 0 byte:
+  [De-bias](#de-bias-rom-source-analysis) 6). The v37 HALT bytes were read off
   the oracle's own states: the VRAM DMA portion's first HALT byte is the
   halt's view of the latch (0 / 1 / 2 as `read_vram_dma_state_v38` says) and
   the HALT group's byte is the unheld-HALT countdown; with that,
@@ -863,7 +867,7 @@ has a unit test):
 | behaviour | oracle | what would settle it |
 |---|---|---|
 | a pause that carries a kept block runs its 17 M-cycles even if IE & IF would end it (`vram_dma_pause_copying`, read by the pause loop in `stop_impl`) | the pause lasts the copy, FF55 `$80 \| L` after it | `hdma_late_m3speedchange_hdma5_scx1_2` with an interrupt raised during the pause's first 17 M-cycles (a timer overflow timed there), DIV read after it, on a CGB. One already pending at the STOP does not reach this rule: the switch then has no pause (the oracle: a KEY1 STOP with IE & IF set reads KEY1 five M-cycles after its fetch, against 32773 without) |
-| the operand M-cycle's tick out of double speed does not see the level on the next line's dot 0 | a STOP fetch on dot 454 of the line whose block was taken leaves the latch at 0; one on dot 452 at 1. A positional exception, not a mechanism: delete it if hardware disagrees | a CGB row timing the STOP fetch across the line end, as the `_ds_{1,2}` rows do across the rise |
+| the operand M-cycle's tick out of double speed does not see the level on the next line's dot 0 (removed, [De-bias](#de-bias-rom-source-analysis) 5) | a STOP fetch on dot 454 of the line whose block was taken leaves the latch at 0; one on dot 452 at 1. A positional exception, not a mechanism: delete it if hardware disagrees | a CGB row timing the STOP fetch across the line end, as the `_ds_{1,2}` rows do across the rise |
 
 Still differing from the oracle (oracle-only territory, no row; the same
 programs differ on the HEAD build before this task, 215 of 240 fuzz cases
@@ -886,6 +890,196 @@ then, 63 now):
 ### Clean-room record
 
 Specification (fbe3cb67; task 2 on Fable, 648849b5) and implementation (63b450f8, then 60c278c0 for HALT, STOP and the LCD) ran as separate sandboxed sessions with no access to the ported engine, its history or any emulator source tree; outside their clones they ran the oracle and read only test-ROM sources, Pan Docs, gbctr and the schematics index. The implementer's base still carried port behaviour in kept tests of `interconnect_tests/hdma.rs`: `gdma_terminates_at_dest_0x10000_crossing` asserted the port's `$FF` after a carried general-purpose transfer with the LCD off, under the port's own comment, and two tests stated its LCD-off disarm and LCD-on resume. All three are what the oracle does (the first specification's `overflow` probe read `$FF`; `lcdoff_armed` and `lcdon` give the rest), so nothing entered that the differential would not have forced. The audit (2026-12-08) found no copied expression against the replaced engine, gambatte's `dma()` and FF55 handler, or SameBoy's HDMA loop: the request is one CPU-clocked edge latch where both keep a halt-state enum and LCD-mode arming, and the shapes shared with the port (the FF55 branch order, the carry room, the two-byte copy handed to the OAM DMA capture, the source-read arms) are fixed by the specification's tables, the base's entry contracts and the clean OAM DMA's source read. The unheld-HALT countdown has the port's gate shape; its values were read off the oracle's v37 states. The remaining pause-end difference is the port's one-M-cycle gate after every switching pause, whose rows the latch passes. Verdict PASS-WITH-CHANGES, the changes being this record, the v37 conversion of a halt under an LCD-off arming, the LCD-off case of the carry rule restored to the oracle-only tables, the pause rule's settling row, and the timeline's row on the first M-cycle after a pause.
+
+### De-bias: ROM-source analysis
+
+Written 2026-12-08 in the implementation role. Every behaviour this plan
+took from the oracle (the oracle-only tables of the Specification, of
+Analysis: task 2 §7 and of Implementation: task 4, and the code comments
+marked oracle only) was switched off or replaced in a scratch copy of this
+tree (one build, the variant chosen by an environment switch) and the gbtr
+rows re-run. Which rows can move at all was settled first: a canary that
+panics on any CGB-mode FF55 write fails exactly 251 census rows
+(`gambatte/dma` 224, `gambatte/irq_precedence` 20, `gambatte/oamdma` 1,
+`same-suite/dma` 4, mealybug `dma` 2) and 270 golden lines (those ROMs on
+`[Cgb]`, with 19 more `gambatte/oamdma` ROMs that run only on DMG in the
+census); no other row reaches the engine. Each mutation then re-ran those
+rows (`gambatte_matrix` filtered to `dma/` and `irq_precedence/`, the
+SameSuite and mealybug matrices, `eager_dispatch_holds_the_vram_dma_block`)
+and the golden over those 270 ROMs. A control run moved nothing.
+[`vram-dma/debias-census.tsv`](vram-dma/debias-census.tsv) lists every
+mutation, its item, and the rows and golden lines it moves. Then the sources
+of the rows that moved were read.
+
+| # | Item | Rows that move | Verdict | Change |
+|---|---|---|---|---|
+| 1 | Source bytes off the cartridge bus and WRAM | VRAM read: `dma_vram_read`; OAM read: `dma_oam_read`; HRAM read: `dma_hiram_read{,_result}`; echo answering, or the undriven bus instead of `$FF`: none | not the source data: hardware; the value: undriven external bus (gbctr §3.1), as the OAM DMA's de-bias found | `$FF` → `ext_open_bus()` |
+| 2 | FF55 after a destination carry | none (S at retire, `$FF` always, LCD-off case uniform: each 0) | undecided by rows; the LCD-off `$FF` is an artefact (no mechanism) | `$80 \| L` at either LCD state; S set at retire |
+| 3 | FF55 writes: cancel with non-zero low bits; bit-7 rewrite while active | cancel keeping the old length: SameSuite `hdma_lcd_off`, `hdma_mode0`; rewrite re-requesting: none | write loads `L`: hardware; non-zero bits and "no request": undecided, follow from the counter and the latch | none |
+| 4 | LCD off / on with an active transfer | plain latch (no LCD-off rule), block whatever the latch, A kept: none; level up on the LCD-on line's first 79 dots: none | undecided by rows; the oracle's rule is an artefact (a second request path and a frozen-active state with no mechanism) | the LCD-off write rule removed: the level alone |
+| 5 | STOP operand tick out of double speed missing the next line's dot 0 | none | artefact (positional exception) | removed |
+| 6 | No request at the tick after an unheld HALT's prefetch | none | artefact | removed; its save-state byte reserved |
+| 7 | Order inside the nine M-cycles of a prefetch-latched block; a rise in an ordinary block's trailing M-cycle | copy first, non-copy cycle last: `hdma_transition_{,ei_}halt_late_unhalt{,_ldaaimm_hdma}_scx1_1`; trailing cycle taking no request: none; both together: none | the rows pin that the ninth cycle takes no request; which cycle is not a copy: undecided | none |
+| 8 | Speed-switch pause copy (bytes 1-15, place, an interrupt cutting it); STOP without a switch | none | undecided | none |
+| 9 | The level's rise on object lines | following the mode-0 interrupt instead of the pipe end: none | undecided by DMA rows; the code follows the signal FF41 and the VRAM lock follow | none |
+| 10 | The block's place in an interrupt dispatch | after the dispatch instead of after its first M-cycle: `irq_precedence/hdma_vs_m0_scx{1,3}`, `late_hdma_vs_{ei,ie}_scx{1,2}_2`, `late_hdma_vs_tima_scx{1,2}_1` | hardware | comments; the `dispatching` guard is unreachable (moves nothing) |
+
+The six changes together move no row and no golden line (the combined
+mutation, then the full census and `golden_fingerprint` on this tree).
+
+**1. Sources off the cartridge bus and WRAM.** `dma_hiram_read_result` fills
+`FF80-FF87` with 1-8, runs a one-block general-purpose transfer from `FF80`
+to `8000` in VBlank and prints `(8007) - $FE`: `1`, so byte 7 is `$FF`.
+`dma_hiram_read`, `dma_vram_read` (`9000-9007` = 1-8, copied to `8000`) and
+`dma_oam_read` compare the copy with the source from byte 7 down and print
+the index of the first mismatch: `7`, so byte 7 differs and nothing more is
+known. Reading HRAM, VRAM or OAM as the CPU does breaks those rows: hardware.
+`$FF` for every other byte is the oracle's; so is the byte last on the
+cartridge bus for an absent cartridge RAM at `A000`, which the code already
+read through `read_cart_ram`. One rule covers both: the copy's source read
+goes out on the external bus (Pan Docs: sources `0000-7FF0`, `A000-DFF0`),
+and where no device answers it reads the undriven bus, gbctr §3.1: pull-ups
+draw the lines to 1 but not at once. `ext_open_bus()` is that model (the
+OAM DMA's `$E0-$FF` source, [oam-dma](oam-dma.md) §De-bias 7). Every row
+still passes: byte 7 is read four M-cycles after the opcode fetch that last
+drove the bus, and has drained to `$FF`. What changes: within the hold
+(one single-speed M-cycle) after an opcode fetch from the cartridge, bytes
+0-1 copy the fetched opcode, at either speed. How the port got there: a fixed `$FF`
+for addresses outside the two source ranges, beside a cartridge-RAM read
+that already went through the bus model. Settles it: a CGB transfer from
+`FF80` right after a fetch with zero bits, bytes 0-1 read back.
+
+**2. FF55 after a destination carry.** No row reads FF55 after a carry:
+`dma_dst_wrap_{1,2}` read `(8000)` (`DFF0` goes on into `8000`, `FFF0`
+stops), `gdma_weird_{1,2}` read STAT after a one-block transfer to `FFF0`
+(the stall). Pan Docs: "The status of the registers if this happens still
+needs to be investigated." The oracle read `$80 | L` (L counted per copied
+block) except after a general-purpose transfer with the LCD off (`$FF`),
+and set bit 7 from the first stolen M-cycle of a transfer that would carry.
+Both exceptions have no mechanism in the counter model of section 1: the
+LCD does not reach the length counter, and every other FF55 change lands
+when the service ends. They look like a port that retired an LCD-off
+general-purpose transfer whole and computed the stop before copying. Now:
+`$80 | L` at either LCD state, bit 7 set with the rest at the end of the
+service (the CPU cannot read FF55 during the stall; the debugger's M-cycle
+trace can). Settles it: a CGB read of FF55 after a carry with the LCD off.
+
+**3. FF55 writes while active.** SameSuite `hdma_lcd_off` (LCD off) and
+`hdma_mode0` (armed inside mode 0) arm `$83`, read `$02` after the one block,
+write `$00` and read `$80`: the written low bits are loaded; keeping the
+remaining length (`$82`, Pan Docs' "how many blocks remained") fails both:
+hardware, against Pan Docs. Whether a non-zero cancel loads its bits or
+clears them, both fit; loading is the same rule as every other FF55 write,
+kept. `hdma_late_length_{1,2}` rewrite `$81` to `$80` before / after the
+line's first block and read `(8000)` a line later (`0` / `1`): one block
+then two; a rewrite that re-requested inside the level would land its block
+before the read in both, so no row tells. The latch on `A AND H` gives no
+edge there; kept.
+
+**4. LCD off and on.** `hdma_disable_display_{1,2}` arm in the line-153 LYC
+handler (outside the level), switch the LCD off and read `(8000)`: `_1`
+(one block, `$80`) reads the copied `01`; `_2` (two blocks, `9FF0` then
+`8000`) reads `00` later with the LCD still off: one block at the write,
+none after. `hdma_disabled_display_{1,2}` do the same with the LCD switched
+off first. Each reads before the LCD comes back. The edge latch with the
+level high while the LCD is off gives all four; so do the oracle's extra
+rules (a block at the LCD-off write whatever the latch held, then the
+transfer disarmed while FF55 reads it running) and every variant tried. The
+extra rules add a second request path and a state (inactive, bit 7 clear)
+that no other mechanism has; they look like a port that handled LCD-off
+transfers in a separate mode. Removed: the LCD reaches the engine only
+through the level, so an LCD-off write inside a served HBlank requests
+nothing, the transfer stays active, and the LCD-on line's HBlank raises the
+level again. The level on the LCD-on line before mode 3 (FF41 reads mode 0
+there) moves no row either way; left low. Settles it: the two ROMs of the
+README's open-evidence row, and an LCD-off write inside a served HBlank,
+VRAM and FF55 read back.
+
+**5. The STOP operand tick and the next line's dot 0.** The operand
+M-cycle's early tick (pinned by `hdma_late_m3speedchange_hdma5_scx{1,2}_ds_{1,2}`)
+skipped the level on the next line's dot 0, where every other tick sees it;
+the code called it a positional exception. Removing it moves nothing:
+removed. Settles it: a CGB row timing the STOP fetch across the line end.
+
+**6. The tick after an unheld HALT's prefetch.** `hdma_late_if_and_ie_halt_{1,2}`
+arm a one-block transfer to `80F0` on line 1, set IF = `$FF` with IME clear
+and HALT, which does not hold: the halt bug makes `FA FA 80` read `(80FA)`.
+`_2` (HALT one M-cycle later) reads the copied `02`, `_1` reads `00`. The
+read is the next instruction, so a request latched in the M-cycle after the
+prefetch could not be served before it either way. The oracle dropped that
+one request; the analysis's own rule serves it at the next fetch. Removed.
+Its save-state byte (v39, the last of the portion) is written 0 and skipped
+on load; the v26-v38 HALT-group byte that fed it is dropped. A state saved
+at that boundary, or at the first step after a speed-switch pause (the
+v38 byte was 1 there), may now take one request the saving build would not
+have. Settles it: `hdma_late_if_and_ie_halt_1` with a second read of
+`80FA` two M-cycles later, on a CGB.
+
+**7. The prefetch-latched block.** `hdma_transition_halt_late_unhalt_scx1_{1,2}`
+arm two blocks, HALT so the prefetch latches the first, and let the timer
+wake it one M-cycle apart: `_2` reads FF55 `$FF` (the second block on the
+same line), `_1` `$00`. The nine M-cycles after the wake end on the level's
+rise in `_1`. The oracle's order (the wake's own M-cycle, then eight copies)
+puts a copy on the rise, which takes no request; copying from the wake's
+M-cycle on and adding a trailing M-cycle puts a non-copy M-cycle there and
+breaks `_1` and its two `ei` / `ld a,(nn)` siblings. With the trailing
+M-cycle also taking no request the rows pass again, and no row moves for an
+ordinary block's trailing M-cycle alone. Pan Docs' text describes the
+trailing M-cycle, but the audit could not see an A15 capture of it, so
+whether the copy's address logic still holds the bus there is not
+established; the rows fit either. Undecided: what
+the rows pin is that the ninth M-cycle takes no request; the code keeps the
+copy there. Settles it: a bus capture of a HALT wake with a request
+pending. (The scratch variant set the OAM DMA's steal flag in the trailing
+M-cycle too; a real alternative would keep that separate.)
+
+**8. The speed-switch pause.** `hdma_late_m3speedchange_hdma5_scx{1,2}_2`
+and `_read_hdmadst00_scx{1,2}_2` (`9F`, ROM byte 0) read FF55 and byte 0
+only; copying byte 0 alone, copying at the pause's end, or letting an
+interrupt cut the pause short moves nothing. The CPU is paused through it,
+and `hdma_transition_speedchange_oamdma` (`71`: the OAM DMA frozen through
+the pause) does not see where the copy runs. A STOP without a switch that
+serves a latched block at once instead of at the wake moves nothing.
+Undecided; kept: a block copies its 16 bytes, and a stopped clock holds a
+request as HALT does (mealybug `hdma_during_halt-C`).
+
+**9. Object lines.** On bare lines the level rises where FF41 starts
+reading mode 0, two-sided at both speeds (Analysis: task 2 §1). With
+objects FF41 follows the pixel pipe's end (`sprites/*spritesPrLine_m3stat*`),
+while the mode-0 interrupt does not wait for objects at X 167
+(`10spritesPrLine_10xposA7_m0irq`). No VRAM DMA row has objects; a level
+following the interrupt moves nothing. Kept on the pipe end: it is the
+signal FF41's mode and the VRAM lock follow, and an HBlank transfer writes
+VRAM. Settles it: an `hdma_start` ladder on an object line.
+
+**10. Inside a dispatch.** `irq_precedence/hdma_vs_m0_scx1` puts the stack
+at `CFF2` with `1234` pushed and popped at `CFF0`, arms a one-block transfer
+from `CFF0` to `8000` in mode 2 with the mode-0 interrupt enabled, and
+prints `(8000-8001)`: `1234`. The block and the interrupt come together;
+the block must copy the stack before the dispatch pushes PC over it. Serving
+it after the dispatch copies the pushed PC and fails all eight rows of the
+family. Hardware: the block is served after the dispatch's first M-cycle,
+the opcode fetch the dispatch aborts, as after any fetch. The engine's
+`dispatching` guard never sees a service (the CPU calls `Bus::run_dma` only
+after fetches) and moving it moves nothing; left in place.
+
+Not items: the v37/v38 save-state conversions read off the oracle's own
+states (the halt's view of the latch) convert old streams and are not
+behaviour; the oracle differences listed under Implementation: task 4
+were never copied.
+
+**Where the oracle differential will differ** (expected from the items; G8
+was started in this session and stopped at the session's time limit before
+it reported): an undriven source byte read within the bus hold, FF55 during
+a carrying stall and after an LCD-off carry, an LCD-off write with an
+active transfer and everything after it, a STOP fetch on dot 454 leaving
+double speed, a rise at the tick after an unheld HALT's prefetch, and save
+states taken at the boundaries of item 6. G7: the `hdma_gate` and
+`pause_gate` fixtures of `tests/savestate_fixtures/irq/` were saved at
+exactly those boundaries; their native runs now differ from the old
+continuation (measured: the pre-change tree reproduces it, this one does
+not), so their `native` column reads `differs` and the loader test reports
+them instead of asserting.
 
 ## Tasks
 

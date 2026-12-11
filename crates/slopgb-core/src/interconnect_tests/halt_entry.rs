@@ -111,23 +111,6 @@ fn the_first_gated_m_cycle_sees_only_older_bits() {
     assert_eq!(b.pending_halt_wake_mid(), 0x02, "a later gated M-cycle");
 }
 
-/// A HALT that does not hold gates the HBlank-DMA trigger off for the
-/// M-cycle after its prefetch (`dma/hdma_late_if_and_ie_halt_{1,2}`): the
-/// entry decision hands the VRAM DMA engine its unheld-HALT countdown, whose
-/// tick at the end of that M-cycle requests nothing.
-#[test]
-fn a_halt_that_does_not_hold_gates_the_hblank_trigger() {
-    let mut b = ic_cgb_mode();
-    b.ie = 0x01;
-    b.intf = 0x01;
-    assert_ne!(b.pending_halt_entry(), 0);
-    assert_eq!(b.vram_dma.unheld_halt, 2, "before HALT's prefetch M-cycle");
-    b.tick();
-    assert_eq!(b.vram_dma.unheld_halt, 1, "before the M-cycle after it");
-    b.tick();
-    assert_eq!(b.vram_dma.unheld_halt, 0);
-}
-
 /// An IF write takes effect one dot into the next M-cycle on every model, a
 /// STAT write on the CGB in single speed only: that dot's PPU work runs with
 /// the write and the next M-cycle skips it (`m2int_m0irq_scx{3,4}_ifw_*`,

@@ -200,14 +200,12 @@ fn a_rise_during_a_blocks_copy_requests_nothing() {
     }
 }
 
-/// Oracle only (probe `nonheld_halt`): after a HALT that does not hold, a rise
-/// at the tick of the M-cycle after its prefetch sets the latch without a
-/// request; one tick later the rise requests as usual
-/// (`hdma_late_if_and_ie_halt_1` ends before it; a CGB run reading `80FA`
-/// again two M-cycles later would settle it).
+/// After a HALT that does not hold, a rise at the tick of the M-cycle after
+/// its prefetch requests as any rise does (`hdma_late_if_and_ie_halt_{1,2}`
+/// end at the read before the request could be served, so no row tells).
 #[test]
-fn a_rise_right_after_an_unheld_halts_prefetch_requests_nothing() {
-    for (pf_dot, want) in [(252, 0x00), (248, 0xFF)] {
+fn a_rise_right_after_an_unheld_halts_prefetch_requests_as_usual() {
+    for (pf_dot, want) in [(252, 0xFF), (248, 0xFF)] {
         let mut b = armed_grid(false, 1);
         run_to_tick(&mut b, 1, 200, true);
         b.write(0xFF55, 0x80);
@@ -353,14 +351,12 @@ fn the_pause_runs_through_a_kept_blocks_copy() {
     assert_eq!(b.peek_no_io(0x800F), 0x4F);
 }
 
-/// Oracle only (the VRAM DMA fuzz programs of docs/rederivation/vram-dma.md,
-/// task 4): STOP's operand M-cycle out of double speed does not see the level
-/// on the next line's first dot, where every other tick does: a fetch on dot
-/// 452 of the line whose block was taken leaves the latch at 1, one on dot 454
-/// leaves it at 0.
+/// STOP's operand M-cycle out of double speed sees the level on the next
+/// line's first dot, as every other tick does: a fetch on dot 452 or 454 of
+/// the line whose block was taken leaves the latch at 1.
 #[test]
-fn the_operand_tick_out_of_double_speed_misses_the_next_lines_first_dot() {
-    for (f_dot, latched) in [(452, true), (454, false)] {
+fn the_operand_tick_out_of_double_speed_sees_the_next_lines_first_dot() {
+    for (f_dot, latched) in [(452, true), (454, true)] {
         let mut b = armed_grid(true, 0);
         b.write(0xFF4D, 0x01);
         run_to_tick(&mut b, 1, 200, true);
@@ -375,9 +371,7 @@ fn the_operand_tick_out_of_double_speed_misses_the_next_lines_first_dot() {
 }
 
 /// With the LCD off the level is up everywhere, the operand tick out of double
-/// speed included: the latch stays at 1 and nothing is kept (the first-dot
-/// exception above is a line-clock position, which an LCD that is off does
-/// not have).
+/// speed included: the latch stays at 1 and nothing is kept.
 #[test]
 fn the_operand_tick_out_of_double_speed_sees_the_level_with_the_lcd_off() {
     let mut b = ic_cgb_mode();

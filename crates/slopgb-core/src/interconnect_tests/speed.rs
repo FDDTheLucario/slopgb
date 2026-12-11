@@ -302,17 +302,16 @@ fn the_pause_ends_on_the_rise_itself() {
 }
 
 /// v36-v38 streams carry the HBlank-DMA gate and the deferred divider clear
-/// in bytes 2 and 3 of their seven-byte block; the gate goes to the VRAM DMA
-/// engine's unheld-HALT countdown.
+/// in bytes 2 and 3 of their seven-byte block; the gate is dropped
+/// (`Interconnect::read_vram_dma_halt_byte_v38`), the clear kept.
 #[test]
-fn a_v36_block_keeps_the_gate_and_the_deferred_clear() {
+fn a_v36_block_keeps_the_deferred_clear() {
     let old = [0x00, 0x80, 0x01, 0x02, 0x04, 0x00, 0x00];
     let mut b = ic_cgb_mode();
     let mut r = crate::state::Reader::new(&old);
     r.set_version(36);
     b.read_irq_halt_stop_state(&mut r).unwrap();
     assert_eq!(r.remaining(), 0);
-    assert_eq!(b.vram_dma.unheld_halt, 1);
     ticks(&mut b, 2);
     assert_eq!(b.timer.div_counter(), 0, "the clear landed");
 }

@@ -75,7 +75,9 @@ check 3 while its native run matches points at that field's conversion.
 and reads the column; re-measure the column when the engine changes what a
 scenario does (the `pause_gate` native runs take 15-70 s each in a debug
 build). Measured 2026-12-08: where the native run differs, the loaded run
-still matches for `v18-halt_gate`, `v24-halt_gate` and every `pause_gate`.
+still matches for `v18-halt_gate` and `v24-halt_gate`; the `pause_gate` and
+`hdma_gate` loads differ since the HBlank-DMA gate byte is dropped
+(docs/rederivation/vram-dma.md §De-bias 6).
 
 ## Fixtures
 
@@ -88,7 +90,9 @@ The scenarios (ROMs in `fixture.rs`):
   a halted DMG on line 0 with the PPU's LY = LYC byte set (layout only).
 - `hdma_gate` (CGB, IME = 0): HALT with the STAT flag pending never holds;
   saved with the HBlank-DMA gate at 1 where the next M-cycle starts an
-  HBlank and an HBlank DMA is armed.
+  HBlank and an HBlank DMA is armed. The current engine has no such gate
+  (docs/rederivation/vram-dma.md §De-bias 6): it takes that HBlank's block,
+  natively and after a load, so the old continuation is not reproduced.
 - `pause_gate` (CGB): back-to-back speed switches with an HBlank DMA armed;
   saved right after a pause with the gate at 1, an HBlank starting in the
   next M-cycle.
@@ -117,29 +121,29 @@ The scenarios (ROMs in `fixture.rs`):
 | `v24-edges` | cgb | v24 | (layout only) | same | matches |
 | `v24-halt_gate` | dmg | v24 | (layout only) | same | differs |
 | `v27-halt_gate` | dmg | v27 | halt-entry IF snapshot 85 at ic+3 (pins) | same | matches |
-| `v27-hdma_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (pins) | same | matches |
+| `v27-hdma_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (dropped on load) | same | differs |
 | `v27-lcdoff_realign` | cgb | v27 | LCD half-dot count 04 at ppu+9 (pins) | same | matches |
-| `v27-pause_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (pins) | same | differs |
+| `v27-pause_gate` | cgb | v27 | HBlank-DMA gate countdown 01 at ic+33 (dropped on load) | same | differs |
 | `v28-stop_div` | cgb | v28 | pending divider clear 02 at ic+34 (pins) | same | matches |
 | `v30-ff0f_write` | dmg | v30 | (layout only) | same | matches |
 | `v30-ff0f_write_cgb` | cgb | v30 | (layout only) | same | matches |
 | `v30-halt_gate` | dmg | v30 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
-| `v30-hdma_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | matches |
+| `v30-hdma_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (dropped on load) | same | differs |
 | `v30-lcdoff_realign` | cgb | v30 | LCD half-dot count 04 at ppu+9 (pins) | same | matches |
-| `v30-pause_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | differs |
+| `v30-pause_gate` | cgb | v30 | HBlank-DMA gate countdown 01 at ic+42 (dropped on load) | same | differs |
 | `v30-stop_div` | cgb | v30 | pending divider clear 02 at ic+43 (pins) | same | matches |
 | `v35-edges` | cgb | v35 | (layout only) | same | matches |
 | `v35-halt_gate` | dmg | v35 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
-| `v35-hdma_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | matches |
+| `v35-hdma_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (dropped on load) | same | differs |
 | `v35-lcdoff_realign` | cgb | v35 | LCD half-dot count 04 at ppu+9 (pins) | same | matches |
-| `v35-pause_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (pins) | same | differs |
+| `v35-pause_gate` | cgb | v35 | HBlank-DMA gate countdown 01 at ic+42 (dropped on load) | same | differs |
 | `v35-stop_div` | cgb | v35 | pending divider clear 02 at ic+43 (pins) | same | matches |
 | `v36-halt_gate` | dmg | v36 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
 | `v36-lcdoff_realign` | cgb | v36 | LCD half-dot count 04 at ppu+7 (pins) | same | matches |
 | `v37-ff0f_write` | dmg | v37 | (layout only) | same | matches |
 | `v37-ff0f_write_cgb` | cgb | v37 | (layout only) | same | matches |
 | `v37-halt_gate` | dmg | v37 | halt-entry IF snapshot 85 at ic+12 (pins) | same | matches |
-| `v37-hdma_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (pins) | same | matches |
+| `v37-hdma_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (dropped on load) | same | differs |
 | `v37-lcdoff_realign` | cgb | v37 | LCD half-dot count 04 at ppu+7 (pins) | same | matches |
-| `v37-pause_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (pins) | same | differs |
+| `v37-pause_gate` | cgb | v37 | HBlank-DMA gate countdown 01 at ic+13 (dropped on load) | same | differs |
 | `v37-stop_div` | cgb | v37 | pending divider clear 02 at ic+14 (pins) | same | matches |

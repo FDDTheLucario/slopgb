@@ -219,36 +219,28 @@ fn vram_dma_v37_lcd_off_halt_wakes_without_a_block() {
     assert_eq!(ic.vram_dma.dst, 0x8340);
 }
 
-/// The v26-v38 HALT latch group's VRAM DMA byte is the unheld-HALT countdown
-/// (2 at the step boundary after `hdma_late_if_and_ie_halt_1`'s HALT, in the
-/// oracle's state). In v36-v38 it is byte 2 of the seven-byte block between
-/// IE and the OAM DMA portion.
+/// The v26-v38 HALT latch group's VRAM DMA byte (an unheld-HALT countdown,
+/// 2 at the step boundary after `hdma_late_if_and_ie_halt_1`'s HALT) is read
+/// and dropped: in v36-v38 it is byte 2 of the seven-byte block between IE
+/// and the OAM DMA portion, and the latch does not see it.
 #[test]
-fn vram_dma_v37_halt_latch_byte_is_the_unheld_countdown() {
+fn vram_dma_v37_halt_latch_byte_is_dropped() {
     let bytes = [0, 0, 2, 0, 0, 0, 0];
     for version in [37, 38] {
         let mut r = Reader::new(&bytes);
         r.set_version(version);
         let mut ic = machine();
+        let before = ic.vram_dma.clone();
         ic.read_irq_halt_stop_state(&mut r).unwrap();
         assert_eq!(r.remaining(), 0, "v{version}");
-        assert_eq!(ic.vram_dma.unheld_halt, 2, "v{version}");
+        let after = &ic.vram_dma;
+        assert_eq!(
+            (after.seen, after.hblank, after.len),
+            (before.seen, before.hblank, before.len),
+            "v{version}"
+        );
+        assert!(after.request == Request::None, "v{version}");
     }
-    let mut ic = machine();
-    // A stream older than v26 has none: the loading machine's own countdown
-    // does not survive the load.
-    let mut w = Writer::new();
-    w.u16(0);
-    w.u16(0);
-    w.u8(0xFF);
-    w.u8(0);
-    w.write_opt(&None::<u8>, |w, &k| w.u8(k));
-    w.bytes(&[0; 4]);
-    let bytes = w.into_vec();
-    let mut r = Reader::new(&bytes);
-    r.set_version(25);
-    ic.read_vram_dma_state(&mut r).unwrap();
-    assert_eq!(ic.vram_dma.unheld_halt, 0);
 }
 
 #[test]
@@ -259,9 +251,7 @@ fn vram_dma_state_round_trips() {
     ic.vram_dma_write(0xFF53, 0x83);
     ic.vram_dma_write(0xFF54, 0x40);
     ic.vram_dma_write(0xFF55, 0x85);
-    ic.vram_dma_halt_not_taken();
     ic.tick_machine(); // the arm's tick: the LCD is off, a block is latched
-    assert_eq!(ic.vram_dma.unheld_halt, 1);
     let mut w = Writer::new();
     ic.write_vram_dma_state(&mut w);
     let bytes = w.into_vec();
@@ -275,7 +265,7 @@ fn vram_dma_state_round_trips() {
         (a.src, a.dst, a.len, a.stopped, a.hblank),
         (b.src, b.dst, b.len, b.stopped, b.hblank)
     );
-    assert_eq!((a.seen, a.unheld_halt), (b.seen, b.unheld_halt));
+    assert_eq!(a.seen, b.seen);
     assert!(a.request == b.request);
     back.service_vram_dma();
     assert_eq!(

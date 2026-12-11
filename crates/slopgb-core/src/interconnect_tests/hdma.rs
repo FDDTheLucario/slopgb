@@ -76,25 +76,32 @@ fn hdma_partial_src_rewrite_blends_live_counter() {
     assert_eq!(b.read(0x803F), 0xAF);
 }
 
-/// VRAM and 0xE000+ are not valid VRAM-DMA sources (Pan Docs "CGB
-/// DMA"); the engine copies 0xFF instead of looping VRAM back into
-/// itself.
+/// Only the cartridge bus and WRAM answer the copy's source read (Pan Docs:
+/// sources `0000-7FF0`, `A000-DFF0`). From VRAM, echo RAM, OAM, the I/O page
+/// or HRAM no device drives the external data bus, and the copy reads it
+/// undriven (gbctr §3.1): the opcode the fetch before the block left on it
+/// while it holds, `$FF` once drained. Rows: `dma_hiram_read_result`
+/// (`(8007) = $FF`), `dma_hiram_read`, `dma_vram_read`, `dma_oam_read` (the
+/// copy is not the source data).
 #[test]
-fn gdma_invalid_sources_fill_destination_with_ff() {
-    for src in [0x8000u16, 0x9000, 0xE000, 0xF000] {
+fn sources_off_the_cartridge_bus_and_wram_read_the_undriven_bus() {
+    for src in [0x8000u16, 0x9000, 0xE000, 0xF000, 0xFE00, 0xFF80] {
         let mut b = ic_cgb_mode();
-        // Distinct data at the would-be source and the destination.
+        // Distinct data at the would-be sources and the destination.
         b.write(0x8000, 0x12);
         b.write(0x9000, 0x34);
+        fill_wram(&mut b, 0xC000, 0x40, 0x10);
         for i in 0..16 {
             b.write(0x9800 + i, 0x55);
+            b.write(0xFF80 + i, 0x66);
         }
         setup_gdma_regs(&mut b, src, 0x1800);
         b.write(0xFF55, 0x00); // one block
-        b.tick();
+        assert_eq!(b.fetch(0x1000), 0x5A, "the fetch drives the bus");
         b.run_dma();
         for i in 0..16 {
-            assert_eq!(b.read(0x9800 + i), 0xFF, "src {src:04X} byte {i}");
+            let want = if i < 2 { 0x5A } else { 0xFF };
+            assert_eq!(b.read(0x9800 + i), want, "src {src:04X} byte {i}");
         }
     }
 }
@@ -118,9 +125,9 @@ fn gdma_terminates_at_dest_0x10000_crossing() {
     );
     assert_eq!(b.peek_no_io(0x9FFF), 0x4F);
     assert_eq!(b.peek_no_io(0x8000), 0x00, "no wrap into a second block");
-    // With the display off the truncated GDMA still retires its whole
-    // length, reading back $FF.
-    assert_eq!(b.read(0xFF55), 0xFF);
+    // The stop leaves the length counted down once per copied block, bit 7
+    // set, with the display off as with it on (no row reads FF55 here).
+    assert_eq!(b.read(0xFF55), 0x80);
 }
 
 #[test]
@@ -265,18 +272,13 @@ fn halt_wake_inside_hblank_window_fires_block_once() {
     assert_eq!(b.peek_no_io(0x8010), 0x40);
 }
 
-/// Disabling the display retires ONE block of an armed HBlank transfer and
-/// then kills the arming: the LCD-off state is an HBlank as far as the DMA is
-/// concerned (the same reason arming while already off copies immediately),
-/// so the pending block lands, but nothing further copies even
-/// after the display returns, and FF55 keeps reading "active".
-///
-/// The block is hardware-pinned by `gambatte/dma/hdma_disable_display_1`
-/// [Cgb], which arms `$80`, disables the LCD and reads the destination back
-/// wanting the copied value; its `_2` sibling, one M-cycle later, wants the
-/// pre-copy value.
+/// The LCD going off raises the HBlank level, so an active transfer outside
+/// the level gets one block (`hdma_disable_display_1`) and no more while the
+/// LCD stays off (`hdma_disable_display_2`); the transfer stays active, and
+/// the LCD-on line's HBlank raises the level again. No row reads past the
+/// LCD-on write.
 #[test]
-fn lcd_disable_retires_one_block_then_kills_the_arming() {
+fn lcd_off_serves_one_block_and_lcd_on_resumes_the_transfer() {
     let mut b = ic_cgb_mode();
     fill_wram(&mut b, 0xC000, 0x40, 0x20);
     setup_gdma_regs(&mut b, 0xC000, 0x0000);
@@ -284,25 +286,13 @@ fn lcd_disable_retires_one_block_then_kills_the_arming() {
     b.write(0xFF55, 0x81); // armed with the LCD on, before any hblank
     b.write(0xFF40, 0x11); // display off
     ticks(&mut b, 300);
-    assert_eq!(
-        b.peek_no_io(0x8000),
-        0x40,
-        "the pending block retires into the LCD-off hblank"
-    );
-    // One of the two armed blocks copied, so the stale-active count is one
-    // lower than it was armed with ($81 -> one block left, bit 7 clear).
-    assert_eq!(
-        b.read(0xFF55),
-        0x00,
-        "FF55 reads active (stale), one block spent"
-    );
-    b.write(0xFF40, 0x91); // re-enabling does not revive it
+    assert_eq!(b.peek_no_io(0x8000), 0x40, "one block at the LCD-off write");
+    assert_eq!(b.read(0xFF55), 0x00, "still active, one block left");
+    assert_eq!(b.peek_no_io(0x8010), 0x00, "nothing more with the LCD off");
+    b.write(0xFF40, 0x91);
     ticks(&mut b, 500);
-    assert_eq!(
-        b.peek_no_io(0x8010),
-        0x00,
-        "no FURTHER block copies once the display returns"
-    );
+    assert_eq!(b.peek_no_io(0x8010), 0x50, "the LCD-on line's block");
+    assert_eq!(b.read(0xFF55), 0xFF);
 }
 
 /// An OAM DMA running while a VRAM DMA owns the bus (hardware-pinned
@@ -533,21 +523,6 @@ fn destination_dff0_goes_on_into_the_next_block() {
     b.run_dma();
     assert_eq!(b.peek_no_io(0x9FF0), 0x40);
     assert_eq!(b.peek_no_io(0x8000), 0x50, "the second block lands at 8000");
-}
-
-/// HRAM and the I/O page are not on the copy's source bus: `$FF`
-/// (`dma_hiram_read_result`, want `(8007) = $FF`).
-#[test]
-fn hram_source_copies_ff() {
-    let mut b = ic_cgb_mode();
-    for i in 0..16 {
-        b.write(0xFF80 + i, 0x12);
-    }
-    setup_gdma_regs(&mut b, 0xFF80, 0x0000);
-    b.write(0xFF55, 0x00);
-    b.tick();
-    b.run_dma();
-    assert_eq!(b.peek_no_io(0x8007), 0xFF);
 }
 
 /// The WRAM bank is the one selected when the block reads, not at the FF55
@@ -796,8 +771,8 @@ fn hblank_destination_carry_stops_with_the_length_decremented() {
 }
 
 /// A general-purpose transfer that carries stops after that block: the stall
-/// ends there and FF55 reads `$FF` (oracle only, probe `overflow`: 4 blocks to
-/// `FFE0` stall 17 M-cycles).
+/// ends there (4 blocks to `FFE0`: two run, 17 M-cycles) and FF55 reads the
+/// length counted down per copied block with bit 7 set.
 #[test]
 fn general_destination_carry_stops_the_stall() {
     let mut b = ic_cgb_mode();
@@ -807,7 +782,7 @@ fn general_destination_carry_stops_the_stall() {
     let before = b.cycles;
     b.run_dma();
     assert_eq!(b.cycles - before, 17 * 4);
-    assert_eq!(b.read(0xFF55), 0xFF);
+    assert_eq!(b.read(0xFF55), 0x81);
 }
 
 /// A request waits out an interrupt dispatch: it is served at the handler's
@@ -846,57 +821,37 @@ fn lcd_off_outside_the_level_requests_one_block() {
     assert_eq!(b.peek_no_io(0x8010), 0x00, "nothing more with the LCD off");
 }
 
-/// Oracle only (probe `hblank_lcdoff`): the LCD going off inside the HBlank
-/// whose block was already taken requests one more block.
+/// The LCD going off inside the HBlank whose block was already taken
+/// requests nothing: the level was already up. Then the transfer stays
+/// active: an FF55 write with bit 7 clear cancels it, one with bit 7 set
+/// only loads the length (no row reads past an LCD-off write).
 #[test]
-fn lcd_off_after_the_lines_block_requests_one_more() {
-    let mut b = lcd_on_grid(false, 0);
-    fill_wram(&mut b, 0xC000, 0x40, 0x30);
-    setup_gdma_regs(&mut b, 0xC000, 0x0000);
-    run_to_sample(&mut b, 1, 270);
-    b.write(0xFF55, 0x83);
-    b.tick();
-    b.run_dma();
-    assert_eq!(b.read(0xFF55), 0x02, "the arm inside the level is served");
-    b.write(0xFF40, 0x11);
-    b.tick();
-    b.run_dma();
-    assert_eq!(b.read(0xFF55), 0x01);
-    ticks(&mut b, 50);
-    assert_eq!(b.read(0xFF55), 0x01, "then none");
-}
-
-/// Oracle only (probes q2, q3 in docs/rederivation/vram-dma.md §7's terms):
-/// the LCD-off write disarms the transfer while FF55 keeps reading it running,
-/// so the next FF55 write is taken as one with no transfer active: `$00`
-/// starts a general-purpose transfer, a bit-7 write arms afresh (a block at
-/// once, the level being high with the LCD off).
-#[test]
-fn lcd_off_disarms_while_ff55_reads_running() {
-    for (write, ff55_after) in [(0x00u8, 0xFF), (0x85, 0x04)] {
+fn lcd_off_inside_a_served_hblank_requests_nothing() {
+    for (write, ff55_after) in [(0x00u8, 0x80), (0x85, 0x05)] {
         let mut b = lcd_on_grid(false, 0);
         fill_wram(&mut b, 0xC000, 0x40, 0x30);
         setup_gdma_regs(&mut b, 0xC000, 0x0000);
-        run_to_sample(&mut b, 144, 10);
-        b.write(0xFF55, 0x87);
+        run_to_sample(&mut b, 1, 270);
+        b.write(0xFF55, 0x83);
+        b.tick();
+        b.run_dma();
+        assert_eq!(b.read(0xFF55), 0x02, "the arm inside the level is served");
         b.write(0xFF40, 0x11);
-        let _ = b.fetch(0x0000);
-        b.run_dma();
-        assert_eq!(b.read(0xFF55), 0x06, "one block at the LCD-off write");
+        ticks(&mut b, 50);
+        assert_eq!(b.read(0xFF55), 0x02, "no block at the LCD-off write");
         b.write(0xFF55, write);
-        let _ = b.fetch(0x0000);
-        b.run_dma();
+        ticks(&mut b, 50);
         assert_eq!(b.read(0xFF55), ff55_after, "after writing {write:02X}");
-        assert_eq!(b.peek_no_io(0x8010), 0x50, "after writing {write:02X}");
+        assert_eq!(b.peek_no_io(0x8010), 0x00, "after writing {write:02X}");
     }
 }
 
-/// Oracle only (probes `ov_on` / `ov_off`): a general-purpose transfer that
-/// carries leaves its counted-down length with bit 7 set when the LCD is on,
-/// `$FF` when it is off (4 blocks to `FFE0`: two run).
+/// A general-purpose transfer that carries leaves its counted-down length
+/// with bit 7 set, the LCD on or off (4 blocks to `FFE0`: two run). No row
+/// reads FF55 after a carry (Pan Docs: "still needs to be investigated").
 #[test]
-fn general_carry_leaves_the_counted_down_length_with_the_lcd_on() {
-    for (lcd_on, want) in [(true, 0x81), (false, 0xFF)] {
+fn general_carry_leaves_the_counted_down_length() {
+    for lcd_on in [true, false] {
         let mut b = if lcd_on {
             lcd_on_grid(false, 0)
         } else {
@@ -906,17 +861,16 @@ fn general_carry_leaves_the_counted_down_length_with_the_lcd_on() {
         b.write(0xFF55, 0x03);
         b.tick();
         b.run_dma();
-        assert_eq!(b.read(0xFF55), want, "LCD on: {lcd_on}");
+        assert_eq!(b.read(0xFF55), 0x81, "LCD on: {lcd_on}");
     }
 }
 
-/// FF55 as the debugger sees it inside the stall: the transfer's running
-/// length, with bit 7 set from the first stolen M-cycle when the destination
-/// will carry before the transfer ends (oracle only: the VRAM DMA fuzz
-/// programs; the CPU cannot read FF55 there).
+/// FF55 as the debugger sees it inside the stall: the length written, bit 7
+/// clear, whether or not the destination will carry; the bookkeeping lands
+/// when the stall ends (the CPU cannot read FF55 there).
 #[test]
-fn ff55_during_the_stall_shows_a_coming_carry() {
-    for (dst, during) in [(0x0000u16, 0x03u8), (0xFFE0, 0x83)] {
+fn ff55_during_the_stall_reads_the_running_length() {
+    for dst in [0x0000u16, 0xFFE0] {
         let mut b = ic_cgb_mode();
         setup_gdma_regs(&mut b, 0xC000, dst);
         b.write(0xFF55, 0x03);
@@ -925,6 +879,6 @@ fn ff55_during_the_stall_shows_a_coming_carry() {
         b.run_dma();
         let trace = b.take_mcycle_trace();
         // Each record: the FF55 read, then four access bytes.
-        assert!(trace.chunks(5).all(|r| r[0] == during), "dst {dst:04X}");
+        assert!(trace.chunks(5).all(|r| r[0] == 0x03), "dst {dst:04X}");
     }
 }
