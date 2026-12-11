@@ -147,8 +147,11 @@ pub trait Bus {
     /// another one. The halt wake folds the resumed fetch into the idle cycle
     /// that observed the wake and calls this after [`Bus::run_dma`], so the
     /// byte the CPU runs is the one at `addr` once the wake's VRAM DMA service
-    /// has run (`hdma_transition_halt_hdmadst_unhalt` resumes at `$8000`; that
-    /// row's wake is a held prefetch, which does not re-sample — see
+    /// has run (oracle only: no row moves when the
+    /// unheld wake runs the byte its idle fetch read; a CGB ROM whose IME = 0
+    /// HALT wakes unheld onto a byte the wake's HBlank DMA block rewrites would
+    /// settle it. `hdma_transition_halt_hdmadst_unhalt`'s wake is a held
+    /// prefetch, which does not re-sample:
     /// [`halt_prefetch_held`](Bus::halt_prefetch_held)). Default keeps
     /// `current`.
     fn refetch(&mut self, _addr: u16, current: u8) -> u8 {

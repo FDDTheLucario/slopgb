@@ -39,7 +39,7 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // the one the halt bug runs twice and the one a held wake runs (age
         // halt/halt-m0-interrupt-dmgC-cgbBCE, passes dated on CPU CGB B, C,
         // E and DMG-CPU C; halt/late_m0irq_halt_dec_scx{2,3}_2, dmg08 and
-        // cgb04c). The later ones stand for M-cycles of a gated core clock
+        // cgb04c). A held wake's rows are at its two `held` branches below. The later ones stand for M-cycles of a gated core clock
         // (mooneye madness/mgb_oam_dma_halt_sprites, verified on hardware:
         // the OAM DMA on that clock freezes), so the interconnect gives
         // them no OAM bug and no cartridge-bus drive. No idle M-cycle
@@ -81,7 +81,9 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
         // Waking: the core clock restarts. The observing prefetch cycle
         // ticked with the gate still in its previous state (on, unless the
         // wake came at the very first prefetch); exact DMA resume timing
-        // within the waking cycle is not pinned by any test ROM.
+        // within the waking cycle is not pinned by any test ROM: oracle
+        // only (a read of the OAM DMA's destination in the waking M-cycle
+        // would settle it).
         bus.set_halted(false);
         cpu.halted = false;
         // The wake's own M-cycle serves a pending VRAM-DMA block
@@ -172,7 +174,7 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     // EI enables IME only after the instruction *following* EI completes
     // (gbctr; mooneye acceptance/ei_sequence, ei_timing, rapid_di_ei).
     let ei_delay = cpu.ime_pending;
-    // Integration fix: the IE & IF check happens at the *end* of the opcode
+    // The IE & IF check happens at the *end* of the opcode
     // fetch M-cycle, so an IF bit raised by that very cycle's tick still
     // triggers a dispatch; the fetched opcode is then discarded (PC is not
     // incremented) and re-fetched after the dispatch. The pass counters of
@@ -182,7 +184,8 @@ pub fn step(cpu: &mut Cpu, bus: &mut impl Bus) {
     let mut opcode = fetch_opcode(cpu, bus);
     // A flagged VRAM-DMA block takes the bus right after an opcode fetch,
     // the fetch sampling first: the program "is halted during the separate
-    // transfers" (Pan Docs CGB_Registers.md, HBlank DMA). The `_1`/`_2`
+    // transfers" (HBlank DMA) or "until the transfer has completed"
+    // (General-Purpose DMA; Pan Docs CGB_Registers.md). The `_1`/`_2`
     // rungs of dma/gdma_cycles_* and hdma_cycles_* (cgb04c) bracket the
     // M-cycle the stalled CPU resumes on; mealybug dma/hdma_timing-C
     // (verified on CGB and AGB) times the start and the stall by STAT and

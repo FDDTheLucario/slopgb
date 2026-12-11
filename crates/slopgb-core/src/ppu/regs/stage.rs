@@ -257,8 +257,9 @@ impl Ppu {
     /// ([`Self::tick_half`] and [`Self::tick`] each take one). The dot on
     /// which `dots_left` hits 0 is the transition dot: on the DMG family a
     /// palette register reads `old | new` for that one dot
-    /// (`line_clock::dmg_palette_blend_lag`; the mealybug `m3_bgp_change`
-    /// `_cgb_c` reference shows a clean switch), and from the next dot on
+    /// (`line_clock::dmg_palette_blend_lag`); the CGB family switches
+    /// clean (age `m3-bg-bgp`, verified on CPU CGB B, C and E in non-CGB mode,
+    /// fails with the blend on Cgb and CgbE), and from the next dot on
     /// the new value drives the pipeline view.
     pub(super) fn strobe_tick(&mut self) {
         let Some(s) = &mut self.staged else { return };

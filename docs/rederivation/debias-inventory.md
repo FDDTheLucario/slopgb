@@ -150,7 +150,7 @@ superseded.
 | VRAM DMA (B1) | 6a40e1e8 | gate PASS outright; golden unchanged; one exemption, `oracle_fuzz` `io_seed3.gbc` on the CGB family (item 1) |
 | Interrupts, HALT, STOP (B2) | 525144d3 | gate PASS; audit PASS WITH CHANGES, C1-C3 applied; 218 exact exemptions (items 1, 12, 7); the empty `vram_dma_halt_not_taken` and its call are gone |
 | STAT (B3) | bcb821cc | gates PASS; audit PASS WITH CHANGES, C1-C3 applied; golden `lycdisable_ff45_ds_2_xout0` [Cgb]; 33 LYC-cadence exemptions and 13 listed save-state loads |
-| Window (B4) | 524f0bf5 | gates PASS; audit PASS WITH CHANGES, C1-C4 applied; golden three [Cgb] lines; 32 D4, 6 D6 and 46 B-E window exemptions, each with a signature; the window's D2 against the STAT rise was ruled in B0b and holds on the STAT engine |
+| Window (B4) | 524f0bf5 | gates PASS; audit PASS WITH CHANGES, C1-C4 applied; golden three [Cgb] lines; window exemptions, each with a signature: D4 on `io_seed7` (5 DMG-family cases) and at 32 `oracle_stat_fuzz` instants (122 case-instants), D6 on 6 cases, groups B-E on 46 cases; the window's D2 against the STAT rise was ruled in B0b and holds on the STAT engine |
 | APU round 5 (C) | 5041b708 | `STATE_VERSION` 44; the 12 CPU CGB C `oracle_irq_halt_stop` cases closed; no exemption |
 | SGB fuzz (S) | fd8e2091 | 66 cut-packet cases exempt exactly (an evidence decision, `SGB_CUT_EXEMPT`); the exact set is drained |
 | Rules citations (K) | 401e1e0a | comments only: R1, R2, R3, R4, R6, T4, T5, W25 re-sourced; D1 cite-only; T3 undecided with oracle parity kept |
@@ -529,7 +529,7 @@ plans' and the landing commits'.
 | `FUZZ_DECISION_EXEMPT` (D4) | `tests/oracle/window.rs` | `io_seed7` on 5 DMG models | yes, signature |
 | `STAT_FUZZ_WINDOW_EXEMPT` | `tests/oracle/stat_fuzz.rs` | 3 finding instants and 32 D4 instants of `oracle_stat_fuzz` | yes, signature |
 | `ORACLE_DMG0_TILE_19` | `tests/oracle/dmg0_tile.rs` | the DMG0 trademark tile, every DMG0 run | yes |
-| `oam_dma_exempt` with `oam_dma_signature` | `tests/oracle/oam_dma.rs` | seed 11 on three CGB-family models | yes, and beyond the signature |
+| `oam_dma_exempt` (the `OamDma` item of `tests/oracle/interrupts_halt_stop.rs`) | `tests/oracle/oam_dma.rs` | seed 11 on the CGB family, with items 1 and 12 | yes: an item never seen fails, and so does an `F` field no item allows |
 | `oam_bug_exempt` | `tests/oracle/small_items.rs` | seeds 0 to 7 on two models | yes, same |
 | `vram_dma_exempt` with `vram_dma_signature` | `tests/oracle/vram_dma.rs` | `io_seed3.gbc` on the CGB family (B1) | yes, signature |
 | `EXEMPT` (items 1, 12, 7) | `tests/oracle/interrupts_halt_stop.rs` | 218 cases of `oracle_irq_halt_stop`, `oracle_irq_fuzz` and `oracle_oam_dma_fuzz` (B2) | yes, exact per case and item |
@@ -567,7 +567,7 @@ stops differing" rule before B5; B5 closed them with exact counts per case.
   at file listings of the ROM sources, not at every asm file.
 - Z2 changed only the `landed` marks, the de-bias state table and the exemptions table; every other row is as of 2026-12-10.
 - The exemption counts in the last table come from the plans and the landing
-  commits' messages; only `WRITE_COMMIT_LOADS` was re-added from its file
-  (27 entries, 102 loads by the commit message).
+  commits' messages, and the Z3 audit re-counted every one from its table;
+  `WRITE_COMMIT_LOADS` has 30 entries and 102 loads.
 - The Closes and D columns are this inventory's judgement from the
   readers' reports, and the counts are tallied from them.

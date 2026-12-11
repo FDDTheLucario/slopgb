@@ -84,9 +84,9 @@ A task that cannot be done inside them stops and reports `BLOCKED`.
    case) the seed or instant; a signature function that accepts only the
    documented kind of difference; and a check that fails when the case
    stops differing. One file per plan under
-   `crates/slopgb-core/tests/oracle/`. `exempt_case` with
-   `oam_dma_signature` in `crates/slopgb-core/tests/oracle.rs` is the
-   model. No blanket skip, no `#[ignore]` added, no tolerance widened.
+   `crates/slopgb-core/tests/oracle/`. `exempt_case`
+   (`crates/slopgb-core/tests/oracle/oam_dma.rs`) with a signature such as
+   `vram_dma_signature` is the model. No blanket skip, no `#[ignore]` added, no tolerance widened.
 8. **Frontend untouched.** No code change under `crates/slopgb`,
    `crates/slopfp`, `crates/slopscript`, `crates/slopcam` or
    `crates/slopgb-plugin-host`; comments may change. Public items they use

@@ -658,8 +658,8 @@ one-packet `$1A` commands, no effect) before every sequence of the malformed,
 MLT_REQ and raw-write kinds: whatever command was pending completes, and the
 set matches the oracle with no exemption (107 ROMs, 214 cases at 2000, measured
 with the drain applied by a scratch edit). The exempt set is the undrained
-`sgb_fuzz_roms(2000)`, whatever `SLOPGB_SGB_FUZZ` says, listed by ROM name and
-model in `SGB_CUT_EXEMPT` (`tests/oracle/sgb_hle.rs`): each case, on `sgb` and `sgb2` only, must still
+`sgb_fuzz_roms(2000)`, whatever `SLOPGB_SGB_FUZZ` says, listed by its first sequence number in
+`SGB_CUT_EXEMPT` (`tests/oracle/sgb_hle.rs`): each case, on `sgb` and `sgb2` only, must still
 differ, and its first difference must fall in the frame and kind listed there
 (a CPU line, pinned to its line number, or the first differing field `fb=`,
 `sgb=` or `snes=`); an entry matching no ROM fails. The

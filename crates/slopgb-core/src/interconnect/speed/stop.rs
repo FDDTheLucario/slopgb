@@ -43,8 +43,9 @@ impl Interconnect {
     /// An armed switch with an interrupt pending: no pause, the CPU runs at
     /// the new speed from `F+1`, and the divider clear lands at the end of
     /// the dispatch's first M-cycle (CPU CGB C), or of one extra new-speed
-    /// M-cycle inside STOP (CPU CGB E; the AGB taken to follow it, no AGB
-    /// row). Age `spsw-interrupts-cgbBC` / `-cgbE` "immediate interrupt"
+    /// M-cycle inside STOP (CPU CGB E; the AGB arm is oracle only: no
+    /// AGB row or document; `spsw-interrupts-cgbE` run on an AGB would settle
+    /// it). Age `spsw-interrupts-cgbBC` / `-cgbE` "immediate interrupt"
     /// ladders, each passing only on its own revision. The PPU and the APU
     /// keep their phase against the CPU: no pause, no held dot.
     fn switch_at_once(&mut self, entering: bool) {
