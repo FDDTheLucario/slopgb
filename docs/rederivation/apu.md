@@ -1012,6 +1012,90 @@ are written as 0 and read over.
 - Whether channel 2's read takes channel 4's mask when channel 2 steps from
   0 in the same cycle (this tree: channel 4's mask wins).
 
+### Round 5: PCM12's rise lag through a retrigger (specification)
+
+Task C4 (a) of `docs/rederivation/attack-meta-prompt.md`, from the C3 ruling (a derivation). Behaviour only: the APU here is already the clean-room module, so there are no stubs. The user approved `STATE_VERSION` 44 for the new saved lag state on 2026-12-10.
+
+
+**The rule this extends.** On CPU CGB C (`Model::Cgb`), PCM12 (FF76)
+shows a pulse channel's rising digital output 4 dots late: a read whose
+machine cycle ends less than 4 dots after the 2 MHz edge of the duty step
+that raised the output reads that channel's nibble as 0; a fall shows at
+once (docs/rederivation/apu.md: Analysis: task 3, "The mechanism", item 5;
+the pulse table's P5; same-suite `channel_1_freq_change_timing-cgb0BC`,
+single-speed row: a read in the rising step's machine cycle reads 0). The
+tree implements that today, except for the clause below.
+
+**The clause.** The lag is real time counted from that edge. An NRx4
+trigger of the running channel inside the lag does not end it: the read
+in the machine cycle after the trigger's write still reads that nibble as
+0 when the read's cycle ends less than 4 dots after the edge, and the
+first read 4 or more dots after the edge reads the output. Why: a trigger
+of a running pulse channel changes neither its duty position nor its
+output (Pan Docs `Audio_details.md`, "Pulse channels (CH1, CH2)": the
+duty step counter cannot be reset except by turning the APU off; Pan Docs
+`Audio.md`, "Triggering", its footnote on pulse channels: their phase
+position is only ever reset by turning the APU off; apu.md P1′, the position kept, and
+§Pulse channels, the output latch cleared only by the APU reset), so the
+path from the output to PCM12 has nothing that sees the trigger.
+
+**Where it shows.** Only in double speed. In single speed the machine
+cycle after a write in the rising step's cycle ends at least 4 dots after
+the step's edge, so no read falls inside the lag after such a write. In
+double speed, with the trigger written in the machine cycle whose 2 MHz
+edge is the rising step: the write's cycle reads 0 (as today), the next
+machine cycle reads 0 (today it reads the output), the one after reads
+the output. A trigger written one double-speed cycle after the step, or
+later, is already past the lag's reads; one written a cycle before the
+step drops the step (P1′). Both are unchanged. Channels 1 and 2 alike.
+
+Rows: gambatte `speedchange{,2,3,5}*_ch1*duty0_pos6_to_pos7_timing*_2_cgb04c_outaudio1`
+(12 ROMs under `test-roms/game-boy-test-roms-v7.0/gambatte/speedchange/`,
+sources in `~/.cache/slopgb-test-rom-src/gambatte/test/hwtests/speedchange/`)
+write their first loop retrigger (NR14 = `$80`, NR12 = `$C0` just before)
+in the rising step's double-speed machine cycle. Their verdict is audio
+and none reads a PCM register: the clause's instant on them is oracle
+only (`oracle_irq_halt_stop` in `tests/oracle.rs` records PCM12 at every
+M-cycle; the census does not see it).
+
+**What does not change.** A trigger still ends every other effect of the
+last duty step: a period write after the trigger, the NRx4 step-back and
+the sweep write-back's reload behave exactly as now (none of them sees
+the step that came before the trigger). A trigger from off still restarts
+the output at 0 (no rise to lag). PCM34 and its channel 4 rule, CPU CGB E,
+the AGB and the DMG family: unchanged. The pulse output itself, the raw
+audio and NR52: unchanged (the clause is about the read only).
+
+**Save states.** The lag must survive a save at any step boundary: a
+state saved right after the trigger's instruction, loaded, reads 0 on the
+next read as an unbroken run does. After a trigger, the version 43 stream
+holds the same fields whether the trigger fell inside the lag or outside
+it, so the round adds state: `STATE_VERSION` 44, as
+crates/slopgb-core/CLAUDE.md says (append the new field, read it behind
+`r.version() >= 44`; absent, a fresh machine's value: no lag running), a
+row for 44 in `docs/ui-state/save-states-and-link.md`'s version table. Do
+not touch `tests/savestate_fixtures/` or `regen.sh`: the version 43
+fixture is made outside the sandbox after landing. If the state can be
+carried without a new version, do that instead and say why in the plan.
+
+**Evidence status.** The mechanism is the plan's (item 5, P5); the
+clause's instant is oracle only. What would settle it on hardware: a
+`channel_1_freq_change_timing-cgb0BC`-style kernel run on a CPU CGB C in
+double speed whose second NR14 write triggers (`$87`), at each machine
+cycle around the rising step, with PCM12 read in the next machine cycle.
+
+**Unit tests** (in the APU's own test module, each failing before the
+change):
+- CPU CGB C, double speed, channel 1: a retrigger written in the machine
+  cycle of the rising step; PCM12 reads 0 in the next machine cycle and
+  the output in the one after.
+- The same on channel 2 (high nibble).
+- The same sequence in single speed: the read after the write shows the
+  output (passes before and after; it pins that single speed is
+  untouched).
+- A save state taken right after the retrigger's write loads and reads 0
+  on the next read, then the output.
+
 ### Save states
 
 Implementation role, 2026-12-07; revised 2026-12-08. The channel block is
