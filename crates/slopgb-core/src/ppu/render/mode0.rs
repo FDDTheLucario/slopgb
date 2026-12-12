@@ -192,12 +192,13 @@ impl Ppu {
         // INT_HBL (`TARU`) and FF41's mode (`XYMU`, reset through `VOGA`)
         // from one source, `WODU`, with no input that remembers an object
         // fetch or a window start. An object fetch and a window start move
-        // the pipe end itself (`proj`). One more dot once an object was
-        // fetched fails 164 rows (age `stat-mode-sprites`, gambatte
-        // `sprites/*`, mooneye `intr_2_mode0_timing_sprites`), so the
-        // objects' cost is all in `proj`. The oracle leads by one more dot
-        // on a line that fetched an object; the fuzz cases that see it are
-        // exempt (`tests/oracle/object_lead.rs`).
+        // the pipe end itself (`proj`). Two more dots once an object was
+        // fetched fail 164 rows (gambatte `sprites/*`, `oamdma/late_sp*` and
+        // `oamdma_late_speedchange_stat_2`, mooneye and wilbertpol
+        // `intr_2_mode0_timing_sprites*`, age `stat-mode-sprites`), so the
+        // objects' cost is all in `proj`. One more, the oracle's lead on such
+        // a line, moves no gbtr row and no golden line; the fuzz cases that
+        // see it are exempt (`tests/oracle/object_lead.rs`).
         let lead = 2 - u16::from(self.ds);
         (proj, lead)
     }

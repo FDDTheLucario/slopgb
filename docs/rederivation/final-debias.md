@@ -337,6 +337,27 @@ keeps the bare line's relation to the rise on every line class.
   bare line reads at −3; `the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line`
   now has the hold end a dot after FF41's flip, the bare line's relation
   (`a_window_moves_the_rise_and_the_flip_only_through_the_pipe_end`).
+- Rewritten tests (expectation changed; none removed or renamed): the flip a
+  dot later on object lines, pinned now by FF41's read (`sprite_penalty_table`,
+  mooneye `intr_2_mode0_timing_sprites`) and the identical census:
+  `bg_fetcher_free_runs_during_sprite_stall`,
+  `cgb_first_object_fetch_costs_six_dots`,
+  `dmg_obj_fetch_reads_lcdc1_at_its_trigger_and_aborts_on_a_later_clear`,
+  `sprite_stall_shifts_event_grid`,
+  `x0_sprite_stall_keeps_a_midstall_scx_write_effective`,
+  `prefill_stall_refetch_reads_complete_before_the_walk`,
+  `prefill_sprite_stall_free_runs_fetcher_with_eff_sampling`;
+  `sprite_penalty_table` and `sprite_penalty_clipped_group_pays_in_x_order`
+  through `penalty`, which now measures FF41's first mode-0 read;
+  `the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line` (the hold
+  ends a dot after FF41's flip). Boot: `sgb_div_base_matches_both_checksum_roms`,
+  `lcd_phase_is_inside_the_boot_hwio_window`,
+  `post_boot_div_sgb_header_dependence` (pinned now by
+  `dmg_boot_rom_converges_to_post_boot` on the dumps), and
+  `dmg_boot_rom_converges_to_post_boot` itself (widened from registers, HRAM
+  and WRAM to the whole hand-off). Harness:
+  `the_wx0_grid_signature_needs_a_started_wx0_window_under_a_fine_scroll`
+  (a field added to its tuples, assertions unchanged).
 - New read-only accessor `GameBoy::ppu_object_fetched` (advances nothing),
   with `object_fetched_reports_a_fetch_on_the_current_line_only`.
 
@@ -345,12 +366,14 @@ keeps the bare line's relation to the rise on every line class.
 shapes:
 
 1. On a line that fetched an object, the oracle's IF bit 1 is set a record
-   before this tree's (`Lead::Oracle` in `tests/oracle/window.rs`).
+   before this tree's (`Lead::Oracle` in `tests/oracle/window.rs`: this tree's bit on the very
+   next record; `Lead::OracleLate`, two or three records later, is accepted on
+   window lines only).
    `OBJECT_RISE_EXEMPT` lists every case by ROM, models, the number of
    distinct exempt steps and an FNV-1a hash of their closing T-cycles
    (`instants_hash`), so a case fails when it stops differing, starts, or
    differs at another instant: the 64 `oracle_stat_fuzz` cases (8 seeds on
-   8 models; 27 to 3098 steps a case: the programs dispatch every STAT rise
+   8 models; 27 to 3208 steps a case: the programs dispatch every STAT rise
    and the comparison resyncs at each one the CPU sees) and `oracle_fuzz`
    `io_seed1.gbc` on `dmg` and `mgb` (one step, T-cycle 345068: LY 140,
    STAT `88`).
@@ -380,11 +403,11 @@ own tests: `an_object_line_rise_is_exempt_only_with_the_oracle_first`,
 `the_write_shape_needs_an_ff41_write_before_and_no_later_rise_here`.
 
 Oracle runs on the landed tree: `oracle_stat_fuzz` seeds 2-5 in one run,
-6-7 in one, 0 in one, 1 in two pieces (the CGB-family cases run past ten
-minutes: the first piece passes the DMG family with its exact checks, the
-second resumes at T-cycle 3289416; the union of both pieces' exempt steps
-gives the listed count and hash, and every one of the seed's ten D4
-instants was hit); the other `compare_frames` tests and `oracle_fuzz` in
+6-7 in one, 0 in one, 1 in one (the CGB-family cases run past ten
+minutes; the seed-1 CGB-family entry (3208 steps) was taken from the
+landing gate's full run from power-on, as the exactness checks need: the
+earlier two-piece union had missed the last 110, past the resume run's
+frame 60); the other `compare_frames` tests and `oracle_fuzz` in
 one run; `oracle_sgb_fuzz` (`SLOPGB_SGB_FUZZ=2000`, `obs_trace.sgb`). All
 pass.
 
@@ -480,7 +503,7 @@ restored). "Rows" fail; golden moved in every case that moved rows.
 | `tests/bootrom.rs`, `tests/sgb_bootrom.rs`, `source_size`, `savestate_migration`, the other core test binaries | pass (`bootrom` 81 with the dumps present) |
 | oracle, non-ignored | 92 passed |
 | oracle groups (`oracle_corpus`, `oracle_fuzz`, `oracle_window`, `oracle_stat_irq*`, `oracle_oam_dma*`, `oracle_small_items_corpus`, `oracle_serial_fuzz`, `oracle_oam_bug_fuzz`, `oracle_apu_state_runs_on`, `oracle_apu_fuzz*`, `oracle_irq_halt_stop`, `oracle_irq_fuzz`, `oracle_save_state`) | pass |
-| `oracle_stat_fuzz` | passes: seeds 2-5, 6-7 and 0 in one run each; seed 1 in two pieces (the CGB family resumed at T-cycle 3283020; the union of the pieces' exempt steps equals the listed counts and hashes; all ten D4 instants hit) |
+| `oracle_stat_fuzz` | passes: seeds 2-5, 6-7 and 0 in one run each; seed 1 in one full run from power-on (the CGB-family entry, 3208 steps, is the landing gate's; all ten D4 instants hit) |
 | `oracle_sgb_fuzz` (`SLOPGB_SGB_FUZZ=2000`, `obs_trace.sgb`) | passes |
 | clippy `--workspace --all-targets -D warnings`, `cargo fmt --all --check` | clean |
 | `provenance` | fails on `.claude/settings.local.json` alone, as in the first pass |
@@ -505,7 +528,6 @@ SLOPGB_REQUIRE_ROMS=1 SLOPGB_ORACLE=$HOME/.cache/slopgb-oracle/obs_trace cargo t
 #   ... and: oracle_apu_fuzz oracle_irq_halt_stop oracle_irq_fuzz oracle_save_state
 SLOPGB_STAT_FUZZ=4 SLOPGB_STAT_FUZZ_FIRST=2 ... --exact oracle_stat_fuzz   # also 2 from 6, 1 from 0
 SLOPGB_STAT_FUZZ=1 SLOPGB_STAT_FUZZ_FIRST=1 timeout 585 ... --exact oracle_stat_fuzz --nocapture
-SLOPGB_STAT_FUZZ_FROM=3283020 SLOPGB_STAT_FUZZ=1 SLOPGB_STAT_FUZZ_FIRST=1 ... --nocapture
 SLOPGB_SGB_FUZZ=2000 SLOPGB_ORACLE=$HOME/.cache/slopgb-oracle/obs_trace.sgb ... --exact sgb_hle::oracle_sgb_fuzz
 # boot ROMs
 cargo test --offline -p slopgb-core --test bootrom --test sgb_bootrom

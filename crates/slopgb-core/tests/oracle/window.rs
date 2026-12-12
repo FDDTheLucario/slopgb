@@ -440,8 +440,13 @@ pub(super) type RiseAt = (u64, u8, Lead);
 pub(super) enum Lead {
     /// This tree's, the oracle's on its next record.
     Ours,
-    /// The oracle's, this tree's within the next three records.
+    /// The oracle's, this tree's on the very next record: the one-dot lead
+    /// crosses at most one record boundary (4 dots a record, 2 in double
+    /// speed).
     Oracle,
+    /// The oracle's, this tree's on record i + 2 or i + 3: only a window
+    /// start moves a rise by that much.
+    OracleLate,
     /// The oracle's, on the record right after an FF41 write, and not this
     /// tree's within the next three records: the DMG write glitch (every source enabled for the write's
     /// dot, `Ppu::stat_write`) saw the oracle's mode-0 level up and not this
@@ -467,8 +472,10 @@ pub(super) fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<
         None
     } else if ra[if_] & 0x02 != 0 {
         set_in(theirs.get(i + 1)).then_some(Lead::Ours)
-    } else if (i + 1..=i + 3).any(|k| set_in(ours.get(k))) {
+    } else if set_in(ours.get(i + 1)) {
         Some(Lead::Oracle)
+    } else if (i + 2..=i + 3).any(|k| set_in(ours.get(k))) {
+        Some(Lead::OracleLate)
     } else {
         let write = i
             .checked_sub(1)

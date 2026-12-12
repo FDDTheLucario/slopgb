@@ -17,7 +17,10 @@ use super::*;
 /// however many stretches look at it) and [`instants_hash`] of them. A
 /// compared case that passes over one and is not here fails, and so does a
 /// listed case whose steps moved, so a case that stops differing, starts, or
-/// differs at another instant shows. The STAT fuzz programs dispatch every
+/// differs at another instant shows. Each count and hash comes from a run
+/// from power-on: with `SLOPGB_STAT_FUZZ_FROM` set these checks are skipped,
+/// and such a run anchors its frame count at the resume point, so it
+/// compares a different span. The STAT fuzz programs dispatch every
 /// STAT rise, so each rise a dot later that crosses an M-cycle moves the CPU
 /// and the comparison resyncs there.
 pub(super) const OBJECT_RISE_EXEMPT: &[(&str, &[&str], usize, u64)] = &[
@@ -26,7 +29,7 @@ pub(super) const OBJECT_RISE_EXEMPT: &[(&str, &[&str], usize, u64)] = &[
     ("stat_seed0.gbc", DMG_FAMILY, 1192, 0x3576_9C07_7C6E_72C6),
     ("stat_seed0.gbc", CGB_FAMILY, 1249, 0x18D6_76A6_2761_2777),
     ("stat_seed1.gbc", DMG_FAMILY, 1141, 0x894C_435C_0503_B55A),
-    ("stat_seed1.gbc", CGB_FAMILY, 3098, 0xB258_C97D_F71E_9314),
+    ("stat_seed1.gbc", CGB_FAMILY, 3208, 0xA47E_4BEB_E11F_EC7A),
     ("stat_seed2.gbc", DMG_FAMILY, 27, 0x695E_4A00_9719_A849),
     ("stat_seed2.gbc", CGB_FAMILY, 70, 0xD037_1B5B_006E_6BF2),
     ("stat_seed3.gbc", DMG_FAMILY, 35, 0x39E9_98E5_85AA_139A),
@@ -102,6 +105,7 @@ pub(super) fn rise_kinds(
                 && match lead {
                     Lead::Ours => false,
                     Lead::Oracle => true,
+                    Lead::OracleLate => false,
                     Lead::OracleWrite => dmg,
                 };
             match (w.1 == ly, w.2 && lead != Lead::OracleWrite, object) {
@@ -131,12 +135,17 @@ fn an_object_line_rise_is_exempt_only_with_the_oracle_first() {
     );
     assert_eq!(kinds("dmg", &[(20, 6, Ours)]), Some(vec![(20, false)]));
     assert_eq!(kinds("dmg", &[(20, 6, Oracle)]), Some(vec![(20, false)]));
+    assert_eq!(
+        kinds("dmg", &[(20, 6, OracleLate)]),
+        Some(vec![(20, false)])
+    );
     // This tree first on an object line, the write shape on a CGB or on a
     // window line without an object, a line without either, a step that ends
     // on another line, a step not in the run.
     assert_eq!(kinds("dmg", &[(10, 5, Ours)]), None);
     assert_eq!(kinds("cgb", &[(10, 5, OracleWrite)]), None);
     assert_eq!(kinds("dmg", &[(20, 6, OracleWrite)]), None);
+    assert_eq!(kinds("dmg", &[(10, 5, OracleLate)]), None);
     assert_eq!(kinds("dmg", &[(30, 7, Oracle)]), None);
     assert_eq!(kinds("dmg", &[(10, 4, Oracle)]), None);
     assert_eq!(kinds("dmg", &[(11, 5, Oracle)]), None);
