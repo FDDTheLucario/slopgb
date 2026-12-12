@@ -69,11 +69,14 @@ impl Apu {
 
     /// STOP's DIV reset after a switch out of double speed (`stop_div_clear`,
     /// `stop_div_clear_late`): the sampler takes the cleared bit without an
-    /// event (a leave with the divider's bits 13 and 12 at any of their four
-    /// values adds no event: gambatte `speedchange_ch2_nr52_ds_1{a,b}`
-    /// [cgb04c] pin one of the four, the others are oracle only; the event
-    /// `_ds_2{a,b}` need is bit 12's fall in the operand read, see
-    /// [`Self::tick`]).
+    /// event. An event there fails gambatte `speedchange_ch2_nr52_ds_1a`,
+    /// `speedchange2_ch2_nr52_1a` and `speedchange4_ch2_nr52_1a` [cgb04c]
+    /// where the sampler last saw the bit high, and, where it saw it low,
+    /// age `speed-switch/spsw-ch2-lc-delay-cgbBCE` [Cgb, CgbE] and gambatte
+    /// `speedchange{2,3,4,5}_ch2_nr52_2a`, `speedchange{3,5}_ch2_nr52_1a`,
+    /// `speedchange{,2}_ch2_nr52_ds_2a` and `speedchange2_ch2_nr52_ds_1a`
+    /// [cgb04c]. The event `_ds_2{a,b}` need is bit 12's fall in the operand
+    /// read, see [`Self::tick`].
     pub fn div_write_switching(&mut self) {
         let u = &mut self.units;
         u.seq.seen_high = false;

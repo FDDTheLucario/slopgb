@@ -16,11 +16,12 @@ clone's single commit `5565be1`). Inventory: [debias-inventory.md](debias-invent
 
 ## Result
 
-- 60 mutations measured against the gbtr census (the APU had none before),
-  covering 44 inventory rows.
+- 63 mutations and two probes measured (numbered 1-75; the tables list every
+  one kept) against the gbtr census (the APU had none before), covering 34
+  inventory rows and the CGB single-speed WY total.
 - Behaviour changed in one place, on die evidence: a sweep tick inside the
   restart's own calculation (APU-28). Two staging arms that no input can
-  reach with an effect were deleted (PIPE-19).
+  reach with an effect were deleted (PIPE-18, PIPE-19).
 - Census identical to the baseline, golden untouched, no oracle exemption
   added, no save-state change.
 - One more rule is decided by the die against the oracle and is **not**
@@ -152,7 +153,7 @@ pipeline view.
 | APU-23 | divider reload after an NR43 write in a counting cycle | SameSuite `channel_4_freq_change` | its table (E) | 10: 1 row | pinned, already cited |
 | APU-28 | a sweep tick inside the restart's calculation | SameSuite `channel_1_sweep_restart{,_2}.asm`: no tick there | DMG-CPU B sheets 12 and 13, read in this session: the adder latches load only on `ADAD` (from `BYTE`, the shift counter's end, reset by the tick `BEXA`), the restart clears them (`KYLY`), and `BEXA` clocks the adder's sum into the frequency register (`CH1_FREQ_UPD`) | 11: nothing moves | **changed**: see [Behaviour changes](#behaviour-changes) |
 | APU-29 | step 0 stalls a calculation; the resume | `channel_1_sweep_restart.asm` rounds 3, 7 | die `NO_SWEEP` gate | 12: 1 row | the stall is pinned (cited); the resume's shift count stays oracle only |
-| APU-37 | the sampler across a speed switch | gambatte `speedchange/*ch2_nr52*` (NR52 after a length count) | the rows (`cgb04c`) | 23: 3 rows | **re-sourced** (`apu/clock.rs`, both comments) |
+| APU-37 | the sampler across a speed switch | gambatte `speedchange/*ch2_nr52*` (NR52 after a length count) | the rows (`cgb04c`) | 23: 3 rows | **re-sourced** (`apu/clock.rs`, both comments); the leave's no-event rule (`Apu::div_write_switching`): 3 rows with the sampler's last view high, 14 in all (measured in the final-pass audit) |
 | APU-44 | NR52 power-on clears the wave sample buffer | SameSuite `channel_3_*` | the tables (E) | 22: 16 rows | **re-sourced** (`apu/io.rs`); "the position survives" stays oracle only |
 | PIPE-6 | CGB write totals | gambatte `scx_during_m3`, `scy`, `m2int_m3stat/scx`; age `m3-bg-bgp`; mealybug `m3_*` | the rows | 30-35: two-sided | **re-sourced** (`Ppu::cgb_pipeline_write_debt`): the comment's golden count is replaced by the rows; the lower side of the SCY/SCX and double-speed totals rests on picture rows |
 | PIPE-18 | LCD-off arm of the double-speed SCX stage | none | none | 58: nothing; algebra: the CGB debt subtracts the stage again | **deleted** with PIPE-19's arm |

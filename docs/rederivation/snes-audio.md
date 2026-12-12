@@ -835,6 +835,22 @@ that failed on the oracle's rule, then the change: SNES-3
 `adsr_continues_the_phase_reached_in_gain` (`src/dsp/dsp_tests.rs`,
 `src/dsp/voice_tests.rs`).
 
+Rewritten, with their assertions inverted to the documents (old name, then
+the test that covers it now): main_sum_is_not_clamped_before_main_volume →
+`main_sum_clamps_after_each_voice`; echo_store_keeps_bit_0 →
+`echo_store_clears_bit_0`; end_without_loop_sets_endx_and_stops_the_voice →
+`end_without_loop_releases_and_keeps_decoding`;
+soft_reset_acts_per_write_and_mutes_while_set →
+`soft_reset_acts_per_write_and_does_not_mute`;
+gain_modes_step_on_their_rate_and_never_move_the_phase →
+`gain_modes_step_on_their_rate_and_move_the_phase`;
+adsr_continues_the_phase_kept_through_gain →
+`adsr_continues_the_phase_reached_in_gain`. `key_on_timeline` and
+`key_on_writes_accumulate` changed their expectations (SNES-3).
+`recorded_oracle_traces_reproduce`, `state_fixtures_load_and_write_back` and
+the plugin's `old_save_state_blobs_load_and_run_on` now accept exactly the
+differences `rules.rs` and `RULE_CHANGED` list.
+
 **The differential's streams** (`tests/dsp_oracle/restrict.rs`).
 `dsp_fuzz_matches_oracle` now runs `restricted(seed)`: the seed's
 `fuzz::stream`, run on the in-tree `SDsp`, with the save-state block read
@@ -860,8 +876,11 @@ DSP returned.
 SNES-3 and the echo rules are broad by nature: a direct GAIN or a fast
 attack keys nearly every voice in the fuzz, and once the echo buffer holds
 data almost every FIR sum rounds differently and almost every store has a
-random bit 0. Everything else in those streams is still compared sample by
-sample.
+random bit 0. Measured over seeds 0-299, the restricted streams keep 63% of
+the KON bits, 69% of the samples with output and 0.2% of the samples that
+store a sounding EON voice in echo RAM (469 of 207 848). The echo store and
+the FIR on voice data are checked by the unit tests alone; everything else is
+still compared sample by sample.
 
 **Checks that the restrictions are needed.** `restrictions_are_needed`
 (ignored, oracle): for each restriction, the first seed it changes,
