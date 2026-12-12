@@ -219,9 +219,15 @@ impl Interconnect {
             ext_bus: 0xFF,
             ext_bus_at: 0,
             intf: 0,
+            // No boot ROM writes IE (the eight dumps, run from power-on,
+            // `tests/bootrom.rs`); Pan Docs gives $00 at $0100 on every model.
             ie: 0,
             irq: IrqHaltStop::default(),
-            dma_reg: 0,
+            // No boot ROM writes FF46 (the eight dumps run from power-on,
+            // `tests/bootrom.rs`), so it holds at $0100 what it held at power-on:
+            // Pan Docs (Power Up Sequence, hardware registers) records $FF on
+            // the DMG family and $00 on CGB and AGB.
+            dma_reg: if model.is_cgb() { 0x00 } else { 0xFF },
             oam_dma: OamDma::default(),
             cpu_halted: false,
             vram_dma: VramDma::default(),
@@ -267,10 +273,7 @@ impl Interconnect {
 ///
 /// A one bit takes 2+2+3 = 7 M-cycles to reach the pulse; a zero bit
 /// takes 2+2+2+2 = 8 — exactly one M-cycle (4 DIV T-cycles) more. The
-/// per-packet reset and stop pulses are unconditional and sit in the DIV
-/// base value instead. Verified against acceptance/boot_div-S and
-/// boot_div2-S, which differ only in the global checksum bytes
-/// (`model::tests::sgb_div_base_matches_both_checksum_roms`).
+/// per-packet reset and stop pulses are unconditional.
 fn sgb_header_zero_bits(cart: &Cartridge) -> u32 {
     let mut zeros = 0;
     for packet in 0..6u16 {
@@ -285,6 +288,20 @@ fn sgb_header_zero_bits(cart: &Cartridge) -> u32 {
         zeros += cmd.count_zeros() + sum.count_zeros();
     }
     zeros
+}
+
+/// The SGB boot ROM's hand-off phase for this header, in M-cycles (0-7).
+/// After each packet the boot ROM calls `$00C2`, which four times polls LY
+/// until it reads `$90` (`ldh a,($44)` 3 M-cycles, `cp $90` 2, `jr nz` 3:
+/// an 8-M-cycle round) and then runs a 256-pass delay. Each poll realigns
+/// the CPU to the LCD, so of the send time ([`sgb_header_zero_bits`]) only
+/// its place in that round reaches the hand-off: the zero-bit count mod 8.
+/// The offset is the dumped SGB and SGB2 boot ROMs' own, run from power-on
+/// (`tests/bootrom.rs`): phase 0 is the earliest hand-off, and mooneye
+/// `boot_div-S` (443 zero bits, phase 7) and `boot_div2-S` (439, phase 3)
+/// read DIV at it.
+fn sgb_send_phase(cart: &Cartridge) -> u32 {
+    (sgb_header_zero_bits(cart) + 4) % 8
 }
 
 #[cfg(test)]

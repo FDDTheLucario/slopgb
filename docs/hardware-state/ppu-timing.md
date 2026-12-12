@@ -86,7 +86,9 @@ CGB-family models it is built in `Model::cgb_lcd_phase_dots` from
 
 | Model, cart | Position | Pinned by |
 |---|---|---|
-| DMG / MGB / SGB | exactly **70164 dots** (60 before line-0 start) | gbmicrotest `poweron_stat`/`ly`/`oam`/`vram` tables, inside mooneye's `boot_hwio` window |
+| DMG / MGB | exactly **70164 dots** (60 before line-0 start) | gbmicrotest `poweron_stat`/`ly`/`oam`/`vram` tables, inside mooneye's `boot_hwio` window; the dumped boot ROMs run from power-on (`tests/bootrom.rs`) |
+| DMG0 | line 145 dot 92 (66212) | the dumped DMG0 boot ROM, inside the `boot_hwio-dmg0` window ([final-debias](../rederivation/final-debias.md#boot-4-5-6-7-9-the-hand-off-against-the-dumped-boot-roms)) |
+| SGB / SGB2 | line 153 dot 136 + 4 × the header's send phase (`SGB_HANDOFF_DOT`, `sgb_send_phase`) | the dumped SGB boot ROMs over 600 headers; `boot_hwio-S` masks LY/STAT |
 | CGB, CGB-flagged cart | line 144 dot 164 | the `display_startstate` cgb04c rows pin it |
 | AGB, CGB-flagged cart | line 144 dot 168 | same as CGB |
 | CGB, DMG cart (any but a Nintendo licensee) | line 148 dot 352 | the boot ROM (below); mooneye `ppu/stat_irq_blocking` [Cgb] |
@@ -330,9 +332,9 @@ found while implementing").
 | double speed | −1 | −2 |
 | window-stalled lines (a window started) | −1 (double speed −0) | −2: `260 + SCX%8` on a WX ≤ 165 line (`window/m2int_wxA5_m0irq_{1,2}`; `rederivation/stat-irq.md`, task 5) |
 | DMG window-aborted lines | −0 | −2 (no row reads it) |
-| sprite-laden lines, either model | −3 (double speed −2) | −3 |
+| sprite-laden lines, either model | −2 (double speed −1) | −2, as on a bare line ([`rederivation/final-debias.md`](../rederivation/final-debias.md), PIPE-10: DMG-CPU B sheet 21 has one source, `WODU`, with no input that remembers an object fetch) |
 
-- Sprite-line flips stay on their **mooneye-frozen dots** while the pop grid sits one dot later (mealybug `m3_bgp_change_sprites`/`m3_obp0_change` pin the pixels).
+- FF41 reads mode 0 three dots before the pipe end on every line (`Ppu::m3_over`), which is where mooneye `intr_2_mode0_timing_sprites` reads it; the pop grid sits one dot later (mealybug `m3_bgp_change_sprites`/`m3_obp0_change` pin the pixels).
 
 ### OBJ fetch cost
 

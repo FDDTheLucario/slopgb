@@ -237,8 +237,9 @@ impl GameBoy {
         if bus.cgb_mode() {
             // CGB-flagged cart: the CGB/AGB boot ROM hands off DE=$FF56
             // HL=$000D instead of the DMG-cart values in the per-model
-            // table (Pan Docs "CPU registers", Power-Up Sequence). A/F/B/C
-            // are cart-independent. Pure register-file override with no
+            // table (Pan Docs "CPU registers", Power-Up Sequence; the three
+            // dumps agree on every model, `cgb_boot_rom_hands_off_like_the_direct_install`).
+            // A/F/B/C are cart-independent. Pure register-file override with no
             // timing side effects; it only needs to land before the first
             // `step`.
             cpu.regs_mut().set_de(0xFF56);

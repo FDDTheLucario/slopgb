@@ -12,6 +12,8 @@ Paths are under `crates/slopgb-core/src/ppu/`. Lands with or after
 
 The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass (f9750bd1, from `rederive-debias/ppu-window`) is landed on `rederive` as 524f0bf5 (2026-12-11, B4), on top of the STAT de-bias: D2 stands there (the D2 paragraph below); the golden moves three `[Cgb]` lines, `ppu_win_vs_wx` and `m3_lcdc_win_en_change_multiple_wx` (D6) and `ppu_wx_early` (D3), `win_without_bg` having moved to the same hash with the STAT engine's task 5; D2's `oracle_window` cases are the window-line rise's, now an exact list (`RISE_EXEMPT`, B5: 83 cases, each with its count of rise steps; see "Oracle exemptions on the STAT engine (B4.3)") (`window_rise`), so the D6 cases alone are exempt (`WINDOW_D6_EXEMPT`), and `WINDOW_D6_EXEMPT`, `FUZZ_DECISION_EXEMPT` (D4) and the D4 instants of `STAT_FUZZ_WINDOW_EXEMPT` each carry a signature check ("Oracle exemptions on the STAT engine" below). The module audit's comment and citation follow-ups are open.
 
+Second final pass (2026-12-12, [final-debias.md](final-debias.md#inventory-rows-measured-in-this-pass)): WIN-12 (CGB), WIN-13, WIN-19, WIN-20, WIN-21 measured by mutation and their comments re-sourced to the rows; WIN-5 and the DMG arm of WIN-12 marked oracle only. Comments only; the window lines that also fetch an object now rise on the oracle's dot (PIPE-10), so `RISE_EXEMPT` lost 20 STAT-fuzz cases.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

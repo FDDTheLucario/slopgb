@@ -15,6 +15,8 @@ The clean-room module is merged on `rederive`; census identical, golden changed 
 
 Final pass (2026-12-11, [final-debias.md](final-debias.md)): the dispatch guard on the service is measured (no row moves) and marked oracle only in the code; no behaviour change.
 
+Second final pass (2026-12-12, [final-debias.md](final-debias.md#inventory-rows-measured-in-this-pass)): the source wrap (VDMA-18) is pinned by `dma/dma_src_wrap` [cgb04c]; comment added. No behaviour change.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

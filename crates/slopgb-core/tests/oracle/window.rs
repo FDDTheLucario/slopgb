@@ -220,7 +220,9 @@ pub(super) fn fuzz_decision_exempt(rom: &Path, model: &str) -> bool {
 /// here fails, and so does a listed case whose count moved, so a case that
 /// stops differing (or starts) shows. `STAT-6` and `D2` of the plans own the
 /// rows; the fuzz programs differ from the oracle's CPU path after a rise the
-/// dispatch sees, which is the same mechanism.
+/// dispatch sees, which is the same mechanism. A window line that also
+/// fetched an object rises on the oracle's dot (the oracle's object lead
+/// cancels its window lag there: `object_lead.rs`), so it is not counted.
 pub(super) const RISE_EXEMPT: &[(&str, &str, usize)] = &[
     ("enable_wxA6_2x_spxA7_ds_1_cgb04c_out2.gbc", "agb", 1),
     ("enable_wxA6_2x_spxA7_ds_1_cgb04c_out2.gbc", "cgb", 1),
@@ -249,62 +251,42 @@ pub(super) const RISE_EXEMPT: &[(&str, &str, usize)] = &[
     ("win_without_bg.gb", "mgb", 2),
     ("win_without_bg.gb", "sgb", 2),
     ("win_without_bg.gb", "sgb2", 2),
-    ("stat_seed0.gbc", "agb", 3),
-    ("stat_seed0.gbc", "cgb", 3),
-    ("stat_seed0.gbc", "cgbe", 3),
-    ("stat_seed1.gbc", "agb", 30),
-    ("stat_seed1.gbc", "cgb", 30),
-    ("stat_seed1.gbc", "cgbe", 30),
-    ("stat_seed1.gbc", "dmg", 22),
-    ("stat_seed1.gbc", "dmg0", 22),
-    ("stat_seed1.gbc", "mgb", 22),
-    ("stat_seed1.gbc", "sgb", 22),
-    ("stat_seed1.gbc", "sgb2", 22),
-    ("stat_seed2.gbc", "agb", 23),
-    ("stat_seed2.gbc", "cgb", 23),
-    ("stat_seed2.gbc", "cgbe", 23),
+    ("stat_seed1.gbc", "agb", 5),
+    ("stat_seed1.gbc", "cgb", 5),
+    ("stat_seed1.gbc", "cgbe", 5),
+    ("stat_seed1.gbc", "dmg", 13),
+    ("stat_seed1.gbc", "dmg0", 13),
+    ("stat_seed1.gbc", "mgb", 13),
+    ("stat_seed1.gbc", "sgb", 13),
+    ("stat_seed1.gbc", "sgb2", 13),
+    ("stat_seed2.gbc", "agb", 16),
+    ("stat_seed2.gbc", "cgb", 16),
+    ("stat_seed2.gbc", "cgbe", 16),
     ("stat_seed2.gbc", "dmg", 50),
     ("stat_seed2.gbc", "dmg0", 50),
     ("stat_seed2.gbc", "mgb", 50),
     ("stat_seed2.gbc", "sgb", 50),
     ("stat_seed2.gbc", "sgb2", 50),
-    ("stat_seed3.gbc", "agb", 2),
-    ("stat_seed3.gbc", "cgb", 2),
-    ("stat_seed3.gbc", "cgbe", 2),
     ("stat_seed3.gbc", "dmg", 26),
     ("stat_seed3.gbc", "dmg0", 26),
     ("stat_seed3.gbc", "mgb", 26),
     ("stat_seed3.gbc", "sgb", 26),
     ("stat_seed3.gbc", "sgb2", 26),
-    ("stat_seed4.gbc", "agb", 1),
-    ("stat_seed4.gbc", "cgb", 1),
-    ("stat_seed4.gbc", "cgbe", 1),
     ("stat_seed4.gbc", "dmg", 1),
     ("stat_seed4.gbc", "dmg0", 1),
     ("stat_seed4.gbc", "mgb", 1),
     ("stat_seed4.gbc", "sgb", 1),
     ("stat_seed4.gbc", "sgb2", 1),
-    ("stat_seed5.gbc", "agb", 4395),
-    ("stat_seed5.gbc", "cgb", 4395),
-    ("stat_seed5.gbc", "cgbe", 4395),
-    ("stat_seed5.gbc", "dmg", 1779),
-    ("stat_seed5.gbc", "dmg0", 1779),
-    ("stat_seed5.gbc", "mgb", 1779),
-    ("stat_seed5.gbc", "sgb", 1779),
-    ("stat_seed5.gbc", "sgb2", 1779),
-    ("stat_seed6.gbc", "agb", 3),
-    ("stat_seed6.gbc", "cgb", 3),
-    ("stat_seed6.gbc", "cgbe", 3),
-    ("stat_seed6.gbc", "dmg", 2),
-    ("stat_seed6.gbc", "dmg0", 2),
-    ("stat_seed6.gbc", "mgb", 2),
-    ("stat_seed6.gbc", "sgb", 2),
-    ("stat_seed6.gbc", "sgb2", 2),
-    ("stat_seed7.gbc", "dmg", 2),
-    ("stat_seed7.gbc", "dmg0", 2),
-    ("stat_seed7.gbc", "mgb", 2),
-    ("stat_seed7.gbc", "sgb", 2),
-    ("stat_seed7.gbc", "sgb2", 2),
+    ("stat_seed5.gbc", "dmg", 19),
+    ("stat_seed5.gbc", "dmg0", 19),
+    ("stat_seed5.gbc", "mgb", 19),
+    ("stat_seed5.gbc", "sgb", 19),
+    ("stat_seed5.gbc", "sgb2", 19),
+    ("stat_seed6.gbc", "dmg", 1),
+    ("stat_seed6.gbc", "dmg0", 1),
+    ("stat_seed6.gbc", "mgb", 1),
+    ("stat_seed6.gbc", "sgb", 1),
+    ("stat_seed6.gbc", "sgb2", 1),
 ];
 
 /// Fails unless the exempt rise steps `rises` of one compared case are
@@ -362,12 +344,15 @@ pub(super) enum Rise {
 /// oracle and clear here, set here within the next three records (six dots
 /// at two dots a record in double speed); FF41 has the mode-0 source enabled
 /// (bit 3); LY is a visible line; an FF0F read in it differs only in that
-/// bit; and the window started on that line ([`window_lines`] checks the
-/// `(cycles, LY)` of each exempt record's step, returned here).
+/// bit; and the window started on that line, or (oracle first only) an
+/// object was fetched on it, the mode-0 lead of `object_lead.rs`
+/// ([`rise_kinds`] checks each exempt record's step, returned here). That
+/// lead also gives the record right after a DMG FF41 write a shape of its
+/// own ([`Lead::OracleWrite`]).
 ///
 /// Lines are grouped by step, each step's M-cycles before its CPU state (the
 /// dump prints the state first).
-pub(super) fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64, u8)>) {
+pub(super) fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<RiseAt>) {
     let (a, b) = (steps_of(ours), steps_of(theirs));
     let ours_m: Vec<&str> = a.iter().flat_map(|s| s.1.iter().copied()).collect();
     let oracle_m: Vec<&str> = b.iter().flat_map(|s| s.1.iter().copied()).collect();
@@ -380,7 +365,7 @@ pub(super) fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64
                 continue;
             }
             match exempt_record(&ours_m, &oracle_m, m_index - 1) {
-                Some(ly) => lines.push((step_cycles(sa.0), ly)),
+                Some((ly, lead)) => lines.push((step_cycles(sa.0), ly, lead)),
                 None => return (rise_after(&lines), lines),
             }
         }
@@ -401,7 +386,7 @@ pub(super) fn window_rise(ours: &[String], theirs: &[String]) -> (Rise, Vec<(u64
 
 /// A non-exempt difference: a consequence of an earlier exempt record, or
 /// none came before it.
-pub(super) fn rise_after(lines: &[(u64, u8)]) -> Rise {
+pub(super) fn rise_after(lines: &[RiseAt]) -> Rise {
     if lines.is_empty() {
         Rise::Other
     } else {
@@ -446,8 +431,27 @@ pub(super) fn step_cycles(s: &str) -> u64 {
     u64::from_le_bytes(std::array::from_fn(|k| byte(17 + k)))
 }
 
-/// The LY of record `i` when it is exempt (see [`window_rise`]), or `None`.
-pub(super) fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<u8> {
+/// An exempt record's step: its closing T-cycle, the record's LY, and which
+/// side's IF bit 1 is set ([`Lead`]).
+pub(super) type RiseAt = (u64, u8, Lead);
+
+/// Which side of an exempt record has IF bit 1 set.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Lead {
+    /// This tree's, the oracle's on its next record.
+    Ours,
+    /// The oracle's, this tree's within the next three records.
+    Oracle,
+    /// The oracle's, on the record right after an FF41 write, and not this
+    /// tree's within the next three records: the DMG write glitch (every source enabled for the write's
+    /// dot, `Ppu::stat_write`) saw the oracle's mode-0 level up and not this
+    /// tree's, the FF41 mode read already 0 on both. Any FF41 value.
+    OracleWrite,
+}
+
+/// The LY of record `i` when it is exempt (see [`window_rise`]), and which
+/// side's bit is set; or `None`.
+pub(super) fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<(u8, Lead)> {
     // MCYCLE_READS: DIV, TIMA, IF, STAT, LY, ...
     let (if_, stat, ly) = (2, 3, 4);
     let (ra, aa, va) = parse_record(ours[i])?;
@@ -459,14 +463,22 @@ pub(super) fn exempt_record(ours: &[&str], theirs: &[&str], i: usize) -> Option<
     let others_agree = (0..ra.len()).all(|k| k == if_ || ra[k] == rb[k]);
     let ff0f_read = aa == "r FF0F";
     let access_agrees = aa == ab && (va == vb || (ff0f_read && va ^ vb == 0x02));
-    let rise = ra[if_] ^ rb[if_] == 0x02
-        && if ra[if_] & 0x02 != 0 {
-            set_in(theirs.get(i + 1))
-        } else {
-            (i + 1..=i + 3).any(|k| set_in(ours.get(k)))
-        };
-    (others_agree && access_agrees && rise && ra[stat] & 0x08 != 0 && ra[ly] <= 143)
-        .then_some(ra[ly])
+    let lead = if ra[if_] ^ rb[if_] != 0x02 {
+        None
+    } else if ra[if_] & 0x02 != 0 {
+        set_in(theirs.get(i + 1)).then_some(Lead::Ours)
+    } else if (i + 1..=i + 3).any(|k| set_in(ours.get(k))) {
+        Some(Lead::Oracle)
+    } else {
+        let write = i
+            .checked_sub(1)
+            .and_then(|k| parse_record(ours[k]))
+            .is_some_and(|r| r.1 == "w FF41");
+        write.then_some(Lead::OracleWrite)
+    };
+    let enabled = ra[stat] & 0x08 != 0 || lead == Some(Lead::OracleWrite);
+    let lead = lead.filter(|_| others_agree && access_agrees && enabled && ra[ly] <= 143)?;
+    Some((ra[ly], lead))
 }
 
 /// An `M` line's register reads ([`trace::MCYCLE_READS`]), its access (`r
@@ -482,20 +494,10 @@ pub(super) fn parse_record(l: &str) -> Option<(Vec<u8>, String, u8)> {
     Some((reads, access, value))
 }
 
-/// Whether, at the end of each step `(cycles, LY)`, the PPU is still on that
-/// line and a window started on it (`GameBoy::ppu_window_started`): one run
-/// of `rom` on `model` in process, from `state` if given.
-pub(super) fn window_lines(windows: &[Window], at: &[(u64, u8)]) -> bool {
-    at.iter().all(|&(cycles, ly)| {
-        windows
-            .binary_search_by_key(&cycles, |w| w.0)
-            .is_ok_and(|i| windows[i].1 == ly && windows[i].2)
-    })
-}
-
 /// After a step: its closing T-cycle, LY, whether a window started on that
-/// line (`GameBoy::ppu_window_started`), and FF4B (WX) and FF43 (SCX).
-pub(super) type Window = (u64, u8, bool, u8, u8);
+/// line (`GameBoy::ppu_window_started`), FF4B (WX) and FF43 (SCX), and
+/// whether an object was fetched on that line (`GameBoy::ppu_object_fetched`).
+pub(super) type Window = (u64, u8, bool, u8, u8, bool);
 
 /// [`local_trace`]'s lines with each step's [`Window`].
 pub(super) fn local_windows(
@@ -513,6 +515,7 @@ pub(super) fn local_windows(
             gb.ppu_window_started(),
             gb.debug_read(0xFF4B),
             gb.debug_read(0xFF43),
+            gb.ppu_object_fetched(),
         ));
     })
     .lines;

@@ -13,6 +13,8 @@ unchanged ([Clean-room record](#clean-room-record)).
 
 Paths are under `crates/slopgb-core/`.
 
+
+Second de-bias pass (2026-12-12, [final-debias.md](final-debias.md#boot-4-5-6-7-9-the-hand-off-against-the-dumped-boot-roms)): with the dumps in `bootroms/`, `tests/bootrom.rs` compares the DMG family's whole hand-off. The DMG0 LCD position, the SGB / SGB2 position and DIV (the send phase mod 8 M-cycles) and the DMG / MGB flags now follow the dumps; FF46 powers on at `$FF` on the DMG family. Census identical, golden untouched; the moved hand-offs are exempt in `tests/oracle/boot_handoff.rs`.
 ## What comes from gambatte's repository
 
 | Item | Where | Origin | What is in our tree |
@@ -468,15 +470,15 @@ boundary.
 | AGB CGB-cart hand-off 4 dots after CPU CGB C | the `display_startstate` `stat*` ROMs on an AGB: predicted 84 for every `_1` ROM (samples at `p` 258 / 262), where CPU CGB C reads 87 |
 | CPU CGB C DMG-cart hand-off 4 dots before the AGS (settled by wilbertpol `stat_irq_blocking` [Cgb], de-bias item 2) | gbmicrotest `002-vram_locked` built with DELAY 588 on a CPU CGB C: predicted 84 (line 0 `p` 2, CPU CGB C's dot of mode 0) where the AGS reads 86; 86 there would put the `inc b` before the last LCD wait and the CGB value at 362 |
 | CPU CGB E equal to CPU CGB C | the `display_startstate` `stat*` ROMs on a CPU CGB E |
-| SGB, SGB2 position | the `poweron_stat_005/006/007` ladder on an SGB |
-| SGB, SGB2 counter as a function of the header | the official SGB boot ROM run as a black box over the headers of `sgb-header-probe.tsv` (`examples/probe_handoff.rs` on `sgb`); or `boot_div-S`-style ladders on an SGB built with three or four of them (`$140 = $FF`; `$140-$141 = $FF $FF`; `$104 = $01`) |
-| DMG0 position inside `(90, 260]` | a `poweron_stat`-style ladder on a DMG0 |
-| CGB-cart CPU registers (D `$FF`, E `$56`, L `$0D`; B `$01` on AGB) | a `boot_regs`-style ROM with the CGB flag set, on a CPU CGB C, E and an AGB |
-| CGB-cart I/O page on CPU CGB E and AGB (RP `$2E` on E) | `fexx_ffxx_dumper` on a CPU CGB E and an AGB |
-| DMG0 DMA, OBP0, OBP1 `$FF` | `boot_hwio-dmg0` with the wilbertpol masks (DMA, OBP0, OBP1 checked) on a DMG0 |
-| IE `$00` with a DMG cart on the colour models (bit 0 settled, de-bias item 10) | a `boot_hwio-C` build with the IE read the DMG variants have, on a CGB |
+| SGB, SGB2 position | the `poweron_stat_005/006/007` ladder on an SGB **Settled 2026-12-12** by the dumped SGB boot ROMs run from power-on: line 153 dot 136 plus the send phase ([final-debias](final-debias.md#boot-4-5-6-7-9-the-hand-off-against-the-dumped-boot-roms)). |
+| SGB, SGB2 counter as a function of the header | the official SGB boot ROM run as a black box over the headers of `sgb-header-probe.tsv` (`examples/probe_handoff.rs` on `sgb`); or `boot_div-S`-style ladders on an SGB built with three or four of them (`$140 = $FF`; `$140-$141 = $FF $FF`; `$104 = $01`) **Settled 2026-12-12**: the dumps over 600 random headers; only the send time mod 8 M-cycles reaches the hand-off (`sgb_send_phase`). |
+| DMG0 position inside `(90, 260]` | a `poweron_stat`-style ladder on a DMG0 **Settled 2026-12-12**: the DMG0 dump hands off at line 145 dot 92. |
+| CGB-cart CPU registers (D `$FF`, E `$56`, L `$0D`; B `$01` on AGB) | a `boot_regs`-style ROM with the CGB flag set, on a CPU CGB C, E and an AGB **Settled 2026-12-12**: the three colour dumps hand these off (`cgb_boot_rom_hands_off_like_the_direct_install`). |
+| CGB-cart I/O page on CPU CGB E and AGB (RP `$2E` on E) | `fexx_ffxx_dumper` on a CPU CGB E and an AGB The registers the dumps write are settled by them (2026-12-12); the rest are power-on values no dump touches. |
+| DMG0 DMA, OBP0, OBP1 `$FF` | `boot_hwio-dmg0` with the wilbertpol masks (DMA, OBP0, OBP1 checked) on a DMG0 2026-12-12: no dump writes them; DMA follows Pan Docs' `$FF`, OBP0/OBP1 stay a choice (Pan Docs: uninitialised). |
+| IE `$00` with a DMG cart on the colour models (bit 0 settled, de-bias item 10) | a `boot_hwio-C` build with the IE read the DMG variants have, on a CGB 2026-12-12: no dump writes IE; Pan Docs gives `$00`. |
 | DMG and SGB wave RAM bytes | per-unit power-on contents: more `fexx_ffxx_dumper` runs (DMG units, an SGB) could pin a statistic, never the bytes |
-| Nintendo-licensee DMG carts (DIV and PPU per header) | the official CGB boot ROM run as a black box over the same headers (`examples/probe_handoff.rs`), or hardware reads of a few sums |
+| Nintendo-licensee DMG carts (DIV and PPU per header) | the official CGB boot ROM run as a black box over the same headers (`examples/probe_handoff.rs`), or hardware reads of a few sums **Settled 2026-12-12**: `tests/bootrom.rs` runs the official colour dumps over every palette path. |
 | DIV of the `$00`-licensee DMG cart on CPU CGB C (step 33; the licensee cost settled through the CGB-flagged rows, de-bias item 13) | a `boot_div`-style ladder with old licensee `$00` on a CPU CGB C |
 | AGB WRAM and OBJ palette densities | option 2: `wram_dumper` on an AGB, `cgb_objp_dumper` on a CPU CGB C |
 | DMG0 ® tile in VRAM (now left clear per Pan Docs, de-bias item 16) | a `vram_dumper` run on a DMG0 |

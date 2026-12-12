@@ -52,17 +52,17 @@ fn dmg_obj_fetch_reads_lcdc1_at_its_trigger_and_aborts_on_a_later_clear() {
         finish_line(&mut p)
     }
     // Enable: the new value must reach the fetcher by the trigger dot.
-    assert_eq!(flip(0x91, 106, 0x93), 264, "set by dot 113: full stall");
+    assert_eq!(flip(0x91, 106, 0x93), 265, "set by dot 113: full stall");
     assert_eq!(flip(0x91, 107, 0x93), 254, "set on dot 114: no fetch");
     // Disable: the fetch starts, then aborts on the clear's dot, which is
-    // 113 + the dots paid. The aborted sprite still counts as fetched for the
-    // DMG flip lead (3), so each paid dot moves the flip one dot from 253.
-    assert_eq!(flip(0x93, 108, 0x91), 254, "aborted after 1 dot");
-    assert_eq!(flip(0x93, 109, 0x91), 255, "aborted after 2 dots");
-    assert_eq!(flip(0x93, 117, 0x91), 263, "aborted after 10 dots");
+    // 113 + the dots paid, each of which moves the flip one dot from the
+    // bare line's 254.
+    assert_eq!(flip(0x93, 108, 0x91), 255, "aborted after 1 dot");
+    assert_eq!(flip(0x93, 109, 0x91), 256, "aborted after 2 dots");
+    assert_eq!(flip(0x93, 117, 0x91), 264, "aborted after 10 dots");
     assert_eq!(
         flip(0x93, 118, 0x91),
-        264,
+        265,
         "clear on the last dot: too late"
     );
 }

@@ -88,12 +88,19 @@ fn finish_line(p: &mut Ppu) -> u16 {
     flip.expect("flip dot recorded")
 }
 
+/// The dot FF41 first reads mode 0 on line 3 with objects at OAM X `xs`,
+/// less 256 (mooneye's poll anchor: `sprite_penalty_table`).
 fn penalty(xs: &[u8]) -> i32 {
     let mut p = dmg_on(0x93);
     for (i, &x) in xs.iter().enumerate() {
         sprite(&mut p, i as u8, 19, x, 0, 0); // row 0 on line 3
     }
-    i32::from(render_line(&mut p, 3)) - 256
+    run_to(&mut p, 3, 84);
+    while p.read(0xFF41) & 3 != 0 {
+        p.tick();
+        assert!(p.dot < 400, "mode 3 never finished");
+    }
+    i32::from(p.dot) - 256
 }
 
 fn mgb_on(lcdc: u8) -> Ppu {

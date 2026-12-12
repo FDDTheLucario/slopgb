@@ -18,8 +18,8 @@
 //! dots (the BG fetcher finishing its current tile row in real time during
 //! the stall). This reproduces every case table in
 //! `intr_2_mode0_timing_sprites` exactly (Pan Docs "Mode 3 length" OBJ
-//! penalty algorithm) — the mode-0 flip leads the sprite-extended pipe
-//! end by 3 dots, keeping each case's flip on its mooneye dot.
+//! penalty algorithm): FF41 reads mode 0 three dots before the
+//! sprite-extended pipe end, as on a bare line, on each case's mooneye dot.
 
 use super::{
     LCDC_BG_ENABLE, LCDC_BG_MAP, LCDC_OBJ_ENABLE, LCDC_OBJ_SIZE, LCDC_TILE_DATA, LCDC_WIN_MAP, Ppu,
@@ -69,9 +69,9 @@ const EMPTY_SPRITE_PIXEL: SpritePixel = SpritePixel {
 
 /// OBJ fetch stall base cost, on every model and for every object of the
 /// line: six dots (Pan Docs "Mode 3 length"). The alignment wait before it
-/// is the BG fetcher reaching its read (`Ppu::sprite_penalty`). The mode-0
-/// flip leads the sprite-extended pipe end by 3 dots (see `m0_flip_events`),
-/// so intr_2_mode0_timing_sprites' X=0 case still flips at 264.
+/// is the BG fetcher reaching its read (`Ppu::sprite_penalty`). FF41 reads
+/// mode 0 three dots before the sprite-extended pipe end, as on a bare line
+/// (`Ppu::m3_over`), so intr_2_mode0_timing_sprites' X=0 case reads it at 264.
 const OBJ_FETCH_DOTS: u16 = 6;
 
 /// BG fetcher state. Each of the three VRAM reads (tile number, low

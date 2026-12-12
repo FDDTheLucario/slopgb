@@ -268,7 +268,8 @@ impl Interconnect {
                 if cgb && bus == BusKind::Video {
                     // CGB VRAM source: the CPU reads the byte, OAM gets $00
                     // (`oamdma_src{8000,9F00}_busypop{7FFF,9FFF}` cgb04c;
-                    // DMG prints the byte). Measured, not derived.
+                    // DMG prints the byte). Measured on those rows; no
+                    // schematic of the CGB's VRAM bus derives it.
                     if let Some((_, byte)) = self.oam_dma.in_flight.as_mut() {
                         *byte = 0x00;
                     }
@@ -302,14 +303,17 @@ impl Interconnect {
         let stored = match source {
             // CGB WRAM bus: the write is lost (the `srcC000` push to C001).
             BusKind::Wram => byte,
-            // CGB VRAM source: $00 (`busypush{8001,A001}` cgb04c). Measured.
+            // CGB VRAM source: $00. Measured: storing the CPU's byte fails
+            // the six `oamdma_src{8000,9F00}_busypush{8001,A001}*` [cgb04c]
+            // rows; no schematic of the CGB's VRAM bus derives it.
             BusKind::Video if cgb => 0x00,
             // DMG board WRAM drives the internal bus with the CPU: the
             // precharged lines are pulled low by either (gbctr §3.1), so
             // the two combine as AND (the `src{C0..FF}` push rows).
             BusKind::External if !cgb && page >= 0xC0 => value & byte,
             // A cartridge device or the DMG VRAM loses to the CPU's data
-            // (the `src{00..7F,A0..BF}` push rows). Measured.
+            // (the `src{00..7F,A0..BF}` push rows: keeping the transfer's
+            // byte fails 105 `oamdma` rows [dmg08, cgb04c]). Measured.
             _ => value,
         };
         self.oam_dma.in_flight = Some((index, stored));
@@ -319,8 +323,9 @@ impl Interconnect {
     /// the transfer drives the external address lines. The bank select is
     /// taken from those lines: their A12 is FF46 bit 4, so bit 4 set picks
     /// the SVBK bank and clear picks bank 0, whatever the CPU's own A12; the
-    /// low 12 bits are the CPU's. Rows: the 32 cgb04c push rows with an
-    /// external source; "always bank 0" fails 31 of them.
+    /// low 12 bits are the CPU's. Rows: the cgb04c push and pop rows with an
+    /// external source; "always bank 0" fails 50 of them
+    /// (`oamdma/oamdma_src{7F00,BF00,...}_busy{push,pop}*`).
     fn oam_dma_wram_redirect(&self, addr: u16) -> usize {
         let offset = usize::from(addr & 0x0FFF);
         if self.oam_dma_page() & 0x10 == 0 {

@@ -190,4 +190,13 @@ impl GameBoy {
     pub fn ppu_window_started(&self) -> bool {
         self.bus.ppu().window_started()
     }
+
+    /// Whether an object fetch started on the PPU's current line (an aborted
+    /// one included). Read-only; the oracle differential uses it to place the
+    /// lines where the oracle's mode-0 rise leads this tree's by a dot
+    /// (`tests/oracle/object_lead.rs`).
+    #[must_use]
+    pub fn ppu_object_fetched(&self) -> bool {
+        self.bus.ppu().object_fetched()
+    }
 }

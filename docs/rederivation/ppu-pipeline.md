@@ -17,6 +17,8 @@ The clean-room module is merged on `rederive`; census identical, golden changed 
 
 Final pass (2026-12-11, [final-debias.md](final-debias.md)): every write-staging total is bracketed a dot either way by census rows and cited in `ppu/regs/stage.rs` and `Ppu::cgb_pipeline_write_debt`; the double-speed SCX stage arm and SCY's dot-parity term, which no input can reach with an effect, are deleted. The mode-0 lead's object term is decided against the oracle by die sheet 21 and not landed (66 oracle cases need exemptions). Census identical, golden untouched.
 
+Second pass (2026-12-12, [final-debias.md](final-debias.md#second-pass)): the object term is removed (`lead = 2 - ds` on every line); the 66 oracle cases are exempt exactly in `tests/oracle/object_lead.rs`. Census identical, golden untouched.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |

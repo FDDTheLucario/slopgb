@@ -530,6 +530,8 @@ impl Interconnect {
             let byte = self.vram_dma_source_read(src);
             self.ppu.vram_write_raw(0x8000 | (dst & 0x1FFF), byte);
             *slot = (src, byte);
+            // The source wraps `FFFF` to `0000` (`dma/dma_src_wrap`
+            // [cgb04c] fails if it sticks at `FFFF`).
             self.vram_dma.src = src.wrapping_add(1);
             self.vram_dma.dst = dst.wrapping_add(1);
         }

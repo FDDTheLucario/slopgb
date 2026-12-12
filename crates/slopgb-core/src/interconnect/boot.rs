@@ -71,6 +71,13 @@ impl Interconnect {
             Some(c) => c.tail_cycles(),
             None => 0,
         };
+        // The SGB boot ROM's send phase moves the LCD and DIV together
+        // (`sgb_send_phase`).
+        let sgb_phase = if matches!(self.model, Model::Sgb | Model::Sgb2) {
+            4 * sgb_send_phase(&self.cart)
+        } else {
+            0
+        };
         self.install_boot_residue(choice.as_ref());
         self.boot_manual_palette = choice.as_ref().is_some_and(|c| c.manual.is_some());
 
@@ -78,7 +85,7 @@ impl Interconnect {
         // brings the PPU to line 0 dot 0; then advance to the hand-off
         // phase.
         self.ppu.write(0xFF40, 0x91);
-        for _ in 0..(70224 - 4 + s.lcd_phase_dots).saturating_add_signed(tail) {
+        for _ in 0..(70224 - 4 + s.lcd_phase_dots + sgb_phase).saturating_add_signed(tail) {
             self.ppu.tick();
         }
 
@@ -86,6 +93,16 @@ impl Interconnect {
             self.install_cgb_palettes(c);
             if !self.cgb_mode {
                 self.patch_boot_registers(c, regs);
+            }
+        }
+        if matches!(self.model, Model::Dmg | Model::Mgb) {
+            let header = (0x0134..=0x014C).map(|a| self.cart.read_rom(a));
+            let sum = header.fold(0u8, |x, b| x.wrapping_sub(b).wrapping_sub(1));
+            let checksum = self.cart.read_rom(0x014D);
+            // A header the boot ROM rejects locks it up: no hand-off exists,
+            // and such a cart keeps the table's flags.
+            if sum == checksum {
+                regs.set_f(dmg_boot_flags(checksum));
             }
         }
 
@@ -110,19 +127,12 @@ impl Interconnect {
             }
         }
 
-        // SGB boot duration depends on the cartridge header: the boot ROM
-        // sends it to the SNES bit by bit, and the zero-bit branch of its
-        // send loop is one M-cycle longer than the one-bit branch (see
-        // `sgb_header_zero_bits` for the boot ROM derivation).
-        let div = if matches!(self.model, Model::Sgb | Model::Sgb2) {
-            s.div_counter
-                .wrapping_add((4 * sgb_header_zero_bits(&self.cart)) as u16)
-        } else if let Some(c) = &choice {
+        let div = if let Some(c) = &choice {
             s.div_counter
                 .wrapping_add(c.select_cycles)
                 .wrapping_add_signed(tail as i16)
         } else {
-            s.div_counter
+            s.div_counter.wrapping_add(sgb_phase as u16)
         };
         self.timer.set_div(div);
         self.serial.tick(div);
@@ -297,4 +307,18 @@ impl Interconnect {
             self.ppu.vram_write_raw(0x9910, 0x19);
         }
     }
+}
+
+/// F as the DMG and MGB boot ROMs hand off: their last flag-setting
+/// instruction is `add (hl)` on the header checksum byte (`$00FA` in the
+/// dumps), whose sum must be 0 or they lock up. So Z is set and N clear; C
+/// is set unless both addends are 0 (checksum `$00`); H is set unless both
+/// low nibbles are 0 (a checksum ending in 0, the addends' low nibbles
+/// summing to 0 mod 16). Pan Docs' "both set unless the checksum is $00"
+/// (Power Up Sequence) misses the second case; mooneye `boot_regs-dmgABC`
+/// and `boot_regs-mgb` read `$B0`.
+pub(super) fn dmg_boot_flags(checksum: u8) -> u8 {
+    let h = if checksum & 0x0F == 0 { 0 } else { 0x20 };
+    let c = if checksum == 0 { 0 } else { 0x10 };
+    0x80 | h | c
 }

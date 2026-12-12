@@ -231,16 +231,18 @@ fn post_boot_div_phase_dmg() {
     assert_eq!(got, [0xAC, 0xAD, 0xAD, 0xAE, 0xAF, 0xB1]);
 }
 
-/// SGB DIV depends on the header bits: an all-zero header yields 731
-/// zero bits in the transferred packets -> DIV base + 4*731.
+/// SGB DIV depends on the header through the send phase: an all-zero
+/// header yields 731 zero bits in the transferred packets, phase
+/// (731 + 4) mod 8 = 7 (`sgb_send_phase`) -> DIV base + 4*7.
 #[test]
 fn post_boot_div_sgb_header_dependence() {
     let mut b = booted(Model::Sgb);
     // test_rom() header region 0x104-0x14F is all zeros: payload zeros =
     // 6 * 15 * 8 = 720, command bytes F1/F3/F5/F7/F9/FB add 11.
     assert_eq!(sgb_header_zero_bits(b.cartridge()), 731);
-    // div = 0xD170 + 4 * 731 = 0xDCDC; the first read observes +4.
-    assert_eq!(b.read(0xFF04), 0xDC);
+    assert_eq!(sgb_send_phase(b.cartridge()), 7);
+    // div = 0xD840 + 4 * 7 = 0xD85C; the first read observes +4.
+    assert_eq!(b.read(0xFF04), 0xD8);
 }
 
 /// Replicate the LY/STAT bytes of boot_hwio-dmgABCmgb: STAT read at
@@ -275,4 +277,34 @@ fn post_boot_if_stable() {
         ticks(&mut b, 284);
         assert_eq!(b.read(0xFF0F), 0xE1, "{model:?}");
     }
+}
+
+/// The DMG / MGB boot ROMs hand off F from their last `add (hl)` on the
+/// header checksum byte (`dmg_boot_flags`): H only when its low nibble is
+/// not 0, C when it is not 0; a header they reject keeps the table's `$B0`.
+#[test]
+fn dmg_boot_flags_follow_the_checksum_add() {
+    use crate::interconnect::boot::dmg_boot_flags;
+    assert_eq!(dmg_boot_flags(0x00), 0x80);
+    assert_eq!(dmg_boot_flags(0x10), 0x90);
+    assert_eq!(dmg_boot_flags(0xE7), 0xB0);
+    assert_eq!(dmg_boot_flags(0x01), 0xB0);
+    let flags = |model, title: u8, fix: bool| {
+        let mut rom = vec![0u8; 0x8000];
+        rom[0x0134] = title;
+        if fix {
+            let sum = (0x0134..=0x014C).fold(0u8, |x, a| x.wrapping_sub(rom[a]).wrapping_sub(1));
+            rom[0x014D] = sum;
+        }
+        let cart = Cartridge::from_bytes(rom).unwrap();
+        let mut b = Interconnect::new(model, cart);
+        let mut regs = crate::cpu::Registers::post_boot(model);
+        b.apply_post_boot_state_holding(0, &mut regs);
+        regs.f()
+    };
+    // Title byte $D7: checksum $00 - $19 - $D7 = $10, low nibble 0.
+    assert_eq!(flags(Model::Dmg, 0xD7, true), 0x90);
+    assert_eq!(flags(Model::Mgb, 0xD7, true), 0x90);
+    assert_eq!(flags(Model::Dmg, 0xD7, false), 0xB0, "rejected header");
+    assert_eq!(flags(Model::Dmg0, 0xD7, true), 0x00, "DMG0 ends otherwise");
 }

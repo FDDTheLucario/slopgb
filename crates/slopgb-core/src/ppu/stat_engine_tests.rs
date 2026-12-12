@@ -433,10 +433,12 @@ fn the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line() {
     // (attack-window)", item 2. DMG-CPU B sheet 21: objects matched on the
     // last position (`FEPO`, through `XENA`) hold `WODU` and the mode-0
     // source down until their fetches end, and `WODU` also ends FF41's mode 3
-    // (`VOGA`, `XYMU`), so the source comes back up on the dot FF41 first
-    // reads mode 0. No window signal enters `FEPO`, `XENA` or `WODU`: on a
-    // window line, and on one whose window an LCDC.5 clear ended, the second
-    // edge keeps that dot, six later than the bare line's with the rise
+    // (`VOGA`, `XYMU`), so the source comes back up with the bare line's
+    // relation to FF41: a dot after FF41 first reads mode 0
+    // (`a_window_moves_the_rise_and_the_flip_only_through_the_pipe_end`).
+    // No window signal enters `FEPO`, `XENA` or `WODU`: on a window line, and
+    // on one whose window an LCDC.5 clear ended, the second edge keeps that
+    // dot, six later than the bare line's with the rise
     // (`objects_on_the_last_position_hold_the_dmg_mode_0_source_down` pins
     // the bare hold). The 11 dots of the two objects' fetches are the tree's
     // (oracle only: no row reads a two-object line; ten objects,
@@ -461,11 +463,11 @@ fn the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line() {
         ),
     ] {
         let line = mode0_line(Model::Dmg, false, lcdc, 0, wx, clear_at);
-        assert_eq!(line.rises, [rise, rise + 11], "{class}");
+        assert_eq!(line.rises, [rise, rise + 12], "{class}");
         assert_eq!(
             line.read,
             rise + 11,
-            "{class}: the hold ends on FF41's flip"
+            "{class}: the hold ends a dot after FF41's flip"
         );
     }
 }

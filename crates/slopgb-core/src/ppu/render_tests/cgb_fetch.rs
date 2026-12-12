@@ -11,7 +11,7 @@ use super::*;
 /// Every object fetch costs 6 dots on CGB-C too, the line's first included: a
 /// sprite at OAM X 8 waits 5 dots for the BG fetcher to reach its high-plane
 /// read and 6 more for its own fetch, so pixel 0 pops on dot 108 (traced on
-/// gambatte `bgtiledata_spx08_1` [Cgb] line 0, object fetch at cfl 97-107, pixel 0 at 108). The mode-0 flip stays at 264.
+/// gambatte `bgtiledata_spx08_1` [Cgb] line 0, object fetch at cfl 97-107, pixel 0 at 108). The mode-0 flip comes at 265, two dots before the pipe end.
 #[test]
 fn cgb_first_object_fetch_costs_six_dots() {
     let mut p = cgb_on(0x93);
@@ -20,7 +20,7 @@ fn cgb_first_object_fetch_costs_six_dots() {
     assert_eq!(p.render.lx, 0, "pixel 0 still held on dot 107");
     run_to(&mut p, 3, 108);
     assert_eq!(p.render.lx, 1, "pixel 0 pops on dot 108");
-    assert_eq!(finish_line(&mut p), 264);
+    assert_eq!(finish_line(&mut p), 265);
 }
 
 /// Pixels 8-15 of line 3 after the fetcher's render view takes `lcdc` at the

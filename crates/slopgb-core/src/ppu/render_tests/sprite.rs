@@ -6,10 +6,11 @@
 use super::*;
 
 /// Sprite stalls shift the whole event grid: on DMG one sprite at
-/// X=0 costs 6 (fetch) + 5 (alignment) dots and the flip leads the
-/// pipe end by 3 (see `OBJ_FETCH_DOTS`), so the flip lands at 264 —
-/// the top of mooneye intr_2_mode0_timing_sprites' "2 extra cycles"
-/// window (260, 264] — and the pipe ends at 267.
+/// X=0 costs 6 (fetch) + 5 (alignment) dots (see `OBJ_FETCH_DOTS`), the
+/// pipe ends at 267 and the flip leads it by 2, as on a bare line: 265.
+/// FF41 reads mode 0 a dot before the flip, at 264, the top of mooneye
+/// intr_2_mode0_timing_sprites' "2 extra cycles" window (260, 264]
+/// (`sprite_penalty_table`).
 #[test]
 fn sprite_stall_shifts_event_grid() {
     let mut p = dmg_on(0x93);
@@ -27,17 +28,16 @@ fn sprite_stall_shifts_event_grid() {
         }
         assert!(p.dot < 400, "mode 3 never finished");
     }
-    assert_eq!(flip, Some(264), "flip: 256 + 6 + 5 - 3 (sprite lead)");
-    assert_eq!(finished, Some(267), "pipe end: flip + 3");
+    assert_eq!(flip, Some(265), "flip: 256 + 6 + 5 - 2");
+    assert_eq!(finished, Some(267), "pipe end: flip + 2");
 }
 
-/// Mooneye intr_2_mode0_timing_sprites pins each case's flip to the
-/// 4-dot window (4e-4, 4e] past its poll anchor at dot 256, where e
-/// is the "extra cycles" value — so e = ceil((flip - 256)/4). With
-/// every fetch costing 6 dots (`OBJ_FETCH_DOTS`) and a sprite line's
-/// flip at pipe end - 3, every sprite case's flip sits exactly where
-/// the old end-anchored model put it, while a sprite-free line flips
-/// 2 dots earlier — still inside its e = 0 window.
+/// Mooneye intr_2_mode0_timing_sprites pins each case's first FF41
+/// mode-0 read to the 4-dot window (4e-4, 4e] past its poll anchor at
+/// dot 256, where e is the "extra cycles" value — so e = ceil((read -
+/// 256)/4) ([`penalty`]). Every fetch costs 6 dots (`OBJ_FETCH_DOTS`) and
+/// FF41 reads mode 0 three dots before the pipe end on every line, so a
+/// sprite-free line reads it at 253, inside its e = 0 window.
 #[test]
 fn sprite_penalty_table() {
     fn e(p: i32) -> i32 {
@@ -65,10 +65,10 @@ fn sprite_penalty_table() {
         assert_eq!(e(penalty(&[x; 10])), cycles, "10 sprites at x={x}");
     }
     // Off-screen X >= 168: selected but never fetched — the line
-    // flips at the bare 254, i.e. -2 against the poll anchor, inside
+    // reads mode 0 at the bare 253, i.e. -3 against the poll anchor, inside
     // the e = 0 window (mooneye lists these cases at 0 extra cycles).
-    assert_eq!(penalty(&[168; 10]), -2);
-    assert_eq!(penalty(&[169; 10]), -2);
+    assert_eq!(penalty(&[168; 10]), -3);
+    assert_eq!(penalty(&[169; 10]), -3);
     // Two groups on different BG tiles both pay the alignment penalty.
     assert_eq!(e(penalty(&[0, 0, 0, 0, 0, 160, 160, 160, 160, 160])), 17);
     assert_eq!(e(penalty(&[4, 4, 4, 4, 4, 164, 164, 164, 164, 164])), 15);
@@ -111,6 +111,22 @@ fn x0_sprite_penalty_ignores_fine_scroll() {
         flip(0, 1),
         "X 1: SCX 4 trades discard for penalty"
     );
+}
+
+#[test]
+fn object_fetched_reports_a_fetch_on_the_current_line_only() {
+    let mut p = dmg_on(0x93);
+    sprite(&mut p, 0, 19, 8, 0, 0); // row 0 on line 3
+    render_line(&mut p, 2);
+    assert!(!p.object_fetched(), "line 2: no object");
+    render_line(&mut p, 3);
+    assert!(p.object_fetched(), "line 3: one object fetched");
+    render_line(&mut p, 4);
+    assert!(p.object_fetched(), "line 4: the object's row 1");
+    let mut p = dmg_on(0x91); // OBJ off: matched, never fetched
+    sprite(&mut p, 0, 19, 8, 0, 0);
+    render_line(&mut p, 3);
+    assert!(!p.object_fetched(), "LCDC.1 clear: no fetch");
 }
 
 #[test]
@@ -599,7 +615,7 @@ fn x0_sprite_stall_keeps_a_midstall_scx_write_effective() {
     p.write(0xFF43, 3);
     sprite(&mut p, 0, 19, 0, 0, 0);
     let v0 = render_line(&mut p, 3);
-    assert_eq!(v0, 267, "X 0 stall + discard 3, flip at end - 2");
+    assert_eq!(v0, 268, "X 0 stall + discard 3, flip at end - 2");
     // SCX rewritten from 7 to 2 during the sprite stall: the discard is 2,
     // one dot short of the baseline's 3, not grown by 8.
     let mut p = dmg_on(0x93);
@@ -608,7 +624,7 @@ fn x0_sprite_stall_keeps_a_midstall_scx_write_effective() {
     run_to(&mut p, 3, 88);
     mcycle_write(&mut p, 0xFF43, 2);
     let v0 = finish_line(&mut p);
-    assert_eq!(v0, 266, "X 0 stall + discard 2, flip at end - 2");
+    assert_eq!(v0, 267, "X 0 stall + discard 2, flip at end - 2");
 }
 
 #[test]
@@ -627,7 +643,7 @@ fn prefill_stall_refetch_reads_complete_before_the_walk() {
     }
     mcycle_write(&mut p, 0xFF40, 0x83);
     let v0 = finish_line(&mut p);
-    assert_eq!(v0, 264, "X=0 sprite: 11-dot stall, flip on its mooneye dot");
+    assert_eq!(v0, 265, "X=0 sprite: 11-dot stall, flip at pipe end - 2");
     assert_eq!(
         px(&p, 2, 0),
         WHITE,
@@ -658,7 +674,7 @@ fn prefill_sprite_stall_free_runs_fetcher_with_eff_sampling() {
     }
     mcycle_write(&mut p, 0xFF42, 0);
     let v0 = finish_line(&mut p);
-    assert_eq!(v0, 264, "X=0 sprite: 11-dot stall, flip on its mooneye dot");
+    assert_eq!(v0, 265, "X=0 sprite: 11-dot stall, flip at pipe end - 2");
     assert_eq!(
         px(&p, 2, 0),
         LIGHT,

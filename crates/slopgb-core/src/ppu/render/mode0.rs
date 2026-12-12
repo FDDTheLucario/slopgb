@@ -76,6 +76,12 @@ impl Ppu {
         }
     }
 
+    /// Whether an object fetch started on this line, an aborted one
+    /// included (`GameBoy::ppu_object_fetched`). Pure accessor.
+    pub(crate) fn object_fetched(&self) -> bool {
+        self.render.fetched != 0
+    }
+
     /// Test set-up: mode 3 with the pixel pipe `left` dots from its end
     /// and nothing but pixels to shift out.
     #[cfg(test)]
@@ -182,22 +188,17 @@ impl Ppu {
         // `intr_2_mode0_timing*`, gbmicrotest); without the double-speed
         // term, 123 (`m0enable/*_ds_*`, `sprites/*_ds_*` [cgb04c]).
         //
-        // One more once an object has been fetched on the line. Oracle only,
-        // and against the die: `WODU` has no input that remembers a fetch,
-        // and the interrupt and FF41's mode both follow it (sheet 21). Two
-        // more fails 164 rows; none fails no gbtr row and moves no golden
-        // line, the rise then coming a dot later on object lines. It stays
-        // because 64 `oracle_stat_fuzz` cases and `oracle_fuzz` `io_seed1`
-        // [dmg, mgb] differ without it and have no exemption yet
-        // (docs/rederivation/final-debias.md, PIPE-10). FF0F read on each
-        // dot around the rise on a line with one object at X 8-159 and
-        // STAT = `08`, on a DMG, would settle it.
-        // No window term: a window start moves the pipe end itself (its
-        // restart, in `proj`). DMG-CPU B sheet 21: INT_HBL (`TARU`) and
-        // FF41's mode (`XYMU`, reset through `VOGA`) both come from `WODU`,
-        // which has no window input (`docs/rederivation/ppu-window.md`,
-        // de-bias D2).
-        let lead = 2 + u16::from(r.fetched != 0) - u16::from(self.ds);
+        // No object term and no window term: DMG-CPU B sheet 21 drives
+        // INT_HBL (`TARU`) and FF41's mode (`XYMU`, reset through `VOGA`)
+        // from one source, `WODU`, with no input that remembers an object
+        // fetch or a window start. An object fetch and a window start move
+        // the pipe end itself (`proj`). One more dot once an object was
+        // fetched fails 164 rows (age `stat-mode-sprites`, gambatte
+        // `sprites/*`, mooneye `intr_2_mode0_timing_sprites`), so the
+        // objects' cost is all in `proj`. The oracle leads by one more dot
+        // on a line that fetched an object; the fuzz cases that see it are
+        // exempt (`tests/oracle/object_lead.rs`).
+        let lead = 2 - u16::from(self.ds);
         (proj, lead)
     }
 

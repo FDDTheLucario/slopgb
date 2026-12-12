@@ -258,6 +258,11 @@ impl Choice {
     ///   hand-off by its length modulo 6 M-cycles: 1 for one of the twelve
     ///   combinations (the search, `$04E9` and the 30-frame lock-in on
     ///   `$D002`), 3 for any other held keys (the failed search).
+    ///
+    /// The three dumped colour boot ROMs, run from power-on over every
+    /// palette path, hand off at the DIV and LCD position this gives
+    /// (`cgb_boot_rom_hands_off_like_the_direct_install` in
+    /// `tests/bootrom.rs`; the logo map one M-cycle off fails it).
     pub(super) fn tail_cycles(&self) -> i32 {
         let set = i32::from(self.palette & 0x1F);
         let logo = match self.checksum {

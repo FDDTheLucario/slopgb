@@ -378,7 +378,7 @@ fn bg_fetcher_free_runs_during_sprite_stall() {
     }
     mcycle_write(&mut p, 0xFF40, 0x83);
     let v0 = finish_line(&mut p);
-    assert_eq!(v0, 263, "10-dot stall, flip at pipe end - 3: mooneye dot");
+    assert_eq!(v0, 264, "10-dot stall, flip at pipe end - 2");
     assert_eq!(
         px(&p, 2, 16),
         WHITE,

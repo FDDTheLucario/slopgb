@@ -31,7 +31,10 @@ impl Ppu {
     }
 
     /// Outside the pixel transfer a held request sets the window-mode latch
-    /// as soon as LCDC.5 allows it: an episode with nothing to draw.
+    /// as soon as LCDC.5 allows it: an episode with nothing to draw. Without
+    /// it 9 DMG rows fail: age `stat-mode-window-dmgC` (verified on DMG-CPU
+    /// C) and gambatte `window/on_screen/wxA6_late_we_reenable_{1,2,3}`,
+    /// `wxA6_weoff_at_xposA6`, `m2int_wxA6_scx5_m3stat_1` [dmg08].
     pub(super) fn window_mode_set_if_requested(&mut self) {
         let w = &self.window;
         if w.request && w.enable && !w.active {
@@ -117,8 +120,9 @@ impl Ppu {
     /// Whether the window-mode latch sets on this dot. The DMG takes LCDC.5
     /// on the start's own dot, and a set landing inside it still starts the
     /// window a dot late (`m3_lcdc_win_en_change_multiple_wx`, the DMG-blob
-    /// photograph, lines 16 and 44); a CGB's request took LCDC.5 with the
-    /// match ([`Self::window_edge`]).
+    /// photograph, lines 16 and 44; without it that row and gambatte
+    /// `window/late_reenable_scx5_2` [dmg08] fail); a CGB's request took
+    /// LCDC.5 with the match ([`Self::window_edge`]).
     pub(super) fn window_start_fires(&self) -> bool {
         let w = &self.window;
         if self.model.is_cgb() {
@@ -163,7 +167,10 @@ impl Ppu {
 
     /// LCDC.5 as a WX = 0 start reads it: the DMG on the dot, a CGB as it
     /// stood a dot earlier, where its request takes LCDC.5 with the match
-    /// (`Self::window_edge`).
+    /// (`Self::window_edge`). The CGB's dot-old read is oracle only: no gbtr
+    /// row or golden line moves without it; a CGB WX = 0 window with LCDC.5
+    /// set on the start's own dot, read in STAT or photographed, would settle
+    /// it.
     pub(super) fn window_wx0_enabled(&self) -> bool {
         let w = &self.window;
         if self.model.is_cgb() && w.enable_dot == self.dot {
@@ -203,6 +210,12 @@ impl Ppu {
             let drop = 7 + fine + u8::from(fine > 0);
             (drop, i16::from(drop))
         } else {
+            // WX 1-166: the window's first `8 - H` pixels drop (one more
+            // fails 55 rows: `dmg-acid2`, `cgb-acid2`, age
+            // `stat-mode-window-*` on every verified model) and objects take
+            // the grid from H (one less fails 11 [cgb04c] rows, gambatte
+            // `sprites/space/10spritesPrLine_wx*_m3stat_ds_*` and mealybug
+            // `m3_lcdc_tile_sel_win_change{,2}` [Cgb]).
             (8u8.saturating_sub(h), 8 - i16::from(h))
         };
         let aside = self.model.is_cgb().then(|| Box::new(self.render.clone()));
@@ -266,8 +279,13 @@ impl Ppu {
 
     /// A start is still to come on this line: the comparator will match (or
     /// has, and the request is not yet taken) with the window-mode latch
-    /// clear and LCDC.5 on. The DMG's match on the last position starts no
-    /// restart.
+    /// clear and LCDC.5 on. A CGB start at WX 166 still lengthens the line
+    /// (at 165 as the last, age `stat-mode-window-{cgbBCE,ds-cgbBCE,ncmBCE}`
+    /// [Cgb, CgbE] and gambatte `window/m2int_wxA6_scx{2,3,5}_m3stat_2`
+    /// [cgb04c] fail). The DMG's match on the last position starts no
+    /// restart: oracle only here, no row moves with 166 as the DMG's last
+    /// either (a DMG STAT read at the end of a WX 166 line with SCX 2-5
+    /// would settle it).
     pub(super) fn window_start_ahead(&self) -> bool {
         let w = &self.window;
         if w.active || !w.enable || !self.render.active {

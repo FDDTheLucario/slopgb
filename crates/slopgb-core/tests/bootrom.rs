@@ -92,12 +92,18 @@ fn hram_wram(gb: &GameBoy) -> (Vec<u8>, Vec<u8>) {
     (hram, wram)
 }
 
-/// The DMG, MGB and SGB boot ROMs, run from power-on, hand off with the
-/// registers, HRAM and WRAM of the direct post-boot install: the stack bytes
-/// at FFFA-FFFD (the logo routine's last `push bc` and its caller's return
-/// address) and, on the SGB, the header packets at C000-C05F. The SGB boot
-/// ROM does not check the logo, so a cart with a foreign one hands off too,
-/// with another `push bc` byte and other packets.
+/// The DMG, MGB and SGB boot ROMs, run from power-on, hand off in the state
+/// the direct post-boot install leaves: registers, LCD position, DIV, I/O
+/// registers, VRAM, OAM, HRAM and WRAM, as the colour test does. Two parts
+/// are left out: OBP0 / OBP1, which no boot ROM writes and Pan Docs calls
+/// uninitialised (Power Up Sequence, hardware registers), and the DMG logo's
+/// tile-map entries, which the install leaves out on purpose
+/// (`docs/rederivation/boot-and-power-on-data.md`, de-bias item 17). The
+/// stack bytes at FFFA-FFFD and, on the SGB, the header packets at
+/// C000-C05F are the boot ROMs'. The SGB boot ROM does not check the logo,
+/// so a cart with a foreign one hands off too. The SGB hand-off moves with
+/// the header (`sgb_send_phase` in `interconnect.rs`): seeded headers cover
+/// all eight phases. A checksum ending in 0 sets C and not H on the DMG.
 #[test]
 fn dmg_boot_rom_converges_to_post_boot() {
     let sgb_cart = |cgb_flag, letter| {
@@ -109,6 +115,11 @@ fn dmg_boot_rom_converges_to_post_boot() {
     let mut foreign_logo = sgb_cart(0x00, b'Q');
     foreign_logo[0x0104..0x0134].fill(0x5A);
     fix_header_checksum(&mut foreign_logo);
+    // Title byte $D7: header checksum $10.
+    let mut low_nibble_0 = valid_dmg_rom();
+    low_nibble_0[0x0134] = 0xD7;
+    fix_header_checksum(&mut low_nibble_0);
+    assert_eq!(low_nibble_0[0x014D], 0x10);
     for (model, file) in [
         (Model::Dmg0, "dmg0_boot.bin"),
         (Model::Dmg, "dmg_boot.bin"),
@@ -121,28 +132,31 @@ fn dmg_boot_rom_converges_to_post_boot() {
         };
         assert_eq!(boot.len(), 0x100, "{file} is 256 bytes");
         let mut carts = vec![
-            ("$00", valid_dmg_rom()),
-            ("$33 SGB", sgb_cart(0x00, b'Q')),
-            ("CGB $80", cgb_boot_cart(0x80, 0x01, [0, 0], 0xDB, 0)),
+            ("$00".to_owned(), valid_dmg_rom()),
+            ("$33 SGB".to_owned(), sgb_cart(0x00, b'Q')),
+            (
+                "CGB $80".to_owned(),
+                cgb_boot_cart(0x80, 0x01, [0, 0], 0xDB, 0),
+            ),
+            ("checksum $10".to_owned(), low_nibble_0.clone()),
         ];
         if model.is_sgb() {
-            carts.push(("foreign logo", foreign_logo.clone()));
+            carts.push(("foreign logo".to_owned(), foreign_logo.clone()));
+            carts.extend((0..16u8).map(|n| (format!("title {n}"), sgb_cart(0x00, b'A' + n))));
         }
         for (tag, rom) in carts {
             let booted = run_boot(model, &rom, &boot, &[]);
             let direct = direct_install(model, &rom, &[]);
-            let (r, d) = (booted.cpu_regs(), direct.cpu_regs());
-            assert_eq!(r.pc, 0x0100, "{file} {tag}: hands off at the entry point");
-            assert_eq!(
-                (r.af(), r.bc(), r.de(), r.hl(), r.sp, r.pc),
-                (d.af(), d.bc(), d.de(), d.hl(), d.sp, d.pc),
-                "{file} {tag}: registers",
-            );
-            let ((bh, bw), (dh, dw)) = (hram_wram(&booted), hram_wram(&direct));
-            let diffs: Vec<String> = [("HRAM", &bh, &dh), ("WRAM", &bw, &dw)]
-                .into_iter()
-                .filter_map(|(name, b, d)| first_diff(name, b, d))
-                .collect();
+            let (mut b, mut d) = (hand_off(&booted), hand_off(&direct));
+            // This core starts the boot ROM with DIV at 0, one M-cycle behind
+            // the hardware's power-on phase, so the booted counter trails by 4.
+            b.div = b.div.wrapping_add(4);
+            for h in [&mut b, &mut d] {
+                h.io.retain(|&(a, _)| !matches!(a, 0xFF48 | 0xFF49));
+                h.vram.truncate(0x2000); // one VRAM bank
+                h.vram[0x1904..0x1930].fill(0);
+            }
+            let diffs = hand_off_diff(&b, &d);
             assert!(diffs.is_empty(), "{file} {tag}: {}", diffs.join(", "));
         }
     }

@@ -23,6 +23,8 @@ all `todo!` with their contracts.
 
 The clean-room module is merged on `rederive`; census identical, golden changed only on lines the user's decisions name. Its de-bias pass is merged (2026-12-11, landed on `rederive` as 525144d3, B2, after the VRAM DMA de-bias); the unit test for item 12 comes from a separate clean-room session. Tasks 8 and 9 stay open. Oracle: `oracle_irq_halt_stop` and `oracle_irq_fuzz` pass with exact exemptions (items 1 and 12, [De-bias](#de-bias-rom-source-analysis)); `oracle_oam_dma_fuzz` passes with 62 more (item 1, third shape) per the analyst's ruling.
 
+Second final pass (2026-12-12, [final-debias.md](final-debias.md#inventory-rows-measured-in-this-pass)): IHS-9 and IHS-14 measured by mutation (2 rows each, already cited). No change.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class | Probe (2026-12-07) |

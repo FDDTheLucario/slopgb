@@ -167,7 +167,12 @@ macro_rules! hwio_table {
 }
 
 /// DMG-family boot: P1 both columns selected ($CF), channel-1 beep left
-/// playing (NR52 reads $F1), DMA register $FF (boot_hwio-dmgABCmgb).
+/// playing (NR52 reads $F1). No boot ROM writes FF46, FF48 or FF49 (the
+/// dumps run from power-on, `tests/bootrom.rs`) and every `boot_hwio` masks
+/// them: the DMA register is $FF, Pan Docs' value at $0100 (Power Up
+/// Sequence, hardware registers); OBP0 / OBP1 are $FF, one of the two values
+/// Pan Docs says the uninitialised registers tend to hold (oracle only: a
+/// read of them before any write, on hardware, would settle it).
 ///
 /// The beep frequency is the **second** of the boot ROM's two chime notes:
 /// `dmg_boot.bin` calls its NR13/NR14 helper (`$00CB`: `ldh ($13),a; ld
@@ -183,8 +188,16 @@ const HWIO_DMG: &[(u16, u8)] =
 const HWIO_SGB: &[(u16, u8)] =
     hwio_table!(p1: 0x30, beep: 0xC1, 0x07, wave: WAVE_RAM_DMG, obp: 0xFF, dma: 0xFF);
 
+/// The SGB / SGB2 hand-off at send phase 0, as a frame dot (line 153 dot
+/// 136): the dumped boot ROMs run from power-on (`tests/bootrom.rs`). Every
+/// header adds `4 × sgb_send_phase` dots to it and T-cycles to DIV
+/// (`interconnect/boot.rs`).
+const SGB_HANDOFF_DOT: u32 = 69904;
+
 /// CGB/AGB boot with a DMG cart: P1 deselected ($FF), beep on (NR52 $F1),
-/// OBP0/OBP1 = $00, DMA register $00, 00/FF wave pattern (misc/boot_hwio-C).
+/// 00/FF wave pattern (misc/boot_hwio-C). OBP0/OBP1 = $00 and DMA register
+/// $00: no boot ROM writes them, Pan Docs gives $00 for the DMA register and
+/// calls OBP0/OBP1 uninitialised (oracle only, as on the DMG).
 const HWIO_CGB: &[(u16, u8)] =
     hwio_table!(p1: 0x30, beep: 0xC1, 0x87, wave: WAVE_RAM_CGB, obp: 0x00, dma: 0x00);
 
@@ -262,10 +275,10 @@ impl Model {
     /// later phase-shifted reads confines the counter at hand-off to a
     /// 4-T-cycle window; the value ≡ 0 (mod 4) is chosen because the CPU
     /// M-cycle grid and the DIV counter share the same crystal from reset.
-    /// For SGB/SGB2 this is a *base* value: the real SGB boot duration
-    /// depends on the cartridge header bits sent to the SNES
-    /// (`boot_div-S` vs `boot_div2-S`); the interconnect adds 4 T-cycles per
-    /// zero bit of the transferred packets on top of this base.
+    /// For SGB/SGB2 the table holds the earliest of the eight hand-offs the
+    /// header can give, DIV and `lcd_phase_dots` together: the interconnect
+    /// adds the header's send phase (`sgb_send_phase` in
+    /// `interconnect/boot.rs`, the SGB boot ROM's own timing).
     ///
     /// `lcd_phase_dots` is pinned (DMG ABC/MGB) by the gbmicrotest
     /// poweron_stat/ly/oam/vram comment tables (captured on a DMG-CPU-08):
@@ -273,9 +286,13 @@ impl Model {
     /// i.e. 70224 - 60 = 70164 — inside the coarser window the LY/STAT
     /// bytes of mooneye `boot_hwio-*` allow (DMG ABC reads STAT=$80 at dot
     /// 4556 and LY=$0A at dot 4760 after hand-off → [70028,70224)∪[0,8)).
-    /// DMG0 reads STAT=$83/LY=$01 (→ window [66208,66376), midpoint 66292;
-    /// no finer oracle exists for that revision).
-    /// SGB masks the LCD registers out and reuses the DMG value. CGB/AGB
+    /// DMG0 reads STAT=$83/LY=$01 (→ window [66208,66376)); the dumped DMG0
+    /// boot ROM, run from power-on, hands off at 66212 (line 145 dot 92)
+    /// with the DIV `boot_div-dmg0` pins (`tests/bootrom.rs`, the run that
+    /// gives the DMG its gbmicrotest-pinned 70164). The SGB boot ROM, run
+    /// likewise, hands off at 69904 plus its send phase (line 153 dot 136 to
+    /// 164); `boot_hwio-S` masks LY and STAT, so only the boot ROM fixes it.
+    /// CGB/AGB
     /// hands off inside vblank (LY in the $90-$94 range per the hardware
     /// reports in gbdev/pandocs#426). The table stores the hand-off of a
     /// **DMG cart with the mooneye header** (the boot ROM hands a
@@ -325,7 +342,7 @@ impl Model {
                 h: 0x84,
                 l: 0x03,
                 div_counter: 0x182C,
-                lcd_phase_dots: 66292,
+                lcd_phase_dots: 66212,
                 ..base
             },
             // boot_regs-dmgABC, boot_div-dmgABCmgb, boot_hwio-dmgABCmgb.
@@ -366,8 +383,9 @@ impl Model {
                 e: 0x00,
                 h: 0xC0,
                 l: 0x60,
-                div_counter: 0xD170,
+                div_counter: 0xD840,
                 hwio: HWIO_SGB,
+                lcd_phase_dots: SGB_HANDOFF_DOT,
                 ..base
             },
             // boot_regs-sgb2; same boot timing as SGB.
@@ -380,8 +398,9 @@ impl Model {
                 e: 0x00,
                 h: 0xC0,
                 l: 0x60,
-                div_counter: 0xD170,
+                div_counter: 0xD840,
                 hwio: HWIO_SGB,
+                lcd_phase_dots: SGB_HANDOFF_DOT,
                 ..base
             },
             // misc/boot_regs-cgb, misc/boot_div-cgbABCDE, misc/boot_hwio-C

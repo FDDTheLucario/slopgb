@@ -13,6 +13,7 @@ clone's single commit `5565be1`). Inventory: [debias-inventory.md](debias-invent
 - [Not reached](#not-reached)
 - [Gates on the final tree](#gates-on-the-final-tree)
 - [Commands relied on](#commands-relied-on)
+- [Second pass](#second-pass)
 
 ## Result
 
@@ -203,6 +204,9 @@ what any program sees:
 
 ## Decided by evidence, not landed
 
+Landed since by the [second pass](#pipe-10-landed-the-mode-0-lead-has-no-object-term);
+the record below is the first pass's.
+
 **PIPE-10, the object term.** `lead = 2 + (an object was fetched on this
 line) - ds` in `Ppu::projection`. The die has one source for the interrupt
 and for FF41's mode, with no input that depends on an earlier fetch, so
@@ -290,4 +294,219 @@ SLOPGB_REQUIRE_ROMS=1 SLOPGB_ORACLE=$HOME/.cache/slopgb-oracle/obs_trace \
 SLOPGB_STAT_FUZZ=3 SLOPGB_STAT_FUZZ_FIRST=0 ... -- --ignored oracle_stat_fuzz      # also 2 from 3, 1 from 6, 1 from 7
 SLOPGB_STAT_FUZZ=1 SLOPGB_STAT_FUZZ_FIRST=5 timeout 500 ... oracle_stat_fuzz --nocapture
 SLOPGB_ORACLE_MODEL=<m> SLOPGB_STAT_FUZZ_FROM=<last instant printed> SLOPGB_STAT_FUZZ=1 SLOPGB_STAT_FUZZ_FIRST=5 ... oracle_stat_fuzz
+```
+
+## Second pass
+
+Result, in short: PIPE-10 landed (the mode-0 lead has no object term; 66
+oracle cases exempt by count and hash); BOOT-4, 5, 6 changed and BOOT-7, 9
+re-sourced against the dumped boot ROMs, with two more hand-off values the
+dumps decide (the DMG flags, FF46 at power-on) and every moved hand-off
+exempt in the oracle by starting both sides from the oracle's state after
+its first step; 12 more inventory rows measured by mutation. Census
+identical, golden untouched, no save-state change.
+
+State date: 2026-12-12. One clean-room session on the same tree (the
+clone's single commit `6af0e12`), after the first pass above. Its baseline:
+`SLOPGB_REQUIRE_ROMS=1 SLOPGB_GBTR_CENSUS=<file> cargo test --offline -p
+slopgb-core --test gbtr` on the untouched clone, 232 passed, 2 ignored, 7204
+census lines, `fingerprint.txt` md5 `57b41f4f0b3f2bb690bbf6480e67af19` (the
+first pass's figures).
+
+### PIPE-10 landed: the mode-0 lead has no object term
+
+**Change.** `Ppu::projection` (`ppu/render/mode0.rs`): `lead = 2 - ds` on
+every line, where it was `2 + (an object was fetched on this line) - ds`.
+The interrupt rise and the visible flip now lead the pipe end by two dots
+(one in double speed) on object lines as on bare lines; FF41's mode-0 read
+(`Ppu::m3_over`, three dots before the pipe end) did not move, so FF41 now
+keeps the bare line's relation to the rise on every line class.
+
+- Evidence: DMG-CPU B sheet 21 as the first pass read it (one source,
+  `WODU`, for `TARU` and FF41's mode through `VOGA`; no input remembers an
+  object fetch). The hardware rows pin FF41's read, not the term: gambatte
+  `sprites/{1,4,8,10}spritesPrLine_m3stat*` (`mode3_exit_reads_at_one_instant_on_every_line`)
+  and mooneye `intr_2_mode0_timing_sprites` read FF41, which is unchanged.
+- Census identical to the baseline (sorted diff empty), golden untouched
+  (md5 unchanged): no line moved.
+- Unit tests: seven render tests asserted the flip a dot early on object
+  lines (the term) and are moved a dot; `sprite_penalty_table` (and
+  `sprite_penalty_clipped_group_pays_in_x_order` through it) now measures
+  FF41's first mode-0 read (`penalty` in `ppu/render_tests.rs`), the
+  instant mooneye reads, so its object-line values are unchanged and the
+  bare line reads at −3; `the_dmg_object_hold_ends_on_the_mode_0_read_on_a_window_line`
+  now has the hold end a dot after FF41's flip, the bare line's relation
+  (`a_window_moves_the_rise_and_the_flip_only_through_the_pipe_end`).
+- New read-only accessor `GameBoy::ppu_object_fetched` (advances nothing),
+  with `object_fetched_reports_a_fetch_on_the_current_line_only`.
+
+**Oracle exemptions** (`tests/oracle/object_lead.rs`, wired through
+`compare_frames_from`). The differing set is exactly the term's, in three
+shapes:
+
+1. On a line that fetched an object, the oracle's IF bit 1 is set a record
+   before this tree's (`Lead::Oracle` in `tests/oracle/window.rs`).
+   `OBJECT_RISE_EXEMPT` lists every case by ROM, models, the number of
+   distinct exempt steps and an FNV-1a hash of their closing T-cycles
+   (`instants_hash`), so a case fails when it stops differing, starts, or
+   differs at another instant: the 64 `oracle_stat_fuzz` cases (8 seeds on
+   8 models; 27 to 3098 steps a case: the programs dispatch every STAT rise
+   and the comparison resyncs at each one the CPU sees) and `oracle_fuzz`
+   `io_seed1.gbc` on `dmg` and `mgb` (one step, T-cycle 345068: LY 140,
+   STAT `88`).
+2. A DMG FF41 write that lands on the one dot where FF41 already reads mode
+   0 and this tree's mode-0 level is not yet up: the write glitch fires in
+   the oracle (its level is up a dot earlier on an object line) and not here
+   (`Lead::OracleWrite`: the record right after `w FF41`, DMG family only).
+   One case, `stat_seed4` on the DMG family at T-cycle 251040 (line 82,
+   FF41 = `12`), counted in the same table.
+3. Window lines that also fetched an object now rise on the oracle's dot
+   (the oracle's object lead cancelled its window lag there), so
+   `RISE_EXEMPT`'s STAT-fuzz rows drop from 56 to 36 cases and their counts
+   fall (seed 5: 4395 → 0 on the CGB family and 1779 → 19 on the DMG
+   family, which ends that seed's long resync chain); and three D4 instants
+   of `STAT_FUZZ_WINDOW_EXEMPT` (`stat_seed1`, CGB family, WX 0 lines with
+   objects) move a step: 74236 → 74238, 75604 → 75610, 76052 → 76054. The
+   ROM rows of `RISE_EXEMPT` are unchanged.
+
+Bite checks, both ways, on the landed tree with `mode0.rs` edited and
+restored: (a) the oracle's term put back fails `oracle_fuzz` (`io_seed1`
+[dmg, mgb]: "lists 1 … passed over 0") and all 24 `stat_seed2..4` cases
+(each object row "passed over 0", and the CGB-family window counts back to
+the old 23, 2, 1, which confirms the dropped window rises are the term's);
+(b) two dots instead of none (`2 + 2·fetched - ds`) fails 17 `oracle_fuzz`
+and 8 `stat_seed2` cases on a record no shape accepts. The classifier's
+own tests: `an_object_line_rise_is_exempt_only_with_the_oracle_first`,
+`the_write_shape_needs_an_ff41_write_before_and_no_later_rise_here`.
+
+Oracle runs on the landed tree: `oracle_stat_fuzz` seeds 2-5 in one run,
+6-7 in one, 0 in one, 1 in two pieces (the CGB-family cases run past ten
+minutes: the first piece passes the DMG family with its exact checks, the
+second resumes at T-cycle 3289416; the union of both pieces' exempt steps
+gives the listed count and hash, and every one of the seed's ten D4
+instants was hit); the other `compare_frames` tests and `oracle_fuzz` in
+one run; `oracle_sgb_fuzz` (`SLOPGB_SGB_FUZZ=2000`, `obs_trace.sgb`). All
+pass.
+
+### BOOT-4, 5, 6, 7, 9: the hand-off against the dumped boot ROMs
+
+`tests/bootrom.rs` now runs (the dumps are in `bootroms/`). Its DMG-family
+test compared only registers, HRAM and WRAM; it now compares the whole
+hand-off, as the colour test does: registers, LCD position, DIV, the I/O
+page, VRAM, OAM, HRAM, WRAM (`dmg_boot_rom_converges_to_post_boot`; left
+out: OBP0/OBP1, which no boot ROM writes and Pan Docs calls uninitialised,
+and the logo's tile-map entries, BOOT-8's user decision). Running the
+eight dumps from power-on with every CPU write recorded showed no boot ROM
+writes FF46, FF48, FF49 or IE. What the comparison decided:
+
+| ID | Rule | Evidence | Result | Verdict |
+|---|---|---|---|---|
+| BOOT-4 | DMG0 `lcd_phase_dots` 66292, the midpoint of the `boot_hwio-dmg0` window | `dmg0_boot.bin` run from power-on: DIV `$182C` (the value `boot_div-dmg0` pins), LCD at line 145 dot 92 = 66212, inside the window [66208, 66376) | 80 dots earlier | **changed** to 66212 (`model.rs`) |
+| BOOT-5 | SGB / SGB2 take the DMG's 70164 | `sgb_boot.bin`, `sgb2_boot.bin`: line 153 dot 136 + 4 × the send phase; `boot_hwio-S` masks LY/STAT | 232-260 dots earlier | **changed** (`SGB_HANDOFF_DOT` in `model.rs`) |
+| BOOT-6 | SGB DIV `$D170` + 4 per zero bit of the six header packets | the boot ROM's `$00C2` polls LY for `$90` in an 8-M-cycle loop after every packet, four frames a call: only the send time mod 8 M-cycles reaches the hand-off. `sgb_send_phase` = (zero bits + 4) mod 8, DIV `$D840` + 4 × phase, LCD with it; 600 random headers on both SGB dumps, no mismatch; `boot_div-S` (phase 7, `$D85C`) and `boot_div2-S` (phase 3, `$D84C`) unchanged | headers far from the two mooneye ones moved by up to `$160` | **changed** (`interconnect.rs`, `interconnect/boot.rs`) |
+| BOOT-7 | a licensee DMG cart's header-dependent hand-off on the colour models | `cgb_boot_rom_hands_off_like_the_direct_install` runs the three dumps over every palette path and compares DIV and the LCD; mutation: the `$58` logo map one M-cycle longer fails 4 of its cases | pinned | **re-sourced** (`Choice::tail_cycles`) |
+| BOOT-9 | CGB-cart registers and I/O page on E and AGB | the same colour test, CGB-flagged carts on all three models | pinned | **re-sourced** (`lib.rs`) |
+| BOOT-9 | DMG0's DMA and OBP values; IE bits 1-7 | no dump writes FF46, FF48, FF49 or IE: Pan Docs' $0100 table decides DMA (`$FF` DMG family, `$00` CGB/AGB) and IE (`$00`); OBP0/OBP1 are "left entirely uninitialized" (Pan Docs) | DMA and IE as installed; every `boot_hwio` masks FF46/FF48/FF49, so the old citation was wrong | **re-sourced**; OBP **oracle only** (`HWIO_DMG`, `HWIO_CGB` comments) |
+| (new) | DMG / MGB F fixed at `$B0` | `dmg_boot.bin`/`mgb_boot.bin` end with `add (hl)` on the checksum byte (`$00FA`): H is clear when the checksum ends in 0, C when it is `$00`; Pan Docs' footnote ("both set unless $00") misses the first case. A header the boot ROM rejects never hands off and keeps `$B0` | a cart with checksum `$10` booted F = `$90` | **changed** (`dmg_boot_flags` in `interconnect/boot.rs`) |
+| (new) | FF46 at power-on (the boot-ROM path) `$00` on every model | no dump writes it, so Pan Docs' $0100 value is the power-on value | the boot-ROM path read `$00` on the DMG family | **changed**: `$FF` on the DMG family (`Interconnect::new`) |
+
+Census identical to the baseline, golden untouched, mooneye 94 passed;
+unit tests moved with the values (`sgb_div_base_matches_both_checksum_roms`,
+`lcd_phase_is_inside_the_boot_hwio_window`,
+`post_boot_div_sgb_header_dependence`); new
+`dmg_boot_flags_follow_the_checksum_add`.
+
+**Oracle exemption** (`tests/oracle/boot_handoff.rs`). The hand-off moves
+on every `dmg0`, `sgb` and `sgb2` case (and on `dmg`/`mgb` for an accepted
+header whose checksum ends in 0; no oracle ROM has one). For those cases
+both sides run from the oracle's state after its first step (`oracle_trace`
+and `local_machine` route through `oracle_after_hand_off` and
+`after_hand_off`), once our own first step is checked to land there but for
+exactly `hand_off_shift` (DIV, LCD dots, F) with every register, VRAM, OAM,
+WRAM, HRAM, IE and the rest of the I/O page equal; a dump is rebuilt from
+the oracle's power-on dumps by T-cycle range, as `Saved::dump` does. A case
+whose hand-off stops differing fails. Bite check: DMG0's old 66292 put back
+fails all 12 `oracle_corpus` DMG0 cases ("moved by … lcd: 0, not by … lcd:
+70144"). The save-state tests take their instants from the same machine
+(`steps` in `tests/oracle.rs`).
+
+### Inventory rows measured in this pass
+
+Each by mutation against this pass's baseline census (`scratchpad`-style
+runner: one substitution, the gbtr census, a sorted diff, the file
+restored). "Rows" fail; golden moved in every case that moved rows.
+
+| ID | Rule | ROM rows read / evidence | Mutation | Rows | Verdict |
+|---|---|---|---|---|---|
+| WIN-19 | `FIRST_SAMPLE_DOT` = 5 | age `stat-mode-window` (verified on DMG-CPU C, CGB B, C, E); mealybug `m3_window_timing{,_wx_0}`; acid tests | 4 / 6 | 11 / 88 | **re-sourced**, two-sided (`ppu/render/window.rs`) |
+| WIN-20 | a DMG LCDC.5 set inside the start's own dot starts the window a dot late | mealybug `m3_lcdc_win_en_change_multiple_wx` DMG-blob photograph; gambatte `window/late_reenable_scx5_2` [dmg08] | start on `enable && request` only | 2 | **re-sourced** (`window_start_fires`) |
+| WIN-12 | last WX a start takes: 165 DMG, 166 CGB | age `stat-mode-window-{cgbBCE,ds-cgbBCE,ncmBCE}` [Cgb, CgbE]; gambatte `m2int_wxA6_scx{2,3,5}_m3stat_2` [cgb04c] | CGB 165 / DMG 166 | 9 / 0 | CGB **re-sourced**; the DMG arm of `window_start_ahead` **oracle only** (marked, with the settling read) |
+| WIN-13 | outside the pixel transfer a held request sets window mode once LCDC.5 allows | age `stat-mode-window-dmgC`; gambatte `on_screen/wxA6_late_we_reenable_{1,2,3}`, `wxA6_weoff_at_xposA6`, `m2int_wxA6_scx5_m3stat_1` [dmg08] | never | 9 | **re-sourced** (`window_mode_set_if_requested`) |
+| WIN-21 | a start drops `8 - H` pixels, objects take the grid from H | acid tests, age `stat-mode-window-*`; gambatte `sprites/space/*_m3stat_ds_*`, mealybug `m3_lcdc_tile_sel_win_change{,2}` [Cgb] | drop + 1 / grid - 1 | 55 / 11 | **re-sourced** (`window_restart`) |
+| WIN-5 | a CGB WX = 0 start reads LCDC.5 a dot old | none | read the current LCDC.5 | 0, golden same | **oracle only** (marked, with the settling ROM) |
+| IHS-9 | the first wake check after the clock gates takes a whole M-cycle | gambatte `halt/late_m0i{rq,nt}_halt_m0stat_scx3_2b` [dmg08] | half M-cycle | 2 | pinned; the comment already cites them |
+| IHS-14 | the pause is cut by `IE AND IF` in the M-cycle whose tick sets it | age `caution/spsw-interrupts-cgbBC` [Cgb], `-cgbE` [CgbE] | one M-cycle wake lag | 2 | pinned; already cited |
+| ODMA-4 | the redirected WRAM bank follows FF46 bit 4 | gambatte `oamdma/*busypush*`, `*busypop*` [cgb04c] | always bank 0 | 50 | **re-sourced** (count corrected from "31") |
+| ODMA-5 | a CGB VRAM-bus conflict stores `$00` | `oamdma_src{8000,9F00}_busypush{8001,A001}*` [cgb04c] | store the CPU's byte | 6 | **re-sourced**; measured, no schematic derives it |
+| ODMA-6 | the write outcome per source bus | the `oamdma` push rows [dmg08, cgb04c] | the transfer's byte wins | 105 | **re-sourced** |
+| VDMA-18 | the source wraps `FFFF` to `0000` | gambatte `dma/dma_src_wrap` [cgb04c] | sticks at `FFFF` | 1 | **re-sourced** (`vram_dma_copy_mcycle`); the destination-bank half not mutated |
+
+### Not reached in this pass
+
+- **WIN-17**: the plan's row-counter sentence; needs the DMG carry-line probe
+  (LCDC.5 cleared at dot 54 and set at 90, row shown on line 2) run on this
+  tree before the sentence can be corrected either way. **WIN-23**: tagging
+  the eight uncited window unit tests.
+- **STAT-13, STAT-17, STAT-20, STAT-21**: not mutated (STAT-17's comment
+  already cites gbmicrotest `stat_write_glitch_*` and Pan Docs).
+- **PIPE-19, PIPE-20** (the single-table rewrite), **PIPE-24, PIPE-25**,
+  **VDMA-14, VDMA-20**, **APU-16, APU-17** (the noise state's shape), **APU-45,
+  APU-46**: L/M work, not started.
+- **ODMA-9** (three hardware dumps the code does not reproduce), **MISC-24**
+  (OAM-bug triggers Pan Docs lists), **SGB-6, SGB-10** (Pan Docs against the
+  oracle): behaviour changes whose oracle exemptions (the OAM-bug fuzz, the
+  SGB fuzz) were not built.
+- **SMALL-5, SMALL-12, MISC-17, MISC-19, MISC-22, SNES-17**: not started.
+- The "oracle only" comments that no inventory row covers: not swept.
+
+### Gates on the second pass's final tree
+
+| Check | Result |
+|---|---|
+| gbtr census | 232 passed, 2 ignored; sorted diff against this pass's baseline empty (7204 lines) |
+| `golden_fingerprint` | passes; `fingerprint.txt` md5 `57b41f4f0b3f2bb690bbf6480e67af19`, unchanged: no line moved |
+| mooneye | 94 passed |
+| `cargo test -p slopgb-core --lib` | 1153 passed |
+| `bootrom`, `sgb_bootrom`, `source_size`, `savestate_migration`, the other core test binaries | pass (`bootrom` 81 with the dumps present) |
+| oracle, non-ignored | 92 passed |
+| oracle groups (`oracle_corpus`, `oracle_fuzz`, `oracle_window`, `oracle_stat_irq*`, `oracle_oam_dma*`, `oracle_small_items_corpus`, `oracle_serial_fuzz`, `oracle_oam_bug_fuzz`, `oracle_apu_state_runs_on`, `oracle_apu_fuzz*`, `oracle_irq_halt_stop`, `oracle_irq_fuzz`, `oracle_save_state`) | pass |
+| `oracle_stat_fuzz` | passes: seeds 2-5, 6-7 and 0 in one run each; seed 1 in two pieces (the CGB family resumed at T-cycle 3283020; the union of the pieces' exempt steps equals the listed counts and hashes; all ten D4 instants hit) |
+| `oracle_sgb_fuzz` (`SLOPGB_SGB_FUZZ=2000`, `obs_trace.sgb`) | passes |
+| clippy `--workspace --all-targets -D warnings`, `cargo fmt --all --check` | clean |
+| `provenance` | fails on `.claude/settings.local.json` alone, as in the first pass |
+| `doc_symbols` | cannot run here; every code name cited above was grepped |
+| `cargo test -p slopgb --bins` | 793 passed, 1 failed: `recovery_save_state_restores_a_crashed_session_and_clears_on_clean_quit` (WRAM `$C000` reads `$F1`, the user's power-on RAM setting); it fails the same way on an untouched copy of the clone |
+
+No save-state format change and no `STATE_VERSION` bump.
+
+### Commands relied on (second pass)
+
+```sh
+# baseline and final census, 232 passed, 2 ignored each
+SLOPGB_REQUIRE_ROMS=1 SLOPGB_GBTR_CENSUS=<file> cargo test --offline -p slopgb-core --test gbtr
+diff <(sort <baseline>) <(sort <final>)            # empty
+# one mutation: substitute, census, diff, restore (the runner lived in the
+# clone's gitignored scratchpad/)
+# oracle, under ten minutes a call
+SLOPGB_REQUIRE_ROMS=1 SLOPGB_ORACLE=$HOME/.cache/slopgb-oracle/obs_trace cargo test --offline \
+  -p slopgb-core --test oracle -- --ignored --skip oracle_sgb_fuzz --skip oracle_stat_fuzz \
+  oracle_stat_irq oracle_window oracle_oam_dma oracle_small_items oracle_serial_fuzz \
+  oracle_oam_bug_fuzz oracle_apu_state_runs_on oracle_fuzz oracle_corpus
+#   ... and: oracle_apu_fuzz oracle_irq_halt_stop oracle_irq_fuzz oracle_save_state
+SLOPGB_STAT_FUZZ=4 SLOPGB_STAT_FUZZ_FIRST=2 ... --exact oracle_stat_fuzz   # also 2 from 6, 1 from 0
+SLOPGB_STAT_FUZZ=1 SLOPGB_STAT_FUZZ_FIRST=1 timeout 585 ... --exact oracle_stat_fuzz --nocapture
+SLOPGB_STAT_FUZZ_FROM=3283020 SLOPGB_STAT_FUZZ=1 SLOPGB_STAT_FUZZ_FIRST=1 ... --nocapture
+SLOPGB_SGB_FUZZ=2000 SLOPGB_ORACLE=$HOME/.cache/slopgb-oracle/obs_trace.sgb ... --exact sgb_hle::oracle_sgb_fuzz
+# boot ROMs
+cargo test --offline -p slopgb-core --test bootrom --test sgb_bootrom
 ```

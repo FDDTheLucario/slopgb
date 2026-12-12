@@ -49,11 +49,11 @@ pub(super) const STAT_FUZZ_WINDOW_EXEMPT: &[(&str, &[&str], u64, Signature)] = &
     ("stat_seed1.gbc", CGB_FAMILY, 72_866, d4_instant),
     ("stat_seed1.gbc", CGB_FAMILY, 73_336, d4_instant),
     ("stat_seed1.gbc", CGB_FAMILY, 73_792, d4_instant),
-    ("stat_seed1.gbc", CGB_FAMILY, 74_236, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 74_238, d4_instant),
     ("stat_seed1.gbc", CGB_FAMILY, 74_694, d4_instant),
     ("stat_seed1.gbc", CGB_FAMILY, 75_152, d4_instant),
-    ("stat_seed1.gbc", CGB_FAMILY, 75_604, d4_instant),
-    ("stat_seed1.gbc", CGB_FAMILY, 76_052, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 75_610, d4_instant),
+    ("stat_seed1.gbc", CGB_FAMILY, 76_054, d4_instant),
     ("stat_seed1.gbc", CGB_FAMILY, 76_514, d4_instant),
     ("stat_seed3.gbc", CGB_FAMILY, 316_282, d4_instant),
     ("stat_seed3.gbc", CGB_FAMILY, 316_738, d4_instant),
@@ -208,10 +208,10 @@ pub(super) fn resume_after(theirs: &[String], cycles: u64) -> u64 {
 
 #[test]
 fn the_wx0_grid_signature_needs_a_started_wx0_window_under_a_fine_scroll() {
-    assert!(wx0_grid(&(1, 7, true, 0, 34)));
-    assert!(!wx0_grid(&(1, 7, false, 0, 34)), "no window started");
-    assert!(!wx0_grid(&(1, 7, true, 1, 34)), "WX is not 0");
-    assert!(!wx0_grid(&(1, 7, true, 0, 32)), "SCX & 7 is 0");
+    assert!(wx0_grid(&(1, 7, true, 0, 34, false)));
+    assert!(!wx0_grid(&(1, 7, false, 0, 34, false)), "no window started");
+    assert!(!wx0_grid(&(1, 7, true, 1, 34, false)), "WX is not 0");
+    assert!(!wx0_grid(&(1, 7, true, 0, 32, false)), "SCX & 7 is 0");
 }
 
 #[test]

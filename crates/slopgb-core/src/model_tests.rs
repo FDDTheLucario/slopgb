@@ -108,17 +108,19 @@ fn div_counter_satisfies_boot_div_read_windows() {
     }
 }
 
-/// SGB DIV base: calibrated from boot_div-S (zeros=443, first DIV read
-/// at M-cycle 41 must observe $D9 right after an increment → hand-off
-/// counter $D85C) and boot_div2-S (zeros=439, read at M-cycle 45 →
-/// $D84C); both solve to base $D170.
+/// SGB DIV base: boot_div-S (zeros=443, send phase 7, first DIV read at
+/// M-cycle 41 must observe $D9 right after an increment → hand-off counter
+/// $D85C) and boot_div2-S (zeros=439, phase 3, read at M-cycle 45 → $D84C)
+/// both put the phase-0 hand-off at $D840, the value the dumped boot ROMs
+/// give (`interconnect::sgb_send_phase`).
 #[test]
 fn sgb_div_base_matches_both_checksum_roms() {
     for m in [Model::Sgb, Model::Sgb2] {
         let base = m.post_boot_state().div_counter;
-        assert_eq!(base, 0xD170, "{m:?}");
-        assert_eq!(base.wrapping_add(4 * 443), 0xD85C);
-        assert_eq!(base.wrapping_add(4 * 439), 0xD84C);
+        assert_eq!(base, 0xD840, "{m:?}");
+        let phase = |zeros: u16| (zeros + 4) % 8;
+        assert_eq!(base.wrapping_add(4 * phase(443)), 0xD85C);
+        assert_eq!(base.wrapping_add(4 * phase(439)), 0xD84C);
     }
 }
 
@@ -168,10 +170,13 @@ fn lcd_phase_is_inside_the_boot_hwio_window() {
     // Inside that window the gbmicrotest poweron_stat/ly/oam/vram
     // comment tables (captured on DMG-CPU-08) pin the hand-off to
     // exactly 60 dots before the start of line 0: 70224 - 60 = 70164.
-    // SGB/SGB2 share the DMG boot timing base (no LCD oracle of their
-    // own — boot_hwio-S masks LY/STAT).
-    for m in [Model::Dmg, Model::Mgb, Model::Sgb, Model::Sgb2] {
+    for m in [Model::Dmg, Model::Mgb] {
         assert_eq!(m.post_boot_state().lcd_phase_dots, 70164, "{m:?}");
+    }
+    // SGB/SGB2: no LCD row (boot_hwio-S masks LY/STAT); the dumped boot ROMs
+    // hand off at line 153 dot 136 plus the send phase.
+    for m in [Model::Sgb, Model::Sgb2] {
+        assert_eq!(m.post_boot_state().lcd_phase_dots, 153 * 456 + 136, "{m:?}");
     }
     // DMG0: STAT=$83 (mode 3, line 1) at +4556, LY=$01 at +4760.
     let p0 = Model::Dmg0.post_boot_state().lcd_phase_dots;

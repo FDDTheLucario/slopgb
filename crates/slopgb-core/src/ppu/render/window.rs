@@ -49,10 +49,11 @@ const RESTART_DOTS: u16 = 6;
 /// runs a step ahead of `pos_dot`), and on the LCD-on line, whose walk
 /// starts four dots before `pos_dot` does, from the same count
 /// (`on_screen/wxA6_wy00` [dmg08]: no window on that line). Bracketed: 4
-/// fails age `stat-mode-window` (all four variants: WX 0-9 and 162-167, SCX =
-/// LY, STAT read a M-cycle step apart; verified on DMG-CPU C and CGB B, C, E)
-/// and mealybug `m3_window_timing{,_wx_0}`; 6 fails 60 gambatte rows
-/// (`on_screen/wxA6_*`, `m2int_wxA6_*`, `late_reenable_2`, `late_wx_ds_2`,
+/// fails 11 rows, age `stat-mode-window` (all four variants: WX 0-9 and
+/// 162-167, SCX = LY, STAT read a M-cycle step apart; verified on DMG-CPU C
+/// and CGB B, C, E) and mealybug `m3_window_timing{,_wx_0}`; 6 fails 88, those
+/// age rows, `dmg-acid2`, `cgb-acid2` and gambatte (`on_screen/wxA6_*`,
+/// `m2int_wxA6_*`, `late_reenable_2`, `late_wx_ds_2`,
 /// `sprites/space/10spritesPrLine_wx*_m3stat_ds_2`).
 const FIRST_SAMPLE_DOT: u16 = 5;
 

@@ -10,6 +10,9 @@ Paths are under `crates/slopgb-core/src/`.
 ## Status (2026-12-07): replaced
 
 The controller is the clean-room bus model ([Clean-room record](#clean-room-record)).
+
+Second final pass (2026-12-12, [final-debias.md](final-debias.md#inventory-rows-measured-in-this-pass)): ODMA-4, -5, -6 measured by mutation (50, 6 and 105 rows); comments re-sourced. No behaviour change.
+
 ## What is ported today
 
 | Mechanism | Where | From | Class |
