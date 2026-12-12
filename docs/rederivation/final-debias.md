@@ -477,7 +477,7 @@ restored). "Rows" fail; golden moved in every case that moved rows.
 | `golden_fingerprint` | passes; `fingerprint.txt` md5 `57b41f4f0b3f2bb690bbf6480e67af19`, unchanged: no line moved |
 | mooneye | 94 passed |
 | `cargo test -p slopgb-core --lib` | 1153 passed |
-| `bootrom`, `sgb_bootrom`, `source_size`, `savestate_migration`, the other core test binaries | pass (`bootrom` 81 with the dumps present) |
+| `tests/bootrom.rs`, `tests/sgb_bootrom.rs`, `source_size`, `savestate_migration`, the other core test binaries | pass (`bootrom` 81 with the dumps present) |
 | oracle, non-ignored | 92 passed |
 | oracle groups (`oracle_corpus`, `oracle_fuzz`, `oracle_window`, `oracle_stat_irq*`, `oracle_oam_dma*`, `oracle_small_items_corpus`, `oracle_serial_fuzz`, `oracle_oam_bug_fuzz`, `oracle_apu_state_runs_on`, `oracle_apu_fuzz*`, `oracle_irq_halt_stop`, `oracle_irq_fuzz`, `oracle_save_state`) | pass |
 | `oracle_stat_fuzz` | passes: seeds 2-5, 6-7 and 0 in one run each; seed 1 in two pieces (the CGB family resumed at T-cycle 3283020; the union of the pieces' exempt steps equals the listed counts and hashes; all ten D4 instants hit) |
